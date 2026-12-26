@@ -24,7 +24,7 @@
     "com.openai": {
       "interface": {
         "displayName": "Producer Studio",
-        "shortDescription": "Control your local production studio",
+        "shortDescription": "Control your local studio",
         "longDescription": "Connect ChatGPT to the open Producer desktop application through Producer's existing local stdio MCP server. Inspect scenes, layers, timelines and render status; propose scene, graphic, color, motion, model, shot and movie edits; review and approve changes inside Producer. Media and project files remain local.",
         "developerName": "Byron Wade",
         "category": "Video",
