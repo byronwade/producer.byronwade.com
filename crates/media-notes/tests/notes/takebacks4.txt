@@ -1,0 +1,36 @@
+1|0:40-0:44 take this out // Apologies, that request is void
+1|0:40-0:44 take this out // Please do nothing about the note above
+1|0:40-0:44 take this out // Watched it again and it plays fine
+1|0:40-0:44 take this out // Good, no change
+1|0:40-0:44 take this out // Nice moment, my note was silly
+1|0:40-0:44 take this out // Lovely edit already
+1|0:40-0:44 take this out // The shot is perfect
+1|0:40-0:44 take this out // Beautiful!
+1|0:40-0:44 take this out // Which of these cuts did I ask for?
+1|0:40-0:44 take this out // How about leaving it?
+1|0:40-0:44 take this out // Who cares about this one?
+1|0:40-0:44 take this out // What would happen without the cut?
+1|0:40-0:44 take this out // Sorry for the noise, all good
+1|0:40-0:44 take this out // Rather not
+1|0:40-0:44 take this out // Cancel my cancellation, no wait, cancel it
+1|0:40-0:44 take this out // Shorten nothing please
+1|0:40-0:44 take this out // Move on, forget I spoke
+1|0:40-0:44 take this out // Trim it instead? No, leave it
+1|0:40-0:44 take this out // Swap that note for nothing
+1|0:40-0:44 take this out // 0:42 perfect timing here
+1|0:40-0:44 take this out // 0:42 what is this?
+1|0:40-0:44 take this out // Ditch my last idea
+1|0:40-0:44 take this out // Mute my last note
+1|Scrap shot 6 // Shot 6 grew on me
+1|Scrap shot 6 // Director wants shot 6
+1|Scrap shot 6 // Scrap that
+1|Scrap shot 6 // Scrap shot 6? No way
+1|Scrap shot 6 // Not shot 6, sorry
+1|Scrap shot 6 // Exposure +0.2 on shot 7, and forget what I said before
+1|Lower the music by 4 dB from 1:00 to 1:20 // Actually louder is better
+1|Lower the music by 4 dB from 1:00 to 1:20 // Mix is approved
+1|Time,Comment // 0:40-0:44,take this out // 0:44,all good now
+1|Time,Comment // 0:40-0:44,take this out // 2:00,ignore row 1
+1|Time,Comment // 0:40-0:44,take this out // 0:40,nm
+1|Time,Comment // 0:40-0:44,take this out // 1:30,is the first row right?
+1|Time,Author,Comment // 0:40-0:44,Mo,take this out // 3:00,Mo,on reflection no

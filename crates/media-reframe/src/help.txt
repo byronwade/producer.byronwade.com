@@ -1,0 +1,26 @@
+Usage: media-reframe track|reframe OUTPUT_DIR < settings.json
+
+track     Follow a subject that a person boxed.
+  file and box (needed), start, end, wait, corrections, remove, cuts, previous
+  Makes track.json and receipt.json.
+
+reframe   Turn a video into another shape with a moving crop.
+  file (needed), aspect (9:16, 1:1, 4:5, 16:9), mode (fill, fit), track, keep, keyframes, remove, previous,
+  start, end, cuts, room, zoom, max_speed, max_acceleration, clear, background, long_side, quality, render, threads
+  Makes reframed-9x16.mp4 or the like, camera.json and receipt.json.
+
+Watch every result before you use it
+  Following goes by appearance only. It cannot tell people or things that look alike apart, and it may
+  move to another one without noticing. Confidence says how well the picture matches, not who it is.
+  unsure lists the times to check first, each with a reason: the subject was picked up again only by its
+  looks, the match was faint, something that looks much the same was close, or the look changed. Such a
+  doubt lasts until a person draws a box. An empty list is not proof that the right one was followed:
+  someone who looks the same can take the subject's place without a trace.
+
+Files
+  Nothing in the output folder is replaced, and only files this program made are deleted.
+  Each attempt works in its own new folder there, called unfinished- and a random name. No other program
+  can write to a video while it is made. The finished video moves out only if its name is free. If the
+  name is taken, or another program holds the video for more than two seconds, it stays in that folder and
+  the message says where. A stopped job leaves its folder behind. Later jobs name it but never delete it.
+  The index of a new video is at its end, so a website may have to load all of it before it plays.

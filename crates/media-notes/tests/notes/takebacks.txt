@@ -1,0 +1,61 @@
+1|3:10-3:14 remove this // Last note cancelled
+1|3:10-3:14 remove this // Skip the last note
+1|3:10-3:14 remove this // Disregard above
+1|3:10-3:14 remove this // Previous note withdrawn
+1|3:10-3:14 remove this // The last note was a mistake
+1|3:10-3:14 remove this // Ignore the cut I asked for
+1|3:10-3:14 remove this // never mind this one
+1|3:10-3:14 remove this // On second thoughts, no
+1|Remove shot 5 // Drop the last note
+1|Remove shot 5 // Actually it's good as it was
+1|Remove shot 5 // I like that bit after all
+1|Remove shot 5 // Hmm, love it now, no need
+1|Remove shot 5 // Good as is, my bad
+1|Remove shot 5 // Skip the last note, ok?
+1|Remove shot 5 // Is it too late to pull my last one?
+1|Remove shot 5 // Do we really want that?
+1|Remove shot 5 // Was I wrong about this?
+1|Remove shot 5 // What if it stays?
+1|Remove shot 5 // Last note cancelled, the music already covers it
+1|Remove shot 5 // Previous note withdrawn, the title works
+1|Remove shot 5 // Skip the last note, the cut at 3:20 is fine
+1|Remove shot 5 // Forget the trim, it plays well
+1|0:20-0:22 cut this // Withdraw the 0:20-0:22 cut
+1|0:20-0:22 cut this // 0:21 changed my view, let it run
+1|0:20-0:22 cut this // Keep 0:20-0:22
+1|0:20-0:22 cut this // Please don't
+1|0:20-0:22 cut this // I was wrong
+1|0:20-0:22 cut this // My mistake
+1|0:20-0:22 cut this // Wrong timecode, sorry
+1|0:20-0:22 cut this // Delete that comment
+1|0:20-0:22 cut this // No longer needed
+1|0:20-0:22 cut this // We spoke, leave as is
+1|0:20-0:22 cut this // Client says no
+1|0:20-0:22 cut this // ^ ignore
+1|0:20-0:22 cut this // Hold off on that
+1|0:20-0:22 cut this // n/m
+1|0:20-0:22 cut this // Not anymore
+1|Exposure +0.4 on shot 2 // Ignore the color change I asked for
+1|Exposure +0.4 on shot 2 // The brightness was right before
+1|Exposure +0.4 on shot 2 // Revert
+1|Lower the music by 6 dB from 0:10 to 0:20 // Music was fine, scrap my idea
+1|Lower the music by 6 dB from 0:10 to 0:20 // Leave the music alone
+1|Title should say "Hello" // Title was right the first time
+1|Hold shot 10 2 seconds longer // Never mind the hold
+1|Hold shot 10 2 seconds longer // Forget the extra seconds
+2|Remove shot 9 // 3:10-3:14 remove this // Strike the previous one
+1|Remove shot 5 // Lovely drone shot // Last note but one cancelled
+1|Remove shot 5 // What song is this? // Skip that removal
+1|Time,Comment // 3:10-3:14,remove this // 3:10,last note cancelled
+1|Time,Comment // 3:10-3:14,remove this // 3:12,looks right to me now
+2|Time,Comment // 1:00-1:01,remove this // 3:10-3:14,remove this // 3:14,skip the last note
+1|Time,Comment // 3:10-3:14,remove this // 3:40,previous note withdrawn
+1|Time,Comment // 3:10-3:14,remove this // 4:40-4:42,remove this // 3:11,disregard
+1|Time,Comment // 3:10-3:14,remove this // 3:12,no longer needed
+1|Time,Author,Comment // 3:10-3:14,Ada,remove this // 3:40,Ben,Remove shot 9 // 4:50,Ada,my last one was a mistake
+1|Author,Comment // Ada,3:10-3:14 remove this // Ben,Remove shot 5 // Ada,Last note cancelled
+2|Author,Comment // Ada,3:10-3:14 remove this // Ben,Remove shot 5 // Ben,On second thoughts leave that shot
+1|Ada: 3:10-3:14 remove this // Ben: Remove shot 5 // Ada: Withdrawn
+1|Remove shot 5 // Remove shot 9 // Both notes above are withdrawn
+2|Remove shot 5 // Remove shot 9 // Both notes above are withdrawn
+1|Remove shot 5 // Remove shot 9 // All my comments were for the old version

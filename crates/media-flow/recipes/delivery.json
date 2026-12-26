@@ -1,0 +1,102 @@
+{
+  "format": "logiccut.recipe/1",
+  "id": "delivery",
+  "version": 1,
+  "name": "Delivery",
+  "about": "Checks the timeline, renders it, exports every version you need, checks picture, sound, color labels and captions, and writes a list with checksums.",
+  "limits": [
+    "Files are signed only when you give your own certificate. Without one they are marked with checksums, not signed.",
+    "Color is checked by its labels, not by eye.",
+    "Each clip plays the one sound track that is set in the project. Other tracks of a recording are not heard and not checked here."
+  ],
+  "inputs": {
+    "project": {"label": "Project", "type": "file", "required": true},
+    "title": {"label": "Title", "type": "text", "default": "Delivery"},
+    "exports": {"label": "Exports", "type": "list", "of": {"type": "export", "options": ["youtube-1080p", "youtube-4k", "vertical", "square", "podcast", "master"]}, "least": 1, "default": ["youtube-1080p", "master"]},
+    "captions": {"label": "Caption file", "type": "file"},
+    "destination": {"label": "Folder for the finished files", "type": "new_folder", "required": true},
+    "certificate": {"label": "Signing certificate", "help": "Only if you have one from a certificate company.", "type": "file"},
+    "private_key": {"label": "Private key for the certificate", "type": "file", "needed_with": "certificate"},
+    "creator": {"label": "Name to sign with", "type": "text"},
+    "origin": {"label": "Where the pictures came from", "help": "Needed for signing. Studio does not guess this.", "type": "choice", "needed_with": "certificate", "options": ["camera", "screen", "mixed", "drawn", "generated"]},
+    "project_folder": {"label": "Project folder", "help": "Needed for signing. The private key must be kept outside it.", "type": "folder", "needed_with": "certificate"}
+  },
+  "steps": [
+    {
+      "id": "render", "title": "Check and render the timeline",
+      "engine": "media-deliver", "preset": "project-render",
+      "settings": {"project": {"$": "inputs.project"}},
+      "creates": "A full quality master. Missing media stops here."
+    },
+    {
+      "id": "inspect", "title": "Look for faults in the master",
+      "engine": "media-tools", "preset": "qc",
+      "settings": {"file": {"$": "steps.render.output"}},
+      "creates": "A list of black, frozen and silent parts",
+      "approve": {
+        "question": "Is the master ready to export?",
+        "show": [
+          {"label": "Master", "value": {"$": "steps.render.output"}},
+          {"label": "Faults", "value": {"$": "result.files"}}
+        ],
+        "adjust": ["black_seconds", "freeze_seconds", "silence_seconds", "silence_db"]
+      }
+    },
+    {
+      "id": "captions", "title": "Check the captions",
+      "engine": "media-captions", "preset": "captions-fit",
+      "when": {"$": "inputs.captions"},
+      "settings": {"file": {"$": "inputs.captions"}, "video": {"$": "steps.render.output"}, "format": "srt"},
+      "creates": "A caption file that fits this video, and a list of captions to look at"
+    },
+    {
+      "id": "variants", "title": "Export every version",
+      "engine": "media-deliver", "preset": "deliver",
+      "settings": {"file": {"$": "steps.render.output"}, "destination": {"$": "inputs.destination"}, "title": {"$": "inputs.title"}, "targets": {"$": "inputs.exports"}},
+      "expect": [{"at": {"$": "result.complete"}, "is": true, "say": "Some exports did not finish."}],
+      "creates": "New numbered files in your folder, and a list with checksums. Earlier versions stay."
+    },
+    {
+      "id": "faults", "title": "Look for faults in every export",
+      "engine": "media-tools", "preset": "qc",
+      "settings": {"files": {"$each": {"$": "steps.variants.files"}, "do": {"$": "it.path"}}},
+      "creates": "A list of black, frozen and silent parts for each file"
+    },
+    {
+      "id": "check", "title": "Put every check in one list",
+      "engine": "media-flow", "preset": "make-delivery-check",
+      "settings": {
+        "files": {"$": "steps.variants.files"}, "qc": {"$": "steps.faults.files"},
+        "captions": {"$": "steps.captions.report", "read": "", "or": null}
+      },
+      "creates": "One report on files, loudness, color labels, faults and captions",
+      "approve": {
+        "question": "Do you approve this delivery?",
+        "show": [
+          {"label": "Checks", "value": {"$": "result.checks"}},
+          {"label": "Problems", "value": {"$": "result.problems"}},
+          {"label": "Files", "value": {"$": "steps.variants.files"}}
+        ],
+        "adjust": ["allow"]
+      }
+    },
+    {
+      "id": "sign", "title": "Sign the files",
+      "engine": "media-trust", "preset": "credentials-sign",
+      "when": {"$": "inputs.certificate"},
+      "each": {"$": "steps.variants.files"},
+      "settings": {
+        "file": {"$": "item.path"}, "title": {"$": "inputs.title"}, "creator": {"$": "inputs.creator"}, "origin": {"$": "inputs.origin"}, "certificate": {"$": "inputs.certificate"},
+        "private_key": {"$": "inputs.private_key"}, "project_folder": {"$": "inputs.project_folder"}
+      },
+      "creates": "A signed copy of each file"
+    }
+  ],
+  "results": [
+    {"label": "Deliveries", "from": {"$each": {"$": "steps.variants.files"}, "do": {"$": "it.path"}}},
+    {"label": "List of files with checksums", "from": {"$": "steps.variants.manifest"}},
+    {"label": "Report", "from": {"$": "steps.check.report"}},
+    {"label": "Captions", "from": {"$": "steps.captions.output", "or": null}},
+    {"label": "Signed copies", "from": {"$each": {"$": "steps.sign", "or": []}, "do": {"$": "it.result.file"}}}
+  ]
+}

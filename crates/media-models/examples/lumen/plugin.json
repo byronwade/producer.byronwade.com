@@ -1,0 +1,58 @@
+{
+  "format": "logiccut.plugin/1", "id": "lumen", "version": "1.0.0", "type": "online", "name": "Lumen", "maker": "Your name",
+  "about": "An example. Lumen is a made-up service, so this plugin makes no real clips.",
+  "links": {"docs": "https://docs.lumen.example.com/video", "get_key": "https://lumen.example.com/keys", "terms": null, "privacy": null},
+  "api_hosts": ["api.lumen.example.com"],
+  "file_hosts": ["files.lumen.example.com"],
+  "sign_in": {"type": "header", "name": "x-api-key", "label": "API key"},
+  "pricing": {"currency": "USD", "checked": "2026-12-21", "source": "https://lumen.example.com/prices"},
+  "unconfirmed": ["Lumen is made up. In a real plugin, list what the documentation does not say."],
+  "models": [{
+    "id": "lumen-1", "name": "Lumen 1",
+    "license": {"name": "Lumen terms", "url": "https://lumen.example.com/terms", "commercial": "check"},
+    "prices": [
+      {"when": {"size": "720p"}, "charges": [{"per": "output_second", "amount": "0.05"}]},
+      {"when": {"size": "1080p"}, "charges": [{"per": "output_second", "amount": "0.10"}]}
+    ],
+    "modes": [
+      {
+        "id": "text", "name": "Text to video", "makes": "video",
+        "accepts": {"first_frame": "no", "last_frame": "no", "references": 0},
+        "prompt_max": 1000, "seconds": [5, 10], "sizes": ["720p", "1080p"], "aspects": ["16:9", "9:16"], "sound": "never", "seed": true, "options": [],
+        "submit": {
+          "method": "POST", "path": "/v1/videos",
+          "body": {"model": "lumen-1", "text": {"$": "prompt"}, "length": {"$": "seconds"}, "height": {"$": "size", "map": {"720p": 720, "1080p": 1080}}, "shape": {"$": "aspect"}, "seed": {"$": "seed"}}
+        }
+      },
+      {
+        "id": "image", "name": "Picture to video", "makes": "video",
+        "accepts": {"first_frame": "required", "last_frame": "no", "references": 0},
+        "prompt_max": 1000, "seconds": [5, 10], "sizes": ["720p", "1080p"], "aspects": "first_frame", "sound": "never", "seed": true, "options": [],
+        "pictures": {"send_as": "data_uri", "types": ["png", "jpg"], "max_mb": 10, "min_side": 300, "aspect_min": 0.4, "aspect_max": 2.5, "max_total": 1},
+        "submit": {
+          "method": "POST", "path": "/v1/videos",
+          "body": {"model": "lumen-1", "text": {"$": "prompt"}, "start": {"$picture": "first_frame"}, "length": {"$": "seconds"}, "height": {"$": "size", "map": {"720p": 720, "1080p": 1080}}, "seed": {"$": "seed"}}
+        }
+      }
+    ]
+  }],
+  "calls": {
+    "headers": {},
+    "submitted": {"task_id": "/id"},
+    "test": {"method": "GET", "path": "/v1/account", "query": {}},
+    "find": null,
+    "check": {
+      "method": "GET", "path": "/v1/videos/{task_id}", "query": {}, "every_seconds": 5, "give_up_minutes": 60,
+      "state": "/status", "states": {"queued": "waiting", "working": "running", "done": "finished", "failed": "failed"},
+      "progress": null, "result": {"at": "/video", "url": "/url"}, "charged": null, "failure": {"code": "/error/code", "message": "/error/message"}
+    },
+    "cancel": null
+  },
+  "errors": {
+    "code": "/error/code", "message": "/error/message",
+    "list": [
+      {"code": ["no_credit"], "kind": "no_credit", "say": "This Lumen account has no credit left."},
+      {"code": ["not_allowed"], "kind": "content", "say": "Lumen's content rules stopped this shot. Change the text or pictures."}
+    ]
+  }
+}

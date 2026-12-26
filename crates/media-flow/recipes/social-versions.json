@@ -1,0 +1,119 @@
+{
+  "format": "logiccut.recipe/1",
+  "id": "social-versions",
+  "version": 1,
+  "name": "Social versions",
+  "about": "Finds moments that stand on their own, cuts them short, reframes them for phones, and adds captions on the picture.",
+  "limits": [
+    "Captions are the only graphics added. Titles, stickers and logos need to be added by hand.",
+    "Moments are chosen by what is said, not by what is seen."
+  ],
+  "inputs": {
+    "recording": {"label": "Video", "type": "file", "required": true},
+    "lengths": {"label": "Lengths in seconds", "type": "list", "of": {"type": "number", "least": 3, "most": 600}, "least": 1, "most": 10, "default": [15, 30, 60]},
+    "count": {"label": "Versions of each length", "type": "number", "whole": true, "least": 1, "most": 10, "default": 1},
+    "shape": {"label": "Shape", "type": "choice", "options": ["9:16", "4:5", "1:1", "16:9"], "default": "9:16"},
+    "long_side": {"label": "Longest side in pixels", "type": "number", "whole": true, "least": 160, "most": 7680, "default": 1920},
+    "language": {"label": "Language", "help": "Two letters, such as en. Leave it empty to detect it.", "type": "language"},
+    "model": {"label": "Speech model", "type": "text"},
+    "title": {"label": "Title", "type": "text", "default": "Short"},
+    "destination": {"label": "Folder for the finished files", "type": "new_folder", "required": true}
+  },
+  "steps": [
+    {
+      "id": "tracks", "title": "Choose the sound tracks",
+      "engine": "media-flow", "preset": "sound-tracks",
+      "settings": {"recordings": [{"$": "inputs.recording"}]},
+      "creates": "The sound to use of each recording. Several tracks become one new sound file",
+      "approve": {
+        "when": {"$": "result.needed", "or": null},
+        "needs": "Choose the sound tracks first. Nothing goes on until each recording that is shown has its tracks",
+        "question": [{"names": {"$": "result.names"}, "say": "More than one sound track: {names}. Which should be heard? If one track already holds everyone, choose only that one, or voices play twice. If each person has a track of their own, choose all of those. Tracks you do not choose are left out."}],
+        "show": [{"label": "Sound tracks of each recording", "value": {"$": "result.needed"}}],
+        "adjust": ["tracks"],
+        "labels": {"tracks": "Sound tracks to use"}, "example": {"tracks": {"1": [1, 2]}}
+      }
+    },
+    {
+      "id": "listen", "title": "Write down what is said",
+      "engine": "media-transcript", "preset": "transcribe",
+      "settings": {"source": {"$": "steps.tracks.recordings.0.sound"}, "track": {"$": "steps.tracks.recordings.0.track"}, "language": {"$": "inputs.language"}, "model": {"$": "inputs.model"}},
+      "creates": "A timed transcript"
+    },
+    {
+      "id": "moments", "title": "Find moments and cut them short",
+      "engine": "media-assemble", "preset": "social",
+      "settings": {
+        "file": {"$": "inputs.recording"}, "transcript": {"$": "steps.listen.transcript"}, "targets": {"$": "inputs.lengths"}, "count": {"$": "inputs.count"},
+        "hook": "auto", "tighten": {"$": "steps.tracks.all_heard"}, "remove_fillers": true
+      },
+      "expect": [{"at": {"$": "result.versions"}, "some": true, "say": "No version can be made at these lengths. Try other lengths.", "why": {"$": "result.unmet"}}],
+      "creates": "A cut list for each version, with its opening and the reason it was chosen",
+      "approve": {
+        "question": [
+          {"at": {"$": "steps.tracks.all_heard"}, "is": false, "say": "Which versions do you want to make? Long pauses are not shortened, because someone may be talking there on a sound track that is left out."},
+          {"say": "Which versions do you want to make?"}
+        ],
+        "show": [
+          {"label": "Length of each version against the length asked for", "value": {"$": "result.lengths"}},
+          {"label": "Versions", "value": {"$": "result.versions"}},
+          {"label": "Lengths that could not be filled", "value": {"$": "result.unmet"}},
+          {"label": "Please check", "value": {"$": "result.warnings", "or": null}},
+          {"label": "Sound tracks left out", "value": {"$": "steps.tracks.left_out"}}
+        ],
+        "choices": {"versions": {"label": "Versions to make", "type": "list", "least": 1, "default": {"$": "result.versions"}, "only_from": {"$": "result.versions"}}},
+        "adjust": ["targets", "count", "hook", "join_moments", "tighten", "longest_pause", "remove_fillers", "least_fill", "minimum_score"]
+      }
+    },
+    {
+      "id": "movie", "title": "Lay out each version",
+      "engine": "media-flow", "preset": "make-project",
+      "each": {"$": "steps.moments.choices.versions"},
+      "settings": {"timeline": {"$": "item.timeline"}, "title": {"$": "inputs.title"}, "number": {"$": "index"}, "sound_tracks": {"$": "steps.tracks.recordings"}},
+      "creates": "A project file for each version"
+    },
+    {
+      "id": "cut", "title": "Render each version",
+      "engine": "media-deliver", "preset": "project-render",
+      "each": {"$": "steps.moments.choices.versions"},
+      "settings": {"project": {"$": "same.movie.project"}},
+      "creates": "A full quality video of each version"
+    },
+    {
+      "id": "frame", "title": "Follow the subject in the new shape",
+      "engine": "media-reframe", "preset": "reframe",
+      "each": {"$": "steps.moments.choices.versions"},
+      "settings": {"file": {"$": "same.cut.output"}, "aspect": {"$": "inputs.shape"}, "long_side": {"$": "inputs.long_side"}, "mode": "fill"},
+      "creates": "Each version in the shape you chose"
+    },
+    {
+      "id": "captions", "title": "Put captions on the picture",
+      "engine": "media-captions", "preset": "captions-burn",
+      "each": {"$": "steps.moments.choices.versions"},
+      "settings": {"video": {"$": "same.frame.output"}, "words": {"$": "item.captions.words"}, "language": {"$": "steps.listen.language"}, "max_chars": 24},
+      "creates": "Each version with captions that are part of the picture",
+      "approve": {
+        "question": "Are these versions ready to export?",
+        "show": [
+          {"label": "Finished versions", "value": {"$each": {"$": "result"}, "do": {"$": "it.result.output"}}},
+          {"label": "How well the subject stays in view", "value": {"$each": {"$": "steps.frame"}, "do": {"$": "it.result.advice", "or": null}}},
+          {"label": "Captions to check", "value": {"$each": {"$": "result"}, "do": {"$": "it.result.flags"}}}
+        ]
+      }
+    },
+    {
+      "id": "export", "title": "Export",
+      "engine": "media-deliver", "preset": "deliver",
+      "each": {"$": "steps.moments.choices.versions"},
+      "settings": {"file": {"$": "same.captions.output"}, "destination": {"$": "inputs.destination"}, "title": {"$": "same.movie.title"}, "targets": [{"preset": "vertical", "name": "short", "width": {"$": "same.frame.width"}, "height": {"$": "same.frame.height"}}]},
+      "expect": [{"at": {"$": "result.complete"}, "is": true, "say": "This export did not finish."}],
+      "creates": "New numbered files in your folder. Earlier versions stay."
+    }
+  ],
+  "results": [
+    {"label": "Exports", "from": {"$each": {"$": "steps.export"}, "do": {"$each": {"$": "it.result.files"}, "do": {"$": "it.path"}}}},
+    {"label": "Sound tracks left out", "from": {"$": "steps.tracks.left_out"}},
+    {"label": "About the chosen sound tracks", "from": {"$": "steps.tracks.warnings"}},
+    {"label": "Projects", "from": {"$each": {"$": "steps.movie"}, "do": {"$": "it.result.project"}}}
+  ]
+}

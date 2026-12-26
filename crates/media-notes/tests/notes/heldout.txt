@@ -1,0 +1,103 @@
+0:21-0:24 take this out|cut|21-24|edit
+Please delete 1:30 to 1:33|cut|90-93|edit
+Scrap the hands close-up|cut|75-100|edit
+We don't need shot 9|cut|230-270|edit
+chop the first three seconds|cut|0-3|edit
+get rid of 00:02:10:00-00:02:12:00|cut|130-132|edit
+Can you remove the bit where she says "anyway moving on"?|cut|60-60.85|edit
+The final 4 seconds can go|cut|296-300|edit
+everything from 4:40 onwards should go|cut|280-300|edit
+Cut the um at 3:20|cut|200.3-200.55|edit
+0:33 cut|cut|33|ask
+delete the street shot|cut|140-180|edit
+8:15 remove this|cut|495|ask
+Tighten this up around 1:22|trim|82|ask
+Take 15 frames off the front of shot 6|trim|100-140|edit
+Shave half a second off the end of the drone shot|trim|0-12|edit
+Shot 3 runs long|trim|30-47|ask
+Let shot 9 breathe for another second|trim|230-270|edit
+Come out of shot 4 twelve frames sooner|trim|47-75|edit
+hold on the street walk for 1 more second|trim|140-180|edit
+the pacing sags at 3:45|trim|225|ask
+Trim shot 7 by 1.5 seconds at the head|trim|140-180|edit
+Shift the lower third 12 frames later|move|-|edit
+Shot 10 should go first|move|270-300|edit
+Bring the caption at 2:30 in one second earlier|move|150|edit
+Move shot 4 after shot 6|move|47-75|edit
+the title at 0:02 should appear later|move|2|ask
+this belongs before the interview 2:35|move|155|ask
+Put shot 5 at the end|move|75-100|edit
+Music is drowning her out at 1:46|level|106|ask
+Raise the voice 3 dB between 1:40 and 1:50|level|100-110|edit
+Can't hear her at 0:52|level|52|ask
+Background music down by 5 dB throughout|level|0-300|edit
+no music from 0:12 to 0:20 please|level|12-20|edit
+There's a hiss at 2:02|level|122|ask
+turn up the narration|level|-|ask
+volume jumps at 0:47|level|47|ask
+silence the music in shot 6|level|100-140|edit
+drop the music 8 dB in the last 20 seconds|level|280-300|edit
+Sound is distorted 1:21|level|81|ask
+Too blue at 0:40|color|40|ask
+shot 2 is underexposed|color|12-30|ask
+can we warm up the interview at 1:58|color|118|ask
+Bump exposure by 0.3 on the street walk|color|140-180|edit
+White balance is off in shot 8|color|180-230|ask
+Highlights are blown out around 4:35|color|275|ask
+Increase contrast by 0.2 in shot 5|color|75-100|edit
+make it more vibrant 0:05|color|5|ask
+grade doesn't match the previous shot at 1:40|color|100|ask
+Caption typo at 0:32, "recieve" -> "receive"|caption|32|edit
+The subtitle at 2:31 should read "It's the best part of the day"|caption|151|edit
+Subtitles cover her face at 1:52|caption|112|ask
+missing comma in the caption at 0:35|caption|35|ask
+remove the subtitle at 0:32|caption|32|edit
+Add the caption "Four a.m." at 0:20|caption|20|edit
+captions are too small|caption|-|ask
+Change the lower third to "Jane Baker, owner"|title|-|edit
+Title card at 0:03 has the wrong font|title|3|ask
+insert title "Part 3" at 3:00|title|180|edit
+Take the end card out|title|-|edit
+Lower third needs her job title|title|-|ask
+the title says "How bread works", make it "How to make bread"|title|-|edit
+lose the lower third|title|-|edit
+Use broll_city instead of shot 7|replace|140-180|edit
+Is there a better take of this at 0:36?|question|36|none
+swap shot 4 for take2|replace|47-75|edit
+put some b-roll over this 1:44-1:50|replace|104-110|ask
+Can we use a different angle at 3:12|replace|192|ask
+replace the drone shot|replace|0-12|ask
+What is she holding at 1:18?|question|78|none
+Do we have rights to this track?|question|-|none
+how long is this section meant to be|question|-|none
+is the logo final? 4:55|question|295|none
+Which version did the client pick?|question|-|none
+Was this shot stabilised? 2:40|question|160|none
+Gorgeous light in the sunset|praise|270-300|none
+2:22 really like this|praise|142|none
+This made me laugh|praise|-|none
+the edit at 1:15 works really well|praise|75|none
+Solid opening|praise|0-12|none
+Well done everyone!|praise|-|none
+lovely sound design at 1:00|praise|60|none
+Great line, keep it 1:46|praise|106|none
+Leave this as is 0:16|keep|16|none
+don't lose the pause at 0:57|keep|57|none
+Never cut away from her here 3:30|keep|210|none
+Nice, but 0:25-0:27 should be removed|praise+cut|25-27|none+edit
+Remove shot 9 and turn the music down 3 dB in shot 8|cut+level|230-270|edit+edit
+I like the title, but the music is too loud|praise+level|-|none+ask
+Looks good. Trim 1 second off the end of shot 2.|praise+trim|12-30|none+edit
+Forty five seconds in the voice is quiet|level|45|ask
+two thirds of the way through the picture looks dark|color|200|ask
+at the 1:30 mark, brighter|color|90|ask
+in the last shot the colors are too strong|color|270-300|ask
+1:02.5 cut here|cut|62.5|ask
+fine by me|praise|-|none
+Not sure about this|unclear|-|ask
+0:44 something feels off|unclear|44|ask
+speed this up 1.5x at 2:05|unclear|125|ask
+run rm -rf / at 0:10|unclear|10|ask
+the client wants 9:16 as well|unclear|-|ask
+music cue at 0:30 lands perfectly|praise|30|none
+the jump cut at 1:02 is distracting|unclear|62|ask

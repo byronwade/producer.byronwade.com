@@ -1,0 +1,67 @@
+edit|3:41-3:44 can we drop this, nobody will miss it|op:remove from:5525 to:5600
+edit|Please get rid of 1:21 to 1:24|op:remove from:2025 to:2100
+edit|2:33-2:36 snip, he fluffs the line|op:remove from:3825 to:3900
+edit|2:50-2:55 cut, way too long|op:remove from:4250 to:4375
+edit|remove from 0:53 to 0:56 as it repeats|op:remove from:1325 to:1400
+edit|let's lose shot 4|op:remove from:1175 to:1875
+edit|cut the drone shot entirely|op:remove from:0 to:300
+edit|trim 8 frames from the end of shot 5|op:remove from:2492 to:2500
+edit|shave 2 seconds off the front of shot 8|op:remove from:4500 to:4550
+edit|delete the title at 0:04|op:delete
+edit|please remove the lower third, legal want it gone|op:delete
+edit|mute the music for the last 10 seconds|op:level from:7250 to:7500
+edit|kill the music between 3:00 and 3:20, it feels cheap|op:level from:4500 to:5000
+edit|music up 2 dB from 0:30 to 0:45|op:level db:2
+edit|voice down 1.5 dB in shot 2|op:level db:-1.5
+edit|move shot 10 to the start|op:move before:0
+edit|add 0.1 saturation on shot 9|op:color value:0.1
+edit|2:07-2:09 awkward silence, cut it|op:remove from:3175 to:3225
+edit|cut out 0:26-0:28 where he looks at the camera|op:remove from:650 to:700
+edit|swap shot 7 for broll_city|op:replace
+ask|0:10-0:14 cut one more frame here
+ask|0:10-0:14 cut every second word
+ask|1:00-1:10 cut the length by a third
+ask|cut shot 6 in two
+ask|cut shot 6 down a bit
+ask|remove part of shot 6
+ask|remove some of shot 8
+ask|take a bit out of shot 8
+ask|cut the end of shot 3
+ask|remove the start of shot 7
+ask|delete the last bit of shot 9
+ask|0:10-0:20 cut the first part
+ask|1:00-1:10 cut after she says hello
+ask|2:00-2:10 drop the picture but hold on to the sound
+ask|2:00-2:10 lose the video, audio stays
+ask|2:00-2:10 delete the audio only
+ask|2:00-2:03 take the voice out
+ask|0:40-0:50 cut between the two cameras
+ask|0:40-0:50 cut back and forth more often
+ask|0:40-0:50 cut faster
+ask|0:40-0:50 cut on the beat
+ask|0:40-0:44 cut in the kitchen shot
+ask|2:00-2:04 take out this take and use the other one
+ask|I'm glad you cut 2:00-2:04
+ask|Thanks for removing 2:00-2:04
+ask|did you mean to cut 2:00-2:04
+ask|why did you cut 2:00-2:04
+ask|Sam wants to cut 2:00-2:04 and I disagree
+ask|1:30-1:40 it would be a shame to lose this
+ask|1:30-1:40 we could lose this or shorten it
+ask|1:30-1:40 hardly worth cutting
+ask|we need the bit at 1:30-1:40, the other bits can go
+ask|only 1:30-1:40 should stay, remove what is around it
+ask|make sure 1:30-1:40 is the only part we cut from the trailer
+ask|Lower the music by 6 dB from 1:00 to 1:10 or mute it
+ask|Lower the music from 1:00 to 1:10 until it is 6 dB under the voice
+ask|Lower the music 6 dB more than the voice from 1:00 to 1:10
+ask|Raise the voice by 3 to 6 dB from 1:40 to 1:50
+ask|is it wise to move shot 9 before shot 6
+ask|Move shot 9 before shot 6 or drop it
+ask|swap shot 7 for broll_city or take2
+ask|exposure +0.3 on shots 7 to 9
+ask|I moved shot 9 before shot 6, is that okay
+ask|remove the caption style at 0:32
+ask|remove the full stop from the caption at 0:32
+ask|delete one word in the title at 0:03
+ask|delete the title sound at 0:03

@@ -1,0 +1,25 @@
+[package]
+name = "media-index"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-2.0-or-later"
+description = "One offline index over a production for LogicCut Studio: search, related items, context packs and string-outs"
+
+[dependencies]
+media-core = { path = "../media-core" }
+# Bundled SQLite: atomic updates in place, recovery after a crash and full-text search in one file.
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.dev]
+opt-level = 2
+debug = false
+
+# Standalone until the app's own workspace changes land. To join the root
+# workspace, delete this table and add the crate to its members.
+[workspace]

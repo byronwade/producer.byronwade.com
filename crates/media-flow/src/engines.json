@@ -1,0 +1,77 @@
+{
+  "media-assemble": {
+    "selects": {"settings": "takes brief terms seconds max_moment_seconds minimum_match order beats beat_reach include exclude speakers fps room_before room_after handle_seconds", "gives": "timeline rejected not_found counts warnings limits original_preserved review_required"},
+    "highlights": {"settings": "takes file transcript min_seconds max_seconds topic_pause minimum_score count peaks fps room_before room_after handle_seconds", "gives": "highlights left_out timeline counts warnings limits"},
+    "social": {"settings": "file transcript words turns targets count least_fill minimum_score tighten longest_pause pause_kept remove_fillers join_moments hook shapes width height subjects peaks shots topic_pause fps room_before room_after handle_seconds", "gives": "versions lengths unmet counts warnings limits"},
+    "multicam": {"settings": "cameras sync turns words transcript audio pace min_hold reactions reaction_after reaction_seconds overlap silence silence_after lead_ms short_remark locks start end fps handle_seconds", "gives": "timeline counts shortest_shot average_shot min_hold screen_time warnings limits"}
+  },
+  "media-captions": {
+    "captions-fit": {"settings": "file track cues words video fps duration language format max_chars max_lines max_cps min_gap_frames min_seconds max_seconds pause_seconds split rewrap retime", "gives": "output format track video changes losses language flags report"},
+    "captions-attach": {"settings": "video file track cues words language container format max_chars max_lines max_cps min_gap_frames min_seconds max_seconds pause_seconds split rewrap retime", "gives": "source output sidecar track language captions verified changed_text max_shift_ms losses flags report"},
+    "captions-burn": {"settings": "video file track cues words language safe_area size_percent font text_color edge_color panel threads quality max_chars max_lines max_cps min_gap_frames min_seconds max_seconds pause_seconds split rewrap retime", "gives": "source output video font size safe_area changes language frames flags report ignored"}
+  },
+  "media-deliver": {
+    "project-render": {"settings": "project height threads", "gives": "output duration", "opens": "project"},
+    "deliver": {"settings": "file destination title targets file_name version encoder threads", "gives": "complete version destination manifest master files failed original_preserved review_required", "writes": "destination"}
+  },
+  "media-flow": {
+    "sound-tracks": {"settings": "recordings tracks line_up cameras beside", "gives": "recordings needed names left_out all_heard warnings"},
+    "make-project": {"settings": "timeline title number width height transcripts reference_words end_to_end sound_tracks", "gives": "project title words_file words language clips recordings duration frames fps width height warnings unheard left_out", "opens": "timeline"},
+    "make-filler-list": {"settings": "suggestions include silences words script unheard left_out", "gives": "approved suggested offered look count pauses"},
+    "make-edited-words": {"settings": "edit file language", "gives": "words_file words duration"},
+    "make-camera-list": {"settings": "cameras shows speakers", "gives": "cameras fps warnings"},
+    "make-shot-cards": {"settings": "shots seconds", "gives": "shots count seconds"},
+    "make-library-changes": {"settings": "clips total slates groups topics transcripts", "gives": "changes bins labels duplicates topics clips note"},
+    "make-delivery-check": {"settings": "files qc captions allow", "gives": "checks passed problems not_checked report"},
+    "make-schedule-scenes": {"settings": "scenes", "gives": "scenes count skipped_scenes"}
+  },
+  "media-library": {
+    "library-scan": {"settings": "library folders threads", "gives": "library revision", "own": "library"},
+    "library-query": {"settings": "library query search sort descending limit offset overview", "gives": "library revision total offset clips overview", "own": "library"},
+    "library-duplicates": {"settings": "library threads max_new", "gives": "groups unsure", "own": "library"},
+    "library-edit": {"settings": "library changes expected_revision", "gives": "library revision_before revision changes", "own": "library"}
+  },
+  "media-preprod": {
+    "schedule": {"settings": "scenes script people sets locations locks start end weekdays days_off call prep_minutes day_hours rest_hours move_minutes set_change_minutes meal_minutes meal_after_hours daylight darkness minutes_per_eighth priorities title", "gives": "title draft days unscheduled conflicts notes totals review_required"},
+    "call-sheet": {"settings": "title company day date times schedule scenes locations contacts safety weather notes public_contact clock include_private", "gives": "date shared_copy private_copy ready still_needed schedule_conflicts review_required"},
+    "animatic": {"settings": "shots sounds narration size fps captions labels fit moves move_amount default_seconds lead gap tail quality threads previous seconds title", "gives": "output captions duration frames shots sounds problems"}
+  },
+  "media-read": {
+    "slate": {"settings": "files head tail every language", "gives": "language slates partial none errors clips"}
+  },
+  "media-reframe": {
+    "reframe": {"settings": "file aspect mode long_side track keep keyframes cuts clear room zoom max_speed max_acceleration quality threads background render start end previous remove", "gives": "source aspect mode output width height fps frames camera followed subject_visible keep shots path keyframes advice motion", "opens": "previous track"}
+  },
+  "media-script": {
+    "script-parse": {"settings": "file format narrator previous", "gives": "scenes eighths warnings"},
+    "script-breakdown": {"settings": "file format confidence previous corrections", "gives": "scenes totals counts corrections unplaced_corrections hidden_low_confidence warnings"},
+    "script-shots": {"settings": "file format previous coverage movement avoid max_shots_per_scene edits approve accept_omitted", "gives": "shots scenes omitted_beats approved warnings"}
+  },
+  "media-speakers": {
+    "diarize": {"settings": "file project words transcript people least_people most_people overlap join pause track engine", "gives": "speakers_file project analysis revision source duration engine speakers turns"}
+  },
+  "media-sync": {
+    "sync": {"settings": "reference cameras method render audio_track", "gives": "reference cameras synced refused"}
+  },
+  "media-textedit": {
+    "silence": {"settings": "file track min_silence keep_pause sentence_pause margin_db protect transcript words cut_music confirm_large_cut", "gives": "file duration silences pauses_left_alone seconds_saved op levels speech_db quietest_db tracks_checked tracks_not_checked background_sound needs_confirmation warnings rule note"},
+    "fillers": {"settings": "transcript words language extra ignore", "gives": "words language suggestions kept seconds_if_all_removed"},
+    "edit": {"settings": "file transcript words track fps levels previous ops undo redo handle", "gives": "edit file fps duration_before duration seconds_removed frames segments words words_kept cuts rough_cuts changed", "opens": "previous"},
+    "preview": {"settings": "edit height crf crossfade_ms workers sound start seconds", "gives": "output duration start frames cuts original_unchanged", "opens": "edit"}
+  },
+  "media-tools": {
+    "loudness": {"settings": "file target_lufs true_peak audio_track", "gives": "output target_lufs true_peak_ceiling before after gain_db method duration picture"},
+    "qc": {"settings": "file files black_seconds freeze_seconds silence_seconds silence_db", "gives": "passed flag_count files"},
+    "shots": {"settings": "file add remove previous", "gives": "source frames duration boundaries shots"}
+  },
+  "media-transcript": {
+    "transcribe": {"settings": "source track part_seconds language model device threads resume_from", "gives": "transcript words segments language duration engine model warnings"},
+    "search": {"settings": "query exact limit transcripts", "gives": "query total exact hits"}
+  },
+  "media-trust": {
+    "credentials-sign": {"settings": "file name title creator origin sources edits generated certificate private_key project_folder trust_list", "gives": "file sha256 integrity signature trust signed_by certificate_ends sources actions generated warnings original_preserved"}
+  },
+  "media-voice": {
+    "cleanup": {"settings": "file audio_track amount noise hum echo echo_decay room_tone removed bypass", "gives": "output removed verdict recommend in_use message warnings comparison found applied measured duration"}
+  }
+}

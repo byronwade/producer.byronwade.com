@@ -1,0 +1,29 @@
+Usage: media-steady stabilize|take_check OUTPUT_DIR < settings.json
+
+stabilize   Steady a shaky clip into a new file.
+  file (needed), start, end, strength (steady, calm_handheld, glide, locked_off), smoothing_seconds,
+  max_crop_percent, steady_rotation, rolling_shutter, cuts, motion, render, verify, codec, quality, threads
+  Makes stabilized.mp4 or stabilized.mov, motion.json and receipt.json.
+
+take_check  Look for blur, shake, exposure and sound faults in a take.
+  file (needed), start, end, picture, sound, threads, blur_px, shake_percent, blown_percent, dark_percent,
+  silence_db, silence_seconds, silent_percent, clipped_percent, shortest_seconds
+  passed is true, false, or null when a person has to decide.
+  Every stretch of the take with more pure white than blown_percent is named with its times. It is in
+  flags when it is surely burned out, and otherwise in unsure, because a page, an app and a burned-out
+  sky can look the same to this check. A take with such a stretch never passes by itself.
+  Large bright areas without detail below pure white are always in unsure, because flat picture profiles
+  and warm light burn out there. That means about 92% brightness and up, or the brightest level of the
+  whole take if that is lower, down to 78%. blown_percent is the limit here too. An evenly lit white wall
+  or gray sky can be named as well. flat_bright_percent is the usual share of such areas in the take.
+  White that lasts less than a tenth of a second can be missed.
+  Below about 92% brightness a burned-out area can be missed when anything brighter is in the take, even
+  a small lamp or caption. limits says so in every answer about the picture. Show it beside a pass.
+
+Files
+  Nothing in the output folder is replaced, and only files this program made are deleted.
+  Each attempt works in its own new folder there, called unfinished- and a random name. No other program
+  can write to a video while it is made. The finished video moves out only if its name is free. If the
+  name is taken, or another program holds the video for more than two seconds, it stays in that folder and
+  the message says where. A stopped job leaves its folder behind. Later jobs name it but never delete it.
+  The index of a new video is at its end, so a website may have to load all of it before it plays.

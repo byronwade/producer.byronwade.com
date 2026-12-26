@@ -1,0 +1,24 @@
+ask|music -18 dB
+ask|1:00-1:10 music -18 dB
+ask|music at 1:00 -18 dB
+ask|Music: -12dB from 2:00 to 2:30
+ask|voice minus 3 dB in shot 6
+ask|1:00-1:10 music under the voice, -18 dB
+ask|1:00-1:10 music is too loud, -20 dB
+ask|1:00-1:10 -6 dB on the music
+ask|1:00-1:10 raise the music -6 dB
+ask|voiceover needs to be -3 dB louder in shot 6
+ask|set music -18 dB in shot 5
+ask|1:00-1:10 music −24 dB please
+ask|the whole movie: music -20db
+ask|1:00-1:10 music level -18 dB
+ask|1:00-1:10 music loud, -9 dB
+edit|1:00-1:10 lower the music -6 dB|op:level from:1500 to:1750 db:-6
+edit|1:00-1:10 music down -4 dB|op:level db:-4
+edit|1:00-1:10 duck the music by -12 dB|op:level db:-12
+edit|1:00-1:10 music by -5 dB|op:level db:-5
+edit|turn the music down 7 dB in shot 5|op:level db:-7
+edit|1:40-1:50 voice +2 dB|op:level db:2
+edit|reduce the music by minus 3 dB from 2:00 to 2:10|op:level from:3000 to:3250 db:-3
+edit|1:00-1:10 music quieter, -8 dB|op:level db:-8
+edit|1:40-1:50 voice up +2 dB|op:level db:2

@@ -1,0 +1,55 @@
+K	Title: Night Bus
+K	Credit: Written by
+K	Author:
+K	    A. Tester
+-	
+T	FADE IN:
+-	
+S	# One
+Y	= Rosa takes the last bus.
+-	
+H	EXT. BUS STOP - NIGHT #12A#
+-	
+A	ROSA, 34, waits. *Rain* hammers the _shelter_.
+A	She checks a dead phone.
+-	
+C:ROSA	ROSA (V.O.)
+P:ROSA	(to herself)
+D:ROSA	Eleven minutes.
+D:ROSA	  
+D:ROSA	Always eleven minutes.
+-	
+-	/* An old version.
+-	
+-	INT. NOWHERE - DAY
+-	*/
+-	
+A	The bus arrives. [[Real bus?]] Its doors open.
+-	
+C1:DRIVER	DRIVER
+D1:DRIVER	Sorry I'm late.
+-	
+C2:ROSA	ROSA ^
+D2:ROSA	You're late.
+-	
+C:McAvoy	@McAvoy
+D:McAvoy	She's right, you know.
+-	
+G	>THE LAST BUS<
+-	
+T	> DISSOLVE TO:
+-	
+B	===
+-	
+H	.INSIDE THE BUS
+-	
+A	!CRASH
+A	Nobody moves.
+-	
+L	~La la la
+-	
+H	int./ext. bus - moving - later
+-	
+A	SNAKE_CASE_NAME and 3 * 4 * 5 stay as they are.
+-	
+T	CUT TO BLACK.

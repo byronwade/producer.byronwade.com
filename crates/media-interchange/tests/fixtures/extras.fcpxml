@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE fcpxml>
+<fcpxml version="1.9"><resources><format id="r1" frameDuration="1/25s" width="1920" height="1080"/><format id="r9" frameDuration="1/50s"/>
+<asset id="r2" name="a" start="0s" duration="100s" hasVideo="1" hasAudio="1" format="r9"><media-rep kind="original-media" src="file:///C:/Media/a.mov"/></asset>
+<effect id="r3" name="Basic Title" uid="x"/><effect id="r4" name="Gaussian" uid="y"/><media id="r5" name="Compound"/></resources>
+<event name="E"><asset-clip ref="r2" name="Unused" duration="1s"/></event>
+<project name="Extras"><sequence format="r1" tcFormat="NDF"><spine>
+<asset-clip ref="r2" name="Ramp" offset="0s" duration="4s"><note>keep me</note><conform-rate srcFrameRate="50"/><timeMap><timept time="0s" value="0s"/><timept time="2s" value="1s"/><timept time="4s" value="6s"/></timeMap><adjust-transform scale="2 2"/><marker start="1s" duration="1/25s" value="fix" completed="0"/><filter-video ref="r4" name="Gaussian"/></asset-clip>
+<title ref="r3" name="Hello" offset="4s" duration="2s"><text><text-style ref="ts1">Hello world</text-style></text></title>
+<ref-clip ref="r5" name="Compound" offset="6s" duration="1s"/>
+<clip name="Wrapped" offset="7s" start="10s" duration="2s"><video ref="r2" offset="0s" start="5s" duration="50s"><audio ref="r2" lane="-1" offset="5s" start="5s" duration="50s"/></video><keyword start="0s" duration="1s" value="k"/></clip>
+<asset-clip ref="r2" name="Split" audioRole="dialogue" offset="9s" start="20s" duration="1.01s" audioStart="19s" audioDuration="3s"/>
+</spine></sequence></project></fcpxml>

@@ -1,0 +1,227 @@
+{
+ "version": 1,
+ "title": "Tern: every place has a sound",
+ "format": "16:9",
+ "fps": 30,
+ "tempo": 96,
+ "theme": "harbor",
+ "seed": 7,
+ "score": {
+  "mood": "wonder"
+ },
+ "shots": [
+  {
+   "id": "listen",
+   "recipe": "type",
+   "bars": 1,
+   "ground": "second",
+   "camera": "push",
+   "settings": {
+    "lines": [
+     "Listen."
+    ],
+    "style": "wave"
+   }
+  },
+  {
+   "id": "harbor",
+   "recipe": "photo",
+   "bars": 1.25,
+   "camera": {
+    "move": "right",
+    "amount": 2
+   },
+   "settings": {
+    "picture": "harbor.jpg",
+    "cutout": "harbor-front.webp",
+    "focus": [
+     0.55,
+     0.5
+    ],
+    "caption": "The harbor at 5:12",
+    "note": "Before anyone is awake"
+   }
+  },
+  {
+   "id": "starlings",
+   "recipe": "particles",
+   "bars": 1,
+   "ground": "accent",
+   "camera": "pull",
+   "settings": {
+    "form": "flock",
+    "count": 2200,
+    "caption": "Then the starlings"
+   }
+  },
+  {
+   "id": "tern",
+   "recipe": "product",
+   "bars": 2,
+   "ground": "third",
+   "camera": "push",
+   "settings": {
+    "model": "recorder",
+    "color": "accent",
+    "label": "Tern",
+    "turn": [
+     -44,
+     18
+    ],
+    "caption": "Tern keeps it",
+    "note": "A small recorder for places"
+   },
+   "join": {
+    "kind": "slide",
+    "beats": 1,
+    "direction": "up"
+   }
+  },
+  {
+   "id": "dial",
+   "recipe": "product",
+   "bars": 0.5,
+   "ground": "second",
+   "camera": "drift",
+   "settings": {
+    "model": "recorder",
+    "color": "paper",
+    "label": "Tern",
+    "view": "close",
+    "turn": [
+     26,
+     8
+    ],
+    "caption": "One dial"
+   }
+  },
+  {
+   "id": "library",
+   "recipe": "device",
+   "bars": 1.5,
+   "ground": "paper",
+   "camera": "push",
+   "settings": {
+    "title": "Places",
+    "rows": [
+     {
+      "name": "Harbor wall",
+      "note": "5:12, clear"
+     },
+     {
+      "name": "Starlings",
+      "note": "5:31, wind"
+     },
+     {
+      "name": "Fish market",
+      "note": "6:04, busy"
+     },
+     {
+      "name": "Ferry ramp",
+      "note": "6:40, rain"
+     }
+    ],
+    "tap": 2,
+    "opens": "player",
+    "caption": "Every place, kept"
+   }
+  },
+  {
+   "id": "stops",
+   "recipe": "map",
+   "bars": 1.25,
+   "ground": "third",
+   "camera": "push",
+   "settings": {
+    "places": [
+     {
+      "name": "Harbor wall",
+      "x": 0.12,
+      "y": 0.78
+     },
+     {
+      "name": "Market",
+      "x": 0.42,
+      "y": 0.5
+     },
+     {
+      "name": "Ferry ramp",
+      "x": 0.8,
+      "y": 0.68
+     }
+    ],
+    "caption": "Three stops by seven"
+   },
+   "join": {
+    "kind": "wipe",
+    "beats": 1,
+    "direction": "left"
+   }
+  },
+  {
+   "id": "loudest",
+   "recipe": "chart",
+   "bars": 1,
+   "ground": "ink",
+   "camera": "hold",
+   "settings": {
+    "values": [
+     {
+      "label": "4 am",
+      "value": 31
+     },
+     {
+      "label": "5 am",
+      "value": 44
+     },
+     {
+      "label": "6 am",
+      "value": 71
+     },
+     {
+      "label": "7 am",
+      "value": 63
+     },
+     {
+      "label": "8 am",
+      "value": 58
+     },
+     {
+      "label": "9 am",
+      "value": 55
+     }
+    ],
+    "unit": "dB",
+    "caption": "Loudest at six",
+    "source": "Sample numbers for this film"
+   }
+  },
+  {
+   "id": "coast",
+   "recipe": "paper",
+   "bars": 1,
+   "ground": "paper",
+   "camera": "right",
+   "settings": {
+    "scene": "coast"
+   },
+   "join": {
+    "kind": "slide",
+    "beats": 0.5,
+    "direction": "up"
+   }
+  },
+  {
+   "id": "name",
+   "recipe": "end",
+   "bars": 1.5,
+   "ground": "accent",
+   "camera": "push",
+   "settings": {
+    "name": "Tern",
+    "line": "Every place has a sound",
+    "small": "A sample film. Tern is not a real product."
+   }
+  }
+ ]
+}

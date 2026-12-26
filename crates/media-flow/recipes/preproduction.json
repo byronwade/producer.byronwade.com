@@ -1,0 +1,120 @@
+{
+  "format": "logiccut.recipe/1",
+  "id": "preproduction",
+  "version": 1,
+  "name": "Prepare a shoot",
+  "about": "Reads your script, lists what every scene needs, suggests shots, makes a storyboard video, and drafts a shooting schedule with call sheets.",
+  "limits": [
+    "The storyboard shows a labeled frame for each shot. Add your own pictures to replace them.",
+    "The schedule is a first draft from page counts and places. Add who is free, days off and locked scenes at the review.",
+    "Call sheets hold no names, phone numbers, addresses or weather yet. They list what is still needed."
+  ],
+  "inputs": {
+    "script": {"label": "Script", "type": "file", "required": true},
+    "title": {"label": "Title", "type": "text", "default": "Untitled"},
+    "coverage": {"label": "Shots per scene", "type": "choice", "options": ["light", "standard", "full"], "default": "standard"},
+    "movement": {"label": "Camera movement", "type": "choice", "options": ["none", "gentle", "active"], "default": "gentle"},
+    "size": {"label": "Storyboard size", "type": "size", "default": "1280x720"},
+    "start_date": {"label": "First shooting day", "help": "Such as 2027-05-31.", "type": "date", "required": true},
+    "weekdays": {"label": "Working days", "type": "list", "of": {"type": "choice", "options": ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]}, "least": 1, "most": 7, "default": ["monday", "tuesday", "wednesday", "thursday", "friday"]},
+    "call_time": {"label": "Call time", "type": "time", "default": "07:00"},
+    "day_hours": {"label": "Longest day in hours", "type": "number", "least": 1, "most": 24, "default": 12},
+    "minutes_per_eighth": {"label": "Minutes to shoot an eighth of a page", "type": "number", "least": 1, "most": 240, "default": 15}
+  },
+  "steps": [
+    {
+      "id": "read", "title": "Read the script",
+      "engine": "media-script", "preset": "script-parse",
+      "settings": {"file": {"$": "inputs.script"}},
+      "expect": [{"at": {"$": "result.scenes"}, "some": true, "say": "No scenes were found in this script."}],
+      "creates": "Scenes, dialogue and page counts"
+    },
+    {
+      "id": "breakdown", "title": "List what every scene needs",
+      "engine": "media-script", "preset": "script-breakdown",
+      "settings": {"file": {"$": "inputs.script"}, "confidence": "medium", "corrections": []},
+      "creates": "Cast, props, vehicles, wardrobe and more for each scene",
+      "approve": {
+        "question": "Is anything missing or wrong in this breakdown?",
+        "show": [
+          {"label": "Needed", "value": {"$": "result.totals"}},
+          {"label": "Scenes", "value": {"$": "result.scenes"}},
+          {"label": "Script warnings", "value": {"$": "steps.read.warnings"}}
+        ],
+        "adjust": ["corrections", "confidence"]
+      }
+    },
+    {
+      "id": "shots", "title": "Suggest shots",
+      "engine": "media-script", "preset": "script-shots",
+      "settings": {"file": {"$": "inputs.script"}, "coverage": {"$": "inputs.coverage"}, "movement": {"$": "inputs.movement"}},
+      "expect": [{"at": {"$": "result.shots"}, "some": true, "say": "No shots could be suggested for this script."}],
+      "creates": "A numbered shot list",
+      "approve": {
+        "question": "Is this the right shot list?",
+        "show": [
+          {"label": "Shots", "value": {"$": "result.shots"}},
+          {"label": "Script parts without a shot", "value": {"$": "result.omitted_beats"}}
+        ],
+        "choices": {"shots": {"label": "Shots", "help": "Reorder, change or remove shots.", "type": "list", "least": 1, "default": {"$": "result.shots"}}},
+        "adjust": ["coverage", "movement", "avoid", "max_shots_per_scene"]
+      }
+    },
+    {
+      "id": "cards", "title": "Make storyboard cards",
+      "engine": "media-flow", "preset": "make-shot-cards",
+      "settings": {"shots": {"$": "steps.shots.choices.shots"}},
+      "creates": "A card with a first guess at the length of each shot"
+    },
+    {
+      "id": "storyboard", "title": "Make the storyboard video",
+      "engine": "media-preprod", "preset": "animatic",
+      "settings": {"shots": {"$": "steps.cards.shots"}, "size": {"$": "inputs.size"}, "title": {"$": "inputs.title"}},
+      "creates": "A timed storyboard video"
+    },
+    {
+      "id": "scenes", "title": "Get the scenes ready to schedule",
+      "engine": "media-flow", "preset": "make-schedule-scenes",
+      "settings": {"scenes": {"$": "steps.breakdown.scenes"}},
+      "creates": "Each scene with its place, length and cast"
+    },
+    {
+      "id": "schedule", "title": "Draft the schedule",
+      "engine": "media-preprod", "preset": "schedule",
+      "settings": {
+        "scenes": {"$": "steps.scenes.scenes"}, "title": {"$": "inputs.title"}, "start": {"$": "inputs.start_date"}, "weekdays": {"$": "inputs.weekdays"},
+        "call": {"$": "inputs.call_time"}, "day_hours": {"$": "inputs.day_hours"}, "minutes_per_eighth": {"$": "inputs.minutes_per_eighth"}
+      },
+      "creates": "A draft shooting order that lists its own conflicts",
+      "approve": {
+        "question": "Do the producer and assistant director approve this draft?",
+        "show": [
+          {"label": "Days", "value": {"$": "result.days"}},
+          {"label": "Conflicts", "value": {"$": "result.conflicts"}},
+          {"label": "Scenes that did not fit", "value": {"$": "result.unscheduled"}},
+          {"label": "Please check", "value": {"$": "result.notes"}},
+          {"label": "Scenes marked omitted", "value": {"$": "steps.scenes.skipped_scenes"}},
+          {"label": "Storyboard", "value": {"$": "steps.storyboard.output"}}
+        ],
+        "adjust": ["start", "end", "weekdays", "days_off", "call", "day_hours", "minutes_per_eighth", "people", "sets", "locks", "priorities"]
+      }
+    },
+    {
+      "id": "call-sheets", "title": "Fill in call sheets",
+      "engine": "media-preprod", "preset": "call-sheet",
+      "each": {"$": "steps.schedule.days"},
+      "settings": {
+        "title": {"$": "inputs.title"}, "date": {"$": "item.date"}, "day": {"number": {"$": "item.number"}, "of": {"$": "steps.schedule.totals.days"}},
+        "times": {"approved": true}, "schedule": {"days": [{"$": "item"}], "conflicts": {"$": "steps.schedule.conflicts"}}
+      },
+      "creates": "A call sheet page and its data for each day, with what is still missing"
+    }
+  ],
+  "results": [
+    {"label": "Storyboard", "from": {"$": "steps.storyboard.output"}},
+    {"label": "Schedule", "from": {"$": "steps.schedule.days"}},
+    {"label": "Call sheets", "from": {"$each": {"$": "steps.call-sheets"}, "do": {"$": "it.result.shared_copy"}}},
+    {"label": "Still needed for the call sheets", "from": {"$each": {"$": "steps.call-sheets"}, "do": {"$": "it.result.still_needed"}}},
+    {"label": "Shot list", "from": {"$": "steps.shots.choices.shots"}}
+  ]
+}

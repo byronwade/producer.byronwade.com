@@ -1,0 +1,38 @@
+[package]
+name = "media-update"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-2.0-or-later"
+description = "Signed app updates for LogicCut Studio: check, download, stage, start, and return to the previous version"
+
+[[bin]]
+name = "media-update"
+path = "src/main.rs"
+
+# The small program people start. It lives outside the version folders and is not replaced by updates.
+[[bin]]
+name = "studio-launcher"
+path = "src/bin/studio-launcher.rs"
+
+[dependencies]
+media-core = { path = "../media-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+base64 = "0.23"
+semver = "1"
+ed25519-dalek = { version = "2", default-features = false, features = ["std", "fast"] }
+# The same client and features the app already uses, so no second TLS stack is added.
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "native-tls"] }
+zip = { version = "4", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.dev]
+opt-level = 2
+debug = false
+
+# Standalone until the app's own workspace changes land. To join the root
+# workspace, delete this table and add the crate to its members.
+[workspace]

@@ -1,0 +1,262 @@
+{
+ "about": {
+  "date": "2026-12-24 1339 UTC",
+  "device": "01dbe2340e0b9e1d",
+  "id": "384d79f4e108251b1d6b535555895d9e",
+  "interrupted": false,
+  "name": "Camera",
+  "role": "Main",
+  "started": 1798119556787,
+  "system": ""
+ },
+ "complete": "unsure",
+ "measured_in_file": {
+  "audio": {
+   "channels": 2,
+   "codec": "aac",
+   "kbps": 192.1900486329807,
+   "sample_rate": 44100,
+   "seconds": 14.976870748299396,
+   "track": {
+    "empty": {
+     "at": 3.979,
+     "longest": 5.447,
+     "seconds": 5.447
+    },
+    "lost": {
+     "at": 0.0,
+     "longest": 0.0,
+     "seconds": 0.04922925170060388
+    }
+   }
+  },
+  "bytes": 626162,
+  "codec": "h264",
+  "color": "tv / smpte170m / smpte170m / smpte170m",
+  "container": "MP4",
+  "damage": [],
+  "file": "recording.mp4",
+  "fps": 28.74387275334289,
+  "frames": 432,
+  "frames_decoded": 432,
+  "height": 360,
+  "length": 15.0261,
+  "longest_gap_at": 0.20549999999999918,
+  "longest_gap_ms": 95.60000000000002,
+  "picture": {
+   "empty": {
+    "at": 4.168,
+    "longest": 5.04,
+    "seconds": 5.04
+   },
+   "lost": {
+    "at": 0.0,
+    "longest": 0.0,
+    "seconds": 0.0
+   }
+  },
+  "pieces": 8,
+  "pixel_format": "yuv420p",
+  "profile": "High",
+  "rotation": 0,
+  "seconds": 15.0261,
+  "sizes": [
+   {
+    "height": 360,
+    "pictures": 432,
+    "width": 640
+   }
+  ],
+  "steady": 0.6816299309746904,
+  "usual_gap_ms": 31.599999999999184,
+  "video_mbps": 0.13583245153433027,
+  "width": 640
+ },
+ "reported_by_browser": {
+  "browser": "Test browser with a fake camera",
+  "camera": {
+   "label": "fake_device_0",
+   "offered": {
+    "fps": 30,
+    "height": 480,
+    "width": 640
+   }
+  },
+  "cameras": [
+   "fake_device_0",
+   "fake_device_1"
+  ],
+  "controls": {
+   "exposure": {
+    "offered": true,
+    "refused": [
+     "continuous"
+    ],
+    "worked": [
+     "manual"
+    ]
+   },
+   "focus": {
+    "offered": true,
+    "refused": [
+     "continuous"
+    ],
+    "worked": [
+     "manual"
+    ]
+   },
+   "torch": {
+    "offered": false,
+    "refused": [],
+    "worked": []
+   },
+   "whiteBalance": {
+    "offered": false,
+    "refused": [],
+    "worked": []
+   },
+   "zoom": {
+    "offered": false,
+    "refused": [],
+    "worked": []
+   }
+  },
+  "events": [
+   {
+    "at": 4.1848999999985095,
+    "what": "The microphone was paused by the system"
+   },
+   {
+    "at": 4.1848999999985095,
+    "what": "The camera was paused by the system"
+   },
+   {
+    "at": 4.18510000000149,
+    "what": "The page was hidden or the screen locked"
+   }
+  ],
+  "formats": [
+   {
+    "bytes": 0,
+    "claimed": false,
+    "recorded": false,
+    "type": "video/mp4;codecs=\"hvc1.1.6.L153.B0,mp4a.40.2\""
+   },
+   {
+    "bytes": 55020,
+    "claimed": true,
+    "recorded": true,
+    "type": "video/mp4;codecs=\"avc1.640033,mp4a.40.2\""
+   },
+   {
+    "bytes": 48118,
+    "claimed": true,
+    "recorded": true,
+    "type": "video/mp4;codecs=\"avc1.640033,opus\""
+   },
+   {
+    "bytes": 71239,
+    "claimed": true,
+    "recorded": true,
+    "type": "video/mp4"
+   },
+   {
+    "bytes": 58754,
+    "claimed": true,
+    "recorded": true,
+    "type": "video/webm;codecs=\"vp9,opus\""
+   },
+   {
+    "bytes": 56394,
+    "claimed": true,
+    "recorded": true,
+    "type": "video/webm;codecs=\"vp8,opus\""
+   }
+  ],
+  "modes": [
+   {
+    "asked": {
+     "fps": 30,
+     "height": 2160,
+     "width": 3840
+    },
+    "delivered": {
+     "fps": 29.3,
+     "height": 360,
+     "width": 640
+    }
+   },
+   {
+    "asked": {
+     "fps": 60,
+     "height": 2160,
+     "width": 3840
+    },
+    "delivered": {
+     "fps": 25.3,
+     "height": 360,
+     "width": 640
+    }
+   },
+   {
+    "asked": {
+     "fps": 30,
+     "height": 1080,
+     "width": 1920
+    },
+    "delivered": {
+     "fps": 29.7,
+     "height": 360,
+     "width": 640
+    }
+   },
+   {
+    "asked": {
+     "fps": 60,
+     "height": 1080,
+     "width": 1920
+    },
+    "delivered": {
+     "fps": 30.3,
+     "height": 360,
+     "width": 640
+    }
+   },
+   {
+    "asked": {
+     "fps": 30,
+     "height": 720,
+     "width": 1280
+    },
+    "delivered": {
+     "fps": 30,
+     "height": 360,
+     "width": 640
+    }
+   }
+  ],
+  "recording": {
+   "asked": {
+    "bitsPerSecond": 8000000,
+    "fps": 30,
+    "height": 360,
+    "seconds": 15,
+    "type": "video/mp4;codecs=\"avc1.640033,mp4a.40.2\"",
+    "width": 640
+   },
+   "cut": false,
+   "longestWait": 2.91760000000149,
+   "pieces": 8,
+   "seconds": 15.13239999999851,
+   "slowestSaveMs": 6.100000001490116
+  },
+  "storage": {
+   "persisted": false,
+   "quota": 10737418396,
+   "works": true,
+   "writeMbps": 1392.3000829014652
+  }
+ },
+ "version": 1,
+ "why": "The microphone was paused by the system at 4 s. The camera was paused by the system at 4 s. The page was hidden or the screen locked at 4 s. The picture is black or does not change for 5.0 s, starting at 4.2 s. The sound is silent for 5.4 s, starting at 4.0 s."
+}

@@ -1,0 +1,24 @@
+[package]
+name = "studio-room"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-2.0-or-later"
+description = "The real studio as data for LogicCut Studio: its devices and what each can do, the saved room, switches, locks and limits"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+# Without float_roundtrip, one length in six changes its last digit when it is saved and loaded.
+serde_json = { version = "1", features = ["float_roundtrip"] }
+sha2 = "0.10"
+uuid = { version = "1", features = ["v4", "serde"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.dev]
+opt-level = 1
+debug = false
+
+# Standalone, like the other engine crates. The app links it as a path dependency once the root
+# Cargo.toml lists it under `exclude`.
+[workspace]

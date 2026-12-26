@@ -1,0 +1,49 @@
+|Host: Right, we are rolling.
+|Host: Tell me who you are.
+|Mina: I am Mina, I bake bread in a town of nine hundred people.
+[pause 2]
+S1|Host: How did you end up with a bakery in an old fire station?
+M1|Mina: The town wanted to knock it down.
+M1|Mina: I went to the meeting to complain about parking, of all things.
+M1|Mina: Someone asked if anybody had a better idea for the building.
+M1|Mina: I put my hand up before I had one.
+P1|Mina: So I signed a lease because I was too embarrassed to say never mind.
+|Host: That is a very expensive hand.
+|Mina: It still is.
+[pause 2.5]
+|Host: What time do you start?
+|Mina: Two in the morning, three in the winter.
+|Host: Every day?
+|Mina: Not on Mondays.
+[pause 2]
+S2|Mina: The first loaf I ever sold there was burnt on one side.
+M2|Mina: An old man picked it out of the basket himself.
+M2|Mina: I told him to take another one, a good one.
+M2|Mina: He said his wife used to burn them just like that.
+P2|Mina: He comes in every Friday and I burn one on purpose.
+|Host: Oh, my heart.
+[pause 3]
+|Host: Is it hot in there in the summer?
+|Mina: It is an oven with a door.
+|Host: Fair enough.
+[pause 2]
+S3|Host: What do people get wrong when they bake at home?
+M3|Mina: They follow the clock and not the dough.
+M3|Mina: A recipe says one hour because the writer had a warm kitchen.
+M3|Mina: Your kitchen is not that kitchen.
+P3|Mina: Press it with a finger, and if it comes back slowly, it is ready.
+|Host: I have been doing it wrong for years.
+[pause 2.5]
+S4|Mina: One winter the power went out for four days.
+M4|Mina: My oven burns wood, so it was the only warm place in town.
+M4|Mina: People brought soup, and stew, and one whole goose.
+M4|Mina: We cooked everything for everybody and nobody paid for a thing.
+M4|Mina: On the last night somebody rang the old fire bell.
+P4|Mina: The lights came back on and everyone groaned.
+|Host: They wanted another night.
+|Mina: So did I.
+[pause 2]
+|Host: Where can people buy the bread?
+|Mina: At the door, until it is gone.
+|Host: Thank you, Mina.
+|Mina: Any time after ten.

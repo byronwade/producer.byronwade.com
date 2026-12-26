@@ -1,0 +1,250 @@
+{
+ "about": {
+  "date": "2026-12-24 1244 UTC",
+  "device": "6a84c87dc9e7fbbd",
+  "id": "7acce98395f747e32e0293e316af26a2",
+  "interrupted": false,
+  "name": "Camera",
+  "role": "Main",
+  "started": 1798116279338,
+  "system": ""
+ },
+ "complete": "no",
+ "measured_in_file": {
+  "audio": {
+   "channels": 2,
+   "codec": "aac",
+   "kbps": 192.36790140773,
+   "sample_rate": 44100,
+   "seconds": 6.222947845804954,
+   "track": {
+    "empty": {
+     "at": 0.0,
+     "longest": 0.0,
+     "seconds": 0.0
+    },
+    "lost": {
+     "at": 6.222,
+     "longest": 24.933,
+     "seconds": 24.939
+    }
+   }
+  },
+  "bytes": 1108722,
+  "codec": "h264",
+  "color": "tv / smpte170m / smpte170m / smpte170m",
+  "container": "MP4",
+  "damage": [],
+  "file": "recording.mp4",
+  "fps": 4.241613486634242,
+  "frames": 133,
+  "frames_decoded": 133,
+  "height": 2160,
+  "length": 31.154933,
+  "longest_gap_at": 0.03470000000000084,
+  "longest_gap_ms": 25121.0,
+  "picture": {
+   "empty": {
+    "at": 0.0,
+    "longest": 0.0,
+    "seconds": 0.0
+   },
+   "lost": {
+    "at": 0.035,
+    "longest": 25.086,
+    "seconds": 26.033
+   }
+  },
+  "pieces": 4,
+  "pixel_format": "yuv420p",
+  "profile": "High",
+  "rotation": 0,
+  "seconds": 31.154933,
+  "sizes": [
+   {
+    "height": 2160,
+    "pictures": 133,
+    "width": 3840
+   }
+  ],
+  "steady": 0.06268160010241575,
+  "usual_gap_ms": 34.70000000000084,
+  "video_mbps": 0.24499105807738375,
+  "width": 3840
+ },
+ "reported_by_browser": {
+  "browser": "Test browser with a fake camera",
+  "camera": {
+   "label": "fake_device_0",
+   "offered": {
+    "fps": 30,
+    "height": 2160,
+    "width": 3840
+   }
+  },
+  "cameras": [
+   "fake_device_0",
+   "fake_device_1"
+  ],
+  "controls": {
+   "exposure": {
+    "offered": true,
+    "refused": [
+     "continuous"
+    ],
+    "worked": [
+     "manual"
+    ]
+   },
+   "focus": {
+    "offered": true,
+    "refused": [
+     "continuous"
+    ],
+    "worked": [
+     "manual"
+    ]
+   },
+   "torch": {
+    "offered": false,
+    "refused": [],
+    "worked": []
+   },
+   "whiteBalance": {
+    "offered": false,
+    "refused": [],
+    "worked": []
+   },
+   "zoom": {
+    "offered": false,
+    "refused": [],
+    "worked": []
+   }
+  },
+  "events": [],
+  "formats": [
+   {
+    "bytes": 0,
+    "claimed": false,
+    "recorded": false,
+    "type": "video/mp4;codecs=\"hvc1.1.6.L153.B0,mp4a.40.2\""
+   },
+   {
+    "bytes": 104307,
+    "claimed": true,
+    "recorded": true,
+    "type": "video/mp4;codecs=\"avc1.640033,mp4a.40.2\""
+   },
+   {
+    "bytes": 23483,
+    "claimed": true,
+    "recorded": true,
+    "type": "video/mp4;codecs=\"avc1.640033,opus\""
+   },
+   {
+    "bytes": 146159,
+    "claimed": true,
+    "recorded": true,
+    "type": "video/mp4"
+   },
+   {
+    "bytes": 131703,
+    "claimed": true,
+    "recorded": true,
+    "type": "video/webm;codecs=\"vp9,opus\""
+   },
+   {
+    "bytes": 110,
+    "claimed": true,
+    "reason": "It made no file.",
+    "recorded": false,
+    "type": "video/webm;codecs=\"vp8,opus\""
+   }
+  ],
+  "modes": [
+   {
+    "asked": {
+     "fps": 30,
+     "height": 2160,
+     "width": 3840
+    },
+    "delivered": {
+     "fps": 9.9,
+     "height": 2160,
+     "width": 3840
+    }
+   },
+   {
+    "asked": {
+     "fps": 60,
+     "height": 2160,
+     "width": 3840
+    },
+    "delivered": {
+     "fps": 8.3,
+     "height": 2160,
+     "width": 3840
+    }
+   },
+   {
+    "asked": {
+     "fps": 30,
+     "height": 1080,
+     "width": 1920
+    },
+    "delivered": {
+     "fps": 6.6,
+     "height": 1080,
+     "width": 1920
+    }
+   },
+   {
+    "asked": {
+     "fps": 60,
+     "height": 1080,
+     "width": 1920
+    },
+    "delivered": {
+     "fps": 10.9,
+     "height": 1080,
+     "width": 1920
+    }
+   },
+   {
+    "asked": {
+     "fps": 30,
+     "height": 720,
+     "width": 1280
+    },
+    "delivered": {
+     "fps": 7.5,
+     "height": 720,
+     "width": 1280
+    }
+   }
+  ],
+  "recording": {
+   "asked": {
+    "bitsPerSecond": 50000000,
+    "fps": 30,
+    "height": 2160,
+    "seconds": 20,
+    "type": "video/mp4;codecs=\"avc1.640033,mp4a.40.2\"",
+    "width": 3840
+   },
+   "cut": false,
+   "longestWait": 2.2628999999985098,
+   "pieces": 11,
+   "seconds": 20.17510000000149,
+   "slowestSaveMs": 227.69999999552965
+  },
+  "storage": {
+   "persisted": false,
+   "quota": 10737418396,
+   "works": true,
+   "writeMbps": 341.000325208416
+  }
+ },
+ "version": 1,
+ "why": "The device made 11 pieces, and 4 reached the PC. There is no picture for 26.0 s in all. The longest stretch is 25.1 s, starting at 0.0 s. There is no sound for 24.9 s, starting at 6.2 s."
+}

@@ -1,0 +1,34 @@
+|Nell: Is the light all right over here?
+|Omar: It is a bit yellow, but it will do.
+[pause 2.1]
+|Nell: Can we move the table back a little?
+|Omar: Sure. Hold that end.
+[pause 2.4]
+S1|Omar: The first loaf I ever sold went to a man who hated bread.
+M1|Omar: He came in out of the rain and stood by the oven for an hour.
+M1|Omar: I was nervous, and he was wet, and so was I.
+M1|Nell: What did he say?
+M1|Omar: He bought one loaf so that I would stop staring at him.
+P1|Omar: He has come back every Tuesday for nineteen years, and he still gives it to the ducks.
+|Nell: No way.
+[pause 2.6]
+|Nell: Do you want some more coffee?
+|Omar: Half a cup, please.
+[pause 2.2]
+S2|Nell: Why do you still weigh everything by hand?
+M2|Omar: We had a machine for about two months.
+M2|Omar: It was fast and it was very sure of itself.
+M2|Omar: One night it put eleven kilos of salt into the rye.
+P2|Omar: We sold every loaf of it to the brewery next door, and they asked for more.
+|Nell: [laughter]
+[pause 2.3]
+|Omar: Somebody left the back door open again.
+|Nell: I will get it.
+[pause 2.0]
+S3|Omar: When I was nine my grandmother locked me in the flour store.
+M3|Omar: She forgot that I was there and went to church.
+M3|Omar: I sat in the dark and I ate raisins.
+P3|Omar: I decided that day to become a baker, because nobody could tell me to stop.
+[pause 2.5]
+|Nell: Is that your phone or mine?
+|Omar: Mine. I will turn it off.

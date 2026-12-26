@@ -1,0 +1,31 @@
+[package]
+name = "media-models"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-2.0-or-later"
+description = "Video model plugins, keys, prices, limits and jobs for LogicCut Studio. The only crate here that connects to the internet"
+
+[dependencies]
+media-core = { path = "../media-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+getrandom = "0.3"
+# Windows' own certificate checks. HTTP itself is in net.rs, so that the address that was checked is the one used.
+native-tls = "0.2"
+httparse = "1"
+
+[dev-dependencies]
+tempfile = "3"
+rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+
+[profile.dev]
+opt-level = 2
+debug = false
+
+# Standalone until the app's own workspace changes land. To join the root
+# workspace, delete this table and add the crate to its members.
+[workspace]

@@ -1,0 +1,49 @@
+1|1:10-1:12 lose this // Put it back
+1|1:10-1:12 lose this // Restore 1:10-1:12
+1|1:10-1:12 lose this // Remove the cut at 1:10-1:12
+1|1:10-1:12 lose this // Cancel the cut at 1:10-1:12
+1|1:10-1:12 lose this // Un-cut 1:10-1:12
+1|1:10-1:12 lose this // Love it with this in
+1|1:10-1:12 lose this // It works so well here
+1|1:10-1:12 lose this // Love this bit too much to lose it
+1|1:10-1:12 lose this // Great, but not that one
+1|1:10-1:12 lose this // Perfect without my change
+1|1:10-1:12 lose this // Is this a good idea?
+1|1:10-1:12 lose this // Why would we lose this?
+1|1:10-1:12 lose this // How do I take that back?
+1|1:10-1:12 lose this // Which note was that? Bin it
+1|1:10-1:12 lose this // What was I thinking?
+1|1:10-1:12 lose this // Is there any reason to cut here?
+1|1:10-1:12 lose this // Are we sure?
+1|1:10-1:12 lose this // Can we have it back?
+1|1:10-1:12 lose this // Strike that!!
+1|1:10-1:12 lose this // Belay that order
+1|1:10-1:12 lose this // Veto
+1|1:10-1:12 lose this // Resolved, nothing to do
+1|1:10-1:12 lose this // Already discussed, stays in
+1|1:10-1:12 lose this // Please read my last comment as void
+1|1:10-1:12 lose this // Typo above, meant another film
+1|1:10-1:12 lose this // -1 on this
+1|1:10-1:12 lose this // No!
+1|1:10-1:12 lose this // Oops
+1|1:10-1:12 lose this // See Dana's mail instead
+1|Drop shot 8 // Shot 8 should stay
+1|Drop shot 8 // Bring shot 8 back
+1|Drop shot 8 // Shot 8 is lovely, keep
+1|Drop shot 8 // Shot 8: request withdrawn
+1|Drop shot 8 // Remove shot 6, and the last note was a mistake
+1|Drop shot 8 // Remove shot 6. Last note cancelled.
+1|Drop shot 8 // Remove shot 6 instead
+1|Tint -0.1 on shot 2 // Undo the tint
+1|Tint -0.1 on shot 2 // Colors look right already
+1|Voices up 1 dB from 2:00 to 2:30 // Voices are loud enough
+1|Move shot 4 to the end // Leave the order alone
+1|Title should say "Fresh bread" // Old title was better
+1|Title should say "Fresh bread" // Title should stay "How bread works"
+1|Time,Comment // 1:10,cut this shot // 1:20,cancel that
+1|Time,Comment // 1:10-1:12,cut this // 1:11,Love it
+1|Time,Comment // 1:10-1:12,cut this // 1:11,Is it needed?
+1|Time,Note,Author // 1:10-1:12,cut this,Pat // 2:00,Remove shot 9,Lee // 2:30,request pulled,Pat
+1|Timecode,Out,Comment // 1:10,1:12,cut this // 1:10,1:12,scratch it
+1|Time;Comment // 1:10-1:12;cut this // 1:11;void
+1|1:10-1:12 lose this // Lovely shot at 2:00 // Great pace // Ignore what I put first

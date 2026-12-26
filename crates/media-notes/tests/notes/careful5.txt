@@ -1,0 +1,22 @@
+edit|Remove 0:36-0:39, it does not work|op:remove from:900 to:975
+edit|2:12-2:14 cut this, it's slow and it never lands|op:remove from:3300 to:3350
+edit|Title should say "Hello"|op:text
+edit|Change the title to "Hello there"|op:text
+edit|Add a title at 1:00 saying "Part two"|op:add_text
+edit|Hold shot 10 2 seconds longer|op:extend
+edit|title up 1 second longer|op:lengthen
+edit|make the title start 1 second later|op:shift
+ask|Cut shot 6, she asked, I said no
+ask|1:00-1:10 cut this, he wanted it gone, I don't
+ask|Cut shot 6, they said. Keep it
+ask|Cut shot 6 because he asked, but I am against it
+ask|Hold shot 10 3 seconds longer in the trailer
+ask|Let the sound of shot 10 run 2 seconds longer
+ask|Hold shot 10 2 seconds longer on the left side
+ask|Keep the title up 2 seconds longer than the lower third
+ask|make the title animation start 1 second later
+ask|Title should say "Hello" in red
+ask|Title should say "Hello" when he waves
+ask|Change the title to "Hello" for the French version
+ask|Add a title at 1:00 saying "Part two" that spins
+ask|Title should not say "Hello"

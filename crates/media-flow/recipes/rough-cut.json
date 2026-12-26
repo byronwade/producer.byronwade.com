@@ -1,0 +1,202 @@
+{
+  "format": "logiccut.recipe/1",
+  "id": "rough-cut",
+  "version": 1,
+  "name": "Rough cut",
+  "about": "Finds the best moments in your recordings, puts them in order, shortens long pauses that were not meant, takes out filler words, and adds captions.",
+  "limits": [
+    "Pauses and filler words are found on the assembled cut, so approving a new sequence renders it again.",
+    "Moments are chosen by what is said. Recordings without speech cannot be used."
+  ],
+  "inputs": {
+    "recordings": {"label": "Recordings", "type": "files", "least": 1, "most": 500, "required": true},
+    "topics": {"label": "Topics to look for", "help": "Words people would have said, one topic per line.", "type": "list", "of": {"type": "text"}, "least": 1, "most": 64, "required": true},
+    "seconds": {"label": "Length in seconds", "type": "number", "least": 5, "most": 7200, "default": 120},
+    "language": {"label": "Language", "help": "Two letters, such as en. Leave it empty to detect it.", "type": "language"},
+    "model": {"label": "Speech model", "type": "text"},
+    "fillers": {"label": "Filler words to suggest", "type": "choice", "options": ["sure", "all", "none"], "default": "sure"},
+    "script": {"label": "Script", "help": "Pauses marked in it, such as (beat) or (pause), are kept. A text, Fountain or Final Draft file.", "type": "file"},
+    "title": {"label": "Title", "type": "text", "default": "Rough cut"}
+  },
+  "steps": [
+    {
+      "id": "tracks", "title": "Choose the sound tracks",
+      "engine": "media-flow", "preset": "sound-tracks",
+      "settings": {"recordings": {"$": "inputs.recordings"}},
+      "creates": "The sound to use of each recording. Several tracks become one new sound file",
+      "approve": {
+        "when": {"$": "result.needed", "or": null},
+        "needs": "Choose the sound tracks first. Nothing goes on until each recording that is shown has its tracks",
+        "question": [{"names": {"$": "result.names"}, "say": "More than one sound track: {names}. Which should be heard? If one track already holds everyone, choose only that one, or voices play twice. If each person has a track of their own, choose all of those. Tracks you do not choose are left out."}],
+        "show": [{"label": "Sound tracks of each recording", "value": {"$": "result.needed"}}],
+        "adjust": ["tracks"],
+        "labels": {"tracks": "Sound tracks to use"}, "example": {"tracks": {"1": [1, 2]}}
+      }
+    },
+    {
+      "id": "listen", "title": "Write down what is said",
+      "engine": "media-transcript", "preset": "transcribe",
+      "each": {"$": "steps.tracks.recordings"},
+      "settings": {"source": {"$": "item.sound"}, "track": {"$": "item.track"}, "language": {"$": "inputs.language"}, "model": {"$": "inputs.model"}},
+      "creates": "A timed transcript for each recording"
+    },
+    {
+      "id": "search", "title": "Look for your topics",
+      "engine": "media-transcript", "preset": "search",
+      "each": {"$": "inputs.topics"},
+      "settings": {
+        "query": {"$": "item"}, "limit": 50,
+        "transcripts": {"$each": {"$": "steps.listen"}, "do": {"$": "it.result.transcript"}}
+      },
+      "creates": "A list of places where your topics are spoken"
+    },
+    {
+      "id": "selects", "title": "Choose the moments",
+      "engine": "media-assemble", "preset": "selects",
+      "settings": {
+        "takes": {"$each": {"$": "steps.listen"}, "do": {"file": {"$": "it.item.file"}, "transcript": {"$": "it.result.transcript"}}},
+        "terms": {"$": "inputs.topics"}, "seconds": {"$": "inputs.seconds"}, "order": "best", "include": [], "exclude": []
+      },
+      "expect": [{"at": {"$": "result.timeline.clips"}, "some": true, "say": "No moment fits. Try fewer topics or a shorter length."}],
+      "creates": "A sequence of chosen moments, each with the reason it was chosen",
+      "approve": {
+        "question": "Is this the right sequence?",
+        "show": [
+          {"label": "In the cut", "value": {"$": "result.timeline.clips"}},
+          {"label": "Left out", "value": {"$": "result.rejected"}},
+          {"label": "Where your topics are spoken", "value": {"$each": {"$": "steps.search"}, "do": {"topic": {"$": "it.item"}, "places": {"$": "it.result.hits"}}}},
+          {"label": "Length in seconds", "before": {"$": "inputs.seconds"}, "after": {"$": "result.timeline.duration"}}
+        ],
+        "choices": {"timeline": {"label": "Sequence", "help": "Reorder or remove clips, or trim them with in and out. Clips play in the order of the list, one after another.", "type": "group", "default": {"$": "result.timeline"}}},
+        "adjust": ["terms", "seconds", "order", "include", "exclude", "max_moment_seconds", "minimum_match"]
+      }
+    },
+    {
+      "id": "movie", "title": "Lay out the timeline",
+      "engine": "media-flow", "preset": "make-project",
+      "settings": {
+        "timeline": {"$": "steps.selects.choices.timeline"}, "title": {"$": "inputs.title"}, "end_to_end": true, "sound_tracks": {"$": "steps.tracks.recordings"},
+        "transcripts": {"$each": {"$": "steps.listen"}, "do": {"$": "it.result.transcript"}}
+      },
+      "creates": "A project file and the words at their new times"
+    },
+    {
+      "id": "assembly", "title": "Render the sequence",
+      "engine": "media-deliver", "preset": "project-render",
+      "settings": {"project": {"$": "steps.movie.project"}},
+      "creates": "A full quality video of the sequence"
+    },
+    {
+      "id": "pauses", "title": "Find long pauses",
+      "engine": "media-textedit", "preset": "silence",
+      "settings": {"file": {"$": "steps.assembly.output"}, "words": {"$": "steps.movie.words_file", "read": "words"}},
+      "creates": "A list of pauses that can be shortened",
+      "approve": {
+        "when": {"$": "result.needs_confirmation", "or": null},
+        "question": [
+          {
+            "at": {"$": "result.needs_confirmation.reason", "or": null}, "is": "listen", "times": {"$": "result.needs_confirmation.listen", "or": []},
+            "say": "Listen before you cut: {count} of the pauses that were found may hold more than silence, such as soft speech or a guest on another sound track. Listen at {places} in the video shown here. Nothing there is cut unless you add it yourself at \"Check what will be taken out\". Approve to go on."
+          },
+          {
+            "at": {"$": "result.needs_confirmation.reason", "or": null}, "is": "large_cut",
+            "say": "Cutting every silence would take out a large part of this recording, so no pause is suggested. To see them anyway, choose \"Allow a large cut\" and look again. Or approve to go on without shortening pauses."
+          },
+          {"say": "Something about these pauses needs a look first. Read what is shown here, then approve to go on."}
+        ],
+        "show": [
+          {"label": "Listen here first, from and to in seconds", "value": {"$": "result.needs_confirmation.listen", "or": []}},
+          {"label": "Video these times are in", "value": {"$": "steps.assembly.output"}},
+          {"label": "Seconds in question", "value": {"$": "result.needs_confirmation.seconds", "or": null}},
+          {"label": "Part of the whole, from 0 to 1", "value": {"$": "result.needs_confirmation.share", "or": null}},
+          {"label": "Please check", "value": {"$": "result.warnings", "or": []}},
+          {"label": "Music and other sound in the background", "value": {"$": "result.background_sound", "or": []}}
+        ],
+        "adjust": ["confirm_large_cut", "cut_music"],
+        "labels": {"confirm_large_cut": "Allow a large cut", "cut_music": "Treat music as silence"}
+      }
+    },
+    {
+      "id": "fillers", "title": "Find filler words",
+      "engine": "media-textedit", "preset": "fillers",
+      "settings": {"words": {"$": "steps.movie.words_file", "read": "words"}, "language": {"$": "steps.movie.language"}},
+      "creates": "A list of filler words, each with how sure it is"
+    },
+    {
+      "id": "tidy", "title": "Check what will be taken out",
+      "engine": "media-flow", "preset": "make-filler-list",
+      "settings": {
+        "suggestions": {"$": "steps.fillers.suggestions"}, "include": {"$": "inputs.fillers"},
+        "silences": {"$": "steps.pauses.silences"}, "words": {"$": "steps.movie.words_file", "read": "words"}, "script": {"$": "inputs.script"},
+        "unheard": {"$": "steps.movie.unheard"}, "left_out": {"$": "steps.movie.left_out"}
+      },
+      "creates": "The filler words to remove, the pauses to shorten, the ones to listen to first and the ones that stay, with reasons",
+      "approve": {
+        "question": "Shorten these pauses and take these words out?",
+        "show": [
+          {"label": "Filler words", "value": {"$": "result.look"}},
+          {"label": "Suggested to remove", "value": {"$": "result.suggested"}},
+          {"label": "Pauses to shorten", "value": {"$": "result.pauses.remove"}},
+          {"label": "Pauses to listen to first. They stay unless you add them", "value": {"$": "result.pauses.listen"}},
+          {"label": "Video these times are in", "value": {"$": "steps.assembly.output"}},
+          {"label": "Pauses that stay", "value": {"$": "result.pauses.keep"}},
+          {"label": "Seconds saved by shorter pauses", "value": {"$": "result.pauses.seconds_saved"}},
+          {"label": "About the pauses", "value": {"$": "result.pauses.notes"}},
+          {"label": "Please check", "value": {"$": "steps.pauses.warnings", "or": []}},
+          {"label": "Music and other sound in the background", "value": {"$": "steps.pauses.background_sound", "or": []}}
+        ],
+        "choices": {
+          "fillers": {"label": "Filler words to remove", "help": "None is removed until you pick it. The suggested ones are marked.", "type": "list", "default": {"$": "result.approved"}, "only_from": {"$": "result.offered"}},
+          "pauses": {"label": "Pauses to shorten", "help": "Take one out of the list to keep that pause. Pauses to listen to first are not in the list. Add the cut of one only after you have heard it, or the cut of one that stays to shorten it too.", "type": "list", "default": {"$": "result.pauses.times"}, "only_from": {"$": "steps.pauses.op.times"}}
+        }
+      }
+    },
+    {
+      "id": "edit", "title": "Take them out",
+      "engine": "media-textedit", "preset": "edit",
+      "settings": {
+        "file": {"$": "steps.assembly.output"}, "words": {"$": "steps.movie.words_file", "read": "words"}, "levels": {"$": "steps.pauses.levels"},
+        "ops": [{"op": "trim", "times": {"$": "steps.tidy.choices.pauses"}}, {"op": "fillers", "approved": {"$": "steps.tidy.choices.fillers"}}]
+      },
+      "creates": "An edit list that can be undone"
+    },
+    {
+      "id": "cut", "title": "Render the tighter cut",
+      "engine": "media-textedit", "preset": "preview",
+      "settings": {"edit": {"$": "steps.edit.edit"}, "height": 0, "crf": 16, "sound": "aac"},
+      "creates": "The tighter cut as a video"
+    },
+    {
+      "id": "words", "title": "Move the words to their new times",
+      "engine": "media-flow", "preset": "make-edited-words",
+      "settings": {"edit": {"$": "steps.edit.edit"}, "file": {"$": "steps.cut.output"}, "language": {"$": "steps.movie.language"}},
+      "creates": "A transcript of the finished cut"
+    },
+    {
+      "id": "captions", "title": "Add captions",
+      "engine": "media-captions", "preset": "captions-attach",
+      "settings": {
+        "video": {"$": "steps.cut.output"}, "words": {"$": "steps.words.words_file", "read": "words"},
+        "language": {"$": "steps.movie.language"}, "container": "mp4", "format": "srt"
+      },
+      "expect": [{"at": {"$": "result.verified"}, "is": true, "say": "The captions could not be read back from the video."}],
+      "creates": "The rough cut with captions a viewer can turn on, and a caption file",
+      "approve": {
+        "question": "Is this rough cut ready to use?",
+        "show": [
+          {"label": "Video", "before": {"$": "steps.assembly.output"}, "after": {"$": "result.output"}},
+          {"label": "Length in seconds", "before": {"$": "steps.assembly.duration"}, "after": {"$": "steps.cut.duration"}},
+          {"label": "Captions to check", "value": {"$": "result.flags"}}
+        ]
+      }
+    }
+  ],
+  "results": [
+    {"label": "Rough cut", "from": {"$": "steps.captions.output"}},
+    {"label": "Captions", "from": {"$": "steps.captions.sidecar"}},
+    {"label": "Sound tracks left out", "from": {"$": "steps.movie.left_out"}},
+    {"label": "About the chosen sound tracks", "from": {"$": "steps.tracks.warnings"}},
+    {"label": "Sequence as a project", "from": {"$": "steps.movie.project"}},
+    {"label": "Transcripts", "from": {"$each": {"$": "steps.listen"}, "do": {"$": "it.result.transcript"}}}
+  ]
+}

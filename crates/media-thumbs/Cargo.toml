@@ -1,0 +1,30 @@
+[package]
+name = "media-thumbs"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-2.0-or-later"
+description = "Thumbnails and key art from a person's own footage for LogicCut Studio"
+
+[dependencies]
+media-core = { path = "../media-core" }
+# Numbers in a saved design must come back exactly, or its picture would not.
+serde_json = { version = "1", features = ["float_roundtrip"] }
+sha2 = "0.10"
+ttf-parser = "0.25"
+png = "0.18"
+jpeg-encoder = "0.6"
+
+# Finding faces and reading text are part of Windows itself. Nothing is downloaded or sent.
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Foundation_Collections", "Globalization", "Graphics_Imaging", "Media_FaceAnalysis", "Media_Ocr", "Security_Cryptography", "Storage_Streams"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.dev]
+opt-level = 2
+debug = false
+
+# Standalone until the app's own workspace changes land. To join the root
+# workspace, delete this table and add the crate to its members.
+[workspace]

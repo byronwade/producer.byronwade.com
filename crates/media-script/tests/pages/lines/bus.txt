@@ -1,0 +1,35 @@
+K	                         NIGHT BUS
+-	
+T	FADE IN:
+-	
+H	12A  EXT. BUS STOP - NIGHT                                12A
+-	
+A	ROSA, 34, waits. Rain hammers the shelter.                   *
+A	She checks a dead phone.
+-	
+C:ROSA	                    ROSA (V.O.)
+P:ROSA	               (to herself,
+P:ROSA	                quietly)
+D:ROSA	          Eleven minutes. Always
+D:ROSA	          eleven minutes.                                    *
+-	
+-	                                                  (CONTINUED)
+-	
+-	                                                            45.
+-	
+-	12A  CONTINUED:                                           12A
+-	
+C:DRIVER	                    DRIVER
+D:DRIVER	          Sorry I'm late.
+-	                    (MORE)
+-	
+A	SMASH! A bottle breaks on the kerb.
+-	
+T	                                                  CUT TO:
+-	
+H	13   OMITTED                                              13
+-	
+H	14   INT. BUS - LATER                                     14
+-	
+A	THE LIGHTS GO OUT
+A	and nobody moves.

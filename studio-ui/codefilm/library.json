@@ -1,0 +1,116 @@
+{
+  "engine": "1",
+  "formats": { "16:9": [1920, 1080], "9:16": [1080, 1920], "1:1": [1080, 1080], "4:5": [1080, 1350] },
+  "themes": {
+    "harbor": { "about": "Chalk, bottle green, signal orange and buoy yellow", "paper": "#eef1ec", "ink": "#14211d", "accent": "#ed5731", "second": "#ebb22e", "third": "#8db3a5" },
+    "press": { "about": "White, black and one red, like a printed poster", "paper": "#f6f6f3", "ink": "#121212", "accent": "#ea4632", "second": "#c4c8c6", "third": "#7b8381" },
+    "orchard": { "about": "Leaf green, butter and tomato", "paper": "#f3f4e6", "ink": "#141f0e", "accent": "#ec6347", "second": "#f1ca50", "third": "#86ab5f" },
+    "stage": { "about": "Plum black, rose and orange, for evening subjects", "paper": "#f7efe9", "ink": "#23141c", "accent": "#f0603a", "second": "#efb3c3", "third": "#5f9a86" }
+  },
+  "grounds": ["paper", "ink", "accent", "second", "third"],
+  "moves": {
+    "hold": "Still", "push": "Slowly closer", "pull": "Slowly back", "left": "Travel left", "right": "Travel right", "up": "Travel up", "down": "Travel down",
+    "drift": "A slow float", "hand": "Hand-held", "roll": "Tilted, then level"
+  },
+  "joins": {
+    "cut": "Straight to the next shot", "slide": "The next shot pushes this one out", "wipe": "A slanted edge crosses the frame", "iris": "A circle opens",
+    "blinds": "Strips turn over in order", "zoom": "Through the picture", "dissolve": "One picture melts into the next"
+  },
+  "directions": ["right", "left", "up", "down"],
+  "moods": { "calm": "Slow chords, soft plucks, little rhythm", "bright": "Major key, light and steady", "bold": "Driving, with weight on the beat", "tense": "Minor key, low pulse, few notes", "wonder": "Wide chords that open out" },
+  "recipes": {
+    "type": {
+      "about": "Words that carry the shot, each line on its own beat",
+      "settings": {
+        "lines": { "type": "list", "min": 1, "max": 5, "of": { "type": "text", "max": 26 }, "about": "Short lines, in order" },
+        "style": { "type": "choice", "of": ["rise", "drop", "wave", "swap"], "default": "rise", "about": "How the words arrive. Swap shows one line at a time" },
+        "size": { "type": "choice", "of": ["small", "medium", "large"], "default": "large" }
+      }
+    },
+    "title": {
+      "about": "A title with a supporting line",
+      "settings": {
+        "title": { "type": "text", "max": 48 },
+        "line": { "type": "text", "max": 90, "default": "" },
+        "place": { "type": "choice", "of": ["low", "middle", "high"], "default": "low" }
+      }
+    },
+    "product": {
+      "about": "A product turning in a photo studio, in 3D",
+      "settings": {
+        "model": { "type": "choice", "of": ["recorder", "bottle", "box", "phone"] },
+        "color": { "type": "color", "default": "accent", "about": "A theme color or #rrggbb" },
+        "label": { "type": "text", "max": 14, "default": "" },
+        "view": { "type": "choice", "of": ["hero", "close", "top"], "default": "hero" },
+        "turn": { "type": "list", "min": 2, "max": 2, "of": { "type": "number", "low": -360, "high": 360 }, "default": [-38, 24], "about": "Start and end angle in degrees" },
+        "caption": { "type": "text", "max": 40, "default": "" },
+        "note": { "type": "text", "max": 60, "default": "" }
+      }
+    },
+    "device": {
+      "about": "A phone or a window showing an interface made from your words, or your own screenshot",
+      "settings": {
+        "frame": { "type": "choice", "of": ["phone", "window"], "default": "phone" },
+        "title": { "type": "text", "max": 24 },
+        "rows": { "type": "list", "min": 2, "max": 5, "default": [], "of": { "type": "group", "fields": { "name": { "type": "text", "max": 26 }, "note": { "type": "text", "max": 22, "default": "" } } } },
+        "tap": { "type": "whole", "low": 0, "high": 5, "default": 1, "about": "The row that is pressed, from 1. Zero for none" },
+        "opens": { "type": "choice", "of": ["details", "player"], "default": "details", "about": "What the pressed row opens: its details, or a sound player" },
+        "picture": { "type": "picture", "default": null, "about": "A screenshot to show instead of rows" },
+        "caption": { "type": "text", "max": 40, "default": "" }
+      }
+    },
+    "map": {
+      "about": "A drawn chart of an invented coast with places and a route. It is not real geography, and \"Not a real map\" is always shown in the picture",
+      "settings": {
+        "places": { "type": "list", "min": 1, "max": 6, "of": { "type": "group", "fields": { "name": { "type": "text", "max": 20 }, "x": { "type": "number", "low": 0, "high": 1 }, "y": { "type": "number", "low": 0, "high": 1 } } } },
+        "route": { "type": "flag", "default": true },
+        "caption": { "type": "text", "max": 40, "default": "" },
+        "note": { "type": "text", "max": 60, "default": "" }
+      }
+    },
+    "chart": {
+      "about": "Values as bars from zero, or as a line",
+      "settings": {
+        "kind": { "type": "choice", "of": ["bars", "line"], "default": "bars" },
+        "values": { "type": "list", "min": 2, "max": 12, "of": { "type": "group", "fields": { "label": { "type": "text", "max": 10 }, "value": { "type": "number", "low": 0, "high": 1000000000 } } } },
+        "unit": { "type": "text", "max": 8, "default": "" },
+        "mark": { "type": "whole", "low": 0, "high": 12, "default": 0, "about": "The value to point out, from 1. Zero marks the highest" },
+        "caption": { "type": "text", "max": 48, "default": "" },
+        "source": { "type": "text", "max": 80, "about": "Where the numbers come from. It is shown in the picture" }
+      }
+    },
+    "particles": {
+      "about": "Hundreds of small marks that move as one",
+      "settings": {
+        "form": { "type": "choice", "of": ["flock", "gather", "rain"], "default": "flock", "about": "Gather settles into the caption" },
+        "count": { "type": "whole", "low": 100, "high": 4000, "default": 1600 },
+        "caption": { "type": "text", "max": 40, "default": "" }
+      }
+    },
+    "paper": {
+      "about": "A scene cut from colored paper, one layer at a time",
+      "settings": {
+        "scene": { "type": "choice", "of": ["coast", "mountain", "city"], "default": "coast" },
+        "caption": { "type": "text", "max": 40, "default": "" }
+      }
+    },
+    "photo": {
+      "about": "A picture with depth. A cut-out foreground moves on its own",
+      "settings": {
+        "picture": { "type": "picture" },
+        "cutout": { "type": "picture", "default": null, "about": "The same picture with everything but the subject removed" },
+        "focus": { "type": "list", "min": 2, "max": 2, "of": { "type": "number", "low": 0, "high": 1 }, "default": [0.5, 0.5] },
+        "caption": { "type": "text", "max": 48, "default": "" },
+        "note": { "type": "text", "max": 60, "default": "" }
+      }
+    },
+    "end": {
+      "about": "The last card: a name, a line and small print",
+      "settings": {
+        "name": { "type": "text", "max": 40 },
+        "line": { "type": "text", "max": 120, "default": "" },
+        "small": { "type": "text", "max": 60, "default": "" }
+      }
+    }
+  }
+}

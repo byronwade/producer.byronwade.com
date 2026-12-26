@@ -1,0 +1,212 @@
+{
+ "about": {
+  "date": "2026-12-24 0406 UTC",
+  "device": "d2d522c84f520238",
+  "id": "ef66e32af7b2cb45a84aa36f4f17f6ab",
+  "interrupted": false,
+  "name": "Front phone",
+  "role": "Main",
+  "started": 1798085210701,
+  "system": ""
+ },
+ "measured_in_file": {
+  "audio": {
+   "channels": 2,
+   "codec": "aac",
+   "kbps": 192.14986666666667,
+   "sample_rate": 44100,
+   "seconds": 30.0
+  },
+  "bytes": 2715508,
+  "codec": "h264",
+  "color": "tv / smpte170m / smpte170m / smpte170m",
+  "container": "MP4",
+  "damage": [],
+  "file": "recording.mp4",
+  "fps": 16.502044003177666,
+  "frames": 485,
+  "frames_decoded": 485,
+  "height": 1080,
+  "longest_gap_ms": 533.6329999999982,
+  "pieces": 15,
+  "pixel_format": "yuv420p",
+  "profile": "High",
+  "rotation": 0,
+  "seconds": 29.374999999999996,
+  "sha256": "53de2f4c50ba1ef02e218e502f77346b658e4dae4d315c68b7363abc443f594a",
+  "steady": 0.18801652892561985,
+  "video_mbps": 0.5383867914893617,
+  "width": 1920
+ },
+ "reported_by_browser": {
+  "browser": "Test browser with a fake camera",
+  "camera": {
+   "label": "fake_device_0",
+   "offered": {
+    "fps": 30,
+    "height": 2160,
+    "width": 3840
+   }
+  },
+  "cameras": [
+   "fake_device_0",
+   "fake_device_1"
+  ],
+  "controls": {
+   "exposure": {
+    "offered": true,
+    "refused": [
+     "continuous"
+    ],
+    "worked": [
+     "manual"
+    ]
+   },
+   "focus": {
+    "offered": true,
+    "refused": [
+     "continuous"
+    ],
+    "worked": [
+     "manual"
+    ]
+   },
+   "torch": {
+    "offered": false,
+    "refused": [],
+    "worked": []
+   },
+   "whiteBalance": {
+    "offered": false,
+    "refused": [],
+    "worked": []
+   },
+   "zoom": {
+    "offered": false,
+    "refused": [],
+    "worked": []
+   }
+  },
+  "formats": [
+   {
+    "bytes": 0,
+    "claimed": false,
+    "recorded": false,
+    "type": "video/mp4;codecs=\"hvc1.1.6.L153.B0,mp4a.40.2\""
+   },
+   {
+    "bytes": 147330,
+    "claimed": true,
+    "recorded": true,
+    "type": "video/mp4;codecs=\"avc1.640033,mp4a.40.2\""
+   },
+   {
+    "bytes": 74726,
+    "claimed": true,
+    "recorded": true,
+    "type": "video/mp4;codecs=\"avc1.640033,opus\""
+   },
+   {
+    "bytes": 137473,
+    "claimed": true,
+    "recorded": true,
+    "type": "video/mp4"
+   },
+   {
+    "bytes": 169012,
+    "claimed": true,
+    "recorded": true,
+    "type": "video/webm;codecs=\"vp9,opus\""
+   },
+   {
+    "bytes": 106926,
+    "claimed": true,
+    "recorded": true,
+    "type": "video/webm;codecs=\"vp8,opus\""
+   }
+  ],
+  "modes": [
+   {
+    "asked": {
+     "fps": 30,
+     "height": 2160,
+     "width": 3840
+    },
+    "delivered": {
+     "fps": 17.6,
+     "height": 2160,
+     "width": 3840
+    }
+   },
+   {
+    "asked": {
+     "fps": 60,
+     "height": 2160,
+     "width": 3840
+    },
+    "delivered": {
+     "fps": 19.8,
+     "height": 2160,
+     "width": 3840
+    }
+   },
+   {
+    "asked": {
+     "fps": 30,
+     "height": 1080,
+     "width": 1920
+    },
+    "delivered": {
+     "fps": 16.5,
+     "height": 1080,
+     "width": 1920
+    }
+   },
+   {
+    "asked": {
+     "fps": 60,
+     "height": 1080,
+     "width": 1920
+    },
+    "delivered": {
+     "fps": 28.4,
+     "height": 1080,
+     "width": 1920
+    }
+   },
+   {
+    "asked": {
+     "fps": 30,
+     "height": 720,
+     "width": 1280
+    },
+    "delivered": {
+     "fps": 24.1,
+     "height": 720,
+     "width": 1280
+    }
+   }
+  ],
+  "recording": {
+   "asked": {
+    "bitsPerSecond": 25000000,
+    "fps": 60,
+    "height": 1080,
+    "type": "video/mp4;codecs=\"avc1.640033,mp4a.40.2\"",
+    "width": 1920
+   },
+   "cut": false,
+   "longestWait": 2.848,
+   "pieces": 15,
+   "seconds": 30.19140000000037,
+   "slowestSaveMs": 723.3000000007451
+  },
+  "storage": {
+   "persisted": false,
+   "quota": 10737418396,
+   "works": true,
+   "writeMbps": 2222.1478146243585
+  }
+ },
+ "version": 1
+}

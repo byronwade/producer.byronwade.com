@@ -1,0 +1,48 @@
+r w w|Trim the first 12 frames of shot 4 // Remove shot 7 // Hmm, on second thought ignore that
+w w|Lower the music by 4 dB from 1:00 to 1:10 // Forget it, sounds fine to me
+w w|Remove shot 6 // Please ignore my previous note, I had the wrong version open
+w w|Remove shot 6 // NEVER MIND!!
+w w|Remove shot 6 // Oops, disregard that one
+w w|Remove shot 6 // nvm
+w w|Remove shot 6 // Could you cancel my last request please?
+w w|Remove shot 6 // I'd like to withdraw my last comment
+w w|Remove shot 6 // Forget what I said
+w w|Remove shot 6 // Just ignore my earlier note
+r w w|Remove shot 6 // Exposure +0.3 on shot 2 // Ignore the previous note.
+w r w w|Remove shot 6 // Exposure +0.3 on shot 2 // Remove shot 9 // Disregard notes 1 and 3
+w w w w|Remove shot 6 // Exposure +0.3 on shot 2 // Remove shot 9 // Ignore the last three notes
+w w r w|Remove shot 6 // Exposure +0.3 on shot 2 // Remove shot 9 // Ignore the first two comments
+r w r w|Remove shot 6 // Exposure +0.3 on shot 2 // Remove shot 9 // Ignore the second note
+w w w w r|Remove shot 6 // Never mind // Ignore my last comment, keep note 1 // Undo note 3 // Exposure +0.3 on shot 2
+h r q|Remove shot 6 // Exposure +0.3 on shot 2 // Ignore note 1 unless the client says otherwise
+h h q|Remove shot 6 // Exposure +0.3 on shot 2 // Ignore my other note
+h h q|Remove shot 6 // Exposure +0.3 on shot 2 // Can we drop my comment about the light?
+h q|Remove shot 6 // I changed my mind
+h q|Remove shot 6 // Should I ignore the previous comment?
+h q|Remove shot 6 // Ignore Dana's note
+h h q|Remove shot 6 // Remove shot 6 // Never mind
+h h q|Remove shot 6 // Exposure +0.3 on shot 2 // Perhaps disregard the last two notes
+h h q|Remove shot 6 // Exposure +0.3 on shot 2 // Ignore note 7
+h r q|Dana: Remove shot 6 // Dana: Exposure +0.3 on shot 2 // Lee: ignore note 1
+h r q r|Dana: Remove shot 6 // Dana: Exposure +0.3 on shot 2 // Lee: ignore the note at 2:00 // Lee: Remove shot 9
+w w w|Dana: Remove shot 6 // Dana: Exposure +0.3 on shot 2 // Dana: ignore all my notes
+w r w r|Dana: Remove shot 6 // Lee: Exposure +0.3 on shot 2 // Dana: never mind my last comment // Lee: Remove shot 9
+h h q r|Dana: Remove shot 6 // Lee: Exposure +0.3 on shot 2 // Dana: never mind // Lee: Remove shot 9
+h r r q r|Dana: Remove shot 6 // Dana: Exposure +0.3 on shot 2 // Lee: Remove shot 9 // Lee: disregard Dana's first note // Dana: 0:20-0:22 cut this
+w w+r|Remove shot 6 // Never mind. Lower the music by 4 dB from 1:00 to 1:10
+w r+w|Remove shot 6 // Exposure +0.3 on shot 2, and please ignore my previous note
+w w+r|Remove shot 6 // Disregard my last comment; remove shot 9
+r n|Remove shot 6 // Lovely, never mind the wobble
+r q|Remove shot 6 // Undo the zoom at 0:40
+r q|Remove shot 6 // Caption should say: ignore the last note
+r q|Remove shot 6 // She says 'never mind' twice around 0:50
+r q|Remove shot 6 // Forget the logo, where is the end card?
+r q|Remove shot 6 // Cancel the fade at 1:00
+r q|Remove shot 6 // The last note she plays is flat
+r q|Remove shot 6 // Ignore the last note of the melody at 1:10
+r q|Remove shot 6 // Scratch noise at 0:33
+r q|Remove shot 6 // Take it back 2 seconds at 0:30
+r q|Remove shot 6 // I never said to ignore the last note
+r q|Remove shot 6 // Did anyone read my last note?
+r q|Remove shot 6 // Previous comment still stands
+r r|Remove shot 6 // Remove shot 9 because nobody will miss it

@@ -1,0 +1,359 @@
+{
+  "format": "logiccut.plugin/1",
+  "id": "replicate",
+  "version": "1.1.2",
+  "type": "online",
+  "name": "Replicate",
+  "maker": "LogicCut Studio",
+  "about": "Makes video with Google Veo 3.1 and Seedance 2.0 through your own Replicate API token.",
+  "links": {"docs": "https://replicate.com/docs/reference/http", "get_key": "https://replicate.com/account/api-tokens", "terms": null, "privacy": null},
+  "api_hosts": ["api.replicate.com"],
+  "file_hosts": ["replicate.delivery", "*.replicate.delivery"],
+  "sign_in": {"type": "bearer", "label": "API token"},
+  "pricing": {"currency": "USD", "checked": "2026-12-21", "source": "https://replicate.com/google/veo-3.1"},
+  "unconfirmed": [
+    "Replicate deletes a finished clip after about an hour. Keep Studio open until the clip is downloaded, or you may pay for a clip you cannot get.",
+    "Pictures must be smaller than 250 KB. Replicate takes larger ones only after an upload, which plugins cannot do yet.",
+    "Replicate says finished files need your token. Studio never sends a token to a download host, so a download may not work. The clip then stays at Replicate, and its cost still counts.",
+    "The documentation gives no text limit for Veo. 4,000 characters is Studio's own limit.",
+    "The documentation does not say which answer an account without credit gets. Studio shows Replicate's own words.",
+    "Links to the terms and privacy pages could not be confirmed."
+  ],
+  "models": [
+    {
+      "id": "veo-3-1",
+      "name": "Google Veo 3.1",
+      "license": {"name": "Google Veo 3.1 on Replicate", "url": "https://replicate.com/google/veo-3.1", "commercial": "check"},
+      "prices": [
+        {"when": {"sound": true}, "charges": [{"per": "output_second", "amount": "0.40"}]},
+        {"when": {"sound": false}, "charges": [{"per": "output_second", "amount": "0.20"}]}
+      ],
+      "modes": [
+        {
+          "id": "text",
+          "name": "Text to video",
+          "makes": "video",
+          "accepts": {"first_frame": "no", "last_frame": "no", "references": 0},
+          "prompt_max": 4000,
+          "seconds": [4, 6, 8],
+          "sizes": ["1080p", "720p"],
+          "aspects": ["16:9", "9:16"],
+          "sound": "choice",
+          "seed": true,
+          "options": [],
+          "submit": {
+            "method": "POST",
+            "path": "/v1/models/google/veo-3.1/predictions",
+            "body": {
+              "input": {
+                "prompt": {"$": "prompt"},
+                "negative_prompt": {"$": "avoid"},
+                "aspect_ratio": {"$": "aspect"},
+                "duration": {"$": "seconds"},
+                "resolution": {"$": "size"},
+                "generate_audio": {"$": "sound"},
+                "seed": {"$": "seed"}
+              }
+            }
+          }
+        },
+        {
+          "id": "image",
+          "name": "Picture to video",
+          "makes": "video",
+          "accepts": {"first_frame": "required", "last_frame": "optional", "references": 0},
+          "prompt_max": 4000,
+          "seconds": [4, 6, 8],
+          "sizes": ["1080p", "720p"],
+          "aspects": ["16:9", "9:16"],
+          "sound": "choice",
+          "seed": true,
+          "options": [],
+          "pictures": {
+            "send_as": "data_uri",
+            "types": ["png", "jpg", "webp"],
+            "max_mb": 0.25,
+            "min_side": 1,
+            "aspect_min": 0.05,
+            "aspect_max": 20,
+            "max_total": 2
+          },
+          "submit": {
+            "method": "POST",
+            "path": "/v1/models/google/veo-3.1/predictions",
+            "body": {
+              "input": {
+                "prompt": {"$": "prompt"},
+                "negative_prompt": {"$": "avoid"},
+                "aspect_ratio": {"$": "aspect"},
+                "duration": {"$": "seconds"},
+                "resolution": {"$": "size"},
+                "generate_audio": {"$": "sound"},
+                "seed": {"$": "seed"},
+                "image": {"$picture": "first_frame"},
+                "last_frame": {"$if": "last_frame", "then": {"$picture": "last_frame"}}
+              }
+            }
+          }
+        },
+        {
+          "id": "references",
+          "name": "References to video",
+          "makes": "video",
+          "accepts": {"first_frame": "no", "last_frame": "no", "references": 3},
+          "prompt_max": 4000,
+          "seconds": [8],
+          "sizes": ["1080p", "720p"],
+          "aspects": ["16:9"],
+          "sound": "choice",
+          "seed": true,
+          "options": [],
+          "pictures": {
+            "send_as": "data_uri",
+            "types": ["png", "jpg", "webp"],
+            "max_mb": 0.25,
+            "min_side": 1,
+            "aspect_min": 0.05,
+            "aspect_max": 20,
+            "max_total": 3
+          },
+          "submit": {
+            "method": "POST",
+            "path": "/v1/models/google/veo-3.1/predictions",
+            "body": {
+              "input": {
+                "prompt": {"$": "prompt"},
+                "negative_prompt": {"$": "avoid"},
+                "aspect_ratio": {"$": "aspect"},
+                "duration": {"$": "seconds"},
+                "resolution": {"$": "size"},
+                "generate_audio": {"$": "sound"},
+                "seed": {"$": "seed"},
+                "reference_images": [{"$each": "references", "item": {"$picture": "reference"}}]
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "veo-3-1-fast",
+      "name": "Google Veo 3.1 Fast",
+      "license": {"name": "Google Veo 3.1 Fast on Replicate", "url": "https://replicate.com/google/veo-3.1-fast", "commercial": "check"},
+      "prices": [
+        {"when": {"sound": true}, "charges": [{"per": "output_second", "amount": "0.15"}]},
+        {"when": {"sound": false}, "charges": [{"per": "output_second", "amount": "0.10"}]}
+      ],
+      "modes": [
+        {
+          "id": "text",
+          "name": "Text to video",
+          "makes": "video",
+          "accepts": {"first_frame": "no", "last_frame": "no", "references": 0},
+          "prompt_max": 4000,
+          "seconds": [4, 6, 8],
+          "sizes": ["1080p", "720p"],
+          "aspects": ["16:9", "9:16"],
+          "sound": "choice",
+          "seed": true,
+          "options": [],
+          "submit": {
+            "method": "POST",
+            "path": "/v1/models/google/veo-3.1-fast/predictions",
+            "body": {
+              "input": {
+                "prompt": {"$": "prompt"},
+                "negative_prompt": {"$": "avoid"},
+                "aspect_ratio": {"$": "aspect"},
+                "duration": {"$": "seconds"},
+                "resolution": {"$": "size"},
+                "generate_audio": {"$": "sound"},
+                "seed": {"$": "seed"}
+              }
+            }
+          }
+        },
+        {
+          "id": "image",
+          "name": "Picture to video",
+          "makes": "video",
+          "accepts": {"first_frame": "required", "last_frame": "optional", "references": 0},
+          "prompt_max": 4000,
+          "seconds": [4, 6, 8],
+          "sizes": ["1080p", "720p"],
+          "aspects": ["16:9", "9:16"],
+          "sound": "choice",
+          "seed": true,
+          "options": [],
+          "pictures": {
+            "send_as": "data_uri",
+            "types": ["png", "jpg", "webp"],
+            "max_mb": 0.25,
+            "min_side": 1,
+            "aspect_min": 0.05,
+            "aspect_max": 20,
+            "max_total": 2
+          },
+          "submit": {
+            "method": "POST",
+            "path": "/v1/models/google/veo-3.1-fast/predictions",
+            "body": {
+              "input": {
+                "prompt": {"$": "prompt"},
+                "negative_prompt": {"$": "avoid"},
+                "aspect_ratio": {"$": "aspect"},
+                "duration": {"$": "seconds"},
+                "resolution": {"$": "size"},
+                "generate_audio": {"$": "sound"},
+                "seed": {"$": "seed"},
+                "image": {"$picture": "first_frame"},
+                "last_frame": {"$if": "last_frame", "then": {"$picture": "last_frame"}}
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "seedance-2-0",
+      "name": "Seedance 2.0",
+      "license": {"name": "Seedance 2.0 on Replicate", "url": "https://replicate.com/bytedance/seedance-2.0", "commercial": "check"},
+      "prices": [
+        {"when": {"size": "480p"}, "charges": [{"per": "output_second", "amount": "0.08"}]},
+        {"when": {"size": "720p"}, "charges": [{"per": "output_second", "amount": "0.18"}]},
+        {"when": {"size": "1080p"}, "charges": [{"per": "output_second", "amount": "0.45"}]},
+        {"when": {"size": "4k"}, "charges": [{"per": "output_second", "amount": "1.00"}]}
+      ],
+      "modes": [
+        {
+          "id": "text",
+          "name": "Text to video",
+          "makes": "video",
+          "accepts": {"first_frame": "no", "last_frame": "no", "references": 0},
+          "prompt_max": 4000,
+          "seconds": {"min": 4, "max": 15, "step": 1},
+          "sizes": ["480p", "720p", "1080p", "4k"],
+          "aspects": ["21:9", "16:9", "9:16", "1:1", "4:3", "3:4"],
+          "sound": "choice",
+          "seed": true,
+          "options": [],
+          "submit": {
+            "method": "POST",
+            "path": "/v1/models/bytedance/seedance-2.0/predictions",
+            "body": {
+              "input": {
+                "prompt": {"$": "prompt"},
+                "duration": {"$": "seconds"},
+                "resolution": {"$": "size"},
+                "aspect_ratio": {"$": "aspect"},
+                "generate_audio": {"$": "sound"},
+                "seed": {"$": "seed"}
+              }
+            }
+          }
+        },
+        {
+          "id": "image",
+          "name": "Picture to video",
+          "makes": "video",
+          "accepts": {"first_frame": "required", "last_frame": "optional", "references": 0},
+          "prompt_max": 4000,
+          "seconds": {"min": 4, "max": 15, "step": 1},
+          "sizes": ["480p", "720p", "1080p", "4k"],
+          "aspects": "first_frame",
+          "sound": "choice",
+          "seed": true,
+          "options": [],
+          "pictures": {
+            "send_as": "data_uri",
+            "types": ["png", "jpg", "webp"],
+            "max_mb": 0.25,
+            "min_side": 1,
+            "aspect_min": 0.05,
+            "aspect_max": 20,
+            "max_total": 2
+          },
+          "submit": {
+            "method": "POST",
+            "path": "/v1/models/bytedance/seedance-2.0/predictions",
+            "body": {
+              "input": {
+                "prompt": {"$": "prompt"},
+                "duration": {"$": "seconds"},
+                "resolution": {"$": "size"},
+                "aspect_ratio": "adaptive",
+                "generate_audio": {"$": "sound"},
+                "seed": {"$": "seed"},
+                "image": {"$picture": "first_frame"},
+                "last_frame_image": {"$if": "last_frame", "then": {"$picture": "last_frame"}}
+              }
+            }
+          }
+        },
+        {
+          "id": "references",
+          "name": "References to video",
+          "makes": "video",
+          "accepts": {"first_frame": "no", "last_frame": "no", "references": 9},
+          "prompt_max": 4000,
+          "seconds": {"min": 4, "max": 15, "step": 1},
+          "sizes": ["480p", "720p", "1080p", "4k"],
+          "aspects": ["21:9", "16:9", "9:16", "1:1", "4:3", "3:4"],
+          "sound": "choice",
+          "seed": true,
+          "options": [],
+          "pictures": {
+            "send_as": "data_uri",
+            "types": ["png", "jpg", "webp"],
+            "max_mb": 0.25,
+            "min_side": 1,
+            "aspect_min": 0.05,
+            "aspect_max": 20,
+            "max_total": 9
+          },
+          "tag": {"id": "Image{n}", "in_prompt": "[Image{n}]"},
+          "submit": {
+            "method": "POST",
+            "path": "/v1/models/bytedance/seedance-2.0/predictions",
+            "body": {
+              "input": {
+                "prompt": {"$": "prompt"},
+                "duration": {"$": "seconds"},
+                "resolution": {"$": "size"},
+                "aspect_ratio": {"$": "aspect"},
+                "generate_audio": {"$": "sound"},
+                "seed": {"$": "seed"},
+                "reference_images": [{"$each": "references", "item": {"$picture": "reference"}}]
+              }
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "calls": {
+    "headers": {},
+    "submitted": {"task_id": "/id"},
+    "test": {"method": "GET", "path": "/v1/account", "query": {}},
+    "find": null,
+    "check": {
+      "method": "GET",
+      "path": "/v1/predictions/{task_id}",
+      "query": {},
+      "every_seconds": 5,
+      "give_up_minutes": 60,
+      "state": "/status",
+      "states": {"starting": "waiting", "processing": "running", "succeeded": "finished", "failed": "failed", "canceled": "cancelled", "aborted": "cancelled"},
+      "progress": null,
+      "result": {"at": "/output", "url": "", "gone": "Replicate made this clip, but it deletes finished clips after about an hour, so it can no longer be downloaded. Replicate may still have charged for it."},
+      "charged": null,
+      "failure": {"code": null, "message": "/error"}
+    },
+    "cancel": {"method": "POST", "path": "/v1/predictions/{task_id}/cancel"}
+  },
+  "errors": {
+    "code": null,
+    "message": "/detail",
+    "list": [{"http": [429], "kind": "busy", "say": "Replicate is at this account's limit. Try again later."}]
+  }
+}

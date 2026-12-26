@@ -1,0 +1,93 @@
+# Unseen test set. Written and labeled after the highlight rules were frozen, then scored once.
+# Same author as the rules, so real recordings can still be harder.
+|Ines: Right, the oven is on and we have about an hour to fill.
+|Ines: I am here with Marek, who films wildlife for a living.
+|Marek: Hello, hello.
+|Ines: We are making a lentil stew while we talk.
+|Marek: I will chop, I am good at chopping.
+[pause 2]
+S1|Ines: You spent a whole winter waiting for one fox, is that right?
+M1|Marek: Ninety four days in a plywood box the size of a wardrobe.
+M1|Marek: I ate cold beans and I read the same paperback six times.
+M1|Marek: On the last morning I opened the door to pack up the car.
+P1|Marek: She was asleep on the bonnet.
+P1|Ines: Stop it.
+|Marek: I have the photo on my phone.
+|Ines: Pass me the onions, would you?
+|Marek: These ones?
+|Ines: The red ones, yes.
+[pause 2.5]
+|Ines: So the lentils go in now with two cups of water.
+|Ines: Keep the lid half open or it boils over.
+|Marek: Mine always boils over.
+|Ines: Then your heat is too high.
+[pause 2]
+S2|Marek: My mother did not speak to me for a year when I left the bank.
+M2|Marek: She had already told the neighbors I would be a manager.
+M2|Marek: Then my first film was on television, very late, on a Tuesday.
+M2|Marek: The phone rang at one in the morning.
+P2|Marek: She said, the owl was good, but you need a haircut.
+|Ines: Mothers.
+|Marek: I went and got the haircut.
+[pause 3]
+|Ines: What camera do you carry these days?
+|Marek: Two bodies and one long lens, nothing special.
+|Marek: The lens weighs as much as a small child.
+|Ines: Do you insure it?
+|Marek: I do now!
+[pause 2]
+|Ines: Can you stir that for me?
+|Marek: It smells great.
+|Ines: It needs salt.
+|Ines: It always needs salt.
+[pause 2]
+S3|Ines: What do you tell young people who want to do this job?
+M3|Marek: I tell them to go and sit in a park for four hours without a phone.
+M3|Marek: Nine out of ten come back after twenty minutes.
+P3|Marek: The tenth one, I give my number to.
+|Ines: I would last ten minutes.
+|Marek: You would last five.
+[pause 3]
+|Ines: The bread is from the place on the corner.
+|Ines: They open at six and they sell out by eight.
+|Marek: I know the one, it has the green door.
+|Ines: It is the best bread in the city!
+|Marek: It is very good bread.
+[pause 2]
+|Ines: Why do lentils take so long?
+|Marek: You are asking the wrong person.
+|Ines: I should have soaked them.
+[pause 4]
+S4|Marek: The bear story is not really a bear story.
+M4|Marek: We heard something huge breathing outside the tent all night.
+M4|Marek: Three grown men holding one frying pan between us.
+M4|Marek: When the sun came up we unzipped the door, very slowly.
+P4|Marek: It was a cow.
+P4|Ines: [laughter]
+P4|Marek: A very friendly cow.
+|Ines: Did you film the cow?
+|Marek: The cow is in the credits.
+[pause 2.5]
+|Ines: Okay, bowls are in the cupboard behind you.
+|Marek: Top or bottom?
+|Ines: Top.
+|Ines: Careful, the blue one has a chip in it.
+[pause 2]
+|Marek: Oh, that is hot.
+|Ines: I did say.
+|Marek: No, it is good, it is really good.
+[pause 3]
+S5|Ines: Is there a shot you never got?
+M5|Marek: There is a heron on the river near my house.
+M5|Marek: Every time I bring the camera, he leaves.
+M5|Marek: Every time I bring a sandwich, he stays.
+P5|Marek: After eleven years I have decided that we are just friends.
+|Ines: That is lovely.
+[pause 2]
+|Ines: Your new film is out in the spring, yes?
+|Marek: April, on the usual channels.
+|Ines: And people can see you talk at the library next month.
+|Marek: The tickets are free, but you need to book.
+|Ines: We will leave it there, because I want to eat.
+|Marek: So do I.
+|Ines: Bye, everyone.

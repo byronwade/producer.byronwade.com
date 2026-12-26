@@ -1,0 +1,47 @@
+|Lena: Welcome, everybody, find a seat.
+|Lena: We have three people here who all moved to the coast this year.
+[pause 2]
+S1|Lena: Why did you leave the city, Tom?
+M1|Tom: My daughter drew a picture of our street at school.
+M1|Tom: The teacher asked her what the gray part was.
+P1|Tom: She said that is the sky.
+|Sue: Oh no.
+|Tom: I called an agent that same afternoon.
+[pause 2.5]
+S2|Sue: Nobody tells you about the wind.
+M2|Sue: The first week I hung out the washing and went in for a coffee.
+M2|Sue: When I came back the line was empty.
+M2|Sue: Three days later a man knocked at the door with a bag.
+P2|Sue: He had walked the whole beach, collecting my underwear.
+|Tom: What a way to meet the neighbors!
+|Sue: We are married now.
+|Lena: You are not.
+|Sue: In June.
+[pause 3]
+|Lena: What about work, is there any?
+|Tom: Some, if you like boats.
+|Sue: Or paint.
+|Tom: Or painting boats.
+[pause 2]
+S3|Lena: What was the hardest part of the first winter?
+M3|Sue: The shop closes in October, and I did not know that.
+M3|Sue: I had half a jar of jam and a bag of rice.
+M3|Tom: You could have knocked.
+M3|Sue: I did not want to be the woman from the city who forgot to buy food.
+P3|Sue: I ate rice and jam for four days out of pure pride.
+|Lena: How was it?
+|Sue: The first day was fine.
+[pause 2.5]
+|Lena: Questions from the back?
+|Tom: There is one there, in the green coat.
+[pause 2]
+S4|Tom: I used to check the train times every morning.
+M4|Tom: For months, before I even got out of bed.
+M4|Tom: Just to know that I could go back if I wanted to.
+M4|Tom: One day in spring I noticed I had not looked for weeks.
+P4|Tom: I deleted the app and went fishing.
+|Sue: Did you catch anything?
+|Tom: A cold.
+[pause 2]
+|Lena: That is a lovely place to stop.
+|Lena: Thank you all for coming.

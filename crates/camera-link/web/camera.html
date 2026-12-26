@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0c0c0c">
+<title>Camera · LogicCut</title>
+<link rel="stylesheet" href="page.css">
+<script type="module" src="camera.js"></script>
+</head>
+<body class="camera no-picture">
+<main>
+<video id="picture" muted playsinline autoplay aria-label="What this camera sees"></video>
+<div class="sheet">
+<p class="who" id="who" hidden><span class="dot" id="dot"></span><b id="name"></b><span id="role"></span><span id="link" role="status">Connecting</span></p>
+<section id="pair" hidden>
+<h1>Pair this camera</h1>
+<form class="pair" id="pairForm">
+<label>Code on the PC<input id="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" required></label>
+<label>Name<input id="newName" autocomplete="off" maxlength="40" required></label>
+<label>Where it stands<select id="newRole"></select></label>
+<button class="main">Pair</button>
+</form>
+</section>
+<section id="work" hidden aria-live="polite">
+<div class="now"><span class="record-mark" id="mark" hidden></span><h1 id="now"></h1></div>
+<p class="quiet" id="about"></p>
+<progress id="bar" max="1" value="0" hidden aria-label="Progress"></progress>
+<label id="lensRow" hidden>Camera<select id="lens"></select></label>
+<div class="actions"><button class="main" id="go" hidden></button><button class="plain" id="other" hidden></button></div>
+</section>
+<p class="problem small" id="problem" role="alert" hidden></p>
+<div class="held small" id="held" hidden></div>
+<div class="rows" id="rows"></div>
+</div>
+</main>
+</body>
+</html>

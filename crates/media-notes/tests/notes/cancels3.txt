@@ -1,0 +1,38 @@
+r w w|Shot 2 exposure -0.2 // 2:30-2:34 delete this // My bad, ignore the above comment
+w w|2:30-2:34 delete this // Strike that
+w w|2:30-2:34 delete this // Ok forget that, it's growing on me
+w w|2:30-2:34 delete this // Disregard.
+w w|2:30-2:34 delete this // Please cancel previous comment
+w w|2:30-2:34 delete this // Ignore last note
+w w|2:30-2:34 delete this // Scratch my last - it was meant for another project
+w w|2:30-2:34 delete this // Sorry ignore this last comment
+w w|2:30-2:34 delete this // Actually never mind, I like it
+w w|2:30-2:34 delete this // Retract my previous suggestion
+w w|2:30-2:34 delete this // I'm taking that back
+w w w|2:30-2:34 delete this // Shot 2 exposure -0.2 // Ignore both of my notes above
+w r w|2:30-2:34 delete this // Shot 2 exposure -0.2 // Ignore comment #1
+w w r w|2:30-2:34 delete this // Shot 2 exposure -0.2 // Remove shot 7 // Undo notes 1-2
+w w w|2:30-2:34 delete this // Shot 2 exposure -0.2 // Forget everything I said
+r w w|2:30-2:34 delete this // Disregard my last note // Wait, ignore my last note, do cut it
+h q|2:30-2:34 delete this // Actually keep it
+h q|2:30-2:34 delete this // On reflection I'd leave it in
+h h q|2:30-2:34 delete this // Shot 2 exposure -0.2 // One of my notes is wrong, ignore it
+h h q|2:30-2:34 delete this // Shot 2 exposure -0.2 // Ignore the note I left earlier
+h h q|2:30-2:34 delete this // Shot 2 exposure -0.2 // Ignore some of my notes
+h h q|2:30-2:34 delete this // Shot 2 exposure -0.2 // Undo the note about the kitchen
+w r w|2:30-2:34 delete this // Shot 2 exposure -0.2 // Ignore the note at 2:30
+h r q|2:30-2:34 delete this // Shot 2 exposure -0.2 // Ignore the note at 2:30?
+w r w n|Pat: 2:30-2:34 delete this // Alex: Shot 2 exposure -0.2 // Pat: scratch my last note // Alex: looks good
+h h q r|Pat: 2:30-2:34 delete this // Alex: Shot 2 exposure -0.2 // Pat: ignore the previous comment // Alex: Remove shot 7
+h r q r|Pat: 2:30-2:34 delete this // Alex: Shot 2 exposure -0.2 // Alex: ignore Pat's note // Pat: Remove shot 7
+r n|2:30-2:34 delete this // Never mind the rough sound, love this bit
+r q|2:30-2:34 delete this // Cancel the zoom
+r q|2:30-2:34 delete this // Forget-me-nots at 0:40 look purple
+r q|2:30-2:34 delete this // Undo the crop on that shot
+r q|2:30-2:34 delete this // Narrator says never mind and then coughs at 1:45
+r q|2:30-2:34 delete this // Skip the last note in the piano at 1:10
+r q|2:30-2:34 delete this // My last note was about the crop
+r q|2:30-2:34 delete this // The caption "scratch that" is misspelled
+r q|2:30-2:34 delete this // Ignore the red light in the corner at 0:40
+r q|2:30-2:34 delete this // The text on screen: Never mind
+r r|2:30-2:34 delete this // Remove shot 7

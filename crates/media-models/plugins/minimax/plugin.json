@@ -1,0 +1,790 @@
+{
+  "format": "logiccut.plugin/1",
+  "id": "minimax",
+  "version": "1.2.0",
+  "type": "online",
+  "name": "MiniMax",
+  "maker": "LogicCut Studio",
+  "about": "Makes video with MiniMax H3 models and your own MiniMax API key.",
+  "links": {
+    "docs": "https://platform.minimax.io/docs/api-reference/video-generation-v2-create",
+    "get_key": "https://platform.minimax.io/user-center/basic-information/interface-key",
+    "terms": null,
+    "privacy": null
+  },
+  "api_hosts": ["api.minimax.io"],
+  "file_hosts": [],
+  "sign_in": {"type": "bearer", "label": "API key"},
+  "pricing": {"currency": "USD", "checked": "2026-12-21", "source": "https://platform.minimax.io/docs/guides/pricing-paygo"},
+  "unconfirmed": [
+    "MiniMax names other companies as providers: fal for H3 Max and H3 Max Turbo, and RunningHub for H3 at 480p. Your text and pictures may reach them.",
+    "720p here is MiniMax's 768P, and 1440p is its 2K.",
+    "The host that finished clips are downloaded from was found only in example answers, which show cdn.hailuoai.com and video-product.cdn.minimax.io. Nothing was found that says it is always one of these. When a clip is ready, Studio shows you its address and downloads the clip after you allow that. Your key is not sent there.",
+    "MiniMax charges for pictures after the first few, so Studio sends at most 5, or 2 with H3 Max. Links to the terms and privacy pages could not be confirmed."
+  ],
+  "models": [
+    {
+      "id": "h3",
+      "name": "MiniMax H3",
+      "license": {"name": "MiniMax API terms", "url": "https://platform.minimax.io/docs/guides/pricing-paygo", "commercial": "check"},
+      "prices": [
+        {"when": {"size": "480p"}, "charges": [{"per": "output_second", "amount": "0.038"}]},
+        {"when": {"size": "720p"}, "charges": [{"per": "output_second", "amount": "0.08"}]},
+        {"when": {"size": "1440p"}, "charges": [{"per": "output_second", "amount": "0.13"}]}
+      ],
+      "modes": [
+        {
+          "id": "text",
+          "name": "Text to video",
+          "makes": "video",
+          "accepts": {"first_frame": "no", "last_frame": "no", "references": 0},
+          "prompt_max": 7000,
+          "seconds": {"min": 4, "max": 15, "step": 1},
+          "sizes": ["480p", "720p", "1440p"],
+          "aspects": ["21:9", "16:9", "9:16", "1:1", "4:3", "3:4"],
+          "sound": "choice",
+          "seed": false,
+          "options": [],
+          "submit": {
+            "method": "POST",
+            "path": "/v2/video_generation",
+            "body": {
+              "model": "MiniMax-H3",
+              "content": [{"type": "text", "text": {"$": "prompt"}}],
+              "resolution": {"$": "size", "map": {"480p": "480P", "720p": "768P", "1440p": "2K"}},
+              "duration": {"$": "seconds"},
+              "ratio": {"$": "aspect"},
+              "generate_audio": {"$": "sound"}
+            }
+          }
+        },
+        {
+          "id": "image",
+          "name": "Picture to video",
+          "makes": "video",
+          "accepts": {"first_frame": "required", "last_frame": "optional", "references": 0},
+          "prompt_max": 7000,
+          "seconds": {"min": 4, "max": 15, "step": 1},
+          "sizes": ["480p", "720p", "1440p"],
+          "aspects": "first_frame",
+          "sound": "choice",
+          "seed": false,
+          "options": [],
+          "pictures": {
+            "send_as": "data_uri",
+            "types": ["png", "jpg", "webp"],
+            "max_mb": 23,
+            "min_side": 256,
+            "max_side": 5760,
+            "aspect_min": 0.4,
+            "aspect_max": 2.5,
+            "max_total": 2
+          },
+          "submit": {
+            "method": "POST",
+            "path": "/v2/video_generation",
+            "body": {
+              "model": "MiniMax-H3",
+              "content": [
+                {"type": "text", "text": {"$": "prompt"}},
+                {"type": "image_url", "image_url": {"url": {"$picture": "first_frame"}}, "role": "first_frame"},
+                {"$if": "last_frame", "then": {"type": "image_url", "image_url": {"url": {"$picture": "last_frame"}}, "role": "last_frame"}}
+              ],
+              "resolution": {"$": "size", "map": {"480p": "480P", "720p": "768P", "1440p": "2K"}},
+              "duration": {"$": "seconds"},
+              "generate_audio": {"$": "sound"}
+            }
+          }
+        },
+        {
+          "id": "last",
+          "name": "Ends on your picture",
+          "makes": "video",
+          "accepts": {"first_frame": "no", "last_frame": "required", "references": 0},
+          "prompt_max": 7000,
+          "seconds": {"min": 4, "max": 15, "step": 1},
+          "sizes": ["480p", "720p", "1440p"],
+          "aspects": "first_frame",
+          "sound": "choice",
+          "seed": false,
+          "options": [],
+          "pictures": {
+            "send_as": "data_uri",
+            "types": ["png", "jpg", "webp"],
+            "max_mb": 30,
+            "min_side": 256,
+            "max_side": 5760,
+            "aspect_min": 0.4,
+            "aspect_max": 2.5,
+            "max_total": 1
+          },
+          "submit": {
+            "method": "POST",
+            "path": "/v2/video_generation",
+            "body": {
+              "model": "MiniMax-H3",
+              "content": [
+                {"type": "text", "text": {"$": "prompt"}},
+                {"type": "image_url", "image_url": {"url": {"$picture": "last_frame"}}, "role": "last_frame"}
+              ],
+              "resolution": {"$": "size", "map": {"480p": "480P", "720p": "768P", "1440p": "2K"}},
+              "duration": {"$": "seconds"},
+              "generate_audio": {"$": "sound"}
+            }
+          }
+        },
+        {
+          "id": "references",
+          "name": "References to video",
+          "makes": "video",
+          "accepts": {"first_frame": "no", "last_frame": "no", "references": 5},
+          "prompt_max": 7000,
+          "seconds": {"min": 4, "max": 15, "step": 1},
+          "sizes": ["480p", "720p", "1440p"],
+          "aspects": ["21:9", "16:9", "9:16", "1:1", "4:3", "3:4"],
+          "sound": "choice",
+          "seed": false,
+          "options": [],
+          "pictures": {"send_as": "data_uri", "types": ["png", "jpg", "webp"], "max_mb": 9, "min_side": 256, "max_side": 5760, "aspect_min": 0.4, "aspect_max": 2.5, "max_total": 5},
+          "submit": {
+            "method": "POST",
+            "path": "/v2/video_generation",
+            "body": {
+              "model": "MiniMax-H3",
+              "content": [
+                {"type": "text", "text": {"$": "prompt"}},
+                {"$each": "references", "item": {"type": "image_url", "image_url": {"url": {"$picture": "reference"}}, "role": "reference_image"}}
+              ],
+              "resolution": {"$": "size", "map": {"480p": "480P", "720p": "768P", "1440p": "2K"}},
+              "duration": {"$": "seconds"},
+              "ratio": {"$": "aspect"},
+              "generate_audio": {"$": "sound"}
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "h3-highspeed",
+      "name": "MiniMax H3 Highspeed",
+      "license": {"name": "MiniMax API terms", "url": "https://platform.minimax.io/docs/guides/pricing-paygo", "commercial": "check"},
+      "prices": [
+        {"when": {"size": "480p"}, "charges": [{"per": "output_second", "amount": "0.04"}]},
+        {"when": {"size": "720p"}, "charges": [{"per": "output_second", "amount": "0.06"}]}
+      ],
+      "modes": [
+        {
+          "id": "text",
+          "name": "Text to video",
+          "makes": "video",
+          "accepts": {"first_frame": "no", "last_frame": "no", "references": 0},
+          "prompt_max": 7000,
+          "seconds": {"min": 4, "max": 15, "step": 1},
+          "sizes": ["480p", "720p"],
+          "aspects": ["21:9", "16:9", "9:16", "1:1", "4:3", "3:4"],
+          "sound": "choice",
+          "seed": false,
+          "options": [],
+          "submit": {
+            "method": "POST",
+            "path": "/v2/video_generation",
+            "body": {
+              "model": "MiniMax-H3-Highspeed",
+              "content": [{"type": "text", "text": {"$": "prompt"}}],
+              "resolution": {"$": "size", "map": {"480p": "480P", "720p": "768P"}},
+              "duration": {"$": "seconds"},
+              "ratio": {"$": "aspect"},
+              "generate_audio": {"$": "sound"}
+            }
+          }
+        },
+        {
+          "id": "image",
+          "name": "Picture to video",
+          "makes": "video",
+          "accepts": {"first_frame": "required", "last_frame": "optional", "references": 0},
+          "prompt_max": 7000,
+          "seconds": {"min": 4, "max": 15, "step": 1},
+          "sizes": ["480p", "720p"],
+          "aspects": "first_frame",
+          "sound": "choice",
+          "seed": false,
+          "options": [],
+          "pictures": {
+            "send_as": "data_uri",
+            "types": ["png", "jpg", "webp"],
+            "max_mb": 23,
+            "min_side": 256,
+            "max_side": 5760,
+            "aspect_min": 0.4,
+            "aspect_max": 2.5,
+            "max_total": 2
+          },
+          "submit": {
+            "method": "POST",
+            "path": "/v2/video_generation",
+            "body": {
+              "model": "MiniMax-H3-Highspeed",
+              "content": [
+                {"type": "text", "text": {"$": "prompt"}},
+                {"type": "image_url", "image_url": {"url": {"$picture": "first_frame"}}, "role": "first_frame"},
+                {"$if": "last_frame", "then": {"type": "image_url", "image_url": {"url": {"$picture": "last_frame"}}, "role": "last_frame"}}
+              ],
+              "resolution": {"$": "size", "map": {"480p": "480P", "720p": "768P"}},
+              "duration": {"$": "seconds"},
+              "generate_audio": {"$": "sound"}
+            }
+          }
+        },
+        {
+          "id": "last",
+          "name": "Ends on your picture",
+          "makes": "video",
+          "accepts": {"first_frame": "no", "last_frame": "required", "references": 0},
+          "prompt_max": 7000,
+          "seconds": {"min": 4, "max": 15, "step": 1},
+          "sizes": ["480p", "720p"],
+          "aspects": "first_frame",
+          "sound": "choice",
+          "seed": false,
+          "options": [],
+          "pictures": {
+            "send_as": "data_uri",
+            "types": ["png", "jpg", "webp"],
+            "max_mb": 30,
+            "min_side": 256,
+            "max_side": 5760,
+            "aspect_min": 0.4,
+            "aspect_max": 2.5,
+            "max_total": 1
+          },
+          "submit": {
+            "method": "POST",
+            "path": "/v2/video_generation",
+            "body": {
+              "model": "MiniMax-H3-Highspeed",
+              "content": [
+                {"type": "text", "text": {"$": "prompt"}},
+                {"type": "image_url", "image_url": {"url": {"$picture": "last_frame"}}, "role": "last_frame"}
+              ],
+              "resolution": {"$": "size", "map": {"480p": "480P", "720p": "768P"}},
+              "duration": {"$": "seconds"},
+              "generate_audio": {"$": "sound"}
+            }
+          }
+        },
+        {
+          "id": "references",
+          "name": "References to video",
+          "makes": "video",
+          "accepts": {"first_frame": "no", "last_frame": "no", "references": 5},
+          "prompt_max": 7000,
+          "seconds": {"min": 4, "max": 15, "step": 1},
+          "sizes": ["480p", "720p"],
+          "aspects": ["21:9", "16:9", "9:16", "1:1", "4:3", "3:4"],
+          "sound": "choice",
+          "seed": false,
+          "options": [],
+          "pictures": {"send_as": "data_uri", "types": ["png", "jpg", "webp"], "max_mb": 9, "min_side": 256, "max_side": 5760, "aspect_min": 0.4, "aspect_max": 2.5, "max_total": 5},
+          "submit": {
+            "method": "POST",
+            "path": "/v2/video_generation",
+            "body": {
+              "model": "MiniMax-H3-Highspeed",
+              "content": [
+                {"type": "text", "text": {"$": "prompt"}},
+                {"$each": "references", "item": {"type": "image_url", "image_url": {"url": {"$picture": "reference"}}, "role": "reference_image"}}
+              ],
+              "resolution": {"$": "size", "map": {"480p": "480P", "720p": "768P"}},
+              "duration": {"$": "seconds"},
+              "ratio": {"$": "aspect"},
+              "generate_audio": {"$": "sound"}
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "h3-lite",
+      "name": "MiniMax H3 Lite",
+      "license": {"name": "MiniMax API terms", "url": "https://platform.minimax.io/docs/guides/pricing-paygo", "commercial": "check"},
+      "prices": [
+        {"when": {"size": "480p"}, "charges": [{"per": "output_second", "amount": "0.025"}]},
+        {"when": {"size": "720p"}, "charges": [{"per": "output_second", "amount": "0.04"}]}
+      ],
+      "modes": [
+        {
+          "id": "text",
+          "name": "Text to video",
+          "makes": "video",
+          "accepts": {"first_frame": "no", "last_frame": "no", "references": 0},
+          "prompt_max": 7000,
+          "seconds": {"min": 4, "max": 15, "step": 1},
+          "sizes": ["480p", "720p"],
+          "aspects": ["21:9", "16:9", "9:16", "1:1", "4:3", "3:4"],
+          "sound": "choice",
+          "seed": false,
+          "options": [],
+          "submit": {
+            "method": "POST",
+            "path": "/v2/video_generation",
+            "body": {
+              "model": "MiniMax-H3-Lite",
+              "content": [{"type": "text", "text": {"$": "prompt"}}],
+              "resolution": {"$": "size", "map": {"480p": "480P", "720p": "768P"}},
+              "duration": {"$": "seconds"},
+              "ratio": {"$": "aspect"},
+              "generate_audio": {"$": "sound"}
+            }
+          }
+        },
+        {
+          "id": "image",
+          "name": "Picture to video",
+          "makes": "video",
+          "accepts": {"first_frame": "required", "last_frame": "optional", "references": 0},
+          "prompt_max": 7000,
+          "seconds": {"min": 4, "max": 15, "step": 1},
+          "sizes": ["480p", "720p"],
+          "aspects": "first_frame",
+          "sound": "choice",
+          "seed": false,
+          "options": [],
+          "pictures": {
+            "send_as": "data_uri",
+            "types": ["png", "jpg", "webp"],
+            "max_mb": 23,
+            "min_side": 256,
+            "max_side": 5760,
+            "aspect_min": 0.4,
+            "aspect_max": 2.5,
+            "max_total": 2
+          },
+          "submit": {
+            "method": "POST",
+            "path": "/v2/video_generation",
+            "body": {
+              "model": "MiniMax-H3-Lite",
+              "content": [
+                {"type": "text", "text": {"$": "prompt"}},
+                {"type": "image_url", "image_url": {"url": {"$picture": "first_frame"}}, "role": "first_frame"},
+                {"$if": "last_frame", "then": {"type": "image_url", "image_url": {"url": {"$picture": "last_frame"}}, "role": "last_frame"}}
+              ],
+              "resolution": {"$": "size", "map": {"480p": "480P", "720p": "768P"}},
+              "duration": {"$": "seconds"},
+              "generate_audio": {"$": "sound"}
+            }
+          }
+        },
+        {
+          "id": "last",
+          "name": "Ends on your picture",
+          "makes": "video",
+          "accepts": {"first_frame": "no", "last_frame": "required", "references": 0},
+          "prompt_max": 7000,
+          "seconds": {"min": 4, "max": 15, "step": 1},
+          "sizes": ["480p", "720p"],
+          "aspects": "first_frame",
+          "sound": "choice",
+          "seed": false,
+          "options": [],
+          "pictures": {
+            "send_as": "data_uri",
+            "types": ["png", "jpg", "webp"],
+            "max_mb": 30,
+            "min_side": 256,
+            "max_side": 5760,
+            "aspect_min": 0.4,
+            "aspect_max": 2.5,
+            "max_total": 1
+          },
+          "submit": {
+            "method": "POST",
+            "path": "/v2/video_generation",
+            "body": {
+              "model": "MiniMax-H3-Lite",
+              "content": [
+                {"type": "text", "text": {"$": "prompt"}},
+                {"type": "image_url", "image_url": {"url": {"$picture": "last_frame"}}, "role": "last_frame"}
+              ],
+              "resolution": {"$": "size", "map": {"480p": "480P", "720p": "768P"}},
+              "duration": {"$": "seconds"},
+              "generate_audio": {"$": "sound"}
+            }
+          }
+        },
+        {
+          "id": "references",
+          "name": "References to video",
+          "makes": "video",
+          "accepts": {"first_frame": "no", "last_frame": "no", "references": 5},
+          "prompt_max": 7000,
+          "seconds": {"min": 4, "max": 15, "step": 1},
+          "sizes": ["480p", "720p"],
+          "aspects": ["21:9", "16:9", "9:16", "1:1", "4:3", "3:4"],
+          "sound": "choice",
+          "seed": false,
+          "options": [],
+          "pictures": {"send_as": "data_uri", "types": ["png", "jpg", "webp"], "max_mb": 9, "min_side": 256, "max_side": 5760, "aspect_min": 0.4, "aspect_max": 2.5, "max_total": 5},
+          "submit": {
+            "method": "POST",
+            "path": "/v2/video_generation",
+            "body": {
+              "model": "MiniMax-H3-Lite",
+              "content": [
+                {"type": "text", "text": {"$": "prompt"}},
+                {"$each": "references", "item": {"type": "image_url", "image_url": {"url": {"$picture": "reference"}}, "role": "reference_image"}}
+              ],
+              "resolution": {"$": "size", "map": {"480p": "480P", "720p": "768P"}},
+              "duration": {"$": "seconds"},
+              "ratio": {"$": "aspect"},
+              "generate_audio": {"$": "sound"}
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "h3-max",
+      "name": "MiniMax H3 Max",
+      "license": {"name": "MiniMax API terms", "url": "https://platform.minimax.io/docs/guides/pricing-paygo", "commercial": "check"},
+      "prices": [
+        {"when": {"size": "480p"}, "charges": [{"per": "output_second", "amount": "0.05"}]},
+        {"when": {"size": "720p"}, "charges": [{"per": "output_second", "amount": "0.08"}]},
+        {"when": {"size": "1080p"}, "charges": [{"per": "output_second", "amount": "0.16"}]}
+      ],
+      "modes": [
+        {
+          "id": "text",
+          "name": "Text to video",
+          "makes": "video",
+          "accepts": {"first_frame": "no", "last_frame": "no", "references": 0},
+          "prompt_max": 50000,
+          "seconds": {"min": 5, "max": 15, "step": 1},
+          "sizes": ["480p", "720p", "1080p"],
+          "aspects": ["21:9", "16:9", "9:16", "1:1", "4:3", "3:4"],
+          "sound": "choice",
+          "seed": false,
+          "options": [],
+          "submit": {
+            "method": "POST",
+            "path": "/v2/video_generation",
+            "body": {
+              "model": "MiniMax-H3-Max",
+              "content": [{"type": "text", "text": {"$": "prompt"}}],
+              "resolution": {"$": "size", "map": {"480p": "480P", "720p": "768P", "1080p": "1080P"}},
+              "duration": {"$": "seconds"},
+              "ratio": {"$": "aspect"},
+              "generate_audio": {"$": "sound"}
+            }
+          }
+        },
+        {
+          "id": "image",
+          "name": "Picture to video",
+          "makes": "video",
+          "accepts": {"first_frame": "required", "last_frame": "optional", "references": 0},
+          "prompt_max": 50000,
+          "seconds": {"min": 5, "max": 15, "step": 1},
+          "sizes": ["480p", "720p", "1080p"],
+          "aspects": "first_frame",
+          "sound": "choice",
+          "seed": false,
+          "options": [],
+          "pictures": {
+            "send_as": "data_uri",
+            "types": ["png", "jpg", "webp"],
+            "max_mb": 23,
+            "min_side": 256,
+            "max_side": 5760,
+            "aspect_min": 0.4,
+            "aspect_max": 2.5,
+            "max_total": 2
+          },
+          "submit": {
+            "method": "POST",
+            "path": "/v2/video_generation",
+            "body": {
+              "model": "MiniMax-H3-Max",
+              "content": [
+                {"type": "text", "text": {"$": "prompt"}},
+                {"type": "image_url", "image_url": {"url": {"$picture": "first_frame"}}, "role": "first_frame"},
+                {"$if": "last_frame", "then": {"type": "image_url", "image_url": {"url": {"$picture": "last_frame"}}, "role": "last_frame"}}
+              ],
+              "resolution": {"$": "size", "map": {"480p": "480P", "720p": "768P", "1080p": "1080P"}},
+              "duration": {"$": "seconds"},
+              "generate_audio": {"$": "sound"}
+            }
+          }
+        },
+        {
+          "id": "last",
+          "name": "Ends on your picture",
+          "makes": "video",
+          "accepts": {"first_frame": "no", "last_frame": "required", "references": 0},
+          "prompt_max": 50000,
+          "seconds": {"min": 5, "max": 15, "step": 1},
+          "sizes": ["480p", "720p", "1080p"],
+          "aspects": "first_frame",
+          "sound": "choice",
+          "seed": false,
+          "options": [],
+          "pictures": {
+            "send_as": "data_uri",
+            "types": ["png", "jpg", "webp"],
+            "max_mb": 30,
+            "min_side": 256,
+            "max_side": 5760,
+            "aspect_min": 0.4,
+            "aspect_max": 2.5,
+            "max_total": 1
+          },
+          "submit": {
+            "method": "POST",
+            "path": "/v2/video_generation",
+            "body": {
+              "model": "MiniMax-H3-Max",
+              "content": [
+                {"type": "text", "text": {"$": "prompt"}},
+                {"type": "image_url", "image_url": {"url": {"$picture": "last_frame"}}, "role": "last_frame"}
+              ],
+              "resolution": {"$": "size", "map": {"480p": "480P", "720p": "768P", "1080p": "1080P"}},
+              "duration": {"$": "seconds"},
+              "generate_audio": {"$": "sound"}
+            }
+          }
+        },
+        {
+          "id": "references",
+          "name": "References to video",
+          "makes": "video",
+          "accepts": {"first_frame": "no", "last_frame": "no", "references": 2},
+          "prompt_max": 50000,
+          "seconds": {"min": 5, "max": 15, "step": 1},
+          "sizes": ["480p", "720p", "1080p"],
+          "aspects": ["21:9", "16:9", "9:16", "1:1", "4:3", "3:4"],
+          "sound": "choice",
+          "seed": false,
+          "options": [],
+          "pictures": {
+            "send_as": "data_uri",
+            "types": ["png", "jpg", "webp"],
+            "max_mb": 23,
+            "min_side": 256,
+            "max_side": 5760,
+            "aspect_min": 0.4,
+            "aspect_max": 2.5,
+            "max_total": 2
+          },
+          "submit": {
+            "method": "POST",
+            "path": "/v2/video_generation",
+            "body": {
+              "model": "MiniMax-H3-Max",
+              "content": [
+                {"type": "text", "text": {"$": "prompt"}},
+                {"$each": "references", "item": {"type": "image_url", "image_url": {"url": {"$picture": "reference"}}, "role": "reference_image"}}
+              ],
+              "resolution": {"$": "size", "map": {"480p": "480P", "720p": "768P", "1080p": "1080P"}},
+              "duration": {"$": "seconds"},
+              "ratio": {"$": "aspect"},
+              "generate_audio": {"$": "sound"}
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "h3-max-turbo",
+      "name": "MiniMax H3 Max Turbo",
+      "license": {"name": "MiniMax API terms", "url": "https://platform.minimax.io/docs/guides/pricing-paygo", "commercial": "check"},
+      "prices": [
+        {"when": {"mode": "references", "size": "480p"}, "charges": [{"per": "output_second", "amount": "0.05"}]},
+        {"when": {"mode": "references"}, "charges": [{"per": "output_second", "amount": "0.08"}]},
+        {"when": {"size": "480p"}, "charges": [{"per": "output_second", "amount": "0.025"}]},
+        {"when": {"size": "720p"}, "charges": [{"per": "output_second", "amount": "0.04"}]},
+        {"when": {"size": "1080p"}, "charges": [{"per": "output_second", "amount": "0.08"}]}
+      ],
+      "modes": [
+        {
+          "id": "text",
+          "name": "Text to video",
+          "makes": "video",
+          "accepts": {"first_frame": "no", "last_frame": "no", "references": 0},
+          "prompt_max": 7000,
+          "seconds": {"min": 5, "max": 15, "step": 1},
+          "sizes": ["480p", "720p", "1080p"],
+          "aspects": ["21:9", "16:9", "9:16", "1:1", "4:3", "3:4"],
+          "sound": "choice",
+          "seed": false,
+          "options": [],
+          "submit": {
+            "method": "POST",
+            "path": "/v2/video_generation",
+            "body": {
+              "model": "MiniMax-H3-Max-Turbo",
+              "content": [{"type": "text", "text": {"$": "prompt"}}],
+              "resolution": {"$": "size", "map": {"480p": "480P", "720p": "768P", "1080p": "1080P"}},
+              "duration": {"$": "seconds"},
+              "ratio": {"$": "aspect"},
+              "generate_audio": {"$": "sound"}
+            }
+          }
+        },
+        {
+          "id": "image",
+          "name": "Picture to video",
+          "makes": "video",
+          "accepts": {"first_frame": "required", "last_frame": "optional", "references": 0},
+          "prompt_max": 7000,
+          "seconds": {"min": 5, "max": 15, "step": 1},
+          "sizes": ["480p", "720p", "1080p"],
+          "aspects": "first_frame",
+          "sound": "choice",
+          "seed": false,
+          "options": [],
+          "pictures": {
+            "send_as": "data_uri",
+            "types": ["png", "jpg", "webp"],
+            "max_mb": 23,
+            "min_side": 256,
+            "max_side": 5760,
+            "aspect_min": 0.4,
+            "aspect_max": 2.5,
+            "max_total": 2
+          },
+          "submit": {
+            "method": "POST",
+            "path": "/v2/video_generation",
+            "body": {
+              "model": "MiniMax-H3-Max-Turbo",
+              "content": [
+                {"type": "text", "text": {"$": "prompt"}},
+                {"type": "image_url", "image_url": {"url": {"$picture": "first_frame"}}, "role": "first_frame"},
+                {"$if": "last_frame", "then": {"type": "image_url", "image_url": {"url": {"$picture": "last_frame"}}, "role": "last_frame"}}
+              ],
+              "resolution": {"$": "size", "map": {"480p": "480P", "720p": "768P", "1080p": "1080P"}},
+              "duration": {"$": "seconds"},
+              "generate_audio": {"$": "sound"}
+            }
+          }
+        },
+        {
+          "id": "last",
+          "name": "Ends on your picture",
+          "makes": "video",
+          "accepts": {"first_frame": "no", "last_frame": "required", "references": 0},
+          "prompt_max": 7000,
+          "seconds": {"min": 5, "max": 15, "step": 1},
+          "sizes": ["480p", "720p", "1080p"],
+          "aspects": "first_frame",
+          "sound": "choice",
+          "seed": false,
+          "options": [],
+          "pictures": {
+            "send_as": "data_uri",
+            "types": ["png", "jpg", "webp"],
+            "max_mb": 30,
+            "min_side": 256,
+            "max_side": 5760,
+            "aspect_min": 0.4,
+            "aspect_max": 2.5,
+            "max_total": 1
+          },
+          "submit": {
+            "method": "POST",
+            "path": "/v2/video_generation",
+            "body": {
+              "model": "MiniMax-H3-Max-Turbo",
+              "content": [
+                {"type": "text", "text": {"$": "prompt"}},
+                {"type": "image_url", "image_url": {"url": {"$picture": "last_frame"}}, "role": "last_frame"}
+              ],
+              "resolution": {"$": "size", "map": {"480p": "480P", "720p": "768P", "1080p": "1080P"}},
+              "duration": {"$": "seconds"},
+              "generate_audio": {"$": "sound"}
+            }
+          }
+        },
+        {
+          "id": "references",
+          "name": "References to video",
+          "makes": "video",
+          "accepts": {"first_frame": "no", "last_frame": "no", "references": 2},
+          "prompt_max": 7000,
+          "seconds": {"min": 5, "max": 15, "step": 1},
+          "sizes": ["480p", "720p", "1080p"],
+          "aspects": ["21:9", "16:9", "9:16", "1:1", "4:3", "3:4"],
+          "sound": "choice",
+          "seed": false,
+          "options": [],
+          "pictures": {
+            "send_as": "data_uri",
+            "types": ["png", "jpg", "webp"],
+            "max_mb": 23,
+            "min_side": 256,
+            "max_side": 5760,
+            "aspect_min": 0.4,
+            "aspect_max": 2.5,
+            "max_total": 2
+          },
+          "submit": {
+            "method": "POST",
+            "path": "/v2/video_generation",
+            "body": {
+              "model": "MiniMax-H3-Max-Turbo",
+              "content": [
+                {"type": "text", "text": {"$": "prompt"}},
+                {"$each": "references", "item": {"type": "image_url", "image_url": {"url": {"$picture": "reference"}}, "role": "reference_image"}}
+              ],
+              "resolution": {"$": "size", "map": {"480p": "480P", "720p": "768P", "1080p": "1080P"}},
+              "duration": {"$": "seconds"},
+              "ratio": {"$": "aspect"},
+              "generate_audio": {"$": "sound"}
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "calls": {
+    "headers": {},
+    "submitted": {"task_id": "/task_id"},
+    "test": {"method": "GET", "path": "/v2/query/video_generation", "query": {"page_num": "1", "page_size": "1"}},
+    "find": null,
+    "check": {
+      "method": "GET",
+      "path": "/v2/query/video_generation/{task_id}",
+      "query": {},
+      "every_seconds": 10,
+      "give_up_minutes": 120,
+      "state": "/task/status",
+      "states": {"queued": "waiting", "running": "running", "succeeded": "finished", "failed": "failed", "cancelled": "cancelled"},
+      "progress": null,
+      "result": {"at": "/task/content", "url": "/url"},
+      "charged": null,
+      "failure": {"code": "/task/error/code", "message": "/task/error/message"}
+    },
+    "cancel": {"method": "DELETE", "path": "/v2/video_generation/{task_id}"}
+  },
+  "errors": {
+    "code": "/error/type",
+    "message": "/error/message",
+    "list": [
+      {"code": ["authorized_error"], "kind": "key_refused", "say": "MiniMax did not accept this key. Check it or make a new one."},
+      {
+        "code": ["insufficient_balance_error", "1008"],
+        "kind": "no_credit",
+        "say": "This MiniMax account has no credit left. Add credit at MiniMax, then try again."
+      },
+      {"code": ["bad_request_error"], "kind": "bad_request", "say": "MiniMax did not accept these settings."},
+      {
+        "code": ["unprocessable_entity_error", "1026", "1027"],
+        "kind": "content",
+        "say": "MiniMax's content rules stopped this shot. Change the text or pictures."
+      },
+      {"code": ["rate_limit_error"], "kind": "busy", "say": "MiniMax is at this account's limit. Try again later."},
+      {"code": ["overloaded_error", "server_error"], "kind": "service_down", "say": "MiniMax is not available right now."}
+    ]
+  }
+}

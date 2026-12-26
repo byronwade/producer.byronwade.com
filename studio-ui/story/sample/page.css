@@ -1,0 +1,12 @@
+/* Only for the sample page. The colors below are the app's own final values, which live in a file this branch does not have yet. */
+html,body {height:100%;margin:0;overflow:hidden;background:var(--bg)}
+body {display:grid;grid-template-rows:auto minmax(0,1fr);font-family:Inter,"Segoe UI Variable Text","Segoe UI",sans-serif}
+.sample {display:flex;align-items:center;gap:10px;height:28px;padding:0 12px;border-bottom:1px solid var(--border);color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden}
+.sample strong {color:var(--fg);font-weight:560}
+.sample label {margin:0 0 0 auto;display:flex;align-items:center;gap:6px}
+.sample select {height:22px;min-height:0;padding:0 4px;font-size:12px;width:auto}
+#host {min-height:0;min-width:0}
+:root {--ui-text:13px;--meta-text:12px;--rim:color-mix(in srgb,var(--fg) 12%,transparent);--wash:color-mix(in oklab,var(--fg) 5%,transparent);--danger:#e24c52}
+:root[data-theme=dark] {--canvas:oklch(14.5% 0 0);--surface:oklch(20.5% 0 0);--bg:color-mix(in oklab,var(--canvas) 64%,var(--surface));--rail:color-mix(in oklab,var(--surface) 98%,white);--panel:oklch(26% 0 0);--field:oklch(18.8% 0 0);--fg:oklch(96.8% .009 84.6);--muted:oklch(76.8% .003 80);--border:oklch(31% 0 0);--hover:oklch(30.2% 0 0);--danger:#ff8179}
+:root[data-theme=light] {--bg:#efefed;--rail:#fafaf9;--panel:#fff;--field:#f1f1ef;--fg:#191918;--muted:#5f5f5c;--hover:#e6e6e4;--border:#dededc;--danger:#b73636}
+:root[data-theme=obsidian] {--danger:#ff8179}

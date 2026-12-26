@@ -1,0 +1,40 @@
+edit|0:18-0:20 please take this out|op:remove from:450 to:500
+edit|1:56 to 1:59 delete, he's lost his place|op:remove from:2900 to:2975
+edit|get rid of 3:20-3:24, nothing happens|op:remove from:5000 to:5100
+edit|Drop shot 3|op:remove from:750 to:1175
+edit|I'd cut 2:40 to 2:45|op:remove from:4000 to:4125
+edit|2:25-2:27 dead air, please remove|op:remove from:3625 to:3675
+edit|chop 1 second off the start of shot 6|op:remove from:2500 to:2525
+edit|lower third should go|op:delete
+edit|music 3 dB quieter from 1:00 to 1:30|op:level from:1500 to:2250 db:-3
+edit|bring the voice up 2 dB in shot 8|op:level db:2
+edit|mute the music between 0:50 and 1:00|op:level from:1250 to:1500
+edit|warm up shot 6 by 0.1|op:color value:0.1
+edit|lower the contrast by 0.1 on shot 4|op:color value:-0.1
+edit|put shot 9 before shot 6|op:move before:2500
+edit|use take2 instead of shot 4|op:replace
+ask|1:00-1:10 lose the wobble
+ask|1:00-1:10 cut the swearing
+ask|1:00-1:10 cut anything that sounds like an advert
+ask|1:00-1:10 cut her off sooner
+ask|1:00-1:10 cut to black
+ask|1:00-1:10 remove him from the frame
+ask|1:00-1:10 remove everything after the word bread
+ask|1:00-1:10 I was tempted to cut this but it works
+ask|1:00-1:10 let me know before you cut this
+ask|1:00-1:10 legal asked if we can cut this
+ask|1:00-1:10 cut this for the social version
+ask|1:00-1:10 did we really have to cut this
+ask|1:00-1:10 trim this
+ask|cut shot 6 or shot 7
+ask|cut everything
+ask|cut one of the two interview shots
+ask|remove the wide from shot 9
+ask|lower the music by 6 dB from 1:00 to 1:10 when she laughs
+ask|lower the bass of the music by 6 dB from 1:00 to 1:10
+ask|music down 6 dB from 1:00 to 1:10 was too much
+ask|exposure +0.3 on her face in shot 7
+ask|exposure +0.3 was a mistake on shot 7
+ask|move the logo in shot 9 before shot 6
+ask|replace shot 7 with take2.mp4 for the French version
+ask|put shot 9 before shot 6 like the old edit

@@ -1,0 +1,105 @@
+{
+  "format": "logiccut.plugin/1",
+  "id": "comfyui",
+  "version": "1.0.0",
+  "type": "comfyui",
+  "name": "ComfyUI on this computer",
+  "maker": "LogicCut Studio",
+  "about": "Makes clips and pictures with ComfyUI and open models that you install yourself. Nothing leaves this computer.",
+  "links": {
+    "docs": "https://docs.comfy.org/tutorials/video/wan/wan-video"
+  },
+  "unconfirmed": [
+    "These workflows were written from ComfyUI's public documentation and have not been run on a real ComfyUI."
+  ],
+  "models": [
+    {
+      "id": "wan-2-1-small",
+      "name": "Wan 2.1 text to video, 1.3B",
+      "license": {"name": "Apache 2.0", "url": "https://github.com/Wan-Video/Wan2.1/blob/main/LICENSE.txt", "commercial": "check"},
+      "modes": [
+        {
+          "id": "text", "name": "Text to video", "makes": "video",
+          "accepts": {"first_frame": "no", "last_frame": "no", "references": 0},
+          "prompt_max": 4000,
+          "seconds": {"min": 1, "max": 5, "step": 1},
+          "sizes": ["480p"], "aspects": ["16:9", "9:16", "1:1"],
+          "sound": "never", "seed": true,
+          "options": [{"id": "steps", "label": "Steps", "type": "number", "min": 4, "max": 60, "default": 30}],
+          "workflow": {
+            "file": "text.json", "output": "9",
+            "set": [
+              {"node": "6", "input": "text", "value": "prompt"},
+              {"node": "7", "input": "text", "value": "avoid"},
+              {"node": "3", "input": "seed", "value": "seed"},
+              {"node": "3", "input": "steps", "value": "option.steps"},
+              {"node": "40", "input": "width", "value": "width"},
+              {"node": "40", "input": "height", "value": "height"},
+              {"node": "40", "input": "length", "value": "frames", "fps": 16, "multiple": 4, "plus": 1}
+            ]
+          },
+          "needs_files": ["wan2.1_t2v_1.3B_fp16.safetensors", "umt5_xxl_fp8_e4m3fn_scaled.safetensors", "wan_2.1_vae.safetensors"]
+        }
+      ]
+    },
+    {
+      "id": "wan-2-1-picture",
+      "name": "Wan 2.1 picture to video, 14B",
+      "license": {"name": "Apache 2.0", "url": "https://github.com/Wan-Video/Wan2.1/blob/main/LICENSE.txt", "commercial": "check"},
+      "modes": [
+        {
+          "id": "picture", "name": "Picture to video", "makes": "video",
+          "accepts": {"first_frame": "required", "last_frame": "no", "references": 0},
+          "prompt_max": 4000,
+          "seconds": {"min": 1, "max": 5, "step": 1},
+          "sizes": ["480p"], "aspects": ["16:9", "9:16", "1:1"],
+          "sound": "never", "seed": true,
+          "options": [{"id": "steps", "label": "Steps", "type": "number", "min": 4, "max": 60, "default": 20}],
+          "pictures": {"send_as": "upload", "types": ["png"], "max_mb": 50, "min_side": 64, "aspect_min": 0.25, "aspect_max": 4, "max_total": 1},
+          "workflow": {
+            "file": "picture.json", "output": "9",
+            "set": [
+              {"node": "6", "input": "text", "value": "prompt"},
+              {"node": "7", "input": "text", "value": "avoid"},
+              {"node": "3", "input": "seed", "value": "seed"},
+              {"node": "3", "input": "steps", "value": "option.steps"},
+              {"node": "50", "input": "width", "value": "width"},
+              {"node": "50", "input": "height", "value": "height"},
+              {"node": "50", "input": "length", "value": "frames", "fps": 16, "multiple": 4, "plus": 1},
+              {"node": "52", "input": "image", "value": "first_frame"}
+            ]
+          },
+          "needs_files": ["wan2.1_i2v_480p_14B_fp16.safetensors", "umt5_xxl_fp8_e4m3fn_scaled.safetensors", "wan_2.1_vae.safetensors", "clip_vision_h.safetensors"]
+        }
+      ]
+    },
+    {
+      "id": "sdxl",
+      "name": "Stable Diffusion XL pictures",
+      "license": {"name": "CreativeML Open RAIL++-M", "url": "https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0/blob/main/LICENSE.md", "commercial": "check"},
+      "modes": [
+        {
+          "id": "text", "name": "Text to picture", "makes": "picture",
+          "accepts": {"first_frame": "no", "last_frame": "no", "references": 0},
+          "prompt_max": 4000,
+          "seconds": null,
+          "sizes": ["720p", "1080p"], "aspects": ["16:9", "9:16", "1:1", "4:3", "3:4"],
+          "sound": "never", "seed": true,
+          "options": [{"id": "steps", "label": "Steps", "type": "number", "min": 4, "max": 60, "default": 25}],
+          "workflow": {
+            "file": "still.json", "output": "9",
+            "set": [
+              {"node": "6", "input": "text", "value": "prompt"},
+              {"node": "7", "input": "text", "value": "avoid"},
+              {"node": "3", "input": "seed", "value": "seed"},
+              {"node": "3", "input": "steps", "value": "option.steps"},
+              {"node": "5", "input": "width", "value": "width"},
+              {"node": "5", "input": "height", "value": "height"}
+            ]
+          },
+          "needs_files": ["sd_xl_base_1.0.safetensors"]
+        }
+      ]
+    }
+  ]
+}

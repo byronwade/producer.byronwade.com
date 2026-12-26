@@ -1,0 +1,19 @@
+TITLE: Cut & テスト
+FCM: DROP FRAME
+
+001  TAKE1    V     C        02:00:01;20 02:00:04;20 01:00:00;00 01:00:03;00
+* FROM CLIP NAME: Opening
+* SOURCE FILE: C:\Müller & Søn\Take 1.mov
+* LOC: 01:00:00;10 RED     Lächeln
+002  TAKE1    A     C        02:00:01;20 02:00:05;00 01:00:00;00 01:00:03;10
+* FROM CLIP NAME: Opening
+* SOURCE FILE: C:\Müller & Søn\Take 1.mov
+003  TAKE1    V     C        02:00:04;20 02:00:04;20 01:00:03;00 01:00:03;00
+003  B002     V     D    020 00:00:06;10 00:00:11;20 01:00:03;00 01:00:08;10
+* FROM CLIP NAME: Opening
+* TO CLIP NAME: Street 日本
+* SOURCE FILE: C:\Media\日本.mov
+004  TAKE1    V     C        02:00:33;10 02:00:36;20 01:00:10;00 01:00:11;20
+M2   TAKE1          060.0                02:00:33;10
+* FROM CLIP NAME: Fast
+* SOURCE FILE: C:\Müller & Søn\Take 1.mov

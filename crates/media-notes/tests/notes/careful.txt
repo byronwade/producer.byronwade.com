@@ -1,0 +1,70 @@
+edit|1:14 to 1:18 cut this, it drags|op:remove from:1850 to:1950
+edit|0:36-0:39 remove, she repeats herself|op:remove from:900 to:975
+edit|2:12-2:14 please cut, too much waffle|op:remove from:3300 to:3350
+edit|Take out 3:33 to 3:36, it's boring|op:remove from:5325 to:5400
+edit|we can lose 1:20-1:25|op:remove from:2000 to:2125
+edit|0:52 - 0:54 lose this bit|op:remove from:1300 to:1350
+edit|I think we should cut 4:10-4:15|op:remove from:6250 to:6375
+edit|delete the section from 2:20 to 2:26|op:remove from:3500 to:3650
+edit|cut the whole section 2:20-2:26|op:remove from:3500 to:3650
+edit|Remove shot 5 completely|op:remove from:1875 to:2500
+edit|Cut shot 7, we already have enough walking|op:remove from:3500 to:4500
+edit|Lose shot 3 please, not needed|op:remove from:750 to:1175
+edit|scrap the sunset shot|op:remove from:6750 to:7500
+edit|1:31-1:33 can go|op:remove from:2275 to:2325
+edit|cut 0:16-0:17 because he coughs|op:remove from:400 to:425
+edit|This part is unnecessary, delete 3:01-3:04|op:remove from:4525 to:4600
+edit|delete everything after 4:55|op:remove from:7375 to:7500
+edit|kill 0:42-0:43|op:remove from:1050 to:1075
+edit|Remove the title at 0:03|op:delete
+edit|get rid of the caption at 0:35|op:delete
+edit|mute the music from 1:00 to 1:05|op:level from:1500 to:1625
+edit|silence the voice between 2:00 and 2:03|op:level from:3000 to:3075
+edit|Lower the music by 4 dB in shot 6|op:level db:-4
+edit|music down 3 dB from 2:00 to 2:20, it's fighting her voice|op:level from:3000 to:3500 db:-3
+edit|raise the voice by 2 dB from 1:40 to 2:00, she's too quiet|op:level db:2
+edit|Move shot 6 before shot 3|op:move from:2500 to:3500 before:750
+edit|Exposure +0.3 on shot 9|op:color value:0.3
+edit|Trim 12 frames off the start of shot 7|op:remove from:3500 to:3512
+edit|take 1 second off the end of shot 9|op:remove from:6725 to:6750
+edit|Replace shot 7 with take2.mp4|op:replace
+ask|Cut everything but 1:00-1:05
+ask|Remove all except 2:00 to 2:10
+ask|1:10-1:14 I'd rather not cut this
+ask|Not sure we should cut 1:10-1:14
+ask|2:00-2:04 this was cut from the last version, put it back
+ask|1:00-1:04 please restore what was cut
+ask|0:30-0:34 is it possible to cut around her blinking
+ask|3:00-3:06 cut two seconds out of this
+ask|4:00-4:10 cut this down to 5 seconds
+ask|cut most of shot 6
+ask|cut the first half of shot 8
+ask|remove the boom mic from 1:00 to 1:04
+ask|0:20-0:23 take out the reflection in the window
+ask|1:15-1:18 remove the people in the background
+ask|delete the scratch on the lens 2:00-2:05
+ask|1:40-1:44 remove the noise behind her voice
+ask|get rid of the flicker from 3:10 to 3:12
+ask|2:30-2:33 lose the zoom
+ask|2:40-2:43 cut the crossfade
+ask|remove the color grade from 1:00 to 1:10
+ask|0:03 remove the shadow on the title
+ask|remove the background from the lower third
+ask|Nobody wants to cut 2:00-2:05
+ask|Unless legal says no, cut 3:00-3:05
+ask|I don't think we should lower the music by 6 dB from 1:00 to 1:10
+ask|Lower the music by 6 dB everywhere apart from 1:00 to 1:10
+ask|Last time you lowered the music by 6 dB from 1:00 to 1:10, undo that
+ask|Raise the voice to -3 dB from 1:40 to 1:50
+ask|set the music at -20 dB from 1:00 to 1:20
+ask|bring the music from -12 dB to -18 dB from 1:00 to 1:10
+ask|I wouldn't move shot 9 before shot 6
+ask|exposure should not go up by 0.3 on shot 7
+ask|Trim shot 6 to 10 seconds at the end
+ask|Replace every shot except shot 7 with take2.mp4
+ask|1:00-1:10 ignore my old note to cut this
+ask|Cut 1:00-1:05 only if we are over time
+ask|if the client asks, remove shot 9
+ask|0:44-0:46 cut to the kitchen instead
+ask|2:10-2:12 make the cut softer
+ask|1:20-1:22 cut on her smile

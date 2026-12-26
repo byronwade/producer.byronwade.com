@@ -1,0 +1,30 @@
+# A two person interview with a host, labeled by hand like an editor would cut it.
+# Gap in seconds before the line (negative overlaps the line before), who speaks, seconds, who should be on screen, words.
+# "=" means stay on the shot. "wide" is the shot of everyone. Pat is the host, Ana and Joe are guests.
+0.5 Pat 6.2 Pat Welcome back, today we are talking about how two people run a radio station from a barn.
+0.4 Pat 3.1 = Ana, tell me how it started.
+0.5 Ana 7.4 Ana We bought the barn for the horses and then we found the old antenna on the roof.
+-0.7 Pat 0.5 = Right.
+0.2 Ana 6.8 = It still had power, which nobody could explain, so we plugged in a microphone.
+0.4 Joe 5.6 Joe I was against it, because I had just bought the hay and there was nowhere to put it.
+-0.5 Ana 0.4 = Yeah.
+0.3 Joe 8.2 = So for the first month we did the show sitting on hay, and the hay was itchy.
+0.6 Pat 3.4 Pat How many people were listening at that point?
+0.7 Ana 0.6 = Four.
+0.3 Joe 0.7 = Maybe five.
+0.4 Pat 4.6 = That is a small audience, but I have seen worse on a Monday morning.
+0.5 Ana 9.6 Ana The number did not matter to us, because one of them called every night and asked for the same song.
+-1.6 Joe 1.6 = It was always the same song.
+0.3 Ana 5.2 = We only owned three records, so that was not a problem for us.
+-3.0 Joe 7.4 wide We owned three records and one of them was a language course in Danish.
+-3.2 Ana 5.8 = The Danish record was the most popular one, people wrote letters about it.
+0.6 Pat 5.1 Pat When did you know that it was becoming something bigger?
+6.5 Ana 8.8 Ana I think it was the storm, when the phones went down and we were the only voice on the air.
+-0.6 Pat 0.4 = Mm.
+0.3 Ana 11.5 = People came to the barn with soup and batteries, and we read out names all night so families could find each other.
+0.4 Joe 9.3 Joe I went out with the truck, and at every house I could hear Ana through the kitchen window.
+0.5 Joe 6.9 = That is when I stopped complaining about the hay.
+0.4 Pat 2.9 Pat And what happens now?
+0.4 Ana 6.3 Ana Now we have eleven volunteers and a proper roof.
+0.5 Joe 5.9 Joe We still have the same three records.
+0.6 Pat 5.5 Pat Thank you both, it was a pleasure to have you here.

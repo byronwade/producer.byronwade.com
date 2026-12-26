@@ -1,0 +1,412 @@
+{
+  "format": "logiccut.plugin/1",
+  "id": "runway",
+  "version": "1.2.0",
+  "type": "online",
+  "name": "Runway",
+  "maker": "LogicCut Studio",
+  "about": "Makes video with Runway's own models and Google Veo 3.1, with your own Runway API key.",
+  "links": {"docs": "https://docs.dev.runwayml.com", "get_key": "https://dev.runway.com", "terms": null, "privacy": null},
+  "api_hosts": ["api.dev.runwayml.com"],
+  "file_hosts": [],
+  "sign_in": {"type": "bearer", "label": "API key"},
+  "pricing": {"currency": "USD", "checked": "2026-12-21", "source": "https://docs.dev.runwayml.com/guides/pricing"},
+  "unconfirmed": [
+    "The host that finished clips are downloaded from was found only in an example answer, which shows dnznrvs05pmza.cloudfront.net. Nothing was found that says it is always this one. When a clip is ready, Studio shows you its address and downloads the clip after you allow that. Your key is not sent there.",
+    "Runway gives the charge in credits. Studio shows the credits and asks you what they cost.",
+    "Runway's pages do not say which answer an account without credit gets. Studio shows Runway's own words.",
+    "Links to the terms and privacy pages could not be confirmed."
+  ],
+  "models": [
+    {
+      "id": "gen-4-5",
+      "name": "Runway Gen-4.5",
+      "license": {"name": "Runway API terms", "url": "https://docs.dev.runwayml.com", "commercial": "check"},
+      "prices": [{"when": {}, "charges": [{"per": "output_second", "amount": "0.12"}]}],
+      "modes": [
+        {
+          "id": "text",
+          "name": "Text to video",
+          "makes": "video",
+          "accepts": {"first_frame": "no", "last_frame": "no", "references": 0},
+          "prompt_max": 1000,
+          "seconds": {"min": 2, "max": 10, "step": 1},
+          "sizes": ["720p"],
+          "aspects": ["16:9", "9:16"],
+          "sound": "never",
+          "seed": true,
+          "options": [],
+          "submit": {
+            "method": "POST",
+            "path": "/v1/text_to_video",
+            "body": {
+              "model": "gen4.5",
+              "promptText": {"$": "prompt"},
+              "ratio": {"$": "aspect", "map": {"16:9": "1280:720", "9:16": "720:1280"}},
+              "duration": {"$": "seconds"},
+              "seed": {"$": "seed"}
+            }
+          }
+        },
+        {
+          "id": "image",
+          "name": "Picture to video",
+          "makes": "video",
+          "accepts": {"first_frame": "required", "last_frame": "no", "references": 0},
+          "prompt_max": 1000,
+          "seconds": {"min": 2, "max": 10, "step": 1},
+          "sizes": ["720p"],
+          "aspects": ["16:9", "9:16", "4:3", "1:1", "3:4", "21:9"],
+          "sound": "never",
+          "seed": true,
+          "options": [],
+          "pictures": {"send_as": "data_uri", "types": ["png", "jpg", "webp"], "max_mb": 3.3, "min_side": 1, "aspect_min": 0.05, "aspect_max": 20, "max_total": 1},
+          "submit": {
+            "method": "POST",
+            "path": "/v1/image_to_video",
+            "body": {
+              "model": "gen4.5",
+              "promptText": {"$": "prompt"},
+              "promptImage": [{"uri": {"$picture": "first_frame"}, "position": "first"}],
+              "ratio": {
+                "$": "aspect",
+                "map": {"16:9": "1280:720", "9:16": "720:1280", "4:3": "1104:832", "1:1": "960:960", "3:4": "832:1104", "21:9": "1584:672"}
+              },
+              "duration": {"$": "seconds"},
+              "seed": {"$": "seed"}
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "gen-4-turbo",
+      "name": "Runway Gen-4 Turbo",
+      "license": {"name": "Runway API terms", "url": "https://docs.dev.runwayml.com", "commercial": "check"},
+      "prices": [{"when": {}, "charges": [{"per": "output_second", "amount": "0.05"}]}],
+      "modes": [
+        {
+          "id": "image",
+          "name": "Picture to video",
+          "makes": "video",
+          "accepts": {"first_frame": "required", "last_frame": "no", "references": 0},
+          "prompt_max": 1000,
+          "seconds": {"min": 2, "max": 10, "step": 1},
+          "sizes": ["720p"],
+          "aspects": ["16:9", "9:16", "4:3", "1:1", "3:4", "21:9"],
+          "sound": "never",
+          "seed": true,
+          "options": [],
+          "pictures": {"send_as": "data_uri", "types": ["png", "jpg", "webp"], "max_mb": 3.3, "min_side": 1, "aspect_min": 0.05, "aspect_max": 20, "max_total": 1},
+          "submit": {
+            "method": "POST",
+            "path": "/v1/image_to_video",
+            "body": {
+              "model": "gen4_turbo",
+              "promptText": {"$": "prompt"},
+              "promptImage": [{"uri": {"$picture": "first_frame"}, "position": "first"}],
+              "ratio": {
+                "$": "aspect",
+                "map": {"16:9": "1280:720", "9:16": "720:1280", "4:3": "1104:832", "1:1": "960:960", "3:4": "832:1104", "21:9": "1584:672"}
+              },
+              "duration": {"$": "seconds"},
+              "seed": {"$": "seed"}
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "veo-3-1",
+      "name": "Google Veo 3.1",
+      "license": {"name": "Runway API terms", "url": "https://docs.dev.runwayml.com", "commercial": "check"},
+      "prices": [
+        {"when": {"sound": true}, "charges": [{"per": "output_second", "amount": "0.40"}]},
+        {"when": {"sound": false}, "charges": [{"per": "output_second", "amount": "0.20"}]}
+      ],
+      "modes": [
+        {
+          "id": "text-1080p",
+          "name": "Text to video, 1080p",
+          "makes": "video",
+          "accepts": {"first_frame": "no", "last_frame": "no", "references": 0},
+          "prompt_max": 1000,
+          "seconds": [4, 6, 8],
+          "sizes": ["1080p"],
+          "aspects": ["16:9", "9:16"],
+          "sound": "choice",
+          "seed": true,
+          "options": [],
+          "submit": {
+            "method": "POST",
+            "path": "/v1/text_to_video",
+            "body": {
+              "model": "veo3.1",
+              "promptText": {"$": "prompt"},
+              "ratio": {"$": "aspect", "map": {"16:9": "1920:1080", "9:16": "1080:1920"}},
+              "duration": {"$": "seconds"},
+              "audio": {"$": "sound"},
+              "negativePrompt": {"$": "avoid"},
+              "seed": {"$": "seed"}
+            }
+          }
+        },
+        {
+          "id": "text-720p",
+          "name": "Text to video, 720p",
+          "makes": "video",
+          "accepts": {"first_frame": "no", "last_frame": "no", "references": 0},
+          "prompt_max": 1000,
+          "seconds": [4, 6, 8],
+          "sizes": ["720p"],
+          "aspects": ["16:9", "9:16"],
+          "sound": "choice",
+          "seed": true,
+          "options": [],
+          "submit": {
+            "method": "POST",
+            "path": "/v1/text_to_video",
+            "body": {
+              "model": "veo3.1",
+              "promptText": {"$": "prompt"},
+              "ratio": {"$": "aspect", "map": {"16:9": "1280:720", "9:16": "720:1280"}},
+              "duration": {"$": "seconds"},
+              "audio": {"$": "sound"},
+              "negativePrompt": {"$": "avoid"},
+              "seed": {"$": "seed"}
+            }
+          }
+        },
+        {
+          "id": "image-1080p",
+          "name": "Picture to video, 1080p",
+          "makes": "video",
+          "accepts": {"first_frame": "required", "last_frame": "optional", "references": 0},
+          "prompt_max": 1000,
+          "seconds": [4, 6, 8],
+          "sizes": ["1080p"],
+          "aspects": ["16:9", "9:16"],
+          "sound": "choice",
+          "seed": true,
+          "options": [],
+          "pictures": {"send_as": "data_uri", "types": ["png", "jpg", "webp"], "max_mb": 3.3, "min_side": 1, "aspect_min": 0.05, "aspect_max": 20, "max_total": 2},
+          "submit": {
+            "method": "POST",
+            "path": "/v1/image_to_video",
+            "body": {
+              "model": "veo3.1",
+              "promptText": {"$": "prompt"},
+              "promptImage": [
+                {"uri": {"$picture": "first_frame"}, "position": "first"},
+                {"$if": "last_frame", "then": {"uri": {"$picture": "last_frame"}, "position": "last"}}
+              ],
+              "ratio": {"$": "aspect", "map": {"16:9": "1920:1080", "9:16": "1080:1920"}},
+              "duration": {"$": "seconds"},
+              "audio": {"$": "sound"},
+              "negativePrompt": {"$": "avoid"},
+              "seed": {"$": "seed"}
+            }
+          }
+        },
+        {
+          "id": "image-720p",
+          "name": "Picture to video, 720p",
+          "makes": "video",
+          "accepts": {"first_frame": "required", "last_frame": "optional", "references": 0},
+          "prompt_max": 1000,
+          "seconds": [4, 6, 8],
+          "sizes": ["720p"],
+          "aspects": ["16:9", "9:16"],
+          "sound": "choice",
+          "seed": true,
+          "options": [],
+          "pictures": {"send_as": "data_uri", "types": ["png", "jpg", "webp"], "max_mb": 3.3, "min_side": 1, "aspect_min": 0.05, "aspect_max": 20, "max_total": 2},
+          "submit": {
+            "method": "POST",
+            "path": "/v1/image_to_video",
+            "body": {
+              "model": "veo3.1",
+              "promptText": {"$": "prompt"},
+              "promptImage": [
+                {"uri": {"$picture": "first_frame"}, "position": "first"},
+                {"$if": "last_frame", "then": {"uri": {"$picture": "last_frame"}, "position": "last"}}
+              ],
+              "ratio": {"$": "aspect", "map": {"16:9": "1280:720", "9:16": "720:1280"}},
+              "duration": {"$": "seconds"},
+              "audio": {"$": "sound"},
+              "negativePrompt": {"$": "avoid"},
+              "seed": {"$": "seed"}
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "veo-3-1-fast",
+      "name": "Google Veo 3.1 Fast",
+      "license": {"name": "Runway API terms", "url": "https://docs.dev.runwayml.com", "commercial": "check"},
+      "prices": [
+        {"when": {"sound": true}, "charges": [{"per": "output_second", "amount": "0.15"}]},
+        {"when": {"sound": false}, "charges": [{"per": "output_second", "amount": "0.10"}]}
+      ],
+      "modes": [
+        {
+          "id": "text-1080p",
+          "name": "Text to video, 1080p",
+          "makes": "video",
+          "accepts": {"first_frame": "no", "last_frame": "no", "references": 0},
+          "prompt_max": 1000,
+          "seconds": [4, 6, 8],
+          "sizes": ["1080p"],
+          "aspects": ["16:9", "9:16"],
+          "sound": "choice",
+          "seed": true,
+          "options": [],
+          "submit": {
+            "method": "POST",
+            "path": "/v1/text_to_video",
+            "body": {
+              "model": "veo3.1_fast",
+              "promptText": {"$": "prompt"},
+              "ratio": {"$": "aspect", "map": {"16:9": "1920:1080", "9:16": "1080:1920"}},
+              "duration": {"$": "seconds"},
+              "audio": {"$": "sound"},
+              "negativePrompt": {"$": "avoid"},
+              "seed": {"$": "seed"}
+            }
+          }
+        },
+        {
+          "id": "text-720p",
+          "name": "Text to video, 720p",
+          "makes": "video",
+          "accepts": {"first_frame": "no", "last_frame": "no", "references": 0},
+          "prompt_max": 1000,
+          "seconds": [4, 6, 8],
+          "sizes": ["720p"],
+          "aspects": ["16:9", "9:16"],
+          "sound": "choice",
+          "seed": true,
+          "options": [],
+          "submit": {
+            "method": "POST",
+            "path": "/v1/text_to_video",
+            "body": {
+              "model": "veo3.1_fast",
+              "promptText": {"$": "prompt"},
+              "ratio": {"$": "aspect", "map": {"16:9": "1280:720", "9:16": "720:1280"}},
+              "duration": {"$": "seconds"},
+              "audio": {"$": "sound"},
+              "negativePrompt": {"$": "avoid"},
+              "seed": {"$": "seed"}
+            }
+          }
+        },
+        {
+          "id": "image-1080p",
+          "name": "Picture to video, 1080p",
+          "makes": "video",
+          "accepts": {"first_frame": "required", "last_frame": "optional", "references": 0},
+          "prompt_max": 1000,
+          "seconds": [4, 6, 8],
+          "sizes": ["1080p"],
+          "aspects": ["16:9", "9:16"],
+          "sound": "choice",
+          "seed": true,
+          "options": [],
+          "pictures": {"send_as": "data_uri", "types": ["png", "jpg", "webp"], "max_mb": 3.3, "min_side": 1, "aspect_min": 0.05, "aspect_max": 20, "max_total": 2},
+          "submit": {
+            "method": "POST",
+            "path": "/v1/image_to_video",
+            "body": {
+              "model": "veo3.1_fast",
+              "promptText": {"$": "prompt"},
+              "promptImage": [
+                {"uri": {"$picture": "first_frame"}, "position": "first"},
+                {"$if": "last_frame", "then": {"uri": {"$picture": "last_frame"}, "position": "last"}}
+              ],
+              "ratio": {"$": "aspect", "map": {"16:9": "1920:1080", "9:16": "1080:1920"}},
+              "duration": {"$": "seconds"},
+              "audio": {"$": "sound"},
+              "negativePrompt": {"$": "avoid"},
+              "seed": {"$": "seed"}
+            }
+          }
+        },
+        {
+          "id": "image-720p",
+          "name": "Picture to video, 720p",
+          "makes": "video",
+          "accepts": {"first_frame": "required", "last_frame": "optional", "references": 0},
+          "prompt_max": 1000,
+          "seconds": [4, 6, 8],
+          "sizes": ["720p"],
+          "aspects": ["16:9", "9:16"],
+          "sound": "choice",
+          "seed": true,
+          "options": [],
+          "pictures": {"send_as": "data_uri", "types": ["png", "jpg", "webp"], "max_mb": 3.3, "min_side": 1, "aspect_min": 0.05, "aspect_max": 20, "max_total": 2},
+          "submit": {
+            "method": "POST",
+            "path": "/v1/image_to_video",
+            "body": {
+              "model": "veo3.1_fast",
+              "promptText": {"$": "prompt"},
+              "promptImage": [
+                {"uri": {"$picture": "first_frame"}, "position": "first"},
+                {"$if": "last_frame", "then": {"uri": {"$picture": "last_frame"}, "position": "last"}}
+              ],
+              "ratio": {"$": "aspect", "map": {"16:9": "1280:720", "9:16": "720:1280"}},
+              "duration": {"$": "seconds"},
+              "audio": {"$": "sound"},
+              "negativePrompt": {"$": "avoid"},
+              "seed": {"$": "seed"}
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "calls": {
+    "headers": {"X-Runway-Version": "2024-11-06"},
+    "submitted": {"task_id": "/id"},
+    "test": {"method": "GET", "path": "/v1/organization", "query": {}},
+    "find": null,
+    "check": {
+      "method": "GET",
+      "path": "/v1/tasks/{task_id}",
+      "query": {},
+      "every_seconds": 5,
+      "give_up_minutes": 60,
+      "state": "/status",
+      "states": {"PENDING": "waiting", "THROTTLED": "waiting", "RUNNING": "running", "SUCCEEDED": "finished", "FAILED": "failed", "CANCELLED": "cancelled"},
+      "progress": "/progress",
+      "result": {"at": "/output", "url": ""},
+      "charged": {"at": "/cost", "amount": "/credits", "unit": "credits"},
+      "failure": {"code": "/failureCode", "message": "/failure"}
+    },
+    "cancel": {"method": "DELETE", "path": "/v1/tasks/{task_id}"}
+  },
+  "errors": {
+    "code": null,
+    "message": "/error",
+    "list": [
+      {
+        "code": ["SAFETY.INPUT.TEXT", "INPUT_PREPROCESSING.SAFETY.TEXT"],
+        "kind": "content",
+        "say": "Runway's content rules stopped this shot. Change the text or pictures."
+      },
+      {"code": ["ASSET.INVALID"], "kind": "bad_request", "say": "Runway could not use one of the pictures."},
+      {
+        "code": ["INTERNAL.BAD_OUTPUT.01"],
+        "kind": "failed",
+        "say": "Runway rejected its own result. Text or logos in the pictures or prompt are a common cause."
+      },
+      {
+        "code": ["INPUT_PREPROCESSING.INTERNAL", "THIRD_PARTY.UNAVAILABLE", "INTERNAL"],
+        "kind": "service_down",
+        "say": "Runway had a problem making this clip. Try again later."
+      }
+    ]
+  }
+}

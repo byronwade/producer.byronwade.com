@@ -1,0 +1,78 @@
+# Written and labeled after the payoff rule was frozen, then scored once. Some stories are meant to be awkward for it:
+# listeners break in halfway, tellers run on, and once the listener has the last word.
+# Same author as the rules, so real recordings can still be harder.
+|Dana: Okay, the kettle is on and the red light is on.
+|Dana: With me is Oskar, who tunes church organs.
+|Oskar: And the odd fairground organ.
+|Dana: We will get to those.
+[pause 2]
+S1|Dana: What was the strangest thing you found inside an organ?
+M1|Oskar: A village up north said one low note had gone missing.
+M1|Dana: Missing how?
+M1|Oskar: You pressed the key and you got air.
+M1|Oskar: I climbed in behind the pipes with a torch.
+P1|Oskar: There was a full bottle of plum brandy in the biggest pipe.
+|Oskar: The label said nineteen sixty two.
+|Dana: Did you put it back?
+|Oskar: I put the bottle back.
+[pause 2.5]
+|Dana: How long does one organ take?
+|Oskar: Two days for a small one.
+|Oskar: A large one can be a month.
+|Dana: And you do it alone?
+|Oskar: Somebody has to press the keys, so I bring my son.
+[pause 2]
+S2|Oskar: My son told his teacher that I live in churches.
+M2|Oskar: The school rang my wife, very worried.
+M2|Oskar: They offered us a food parcel and a coat.
+P2|Oskar: She kept the coat.
+P2|Dana: Of course she did.
+|Oskar: It is a good coat.
+[pause 3]
+|Dana: The tea is ready, do you take milk?
+|Oskar: A little, please.
+|Dana: Help yourself to the biscuits.
+|Oskar: These are the ones with ginger.
+|Oskar: I like the ones with ginger.
+[pause 2]
+S3|Dana: I had an organ teacher who was terrified of pigeons.
+M3|Dana: There was a hole in the roof, so every lesson had pigeons.
+M3|Oskar: They love an organ loft.
+M3|Dana: One landed on the music in the middle of a wedding.
+M3|Dana: She did not stop playing, she just closed her eyes.
+P3|Dana: The couple thought she was moved to tears.
+|Oskar: That is a professional.
+|Dana: She retired that summer.
+[pause 3]
+|Oskar: You need to keep the room at the same temperature.
+|Oskar: The pipes go sharp when it is warm.
+|Dana: So a full church sounds different?
+|Oskar: By the last hymn, yes.
+[pause 2]
+S4|Dana: Have you ever broken one?
+M4|Oskar: In my second year I leaned on a rail that was not a rail.
+M4|Oskar: Forty pipes went over like dominoes.
+M4|Oskar: The priest came in and looked at the floor for a long time.
+P4|Dana: And he said, let us pray?
+|Oskar: He said exactly that.
+|Dana: I was joking.
+[pause 2.5]
+|Dana: There is a letter here from a listener in the south.
+|Dana: She asks if old organs are worth saving.
+|Oskar: Most of them, yes.
+|Oskar: The wood is better than anything you can buy now.
+[pause 2]
+S5|Oskar: The fairground organ belonged to a man called Piet.
+M5|Oskar: He had not heard it play since he was seven.
+M5|Oskar: I worked on it all winter in his barn.
+M5|Oskar: In March I turned the wheel and it played a waltz.
+P5|Oskar: He asked me to stop, because he needed to call his sister first.
+|Dana: Oh, that is lovely.
+|Oskar: They both cried, and then I cried.
+[pause 3]
+|Dana: Where can people hear you play?
+|Oskar: I do not play, I only tune.
+|Dana: Then where can they hear your work?
+|Oskar: Any Sunday, more or less.
+|Dana: Thank you for coming, Oskar.
+|Oskar: Thank you for the tea.

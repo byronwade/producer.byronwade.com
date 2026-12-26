@@ -1,0 +1,30 @@
+|Ida: Can we do the outside shots now?
+|Rolf: It looks like rain to me.
+|Ida: Then we should do the forms before lunch.
+|Rolf: The blue ones or the white ones?
+|Ida: The blue ones, they are in the top drawer.
+|Rolf: That drawer is stuck again, by the way.
+|Ida: Give it a kick on the left side.
+[pause 2.4]
+|Rolf: What was the name of that place with the soup?
+|Ida: The one by the station, or the one by the bridge?
+|Rolf: By the bridge, with the green chairs outside.
+|Ida: I cannot remember, but it is closed on Mondays.
+|Rolf: Today is Tuesday, so we could go there after this.
+[pause 2.6]
+S1|Ida: How did you end up with a boat in your kitchen?
+M1|Rolf: I built it there in the winter, because the shed was too cold.
+M1|Rolf: I measured the wood, and I measured the table.
+M1|Rolf: I did not measure the door.
+P1|Rolf: So we ate our dinner in it for six years.
+[pause 2.5]
+|Ida: Do you know how to turn this lamp down a bit?
+|Rolf: There is a little wheel on the back of it.
+|Ida: This one here, or the one with the red mark?
+|Rolf: The red one is for the fan, so leave that alone.
+|Ida: It is much better now, thank you.
+[pause 2.2]
+|Rolf: The bus back is at ten past, I think.
+|Ida: My sister can drive us if we miss it.
+|Rolf: She drives like she is late for her own wedding.
+|Ida: She was late for her own wedding.

@@ -1,0 +1,13 @@
+cff-version: 1.2.0
+message: "If you use LogicCut Studio in research, please cite it as below."
+title: "LogicCut Studio"
+abstract: "An open-source, AI-native studio for live production, capture, and editing on Windows, built on the OBS Studio engine (libobs)."
+type: software
+authors:
+  - family-names: "Wade"
+    given-names: "Byron"
+repository-code: "https://github.com/byronwade/logiccut-studio"
+url: "https://byronwade.github.io/logiccut-studio/"
+license: GPL-2.0-or-later
+version: "1.0.1"
+date-released: "2026-12-25"

@@ -1,0 +1,96 @@
+{
+  "format": "logiccut.recipe/1",
+  "id": "organize",
+  "version": 1,
+  "name": "Organize a project",
+  "about": "Looks through your folders, sorts clips into bins, reads slates, finds duplicates and suggests labels. Your files stay where they are.",
+  "limits": [
+    "Files are never renamed, moved or deleted. Labels, bins and tags are saved in a new library.",
+    "Duplicates are only marked. Nothing says which file is the original or which one to keep.",
+    "Topic bins go by names, tags and spoken words you list, not by what a picture shows.",
+    "Only the first sound track of a video is written down. Words on other tracks are not searched.",
+    "Up to 5,000 clips at a time."
+  ],
+  "inputs": {
+    "folders": {"label": "Folders", "type": "folders", "least": 1, "most": 50, "required": true},
+    "topics": {"label": "Topics", "help": "Bin names with words to look for, such as {\"Kitchen\": [\"oven\", \"sink\"]}.", "type": "group", "of": {"type": "list", "of": {"type": "text"}}, "default": {}},
+    "slates": {"label": "Read slates", "type": "yes_no", "default": true},
+    "listen": {"label": "Use spoken words for topics", "help": "This writes a transcript of every video and takes much longer.", "type": "yes_no", "default": false},
+    "model": {"label": "Speech model", "type": "text"}
+  },
+  "steps": [
+    {
+      "id": "scan", "title": "Look through the folders",
+      "engine": "media-library", "preset": "library-scan",
+      "settings": {"library": {"$new": "library.db"}, "folders": {"$": "inputs.folders"}},
+      "creates": "A new library that points at your files"
+    },
+    {
+      "id": "clips", "title": "List every clip",
+      "engine": "media-library", "preset": "library-query",
+      "settings": {"library": {"$copy": {"$": "steps.scan.copies.library"}, "as": "library.db"}, "limit": 5000},
+      "expect": [{"at": {"$": "result.clips"}, "some": true, "say": "These folders hold no media Studio can use."}],
+      "creates": "A list of clips with their type"
+    },
+    {
+      "id": "videos", "title": "List the videos",
+      "engine": "media-library", "preset": "library-query",
+      "settings": {"library": {"$copy": {"$": "steps.scan.copies.library"}, "as": "library.db"}, "query": {"kind": "video", "status": "ok"}, "limit": 5000},
+      "creates": "A list of videos"
+    },
+    {
+      "id": "duplicates", "title": "Find duplicates",
+      "engine": "media-library", "preset": "library-duplicates",
+      "settings": {"library": {"$copy": {"$": "steps.scan.copies.library"}, "as": "library.db"}},
+      "creates": "Groups of clips that are the same or look alike"
+    },
+    {
+      "id": "slates", "title": "Read slates",
+      "engine": "media-read", "preset": "slate",
+      "when": {"$": "inputs.slates"},
+      "each": {"$": "steps.videos.clips"},
+      "settings": {"files": [{"$": "item.path"}]},
+      "creates": "Scene, take, roll and camera for each clip with a slate"
+    },
+    {
+      "id": "listen", "title": "Write down what is said",
+      "engine": "media-transcript", "preset": "transcribe",
+      "when": {"$": "inputs.listen"},
+      "each": {"$": "steps.videos.clips"},
+      "settings": {"source": {"$": "item.path"}, "model": {"$": "inputs.model"}},
+      "creates": "A timed transcript for each video"
+    },
+    {
+      "id": "changes", "title": "Suggest bins and labels",
+      "engine": "media-flow", "preset": "make-library-changes",
+      "settings": {
+        "clips": {"$": "steps.clips.clips"}, "total": {"$": "steps.clips.total"}, "groups": {"$": "steps.duplicates.groups"}, "topics": {"$": "inputs.topics"},
+        "slates": {"$each": {"$": "steps.slates", "or": []}, "do": {"$": "it.result.clips.0"}},
+        "transcripts": {"$each": {"$": "steps.listen", "or": []}, "do": {"$": "it.result.transcript"}}
+      },
+      "creates": "A list of suggested bins, labels and tags",
+      "approve": {
+        "question": "Save these bins, labels and tags?",
+        "show": [
+          {"label": "Bins", "value": {"$": "result.bins"}},
+          {"label": "Labels", "value": {"$": "result.labels"}},
+          {"label": "Possible duplicates", "value": {"$": "result.duplicates"}},
+          {"label": "Why a clip is in a topic", "value": {"$": "result.topics"}}
+        ],
+        "choices": {"changes": {"label": "Changes to save", "type": "list", "least": 1, "default": {"$": "result.changes"}}},
+        "adjust": ["topics"]
+      }
+    },
+    {
+      "id": "save", "title": "Save them in a new library",
+      "engine": "media-library", "preset": "library-edit",
+      "settings": {"library": {"$copy": {"$": "steps.duplicates.copies.library"}, "as": "library.db"}, "changes": {"$": "steps.changes.choices.changes"}},
+      "creates": "A library with your bins, labels and tags"
+    }
+  ],
+  "results": [
+    {"label": "Organized library", "from": {"$": "steps.save.copies.library"}},
+    {"label": "Labels", "from": {"$": "steps.changes.labels"}},
+    {"label": "Possible duplicates", "from": {"$": "steps.changes.duplicates"}}
+  ]
+}

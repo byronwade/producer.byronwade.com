@@ -1,0 +1,38 @@
+# S starts a story, M goes on, P lands it. Lines without a letter are small talk.
+|Sol: Is this chair taken?
+|Una: No, go ahead.
+[pause 2.4]
+S1|Sol: Have you ever driven the wrong way round the loop?
+M1|Una: Once, in my very first week.
+M1|Una: The points were frozen, and nobody had told me.
+M1|Una: I had sixty people on board and a wedding cake in the front.
+M1|Sol: A cake?
+M1|Una: The bride was holding it on her knees.
+P1|Una: We were so early at the church that she married the man before she had time to think.
+|Sol: Good for her.
+[pause 2.5]
+|Una: Did you lock the bikes?
+|Sol: I did it when we came in.
+[pause 2.2]
+S2|Una: One morning there was a goose in the cab.
+M2|Una: It sat on my seat and it would not move.
+M2|Una: I called the depot, and they thought I was joking.
+M2|Sol: What did they say?
+M2|Una: They told me to ask the goose for its license.
+M2|Una: My conductor was afraid of it, and so was I.
+P2|Una: So I drove the whole line standing up, and the goose got off at the lake.
+|Sol: No way!
+[pause 2.6]
+|Sol: How long is the break?
+|Una: Twenty minutes.
+[pause 2.3]
+S3|Sol: What is the strangest thing that people leave behind?
+M3|Una: Umbrellas are nothing, we have a room full of those.
+M3|Una: Somebody once left a door, a whole front door with the key in it.
+M3|Una: It stood in the office for a year.
+M3|Una: We hung our coats on the handle.
+P3|Una: Then the owner came for it, and he complained that it had been left open.
+|Sol: Of course he did.
+[pause 2.2]
+|Una: Shall I turn the heater down?
+|Sol: Please, it is warm.

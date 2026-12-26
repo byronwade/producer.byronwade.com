@@ -1,0 +1,299 @@
+{
+  "format": "logiccut.recipe/1",
+  "id": "podcast",
+  "version": 1,
+  "name": "Podcast or interview",
+  "about": "Lines up your cameras, offers a cleaned copy of the voices, switches to whoever is talking, shortens pauses that were not meant, takes out filler words, sets the loudness and exports.",
+  "limits": [
+    "A cleaned copy of the voices is made first and cameras are switched before pauses come out, because pauses can only be removed from one finished recording.",
+    "You say who is on each camera. Studio tells voices apart, but does not know faces or names."
+  ],
+  "inputs": {
+    "sound": {"label": "Main sound recording", "help": "The recording with the best sound. Every camera is lined up to it.", "type": "file", "required": true},
+    "cameras": {"label": "Cameras", "type": "files", "least": 1, "most": 16, "required": true},
+    "language": {"label": "Language", "help": "Two letters, such as en. Leave it empty to detect it.", "type": "language"},
+    "model": {"label": "Speech model", "type": "text"},
+    "people": {"label": "How many people talk?", "help": "Leave it empty to let Studio count.", "type": "number", "whole": true, "least": 1, "most": 12},
+    "pace": {"label": "Cutting pace", "type": "choice", "options": ["calm", "normal", "fast"], "default": "normal"},
+    "fillers": {"label": "Filler words to suggest", "type": "choice", "options": ["sure", "all", "none"], "default": "sure"},
+    "loudness": {"label": "Loudness in LUFS", "type": "number", "least": -31, "most": -9, "default": -16},
+    "script": {"label": "Script", "help": "Pauses marked in it, such as (beat) or (pause), are kept. A text, Fountain or Final Draft file.", "type": "file"},
+    "title": {"label": "Title", "type": "text", "default": "Episode"},
+    "exports": {"label": "Exports", "type": "list", "of": {"type": "choice", "options": ["youtube-1080p", "youtube-4k", "vertical", "square", "podcast", "master"]}, "least": 1, "default": ["youtube-1080p", "podcast"]},
+    "destination": {"label": "Folder for the finished files", "type": "new_folder", "required": true}
+  },
+  "steps": [
+    {
+      "id": "tracks", "title": "Choose the sound tracks",
+      "engine": "media-flow", "preset": "sound-tracks",
+      "settings": {"recordings": [{"$": "inputs.sound"}], "beside": {"$": "inputs.cameras"}},
+      "creates": "The sound to use of each recording. Several tracks become one new sound file",
+      "approve": {
+        "when": {"$": "result.needed", "or": null},
+        "needs": "Choose the sound tracks first. Nothing goes on until each recording that is shown has its tracks",
+        "question": [{"names": {"$": "result.names"}, "say": "More than one sound track: {names}. Which should be heard? If one track already holds everyone, choose only that one, or voices play twice. If each person has a track of their own, choose all of those. Tracks you do not choose are left out."}],
+        "show": [{"label": "Sound tracks of each recording", "value": {"$": "result.needed"}}],
+        "adjust": ["tracks"],
+        "labels": {"tracks": "Sound tracks to use"}, "example": {"tracks": {"1": [1, 2]}}
+      }
+    },
+    {
+      "id": "camera-tracks", "title": "Choose the camera sound",
+      "engine": "media-flow", "preset": "sound-tracks",
+      "settings": {"recordings": {"$": "inputs.cameras"}, "line_up": true, "beside": [{"$": "inputs.sound"}]},
+      "creates": "The sound of each camera that lines it up",
+      "approve": {
+        "when": {"$": "result.needed", "or": null},
+        "needs": "Choose the sound tracks first. Nothing goes on until each recording that is shown has its tracks",
+        "question": [{"names": {"$": "result.names"}, "say": "More than one sound track: {names}. Which one should line up the picture? Choose one for each camera. This does not choose what you will hear."}],
+        "show": [{"label": "Sound tracks of each recording", "value": {"$": "result.needed"}}],
+        "adjust": ["tracks"],
+        "labels": {"tracks": "Sound tracks to use"}, "example": {"tracks": {"1": 2}}
+      }
+    },
+    {
+      "id": "sync", "title": "Line up the cameras",
+      "engine": "media-sync", "preset": "sync",
+      "settings": {
+        "reference": {"file": {"$": "steps.tracks.recordings.0.sound"}, "audio_track": {"$": "steps.tracks.recordings.0.track"}},
+        "cameras": {"$each": {"$": "steps.camera-tracks.recordings"}, "do": {"file": {"$": "it.file"}, "audio_track": {"$": "it.track"}}}, "render": false
+      },
+      "expect": [{"at": {"$": "result.synced"}, "some": true, "say": "No camera could be lined up to the main sound."}],
+      "creates": "The time difference of each camera"
+    },
+    {
+      "id": "hear", "title": "Choose what is heard",
+      "engine": "media-flow", "preset": "sound-tracks",
+      "settings": {"recordings": [{"$": "inputs.sound"}], "cameras": {"$": "steps.sync.cameras"}, "tracks": {"1": {"$": "steps.tracks.recordings.0.used"}}},
+      "creates": "The sound of the episode. Several sounds become one new file",
+      "approve": {
+        "when": {"$": "result.needed", "or": null},
+        "question": [{
+          "heard": {"$": "result.recordings.0.heard"}, "names": {"$each": {"$": "result.recordings.0.left_out"}, "do": {"$": "it.what"}},
+          "say": "You will hear {heard}. You will not hear {names}. Can anyone be heard only there? Then use that sound as well, or that person is missing from the episode. A voice that is on two of the sounds you use may sound doubled. Approve if nobody is missing."
+        }],
+        "show": [{"label": "Every sound track", "value": {"$": "result.needed"}}],
+        "adjust": ["tracks"],
+        "labels": {"tracks": "Sound tracks to use"}, "example": {"tracks": {"1": [1, 2]}}
+      }
+    },
+    {
+      "id": "voice", "title": "Clean the voices",
+      "engine": "media-voice", "preset": "cleanup",
+      "settings": {"file": {"$": "steps.hear.recordings.0.sound"}, "audio_track": {"$": "steps.hear.recordings.0.track"}, "amount": 0.6},
+      "creates": "A cleaned copy of the main sound",
+      "approve": {
+        "question": "Which sound do you want to use? Your own sound stays in use unless you pick the cleaned one. Listen to both first.",
+        "show": [
+          {"label": "Sound", "before": {"$": "steps.hear.recordings.0.sound"}, "after": {"$": "result.output"}},
+          {"label": "What was found", "value": {"$": "result.message"}},
+          {"label": "Suggested", "value": {"$": "result.recommend"}},
+          {"label": "In use now", "value": {"$": "result.in_use"}},
+          {"label": "Short comparison to listen to", "value": {"$": "result.comparison", "or": null}},
+          {"label": "Please check", "value": {"$": "result.warnings", "or": []}},
+          {"label": "Measurements", "value": {"$": "result.measured", "or": null}}
+        ],
+        "choices": {
+          "sound": {
+            "label": "Sound to use", "type": "file", "default": {"$": "steps.hear.recordings.0.sound"},
+            "help": "Your own sound is used unless you pick the cleaned one.",
+            "only_from": [{"$": "result.output"}, {"$": "steps.hear.recordings.0.sound"}]
+          }
+        },
+        "adjust": ["amount", "noise", "hum", "echo"]
+      }
+    },
+    {
+      "id": "listen", "title": "Write down what is said",
+      "engine": "media-transcript", "preset": "transcribe",
+      "settings": {"source": {"$": "steps.hear.recordings.0.sound"}, "track": {"$": "steps.hear.recordings.0.track"}, "language": {"$": "inputs.language"}, "model": {"$": "inputs.model"}},
+      "creates": "A timed transcript"
+    },
+    {
+      "id": "voices", "title": "Tell the voices apart",
+      "engine": "media-speakers", "preset": "diarize",
+      "settings": {
+        "file": {"$": "steps.hear.recordings.0.sound"}, "track": {"$": "steps.hear.recordings.0.track"}, "project": {"$": "inputs.title"}, "people": {"$": "inputs.people"},
+        "words": {"$": "steps.listen.transcript", "read": "words"}
+      },
+      "creates": "Who talks when, as speaker A, B and so on",
+      "approve": {
+        "question": "Who is on each camera?",
+        "show": [
+          {"label": "Voices", "value": {"$": "result.speakers"}},
+          {"label": "Turns", "value": {"$": "result.turns"}},
+          {"label": "Cameras", "value": {"$": "steps.sync.cameras"}}
+        ],
+        "choices": {
+          "shows": {
+            "label": "People on each camera",
+            "help": "By camera number, such as {\"1\": [\"A\"], \"2\": [\"B\"]}. Leave the wide camera out.",
+            "type": "group", "required": true
+          }
+        },
+        "adjust": ["people"]
+      }
+    },
+    {
+      "id": "cameras", "title": "Match people to cameras",
+      "engine": "media-flow", "preset": "make-camera-list",
+      "settings": {"cameras": {"$": "inputs.cameras"}, "shows": {"$": "steps.voices.choices.shows"}, "speakers": {"$": "steps.voices.speakers"}},
+      "creates": "A list of cameras and the people on them"
+    },
+    {
+      "id": "switch", "title": "Switch between cameras",
+      "engine": "media-assemble", "preset": "multicam",
+      "settings": {
+        "cameras": {"$": "steps.cameras.cameras"}, "sync": {"reference": {"$": "steps.voice.choices.sound"}, "cameras": {"$": "steps.sync.cameras"}},
+        "turns": {"$": "steps.voices.turns"}, "audio": {"$": "steps.voice.choices.sound"}, "pace": {"$": "inputs.pace"}, "fps": {"$": "steps.cameras.fps"}
+      },
+      "expect": [{"at": {"$": "result.timeline.clips"}, "some": true, "say": "No camera could be used."}],
+      "creates": "A list of camera cuts, each with its reason",
+      "approve": {
+        "question": "Are these the right camera cuts?",
+        "show": [
+          {"label": "Cuts", "value": {"$": "result.timeline.clips"}},
+          {"label": "Screen time", "value": {"$": "result.screen_time"}},
+          {"label": "Please check", "value": {"$": "result.warnings"}}
+        ],
+        "choices": {"timeline": {"label": "Camera cuts", "help": "Change a camera or move a cut.", "type": "group", "default": {"$": "result.timeline"}}},
+        "adjust": ["pace", "min_hold", "reactions", "overlap", "locks", "start", "end", "fps"]
+      }
+    },
+    {
+      "id": "movie", "title": "Lay out the timeline",
+      "engine": "media-flow", "preset": "make-project",
+      "settings": {"timeline": {"$": "steps.switch.choices.timeline"}, "title": {"$": "inputs.title"}, "reference_words": {"$": "steps.listen.transcript"},
+        "sound_tracks": {"$": "steps.hear.recordings"}},
+      "creates": "A project file and the words at their new times"
+    },
+    {
+      "id": "program", "title": "Render the switched program",
+      "engine": "media-deliver", "preset": "project-render",
+      "settings": {"project": {"$": "steps.movie.project"}},
+      "creates": "A full quality video of the whole conversation"
+    },
+    {
+      "id": "pauses", "title": "Find long pauses",
+      "engine": "media-textedit", "preset": "silence",
+      "settings": {"file": {"$": "steps.program.output"}, "words": {"$": "steps.movie.words_file", "read": "words"}},
+      "creates": "A list of pauses that can be shortened",
+      "approve": {
+        "when": {"$": "result.needs_confirmation", "or": null},
+        "question": [
+          {
+            "at": {"$": "result.needs_confirmation.reason", "or": null}, "is": "listen", "times": {"$": "result.needs_confirmation.listen", "or": []},
+            "say": "Listen before you cut: {count} of the pauses that were found may hold more than silence, such as soft speech or a guest on another sound track. Listen at {places} in the video shown here. Nothing there is cut unless you add it yourself at \"Check what will be taken out\". Approve to go on."
+          },
+          {
+            "at": {"$": "result.needs_confirmation.reason", "or": null}, "is": "large_cut",
+            "say": "Cutting every silence would take out a large part of this recording, so no pause is suggested. To see them anyway, choose \"Allow a large cut\" and look again. Or approve to go on without shortening pauses."
+          },
+          {"say": "Something about these pauses needs a look first. Read what is shown here, then approve to go on."}
+        ],
+        "show": [
+          {"label": "Listen here first, from and to in seconds", "value": {"$": "result.needs_confirmation.listen", "or": []}},
+          {"label": "Video these times are in", "value": {"$": "steps.program.output"}},
+          {"label": "Seconds in question", "value": {"$": "result.needs_confirmation.seconds", "or": null}},
+          {"label": "Part of the whole, from 0 to 1", "value": {"$": "result.needs_confirmation.share", "or": null}},
+          {"label": "Please check", "value": {"$": "result.warnings", "or": []}},
+          {"label": "Music and other sound in the background", "value": {"$": "result.background_sound", "or": []}}
+        ],
+        "adjust": ["confirm_large_cut", "cut_music"],
+        "labels": {"confirm_large_cut": "Allow a large cut", "cut_music": "Treat music as silence"}
+      }
+    },
+    {
+      "id": "fillers", "title": "Find filler words",
+      "engine": "media-textedit", "preset": "fillers",
+      "settings": {"words": {"$": "steps.movie.words_file", "read": "words"}, "language": {"$": "steps.movie.language"}},
+      "creates": "A list of filler words, each with how sure it is"
+    },
+    {
+      "id": "tidy", "title": "Check what will be taken out",
+      "engine": "media-flow", "preset": "make-filler-list",
+      "settings": {
+        "suggestions": {"$": "steps.fillers.suggestions"}, "include": {"$": "inputs.fillers"},
+        "silences": {"$": "steps.pauses.silences"}, "words": {"$": "steps.movie.words_file", "read": "words"}, "script": {"$": "inputs.script"},
+        "unheard": {"$": "steps.movie.unheard"}, "left_out": {"$": "steps.movie.left_out"}
+      },
+      "creates": "The filler words to remove, the pauses to shorten, the ones to listen to first and the ones that stay, with reasons",
+      "approve": {
+        "question": "Shorten these pauses and take these words out?",
+        "show": [
+          {"label": "Filler words", "value": {"$": "result.look"}},
+          {"label": "Suggested to remove", "value": {"$": "result.suggested"}},
+          {"label": "Pauses to shorten", "value": {"$": "result.pauses.remove"}},
+          {"label": "Pauses to listen to first. They stay unless you add them", "value": {"$": "result.pauses.listen"}},
+          {"label": "Video these times are in", "value": {"$": "steps.program.output"}},
+          {"label": "Pauses that stay", "value": {"$": "result.pauses.keep"}},
+          {"label": "Seconds saved by shorter pauses", "value": {"$": "result.pauses.seconds_saved"}},
+          {"label": "About the pauses", "value": {"$": "result.pauses.notes"}},
+          {"label": "Please check", "value": {"$": "steps.pauses.warnings", "or": []}},
+          {"label": "Music and other sound in the background", "value": {"$": "steps.pauses.background_sound", "or": []}}
+        ],
+        "choices": {
+          "fillers": {"label": "Filler words to remove", "help": "None is removed until you pick it. The suggested ones are marked.", "type": "list", "default": {"$": "result.approved"}, "only_from": {"$": "result.offered"}},
+          "pauses": {"label": "Pauses to shorten", "help": "Take one out of the list to keep that pause. Pauses to listen to first are not in the list. Add the cut of one only after you have heard it, or the cut of one that stays to shorten it too.", "type": "list", "default": {"$": "result.pauses.times"}, "only_from": {"$": "steps.pauses.op.times"}}
+        }
+      }
+    },
+    {
+      "id": "edit", "title": "Take them out",
+      "engine": "media-textedit", "preset": "edit",
+      "settings": {
+        "file": {"$": "steps.program.output"}, "words": {"$": "steps.movie.words_file", "read": "words"}, "levels": {"$": "steps.pauses.levels"},
+        "ops": [{"op": "trim", "times": {"$": "steps.tidy.choices.pauses"}}, {"op": "fillers", "approved": {"$": "steps.tidy.choices.fillers"}}]
+      },
+      "creates": "An edit list that can be undone"
+    },
+    {
+      "id": "cut", "title": "Render the tighter cut",
+      "engine": "media-textedit", "preset": "preview",
+      "settings": {"edit": {"$": "steps.edit.edit"}, "height": 0, "crf": 14, "sound": "flac"},
+      "creates": "The tighter episode as a video"
+    },
+    {
+      "id": "loudness", "title": "Set the loudness",
+      "engine": "media-tools", "preset": "loudness",
+      "settings": {"file": {"$": "steps.cut.output"}, "target_lufs": {"$": "inputs.loudness"}, "true_peak": -1.5},
+      "creates": "The episode at an even, standard loudness",
+      "approve": {
+        "question": "Do the cuts and the sound feel right?",
+        "show": [
+          {"label": "Video", "before": {"$": "steps.program.output"}, "after": {"$": "result.output"}},
+          {"label": "Length in seconds", "before": {"$": "steps.program.duration"}, "after": {"$": "steps.cut.duration"}},
+          {"label": "Loudness", "before": {"$": "result.before"}, "after": {"$": "result.after"}}
+        ],
+        "adjust": ["target_lufs", "true_peak"]
+      }
+    },
+    {
+      "id": "words", "title": "Move the words to their new times",
+      "engine": "media-flow", "preset": "make-edited-words",
+      "settings": {"edit": {"$": "steps.edit.edit"}, "file": {"$": "steps.loudness.output"}, "language": {"$": "steps.movie.language"}},
+      "creates": "A transcript of the finished episode"
+    },
+    {
+      "id": "captions", "title": "Make captions",
+      "engine": "media-captions", "preset": "captions-fit",
+      "settings": {"video": {"$": "steps.loudness.output"}, "words": {"$": "steps.words.words_file", "read": "words"}, "language": {"$": "steps.movie.language"}, "format": "srt"},
+      "creates": "A caption file"
+    },
+    {
+      "id": "export", "title": "Export",
+      "engine": "media-deliver", "preset": "deliver",
+      "settings": {"file": {"$": "steps.loudness.output"}, "destination": {"$": "inputs.destination"}, "title": {"$": "inputs.title"}, "targets": {"$each": {"$": "inputs.exports"}, "do": {"preset": {"$": "it"}, "target_lufs": {"$": "inputs.loudness"}}}},
+      "expect": [{"at": {"$": "result.complete"}, "is": true, "say": "Some exports did not finish."}],
+      "creates": "New numbered files in your folder. Earlier versions stay."
+    }
+  ],
+  "results": [
+    {"label": "Exports", "from": {"$each": {"$": "steps.export.files"}, "do": {"$": "it.path"}}},
+    {"label": "Captions", "from": {"$": "steps.captions.output"}},
+    {"label": "Full quality episode", "from": {"$": "steps.loudness.output"}},
+    {"label": "Sound tracks left out", "from": {"$": "steps.movie.left_out"}},
+    {"label": "About the chosen sound tracks", "from": {"$": "steps.hear.warnings"}},
+    {"label": "Camera cuts as a project", "from": {"$": "steps.movie.project"}}
+  ]
+}

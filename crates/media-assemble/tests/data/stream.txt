@@ -1,0 +1,86 @@
+# Second tuning set. Meant to be held out, but the same author wrote it just before the phrase lists and some
+# phrases leaked into them. Those were removed. It still cannot count as an unseen test.
+|Kit: Okay, I think we are live.
+|Kit: Give me a second to fix the microphone.
+|Kit: Chat, can you hear the game or is it too quiet?
+|Kit: Somebody says it is fine, so we will go with fine.
+[pause 2]
+|Kit: Tonight we are trying the desert level with no map.
+|Kit: I slept maybe five hours, so be kind.
+|Kit: Wow, the menu music is so good.
+[pause 3]
+S1|Kit: So a viewer bet me that I could not do this jump blindfolded.
+M1|Kit: I have the blindfold on right now.
+M1|Kit: I am just going to count the steps out loud.
+M1|Kit: Three, two, one, and go.
+P1|Kit: I landed it, I actually landed it!
+|Kit: Okay, let me take this thing off.
+|Kit: My hair is a mess.
+[pause 4]
+|Kit: Somebody asked what keyboard this is.
+|Kit: It is the same one I have had since college.
+|Kit: The space bar squeaks when it rains.
+|Kit: We need to get some water and some rope from the shop.
+|Kit: Rope is forty coins, which is robbery!
+|Kit: Fine, take my coins.
+[pause 5]
+S2|Kit: Did I ever tell you about the worst job I had?
+M2|Kit: I was a mascot for a mattress store.
+M2|Kit: I had to stand on the corner in July dressed as a pillow.
+M2|Kit: A dog came over and looked at me for a long time.
+P2|Kit: Then he fell asleep on my feet, and that is still the best review I ever got.
+|Kit: I quit that Friday.
+[pause 3]
+|Kit: Okay, left at the big rock.
+|Kit: No, the other big rock.
+|Kit: There are a lot of rocks here.
+|Kit: I need to stop talking and look at where I am going.
+[pause 6]
+|Kit: Why is the bridge out?
+|Kit: The bridge was here yesterday.
+|Kit: We will go around through the canyon.
+|Kit: It takes longer, but there is a save point.
+[pause 4]
+S3|Kit: Everyone keeps asking why I never use the healing potion.
+M3|Kit: I have carried the same potion for sixty hours.
+M3|Kit: I am saving it for something important.
+P3|Kit: And I just sold it by accident for three coins.
+P3|Kit: I am going to lie on the floor for a minute.
+|Kit: The floor is cold.
+[pause 5]
+|Kit: Thank you for the support tonight, that is amazing.
+|Kit: We are going to do the giveaway at the end.
+|Kit: You have to be here to win it.
+|Kit: Do not ask me when the end is.
+[pause 3]
+|Kit: Here is the boss door.
+|Kit: I have two arrows and a sandwich.
+|Kit: Let us save first.
+[pause 2]
+S4|Kit: This boss has beaten me forty one times.
+M4|Kit: My plan is to do nothing at all.
+M4|Kit: He walks up, he raises the hammer, and he looks down.
+M4|Kit: Wait for it.
+P4|Kit: He fell through the floor by himself!
+P4|Kit: Forty one tries and gravity did it for me.
+|Kit: I am counting that as a win.
+|Kit: Put it on the board.
+[pause 6]
+|Kit: I am going to read some messages now.
+|Kit: Someone is watching from a train.
+|Kit: Someone else is supposed to be studying.
+|Kit: Please go and study.
+[pause 2]
+S5|Kit: A lot of you want to know how to start streaming.
+M5|Kit: Do not buy a camera, and do not buy lights.
+M5|Kit: For the first year I had two viewers, and one of them was my mother.
+P5|Kit: Start with the thing you would do anyway if nobody was watching, because for a while nobody is.
+|Kit: She is still here, by the way.
+|Kit: Hello, Mum.
+[pause 3]
+|Kit: What time is it?
+|Kit: It is after midnight, so I should wrap this up.
+|Kit: The giveaway winner is on the screen now.
+|Kit: Congratulations to you, that was so fast!
+|Kit: I will send you a message tomorrow.
+|Kit: Good night, everyone, and thank you for watching.

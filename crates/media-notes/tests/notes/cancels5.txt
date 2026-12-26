@@ -1,0 +1,33 @@
+w w|3:10-3:14 remove this // Ignore my previous message please
+w w|3:10-3:14 remove this // Sorry, never mind that
+w w|3:10-3:14 remove this // Undo my last comment, I misread the timecode
+w w|3:10-3:14 remove this // Can you please disregard the last comment?
+w w|3:10-3:14 remove this // Actually, scratch that note
+h q|3:10-3:14 remove this // My last note no longer applies
+h q|3:10-3:14 remove this // Kindly overlook my earlier message
+h q|3:10-3:14 remove this // That was a mistake, leave the shot alone
+h q|3:10-3:14 remove this // I'd rather you ignored that
+h q|3:10-3:14 remove this // Please rescind the note I just left
+h q|3:10-3:14 remove this // On second thoughts, no
+h q|3:10-3:14 remove this // Rolling back my last comment
+w r w|Author,Comment // Ada,3:10-3:14 remove this // Ben,Remove shot 5 // Ada,Ignore my last comment
+r w w|Author,Comment // Ada,3:10-3:14 remove this // Ben,Remove shot 5 // Ben,Never mind
+h h q|Author,Comment // Ada,3:10-3:14 remove this // Ben,Remove shot 5 // Ada,Never mind
+h r q|Author,Comment // Ada,3:10-3:14 remove this // Ben,Remove shot 5 // Ben,Ignore Ada's note
+h q r|Time,Comment // 3:10-3:14,remove this // 3:40,ignore the last note // 4:40-4:42,remove this
+r w w|Time,Comment // 1:00-1:01,remove this // 3:10-3:14,remove this // 3:12,never mind
+w r w w|3:10-3:14 remove this // Remove shot 5 // > 3:10-3:14 remove this // Ignore that
+r w w w|3:10-3:14 remove this // Remove shot 5 // > Remove shot 5 // Never mind!
+w w w|Remove shot 5 // Exposure +0.4 on shot 2 // Forget both of those
+w r w|Remove shot 5 // Exposure +0.4 on shot 2 // Cancel comment 1 please
+r w w|Remove shot 5 // Ignore the last note // Sorry, disregard my last comment, please do it
+r n|3:10-3:14 remove this // Never noticed the last note was so pretty
+r q|3:10-3:14 remove this // Scratch the vinyl sound at 0:15
+r q|3:10-3:14 remove this // He forgets the note on the table at 0:15
+r q|3:10-3:14 remove this // The lawyer says ignore the last message
+r q|3:10-3:14 remove this // Undo the color on shot 2
+r q|3:10-3:14 remove this // Caption at 0:31 should say "Never mind"
+r q|3:10-3:14 remove this // Cancel culture line at 1:45 is risky
+r q|3:10-3:14 remove this // Don't forget the music note icon
+r q|3:10-3:14 remove this // Please don't disregard my last comment
+r r|3:10-3:14 remove this // Remove shot 5, nobody will miss it

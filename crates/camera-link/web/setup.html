@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en" data-port="{{PORT}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Set up this phone · LogicCut</title>
+<link rel="stylesheet" href="page.css">
+<script src="setup.js" defer></script>
+</head>
+<body>
+<main class="setup">
+<header>
+<h1 id="title">Let this phone trust your PC</h1>
+<p class="quiet">Browsers open the camera only over a trusted connection. You do this once on each phone or tablet.</p>
+</header>
+<section id="trusted" hidden>
+<p><b>This phone accepts the certificate.</b> Make sure that it is the one from your PC: compare the fingerprints, <span data-for="apple">step 3</span><span data-for="android" hidden>step 5</span> below. Then choose They match on the PC and scan the pairing code.</p>
+</section>
+<div class="pick" role="group" aria-label="Kind of device">
+<button data-kind="iphone">iPhone</button><button data-kind="ipad">iPad</button><button data-kind="android">Android</button>
+</div>
+<ol class="steps" data-for="apple">
+<li><b>Download the certificate</b><span class="quiet">Use Safari. Tap Allow when it asks about a configuration profile.</span><a class="button main" href="logiccut-cameras.crt">Download certificate</a></li>
+<li><b>Open Settings within 8 minutes</b><span class="quiet">Tap Profile Downloaded near the top. If it is not there, download the certificate again.</span></li>
+<li><b>Check it before you install it</b><span class="quiet">Tap More Details, then the certificate. Compare its SHA-256 fingerprint with the one on your PC. If they differ, stop and remove the download. After installing, you find it under General, VPN &amp; Device Management.</span></li>
+<li><b>Tap Install at the top right</b><span class="quiet">Enter your passcode and follow the prompts.</span></li>
+<li><b>Turn on trust</b><span class="quiet">Go to Settings, General, About, Certificate Trust Settings. Turn on the LogicCut cameras certificate. The connection does not work without this step.</span></li>
+<li><b>Come back here</b><span class="quiet">This page checks by itself.</span></li>
+</ol>
+<ol class="steps" data-for="android" hidden>
+<li><b>Download the certificate</b><span class="quiet">Use Chrome. Keep the file if it asks.</span><a class="button main" href="logiccut-cameras.crt">Download certificate</a></li>
+<li><b>Open Settings and search for “CA certificate”</b><span class="quiet">It is usually under Security and privacy, More security settings, then Install from phone storage or Encryption and credentials. Names differ between phones.</span></li>
+<li><b>Choose CA certificate, then Install anyway</b><span class="quiet">Not “VPN and app” or “Wi-Fi”. Android warns that your data won’t be private. That is true of any certificate you do not know, so check this one in step 5. You may have to set a screen lock.</span></li>
+<li><b>Choose logiccut-cameras.crt</b><span class="quiet">It is in Downloads.</span></li>
+<li><b>Check it</b><span class="quiet">Search Settings for “View security certificates” or “Trusted credentials”, open User, and tap LogicCut cameras. Compare the SHA-256 fingerprint with the one on your PC. If they differ, remove it there.</span></li>
+<li><b>Come back here</b><span class="quiet">This page checks by itself.</span></li>
+</ol>
+<p id="check" class="quiet small" role="status">Not trusted yet.</p>
+<div class="actions"><button id="again">Check again</button></div>
+<details><summary>Something is in the way</summary>
+<p class="quiet" data-for="apple">With Stolen Device Protection on, do this at home or at work. In other places, or if it is set to Always, you have to turn that protection off first, and Apple can make you wait an hour for that. Turn it on again afterwards. Lockdown Mode blocks new certificates.</p>
+<p class="quiet" data-for="android" hidden>Android can keep showing “Network may be monitored”. It says so for every certificate that you add yourself, and stops when you remove it.</p>
+<p class="quiet">If you cannot find a SHA-256 fingerprint on the phone, do not use this download. Remove it if it is installed. On the PC, open Certificate, save the file, and bring it to the phone in a way you trust, such as a cable or your own cloud storage.</p>
+<p class="quiet">The browser can call this setup page “Not secure”, because it is not encrypted. That is why you compare the fingerprints. The camera page must open without a warning. If one appears, the setup is not finished. Do not tap past it.</p>
+</details>
+<details><summary>What this certificate can do</summary>
+<p class="quiet">It was made on your PC for your phones. It is limited to that PC’s own name and to private home and office addresses, and it lasts two years. The key that made it was destroyed, and the key that signs for your PC stays there, protected by Windows.</p>
+</details>
+<details><summary>Remove it later</summary>
+<p class="quiet" data-for="apple">Settings, General, VPN &amp; Device Management. Choose LogicCut cameras, then Remove Profile.</p>
+<p class="quiet" data-for="android" hidden>Search Settings for “Trusted credentials” or “View security certificates”. Open User, choose LogicCut cameras, then Remove.</p>
+</details>
+</main>
+</body>
+</html>

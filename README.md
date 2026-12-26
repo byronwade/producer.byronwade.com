@@ -1,38 +1,122 @@
 # LogicCut Studio
 
-**AI-native live production, capture, and editing studio for Windows.**
+**An open-source, AI-native studio for live production, capture, and editing on Windows.**
 
-Website & Download: https://byronwade.github.io/logiccut-studio/  
-Latest Release: https://github.com/byronwade/logiccut-studio/releases/latest
+LogicCut Studio brings scene-based live production (built on the OBS Studio engine, libobs), recording, and timeline editing into one desktop app, with an AI assistant that works through explicit tools. It is developed by Byron Wade and licensed under the GNU General Public License v2.0.
 
-## Production status
+- Website and download: https://byronwade.github.io/logiccut-studio/
+- Latest release: https://github.com/byronwade/logiccut-studio/releases/latest (v1.0.1)
+- Research agenda: [RESEARCH.md](RESEARCH.md)
+- Contributing: [CONTRIBUTING.md](CONTRIBUTING.md)
+- Security reports: [SECURITY.md](SECURITY.md)
+- License: [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
 
-The development workspace groups inputs and layers under Scenes. Editing and Live share the header switcher. Outputs are available in Settings. The published 1.0 package predates these changes.
+## What works in the published 1.0.1 release
 
-## Version 1.0 highlights
+- **Studio rooms:** Inputs, Edit, Live, Color, Audio, and Deliver in one desktop workspace.
+- **Customizable UI:** resizable split panes, collapsible rails, workspace presets, a cinema mode, light and dark themes, accent palettes, and density controls.
+- **Live video and WASAPI audio:** frame pacing, scene and LUT switching, peak-hold audio metering, and device recovery.
+- **AI command bar and local MCP server:** control scenes, audio, color, and stream health from Ctrl+K, the floating AI panel, or a connected AI tool.
+- **Portable Windows bundle:** extract `LogicCut-Studio-v1.0.1-win64.zip` to a folder where you can save files, then run `logiccut-studio.exe`. The OBS runtime is included.
 
-- **Six Studio Rooms:** Inputs, Edit, Live, Color, Audio, and Deliver in a calm, minimalistic desktop workspace.
-- **Cinematic, Customizable UI:** Resizable split panes, collapsible rails, workspace presets, Zen/Cinema Mode, Light / Dark / Pure Obsidian themes, accent palettes, and density controls.
-- **Steady Live Video & WASAPI Audio:** Monotonic frame pacing, smooth scene and LUT switching, peak-hold audio metering, device recovery, and RTMP stability telemetry.
-- **AI Command Bar & Local MCP:** Control scenes, audio, color, stream health, and LogicCut handoff from Ctrl+K or the floating AI Studio panel.
-- **Portable Out-of-the-Box Windows Bundle:** Extract `LogicCut-Studio-v1.0.1-win64.zip` to a folder where you can save files, such as a new folder on drive C. Then run `logiccut-studio.exe`. The OBS runtime is included.
+Known limits of 1.0.1, stated plainly:
 
-Windows WebView2 is required for the native UI. AI features require the native Codex runtime and a ChatGPT account. Processing presets need a separate LogicCut engine with its own Python, which is not part of this bundle. If you have it, set the `LOGICCUT_PROCESSING_FOLDER` environment variable to its folder. Exports need Python and FFmpeg on your PC, and 9 GB of free space on the drive that Studio is on. An export stops after 10 minutes, so a long video may not finish.
+- Windows WebView2 is required for the native UI.
+- AI features require the native Codex runtime and a ChatGPT account.
+- Processing presets need a separate LogicCut engine with its own Python, which is not part of the bundle. If you have it, set the `LOGICCUT_PROCESSING_FOLDER` environment variable to its folder.
+- Exports need Python and FFmpeg on your PC, and 9 GB of free space on the drive that Studio is on. An export stops after 10 minutes, so a long video may not finish.
+- Studio can't show web pages as a source.
+- Streaming was only tried with stand-in services on the PC that Studio was made on, not with YouTube, Twitch, or any other real service.
+- Studio keeps your recordings, replays, settings and, if you sign in, your Codex account in the `target` folder beside the program. The recording engine also saves prepared graphics files in `C:\ProgramData\obs-studio`, the folder that OBS Studio uses. Never give someone a Studio folder you have used. Give them the original zip.
 
-Studio can't show web pages as a source.
+## What is on `main` beyond 1.0.1
 
-Streaming was only tried with stand-in services on the PC that Studio was made on, not with YouTube, Twitch or any other real service.
+The `main` branch (workspace version 1.1.0-preview.2) holds development source that is newer than the 1.0.1 package. It includes the redesigned window, where inputs and layers are grouped under Scenes and Editing and Live share the header switcher, plus captions and word editing, accounts, working together, scene changes, and assistant changes. These changes have not been published as a release, and the published 1.0.1 package predates them.
 
-Studio keeps your recordings, replays, settings and, if you sign in, your Codex account in the `target` folder beside the program. The recording engine also saves prepared graphics files in `C:\ProgramData\obs-studio`, the folder that OBS Studio uses. Never give someone a Studio folder you have used. Give them the original zip.
+## Experimental crates from the private development backup
 
-## Building from Source (Windows x64)
+On December 26, 2026, source that existed only in the private safety copy `logiccut-backup` was brought into this repository. These parts are **experimental**. They are standalone crates with their own `Cargo.toml` and are not members of the root workspace, and they are not part of the 1.0.1 app unless a later change connects them. Their descriptions say what the code sets out to do, not what has been verified in the shipped app.
+
+| Crate | Purpose |
+| --- | --- |
+| `crates/camera-link` | Pairs phones and tablets with a PC over the local network and tests what they can record. Its own notes say no phone or tablet has been tried; tests used a browser and a fake camera. |
+| `crates/studio-room` | Describes a physical studio as data: devices and what each can do, the saved room, switches, locks, and limits. |
+| `crates/media-assemble` | Rough assemblies: script to timeline, selects, speaker switching, highlights, and short versions. |
+| `crates/media-camera` | Camera path, lens, and 3D points from a moving shot. |
+| `crates/media-check` | Checks around a long export: one exact frame with its media, and the edit against its script. |
+| `crates/media-codefilm` | Films drawn by code: typed plans, frames, scores, and picture checks. |
+| `crates/media-color` | Automatic correction, shot matching, and looks from a picture. |
+| `crates/media-find` | Find footage by describing it, and suggest supporting shots. |
+| `crates/media-flow` | Guided workflows that run media engines in order, with approval, resume, and a receipt. |
+| `crates/media-foley` | Room tone, ambience, foley, and replacement dialogue timing. |
+| `crates/media-generate` | Story files, shot requests, and kept versions for generated shots. Opens no network connection. |
+| `crates/media-index` | One index over a production: search, related items, context packs, and string-outs. |
+| `crates/media-interchange` | Move a cut to and from other editors through OTIO, EDL, FCP7 XML, and FCPXML. |
+| `crates/media-jobs` | Background job queue and result cache for the media engines. |
+| `crates/media-library` | Scan, tags, bins, saved searches, and duplicate suggestions. |
+| `crates/media-master` | HDR and wide color conversion, masters, and review copies. |
+| `crates/media-matte` | Tracked masks and object selection. |
+| `crates/media-models` | Video model plugins, keys, prices, limits, and jobs. The crate that connects to the internet. |
+| `crates/media-music` | Cuts aligned to the beat, and music fitted to a length. |
+| `crates/media-notes` | Turn review notes into proposed edits that a person approves. |
+| `crates/media-plate` | Object removal from real frames of the same shot, and matte refinement. |
+| `crates/media-preprod` | Shooting schedule, call sheet, animatic, and scratch narration. |
+| `crates/media-proxy` | Proxies and media relinking. |
+| `crates/media-read` | Read slates and on-screen text, and find which source clips a finished video was cut from. |
+| `crates/media-reframe` | Object tracking and automatic reframing. |
+| `crates/media-restore` | Noise reduction, sharpening, upscaling, and frame interpolation. |
+| `crates/media-script` | Read a script, break it down, compare versions, and draft shots. |
+| `crates/media-speakers` | Speaker turns, corrections, and names. |
+| `crates/media-steady` | Stabilization and technical take checks. |
+| `crates/media-sync` | Camera and recorder sync, and music beat detection. |
+| `crates/media-thumbs` | Thumbnails and key art from your own footage. |
+| `crates/media-trust` | Permissions, consent, and content credentials (C2PA). |
+| `crates/media-update` | Signed app updates: check, download, stage, start, and return to the previous version. |
+| `crates/media-voice` | Voice cleanup for noise, hum, and echo, and a mix assistant. |
+
+Each standalone crate builds on its own, for example:
+
+```powershell
+cargo test --manifest-path crates/media-assemble/Cargo.toml --locked
+```
+
+Related experimental pages and scripts came with them: `studio-ui/media`, `studio-ui/story`, `studio-ui/codefilm`, `studio-ui/scopes`, the creature, look, portrait, and world scripts in `scripts/`, and the notes `docs/Building.md`, `docs/Camera-setup.md`, and `docs/Reality-engine-design.md`.
+
+## Repository layout
+
+| Path | Contents |
+| --- | --- |
+| `crates/studio-app` | The desktop app (Tauri and Rust). |
+| `crates/obs-bridge`, `crates/libobs-sys` | The bridge to libobs and its Rust bindings. |
+| `crates/logiccut-mcp` | The local MCP server that lets AI tools drive Studio. |
+| `crates/media-*` | Offline media engines. Some are used by the app; the experimental ones are listed above. |
+| `studio-ui` | The desktop UI. |
+| `docs` | The website (GitHub Pages) and design notes. |
+| `scripts` | Build, packaging, and verification scripts. |
+| `vendor` | Vendored dependencies. |
+
+## Building from source (Windows x64)
 
 ```powershell
 python scripts/build_release.py
 ```
 
-The release binary is built at `target/release/logiccut-studio.exe`. The script runs `cargo build --release`, keeps your user name and folders out of the program and checks the result. A plain `cargo build --release` works for local use, but the packaging script refuses to ship it. At runtime, `logiccut-studio.exe` checks `OBS_DLL_PATH`, then `OBS_ROOT/bin/64bit/obs.dll`, then `./obs-runtime/bin/64bit/obs.dll` beside the executable, and finally the system runtime. Explicit overrides fail clearly if invalid.
+The release binary is built at `target/release/logiccut-studio.exe`. The script runs `cargo build --release`, keeps your user name and folders out of the program, and checks the result. A plain `cargo build --release` works for local use, but the packaging script refuses to ship it. At runtime, `logiccut-studio.exe` checks `OBS_DLL_PATH`, then `OBS_ROOT/bin/64bit/obs.dll`, then `./obs-runtime/bin/64bit/obs.dll` beside the executable, and finally the system runtime. Explicit overrides fail clearly if invalid.
+
+To check the workspace the way changes are checked:
+
+```powershell
+cargo check --workspace --tests
+```
+
+## Research
+
+LogicCut Studio is also a testbed for research on AI-assisted filmmaking: how an AI agent can plan and carry out long editing and production tasks, how those edits can be checked deterministically against the timeline, how to keep multimodal work efficient, and how a person stays in control of automated edits. The questions, the evaluation approach, and the limits of what has been measured so far are in [RESEARCH.md](RESEARCH.md). No benchmark results are claimed there yet.
+
+## Contributing
+
+Bug reports, fixes, and tests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md). Please report security problems privately as described in [SECURITY.md](SECURITY.md).
 
 ## License
 
-LogicCut Studio is licensed under the GNU General Public License v2.0 (see `LICENSE` and `THIRD_PARTY_NOTICES.md`).
+LogicCut Studio is licensed under the GNU General Public License v2.0 (see `LICENSE` and `THIRD_PARTY_NOTICES.md`). The Rust crates declare `GPL-2.0-or-later`. It builds on libobs from OBS Studio, which is GPL-2.0-or-later.

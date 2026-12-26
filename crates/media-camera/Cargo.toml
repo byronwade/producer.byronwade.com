@@ -1,0 +1,22 @@
+[package]
+name = "media-camera"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-2.0-or-later"
+description = "Offline camera tracking for LogicCut Studio: camera path, lens and 3D points from a moving shot"
+
+[dependencies]
+media-core = { path = "../media-core" }
+nalgebra = { version = "0.33", default-features = false, features = ["std"] }
+serde_json = "1"
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.dev]
+opt-level = 2
+debug = false
+
+# Standalone until the app's own workspace changes land. To join the root
+# workspace, delete this table and add the crate to its members.
+[workspace]

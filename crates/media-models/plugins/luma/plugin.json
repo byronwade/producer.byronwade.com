@@ -1,0 +1,163 @@
+{
+  "format": "logiccut.plugin/1",
+  "id": "luma",
+  "version": "1.2.0",
+  "type": "online",
+  "name": "Luma",
+  "maker": "LogicCut Studio",
+  "about": "Makes video with Luma Ray 3.2 and your own Luma API key. Price not published: enter what your plan pays first.",
+  "links": {"docs": "https://docs.agents.lumalabs.ai/guides/videos/generation/", "get_key": null, "terms": null, "privacy": null},
+  "api_hosts": ["agents.lumalabs.ai"],
+  "file_hosts": [],
+  "sign_in": {"type": "bearer", "label": "API key"},
+  "pricing": {"currency": "USD", "checked": "2026-12-21", "source": "https://docs.agents.lumalabs.ai/guides/pricing/"},
+  "unconfirmed": [
+    "Price not published in money. Luma publishes credits, and what a credit costs depends on your plan.",
+    "A 10-second clip costs three times as many credits as a 5-second one, and 1080p costs four times as many as 720p. One price for all of them is too low for some.",
+    "The host that finished clips are downloaded from is not in the documentation, which shows only placeholders. When a clip is ready, Studio shows you its address and downloads the clip after you allow that. Your key is not sent there.",
+    "Luma gives the charge in credits, and it can come some time after the clip has ended. Studio shows the credits and asks you what they cost. No charge yet does not mean that the clip was free.",
+    "Luma says that a request it refuses is never charged, and that it refunds a clip that its content rules stop, that fails or whose file is lost. A clip that ends because the credit ran out may be partly charged. Studio counts your estimate in each case.",
+    "Luma takes no number of Studio's own with a request, so Studio cannot look for a clip when the answer is lost. After one kind of error Luma may still make the clip. Look at your usage page before you make it again.",
+    "A link to a finished clip works for 1 hour, and each check gives a new one.",
+    "The page where a key is made, the terms and the privacy page could not be confirmed.",
+    "Luma also makes 360p and 540p, which Studio's sizes do not include.",
+    "High dynamic range and looping are left out: they cannot be used with every length, and a plugin cannot say that."
+  ],
+  "models": [
+    {
+      "id": "ray-3-2",
+      "name": "Luma Ray 3.2",
+      "license": {"name": "Luma API terms", "url": "https://docs.agents.lumalabs.ai/guides/pricing/", "commercial": "check"},
+      "prices": [],
+      "price_varies": ["seconds", "size"],
+      "modes": [
+        {
+          "id": "text",
+          "name": "Text to video",
+          "makes": "video",
+          "accepts": {"first_frame": "no", "last_frame": "no", "references": 0},
+          "prompt_max": 6000,
+          "seconds": [5, 10],
+          "sizes": ["720p", "1080p"],
+          "aspects": ["21:9", "16:9", "9:16", "1:1", "4:3", "3:4"],
+          "sound": "never",
+          "seed": false,
+          "options": [],
+          "submit": {
+            "method": "POST",
+            "path": "/v1/generations",
+            "body": {
+              "model": "ray-3.2",
+              "type": "video",
+              "prompt": {"$": "prompt"},
+              "aspect_ratio": {"$": "aspect"},
+              "video": {"resolution": {"$": "size"}, "duration": {"$": "seconds", "map": {"5": "5s", "10": "10s"}}}
+            }
+          }
+        },
+        {
+          "id": "image",
+          "name": "Picture to video",
+          "makes": "video",
+          "accepts": {"first_frame": "required", "last_frame": "optional", "references": 0},
+          "prompt_max": 6000,
+          "seconds": [5],
+          "sizes": ["720p", "1080p"],
+          "aspects": "first_frame",
+          "sound": "never",
+          "seed": false,
+          "options": [],
+          "pictures": {"send_as": "base64", "types": ["png"], "max_mb": 50, "min_side": 1, "max_side": 8000, "aspect_min": 0.05, "aspect_max": 20, "max_total": 2},
+          "submit": {
+            "method": "POST",
+            "path": "/v1/generations",
+            "body": {
+              "model": "ray-3.2",
+              "type": "video",
+              "prompt": {"$": "prompt"},
+              "video": {
+                "resolution": {"$": "size"},
+                "duration": {"$": "seconds", "map": {"5": "5s"}},
+                "start_frame": {"data": {"$picture": "first_frame"}, "media_type": "image/png"},
+                "end_frame": {"$if": "last_frame", "then": {"data": {"$picture": "last_frame"}, "media_type": "image/png"}}
+              }
+            }
+          }
+        },
+        {
+          "id": "last",
+          "name": "Ends on your picture",
+          "makes": "video",
+          "accepts": {"first_frame": "no", "last_frame": "required", "references": 0},
+          "prompt_max": 6000,
+          "seconds": [5],
+          "sizes": ["720p", "1080p"],
+          "aspects": "first_frame",
+          "sound": "never",
+          "seed": false,
+          "options": [],
+          "pictures": {"send_as": "base64", "types": ["png"], "max_mb": 50, "min_side": 1, "max_side": 8000, "aspect_min": 0.05, "aspect_max": 20, "max_total": 1},
+          "submit": {
+            "method": "POST",
+            "path": "/v1/generations",
+            "body": {
+              "model": "ray-3.2",
+              "type": "video",
+              "prompt": {"$": "prompt"},
+              "video": {
+                "resolution": {"$": "size"},
+                "duration": {"$": "seconds", "map": {"5": "5s"}},
+                "end_frame": {"data": {"$picture": "last_frame"}, "media_type": "image/png"}
+              }
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "calls": {
+    "headers": {},
+    "submitted": {"task_id": "/id"},
+    "test": {"method": "GET", "path": "/v1/credits", "query": {}},
+    "find": null,
+    "check": {
+      "method": "GET",
+      "path": "/v1/generations/{task_id}",
+      "query": {},
+      "every_seconds": 5,
+      "give_up_minutes": 60,
+      "state": "/state",
+      "states": {"queued": "waiting", "processing": "running", "completed": "finished", "failed": "failed"},
+      "progress": null,
+      "result": {"at": "/output", "where": {"type": "video"}, "url": "/url"},
+      "charged": {"at": "/usage", "amount": "/credits_charged", "unit": "credits", "settles_later": true},
+      "failure": {"code": "/failure_code", "message": "/failure_reason"}
+    },
+    "cancel": null
+  },
+  "errors": {
+    "code": "/error/code",
+    "message": "/detail",
+    "list": [
+      {
+        "code": ["USER.ARTIFACT.MODERATED", "content_moderated"],
+        "kind": "content",
+        "say": "Luma's content rules stopped this shot. Change the text or pictures."
+      },
+      {
+        "code": ["budget_exhausted"],
+        "kind": "no_credit",
+        "say": "This Luma account ran out of credit. A clip that had started may be partly charged. Add credit at Luma, then try again."
+      },
+      {"code": ["generation_failed"], "kind": "failed", "say": "Luma could not make this clip. It says that it refunds a clip that fails."},
+      {"code": ["output_not_found"], "kind": "failed", "say": "Luma cannot find the finished clip. It says that it refunds such a clip."},
+      {
+        "code": ["image_too_large", "unsupported_format", "corrupt_input", "invalid_request"],
+        "kind": "bad_request",
+        "say": "Luma did not accept these settings or pictures."
+      },
+      {"code": ["rate_limited"], "kind": "busy", "say": "Luma is at this account's limit. Try again soon."},
+      {"http": [402], "kind": "no_credit", "say": "This Luma account has no credit left. Add credit at Luma, then try again."}
+    ]
+  }
+}

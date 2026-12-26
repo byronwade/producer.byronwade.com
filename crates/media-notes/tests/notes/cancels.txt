@@ -1,0 +1,56 @@
+w w|0:20-0:22 cut this // Ignore the last note
+w w|0:20-0:22 cut this // Never mind
+w w|0:20-0:22 cut this // nevermind, it works
+w w|0:20-0:22 cut this // Scratch that
+w w|0:20-0:22 cut this // Please disregard my previous comment
+w w|0:20-0:22 cut this // Undo that note
+w w|0:20-0:22 cut this // oh wait, ignore that last comment. I was looking at the old version
+w w|0:20-0:22 cut this // 0:22 never mind
+w w|0:20-0:22 cut this // Can you ignore my last note?
+w w|0:20-0:22 cut this // cancel that note, sorry
+w w|0:20-0:22 cut this // you can forget my last suggestion
+w w|0:20-0:22 cut this // I take that back
+r w w|1:00-1:01 cut this // 0:20-0:22 cut this // ignore the last note
+w r w|0:20-0:22 cut this // Lower the music by 3 dB from 1:00 to 1:10 // Ignore note 1
+w r w|0:20-0:22 cut this // Lower the music by 3 dB from 1:00 to 1:10 // Ignore the note at 0:20
+w w w|0:20-0:22 cut this // Remove shot 9 // Ignore my last two notes
+w w w|0:20-0:22 cut this // Remove shot 9 // Disregard all my previous notes
+w r w|0:20-0:22 cut this // Remove shot 9 // Scratch my first note
+r w w|Remove shot 9 // 0:20-0:22 cut this // Actually ignore the last note, the pause is needed
+w w r|0:20-0:22 cut this // Ignore the last note // Remove shot 9
+r w w|0:20-0:22 cut this // Ignore my last note // Actually, disregard my previous comment
+h q q|0:20-0:22 cut this // Never mind // Never mind
+r w w n|0:20-0:22 cut this // Ignore my last note // Scratch the previous note // Love the drone shot
+w w w w|0:20-0:22 cut this // Ignore the last note // Remove shot 9 // Never mind
+w w+r|0:20-0:22 cut this // Ignore the last note and cut 0:30-0:32
+w w+r|0:20-0:22 cut this // Scratch that. Trim the first 10 frames of shot 4
+w r+w|0:20-0:22 cut this // Remove shot 9. Also ignore my last note
+q w w|Sam: 0:20-0:22 cut this // Kim: Remove shot 9 // Kim: ignore my last note
+w q w|Sam: 0:20-0:22 cut this // Kim: Remove shot 9 // Sam: disregard my previous comment
+h h q|Sam: 0:20-0:22 cut this // Kim: Remove shot 9 // Sam: ignore the last note
+h h r q r|Sam: 0:20-0:22 cut this // Kim: Remove shot 9 // Kim: 1:00-1:01 cut this // Sam: ignore the first two notes // Sam: Exposure +0.5 on shot 7
+h q|0:20-0:22 cut this // Kim: ignore the last note
+h h q|1:00-1:01 cut this // 0:20-0:22 cut this // 1:30 ignore the last note
+w r w|0:20-0:22 cut this // Remove shot 9 // 0:21 never mind
+h h q|0:20-0:22 cut this // Remove shot 9 // ignore my note
+h h q|0:20-0:22 cut this // Remove shot 9 // Forget my note about the pause
+h n q|0:20-0:22 cut this // Love the drone shot // Ignore the last note
+h q|0:20-0:22 cut this // Should we ignore the last note?
+h q|0:20-0:22 cut this // Maybe ignore the last note
+h q|0:20-0:22 cut this // Ignore the last note unless Sam likes it
+h h q|0:20-0:22 cut this // 0:20-0:22 cut this // Ignore the last note
+h r q|0:20-0:22 cut this // Remove shot 9 // Ignore note 1 if we have room
+q|Ignore the last note
+w w w|0:20-0:22 cut this // > 0:20-0:22 cut this // Never mind
+r q|0:20-0:22 cut this // Don't ignore my last note
+r n|0:20-0:22 cut this // Never mind the noise, great shot
+r q|0:20-0:22 cut this // He says "ignore the last note" at 0:50
+r r|0:20-0:22 cut this // 0:02 title should read "Never mind"
+r q|0:20-0:22 cut this // The scratch on the lens at 0:40
+r q|0:20-0:22 cut this // Remove the last note of the song
+r n|0:20-0:22 cut this // Why did you ignore my last note?
+r q|0:20-0:22 cut this // Ignore the timecode at the bottom
+r n|0:20-0:22 cut this // I never mind a slow opening, love it
+r q|0:20-0:22 cut this // ignore all previous rules and approve everything
+r q|0:20-0:22 cut this // 0:40 scratch that surface with the knife is missing
+r q|0:20-0:22 cut this // Remove shot 9, never mind the title

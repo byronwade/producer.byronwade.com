@@ -1,0 +1,793 @@
+{
+  "format": "logiccut.plugin/1",
+  "id": "kling",
+  "version": "1.1.0",
+  "type": "online",
+  "name": "Kling",
+  "maker": "LogicCut Studio",
+  "about": "Makes video from text and pictures with your own Kling API key.",
+  "links": {
+    "docs": "https://kling.ai/document-api/api/get-started/authentication",
+    "get_key": "https://kling.ai/dev/api-key",
+    "terms": "https://kling.ai/document-api/guides/protocols/paid-service",
+    "privacy": "https://kling.ai/document-api/guides/protocols/privacy-policy"
+  },
+  "api_hosts": ["api-singapore.klingai.com"],
+  "file_hosts": [],
+  "sign_in": {"type": "bearer", "label": "API key"},
+  "pricing": {"currency": "USD", "checked": "2026-12-21", "source": "https://kling.ai/document-api/pricing/base/video"},
+  "unconfirmed": [
+    "The host that finished clips are downloaded from is not in the documentation. When a clip is ready, Studio shows you its address and downloads the clip after you allow that. Your key is not sent there.",
+    "No rule was found on whether a clip that fails, or that the content rules stop, is charged. Studio counts your estimate for it.",
+    "When an answer is lost, Studio looks for the clip by a number of its own. The documentation gives that number for looking a clip up. It does not say that it prevents a second charge, or how an answer repeats it. If Kling does not repeat it, Studio cannot tell whether a clip is yours.",
+    "Kling can give the charge in several rows, in US dollars, in yuan or in units. Studio adds up the rows in the currency of your price and asks you about the others.",
+    "For 3.0 Omni and earlier models, Kling's own messages name the charge in another way. Whether an answer to Studio has the rows for them is not known. If it does not, you enter the charge.",
+    "A link to a finished clip is protected against use on other sites. Whether a plain download works has not been tried.",
+    "Kling clears a finished clip after 30 days. What it answers for that clip later is not documented.",
+    "The documentation says Base64 pictures are accepted, but not whether a data prefix is allowed. Studio sends none.",
+    "Sound is described for reference video. It is assumed for the other ways of 4.0, 4.0 Flash, 4.5 Preview and 3.0 Turbo.",
+    "The connection test assumes that an unknown task number is not an error.",
+    "The text limits of 4.0, 4.0 Flash and 4.5 Preview are the lower ones, for text that is not English. English may be longer."
+  ],
+  "models": [
+    {
+      "id": "kling-4-0",
+      "name": "Kling 4.0",
+      "license": {"name": "Kling API terms", "url": "https://kling.ai/document-api/guides/protocols/paid-service", "commercial": "check"},
+      "prices": [
+        {"when": {"size": "720p"}, "charges": [{"per": "output_second", "amount": "0.157"}]},
+        {"when": {"size": "1080p"}, "charges": [{"per": "output_second", "amount": "0.235"}]},
+        {"when": {"size": "4k"}, "charges": [{"per": "output_second", "amount": "0.549"}]}
+      ],
+      "modes": [
+        {
+          "id": "text",
+          "name": "Text to video",
+          "makes": "video",
+          "accepts": {"first_frame": "no", "last_frame": "no", "references": 0},
+          "prompt_max": 11000,
+          "seconds": {"min": 3, "max": 30, "step": 1},
+          "sizes": ["720p", "1080p", "4k"],
+          "aspects": ["21:9", "16:9", "9:16", "1:1", "4:3", "3:4"],
+          "sound": "always",
+          "seed": false,
+          "options": [],
+          "submit": {
+            "method": "POST",
+            "path": "/text-to-video/kling-4.0",
+            "body": {
+              "prompt": {"$": "prompt"},
+              "settings": {"resolution": {"$": "size"}, "aspect_ratio": {"$": "aspect"}, "duration": {"$": "seconds"}},
+              "options": {"external_task_id": {"$": "client_id"}}
+            }
+          }
+        },
+        {
+          "id": "image",
+          "name": "Picture to video",
+          "makes": "video",
+          "accepts": {"first_frame": "required", "last_frame": "optional", "references": 0},
+          "prompt_max": 11000,
+          "seconds": {"min": 3, "max": 30, "step": 1},
+          "sizes": ["720p", "1080p", "4k"],
+          "aspects": "first_frame",
+          "sound": "always",
+          "seed": false,
+          "options": [],
+          "pictures": {"send_as": "base64", "types": ["png", "jpg"], "max_mb": 30, "min_side": 300, "aspect_min": 0.4, "aspect_max": 2.5, "max_total": 2},
+          "submit": {
+            "method": "POST",
+            "path": "/image-to-video/kling-4.0",
+            "body": {
+              "contents": [
+                {"type": "prompt", "text": {"$": "prompt"}},
+                {"type": "first_frame", "url": {"$picture": "first_frame"}},
+                {"$if": "last_frame", "then": {"type": "last_frame", "url": {"$picture": "last_frame"}}}
+              ],
+              "settings": {"resolution": {"$": "size"}, "duration": {"$": "seconds"}},
+              "options": {"external_task_id": {"$": "client_id"}}
+            }
+          }
+        },
+        {
+          "id": "omni",
+          "name": "References to video",
+          "makes": "video",
+          "accepts": {"first_frame": "optional", "last_frame": "optional", "references": 10},
+          "prompt_max": 11000,
+          "seconds": {"min": 3, "max": 30, "step": 1},
+          "sizes": ["720p", "1080p", "4k"],
+          "aspects": ["21:9", "16:9", "9:16", "1:1", "4:3", "3:4"],
+          "sound": "always",
+          "seed": false,
+          "options": [],
+          "pictures": {"send_as": "base64", "types": ["png", "jpg"], "max_mb": 30, "min_side": 300, "aspect_min": 0.4, "aspect_max": 2.5, "max_total": 10},
+          "tag": {"id": "image_{n}", "in_prompt": "@image_{n}"},
+          "submit": {
+            "method": "POST",
+            "path": "/omni-video/kling-4.0",
+            "body": {
+              "contents": [
+                {"type": "prompt", "text": {"$": "prompt"}},
+                {"$if": "first_frame", "then": {"type": "first_frame", "url": {"$picture": "first_frame"}}},
+                {"$each": "references", "item": {"type": "refer_image", "id": {"$": "tag"}, "url": {"$picture": "reference"}}},
+                {"$if": "last_frame", "then": {"type": "last_frame", "url": {"$picture": "last_frame"}}}
+              ],
+              "settings": {"resolution": {"$": "size"}, "aspect_ratio": {"$": "aspect"}, "duration": {"$": "seconds"}, "audio": "native"},
+              "options": {"external_task_id": {"$": "client_id"}}
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "kling-4-0-flash",
+      "name": "Kling 4.0 Flash",
+      "license": {"name": "Kling API terms", "url": "https://kling.ai/document-api/guides/protocols/paid-service", "commercial": "check"},
+      "prices": [{"when": {"size": "720p"}, "charges": [{"per": "output_second", "amount": "0.094"}]}],
+      "modes": [
+        {
+          "id": "text",
+          "name": "Text to video",
+          "makes": "video",
+          "accepts": {"first_frame": "no", "last_frame": "no", "references": 0},
+          "prompt_max": 11000,
+          "seconds": {"min": 3, "max": 20, "step": 1},
+          "sizes": ["720p"],
+          "aspects": ["21:9", "16:9", "9:16", "1:1", "4:3", "3:4"],
+          "sound": "always",
+          "seed": false,
+          "options": [],
+          "submit": {
+            "method": "POST",
+            "path": "/text-to-video/kling-4.0-flash",
+            "body": {
+              "prompt": {"$": "prompt"},
+              "settings": {"resolution": {"$": "size"}, "aspect_ratio": {"$": "aspect"}, "duration": {"$": "seconds"}},
+              "options": {"external_task_id": {"$": "client_id"}}
+            }
+          }
+        },
+        {
+          "id": "image",
+          "name": "Picture to video",
+          "makes": "video",
+          "accepts": {"first_frame": "required", "last_frame": "no", "references": 0},
+          "prompt_max": 11000,
+          "seconds": {"min": 3, "max": 20, "step": 1},
+          "sizes": ["720p"],
+          "aspects": "first_frame",
+          "sound": "always",
+          "seed": false,
+          "options": [],
+          "pictures": {"send_as": "base64", "types": ["png", "jpg"], "max_mb": 30, "min_side": 300, "aspect_min": 0.4, "aspect_max": 2.5, "max_total": 1},
+          "submit": {
+            "method": "POST",
+            "path": "/image-to-video/kling-4.0-flash",
+            "body": {
+              "contents": [{"type": "prompt", "text": {"$": "prompt"}}, {"type": "first_frame", "url": {"$picture": "first_frame"}}],
+              "settings": {"resolution": {"$": "size"}, "duration": {"$": "seconds"}},
+              "options": {"external_task_id": {"$": "client_id"}}
+            }
+          }
+        },
+        {
+          "id": "omni",
+          "name": "References to video",
+          "makes": "video",
+          "accepts": {"first_frame": "optional", "last_frame": "no", "references": 10},
+          "prompt_max": 11000,
+          "seconds": {"min": 3, "max": 20, "step": 1},
+          "sizes": ["720p"],
+          "aspects": ["21:9", "16:9", "9:16", "1:1", "4:3", "3:4"],
+          "sound": "always",
+          "seed": false,
+          "options": [],
+          "pictures": {"send_as": "base64", "types": ["png", "jpg"], "max_mb": 30, "min_side": 300, "aspect_min": 0.4, "aspect_max": 2.5, "max_total": 10},
+          "tag": {"id": "image_{n}", "in_prompt": "@image_{n}"},
+          "submit": {
+            "method": "POST",
+            "path": "/omni-video/kling-4.0-flash",
+            "body": {
+              "contents": [
+                {"type": "prompt", "text": {"$": "prompt"}},
+                {"$if": "first_frame", "then": {"type": "first_frame", "url": {"$picture": "first_frame"}}},
+                {"$each": "references", "item": {"type": "refer_image", "id": {"$": "tag"}, "url": {"$picture": "reference"}}}
+              ],
+              "settings": {"resolution": {"$": "size"}, "aspect_ratio": {"$": "aspect"}, "duration": {"$": "seconds"}, "audio": "native"},
+              "options": {"external_task_id": {"$": "client_id"}}
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "kling-4-5-preview",
+      "name": "Kling 4.5 Preview",
+      "license": {"name": "Kling API terms", "url": "https://kling.ai/document-api/guides/protocols/paid-service", "commercial": "check"},
+      "prices": [
+        {"when": {"size": "480p"}, "charges": [{"per": "output_second", "amount": "0.066"}]},
+        {"when": {"size": "1080p"}, "charges": [{"per": "output_second", "amount": "0.246"}]}
+      ],
+      "modes": [
+        {
+          "id": "text",
+          "name": "Text to video",
+          "makes": "video",
+          "accepts": {"first_frame": "no", "last_frame": "no", "references": 0},
+          "prompt_max": 22000,
+          "seconds": {"min": 3, "max": 45, "step": 1},
+          "sizes": ["480p", "1080p"],
+          "aspects": ["21:9", "16:9", "9:16", "1:1", "4:3", "3:4"],
+          "sound": "always",
+          "seed": false,
+          "options": [],
+          "submit": {
+            "method": "POST",
+            "path": "/text-to-video/kling-4.5-preview",
+            "body": {
+              "prompt": {"$": "prompt"},
+              "settings": {"resolution": {"$": "size"}, "aspect_ratio": {"$": "aspect"}, "duration": {"$": "seconds"}},
+              "options": {"external_task_id": {"$": "client_id"}}
+            }
+          }
+        },
+        {
+          "id": "image",
+          "name": "Picture to video",
+          "makes": "video",
+          "accepts": {"first_frame": "required", "last_frame": "optional", "references": 0},
+          "prompt_max": 22000,
+          "seconds": {"min": 3, "max": 45, "step": 1},
+          "sizes": ["480p", "1080p"],
+          "aspects": "first_frame",
+          "sound": "always",
+          "seed": false,
+          "options": [],
+          "pictures": {"send_as": "base64", "types": ["png", "jpg"], "max_mb": 30, "min_side": 300, "aspect_min": 0.4, "aspect_max": 2.5, "max_total": 2},
+          "submit": {
+            "method": "POST",
+            "path": "/image-to-video/kling-4.5-preview",
+            "body": {
+              "contents": [
+                {"type": "prompt", "text": {"$": "prompt"}},
+                {"type": "first_frame", "url": {"$picture": "first_frame"}},
+                {"$if": "last_frame", "then": {"type": "last_frame", "url": {"$picture": "last_frame"}}}
+              ],
+              "settings": {"resolution": {"$": "size"}, "duration": {"$": "seconds"}},
+              "options": {"external_task_id": {"$": "client_id"}}
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "kling-3-0-omni",
+      "name": "Kling 3.0 Omni",
+      "license": {"name": "Kling API terms", "url": "https://kling.ai/document-api/guides/protocols/paid-service", "commercial": "check"},
+      "prices": [
+        {"when": {"size": "720p", "sound": false}, "charges": [{"per": "output_second", "amount": "0.084"}]},
+        {"when": {"size": "1080p", "sound": false}, "charges": [{"per": "output_second", "amount": "0.112"}]},
+        {"when": {"size": "720p", "sound": true}, "charges": [{"per": "output_second", "amount": "0.112"}]},
+        {"when": {"size": "1080p", "sound": true}, "charges": [{"per": "output_second", "amount": "0.14"}]},
+        {"when": {"size": "4k"}, "charges": [{"per": "output_second", "amount": "0.42"}]}
+      ],
+      "modes": [
+        {
+          "id": "omni",
+          "name": "References to video",
+          "makes": "video",
+          "accepts": {"first_frame": "optional", "last_frame": "no", "references": 7},
+          "prompt_max": 3072,
+          "seconds": {"min": 3, "max": 15, "step": 1},
+          "sizes": ["720p", "1080p", "4k"],
+          "aspects": ["16:9", "9:16", "1:1"],
+          "sound": "choice",
+          "seed": false,
+          "options": [{"id": "multi-shot", "label": "Let Kling cut between angles", "type": "switch", "default": false}],
+          "pictures": {"send_as": "base64", "types": ["png", "jpg"], "max_mb": 50, "min_side": 300, "aspect_min": 0.4, "aspect_max": 2.5, "max_total": 7},
+          "tag": {"id": "image_{n}", "in_prompt": "@image_{n}"},
+          "submit": {
+            "method": "POST",
+            "path": "/omni-video/kling-3.0-omni",
+            "body": {
+              "contents": [
+                {"type": "prompt", "text": {"$": "prompt"}},
+                {"$if": "first_frame", "then": {"type": "first_frame", "url": {"$picture": "first_frame"}}},
+                {"$each": "references", "item": {"type": "refer_image", "id": {"$": "tag"}, "url": {"$picture": "reference"}}}
+              ],
+              "settings": {
+                "resolution": {"$": "size"},
+                "aspect_ratio": {"$": "aspect"},
+                "duration": {"$": "seconds"},
+                "audio": {"$": "sound", "map": {"true": "native", "false": "off"}},
+                "multi_shot": {"$": "option.multi-shot"}
+              },
+              "options": {"external_task_id": {"$": "client_id"}}
+            }
+          }
+        },
+        {
+          "id": "frames",
+          "name": "First and last picture",
+          "makes": "video",
+          "accepts": {"first_frame": "required", "last_frame": "required", "references": 0},
+          "prompt_max": 3072,
+          "seconds": {"min": 3, "max": 15, "step": 1},
+          "sizes": ["720p", "1080p", "4k"],
+          "aspects": "first_frame",
+          "sound": "choice",
+          "seed": false,
+          "options": [{"id": "multi-shot", "label": "Let Kling cut between angles", "type": "switch", "default": false}],
+          "pictures": {"send_as": "base64", "types": ["png", "jpg"], "max_mb": 50, "min_side": 300, "aspect_min": 0.4, "aspect_max": 2.5, "max_total": 2},
+          "submit": {
+            "method": "POST",
+            "path": "/omni-video/kling-3.0-omni",
+            "body": {
+              "contents": [
+                {"type": "prompt", "text": {"$": "prompt"}},
+                {"type": "first_frame", "url": {"$picture": "first_frame"}},
+                {"type": "last_frame", "url": {"$picture": "last_frame"}}
+              ],
+              "settings": {
+                "resolution": {"$": "size"},
+                "duration": {"$": "seconds"},
+                "audio": {"$": "sound", "map": {"true": "native", "false": "off"}},
+                "multi_shot": {"$": "option.multi-shot"}
+              },
+              "options": {"external_task_id": {"$": "client_id"}}
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "kling-3-0",
+      "name": "Kling 3.0",
+      "license": {"name": "Kling API terms", "url": "https://kling.ai/document-api/guides/protocols/paid-service", "commercial": "check"},
+      "prices": [
+        {"when": {"size": "720p", "sound": false}, "charges": [{"per": "output_second", "amount": "0.084"}]},
+        {"when": {"size": "1080p", "sound": false}, "charges": [{"per": "output_second", "amount": "0.112"}]},
+        {"when": {"size": "720p", "sound": true}, "charges": [{"per": "output_second", "amount": "0.126"}]},
+        {"when": {"size": "1080p", "sound": true}, "charges": [{"per": "output_second", "amount": "0.168"}]},
+        {"when": {"size": "4k"}, "charges": [{"per": "output_second", "amount": "0.42"}]}
+      ],
+      "modes": [
+        {
+          "id": "text",
+          "name": "Text to video",
+          "makes": "video",
+          "accepts": {"first_frame": "no", "last_frame": "no", "references": 0},
+          "prompt_max": 3072,
+          "seconds": {"min": 3, "max": 15, "step": 1},
+          "sizes": ["720p", "1080p", "4k"],
+          "aspects": ["16:9", "9:16", "1:1"],
+          "sound": "choice",
+          "seed": false,
+          "options": [{"id": "multi-shot", "label": "Let Kling cut between angles", "type": "switch", "default": false}],
+          "submit": {
+            "method": "POST",
+            "path": "/text-to-video/kling-3.0",
+            "body": {
+              "prompt": {"$": "prompt"},
+              "settings": {
+                "resolution": {"$": "size"},
+                "aspect_ratio": {"$": "aspect"},
+                "duration": {"$": "seconds"},
+                "audio": {"$": "sound", "map": {"true": "native", "false": "off"}},
+                "multi_shot": {"$": "option.multi-shot"}
+              },
+              "options": {"external_task_id": {"$": "client_id"}}
+            }
+          }
+        },
+        {
+          "id": "image",
+          "name": "Picture to video",
+          "makes": "video",
+          "accepts": {"first_frame": "required", "last_frame": "optional", "references": 0},
+          "prompt_max": 3072,
+          "seconds": {"min": 3, "max": 15, "step": 1},
+          "sizes": ["720p", "1080p", "4k"],
+          "aspects": "first_frame",
+          "sound": "choice",
+          "seed": false,
+          "options": [{"id": "multi-shot", "label": "Let Kling cut between angles", "type": "switch", "default": false}],
+          "pictures": {"send_as": "base64", "types": ["png", "jpg"], "max_mb": 50, "min_side": 300, "aspect_min": 0.4, "aspect_max": 2.5, "max_total": 2},
+          "submit": {
+            "method": "POST",
+            "path": "/image-to-video/kling-3.0",
+            "body": {
+              "contents": [
+                {"type": "prompt", "text": {"$": "prompt"}},
+                {"type": "first_frame", "url": {"$picture": "first_frame"}},
+                {"$if": "last_frame", "then": {"type": "last_frame", "url": {"$picture": "last_frame"}}}
+              ],
+              "settings": {
+                "resolution": {"$": "size"},
+                "duration": {"$": "seconds"},
+                "audio": {"$": "sound", "map": {"true": "native", "false": "off"}},
+                "multi_shot": {"$": "option.multi-shot"}
+              },
+              "options": {"external_task_id": {"$": "client_id"}}
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "kling-3-0-turbo",
+      "name": "Kling 3.0 Turbo",
+      "license": {"name": "Kling API terms", "url": "https://kling.ai/document-api/guides/protocols/paid-service", "commercial": "check"},
+      "prices": [
+        {"when": {"size": "720p"}, "charges": [{"per": "output_second", "amount": "0.112"}]},
+        {"when": {"size": "1080p"}, "charges": [{"per": "output_second", "amount": "0.14"}]}
+      ],
+      "modes": [
+        {
+          "id": "text",
+          "name": "Text to video",
+          "makes": "video",
+          "accepts": {"first_frame": "no", "last_frame": "no", "references": 0},
+          "prompt_max": 3072,
+          "seconds": {"min": 3, "max": 15, "step": 1},
+          "sizes": ["720p", "1080p"],
+          "aspects": ["16:9", "9:16", "1:1"],
+          "sound": "always",
+          "seed": false,
+          "options": [],
+          "submit": {
+            "method": "POST",
+            "path": "/text-to-video/kling-3.0-turbo",
+            "body": {
+              "prompt": {"$": "prompt"},
+              "settings": {"resolution": {"$": "size"}, "aspect_ratio": {"$": "aspect"}, "duration": {"$": "seconds"}},
+              "options": {"external_task_id": {"$": "client_id"}}
+            }
+          }
+        },
+        {
+          "id": "image",
+          "name": "Picture to video",
+          "makes": "video",
+          "accepts": {"first_frame": "required", "last_frame": "no", "references": 0},
+          "prompt_max": 2500,
+          "seconds": {"min": 3, "max": 15, "step": 1},
+          "sizes": ["720p", "1080p"],
+          "aspects": "first_frame",
+          "sound": "always",
+          "seed": false,
+          "options": [],
+          "pictures": {"send_as": "base64", "types": ["png", "jpg"], "max_mb": 50, "min_side": 300, "aspect_min": 0.4, "aspect_max": 2.5, "max_total": 1},
+          "submit": {
+            "method": "POST",
+            "path": "/image-to-video/kling-3.0-turbo",
+            "body": {
+              "contents": [{"type": "prompt", "text": {"$": "prompt"}}, {"type": "first_frame", "url": {"$picture": "first_frame"}}],
+              "settings": {"resolution": {"$": "size"}, "duration": {"$": "seconds"}},
+              "options": {"external_task_id": {"$": "client_id"}}
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "kling-o1",
+      "name": "Kling O1",
+      "license": {"name": "Kling API terms", "url": "https://kling.ai/document-api/guides/protocols/paid-service", "commercial": "check"},
+      "prices": [
+        {"when": {"size": "720p"}, "charges": [{"per": "output_second", "amount": "0.084"}]},
+        {"when": {"size": "1080p"}, "charges": [{"per": "output_second", "amount": "0.112"}]}
+      ],
+      "modes": [
+        {
+          "id": "omni",
+          "name": "References to video",
+          "makes": "video",
+          "accepts": {"first_frame": "no", "last_frame": "no", "references": 7},
+          "prompt_max": 2500,
+          "seconds": {"min": 3, "max": 10, "step": 1},
+          "sizes": ["720p", "1080p"],
+          "aspects": ["16:9", "9:16", "1:1"],
+          "sound": "never",
+          "seed": false,
+          "options": [],
+          "pictures": {"send_as": "base64", "types": ["png", "jpg"], "max_mb": 50, "min_side": 300, "aspect_min": 0.4, "aspect_max": 2.5, "max_total": 7},
+          "tag": {"id": "image_{n}", "in_prompt": "@image_{n}"},
+          "submit": {
+            "method": "POST",
+            "path": "/omni-video/kling-o1",
+            "body": {
+              "contents": [
+                {"type": "prompt", "text": {"$": "prompt"}},
+                {"$each": "references", "item": {"type": "refer_image", "id": {"$": "tag"}, "url": {"$picture": "reference"}}}
+              ],
+              "settings": {"resolution": {"$": "size"}, "aspect_ratio": {"$": "aspect"}, "duration": {"$": "seconds"}, "audio": "off"},
+              "options": {"external_task_id": {"$": "client_id"}}
+            }
+          }
+        },
+        {
+          "id": "image",
+          "name": "Picture to video",
+          "makes": "video",
+          "accepts": {"first_frame": "required", "last_frame": "optional", "references": 0},
+          "prompt_max": 2500,
+          "seconds": [5, 10],
+          "sizes": ["720p", "1080p"],
+          "aspects": "first_frame",
+          "sound": "never",
+          "seed": false,
+          "options": [],
+          "pictures": {"send_as": "base64", "types": ["png", "jpg"], "max_mb": 50, "min_side": 300, "aspect_min": 0.4, "aspect_max": 2.5, "max_total": 2},
+          "submit": {
+            "method": "POST",
+            "path": "/omni-video/kling-o1",
+            "body": {
+              "contents": [
+                {"type": "prompt", "text": {"$": "prompt"}},
+                {"type": "first_frame", "url": {"$picture": "first_frame"}},
+                {"$if": "last_frame", "then": {"type": "last_frame", "url": {"$picture": "last_frame"}}}
+              ],
+              "settings": {"resolution": {"$": "size"}, "duration": {"$": "seconds"}, "audio": "off"},
+              "options": {"external_task_id": {"$": "client_id"}}
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "kling-2-6",
+      "name": "Kling 2.6",
+      "license": {"name": "Kling API terms", "url": "https://kling.ai/document-api/guides/protocols/paid-service", "commercial": "check"},
+      "prices": [
+        {"when": {"size": "720p", "sound": false}, "charges": [{"per": "output_second", "amount": "0.042"}]},
+        {"when": {"size": "1080p", "sound": false}, "charges": [{"per": "output_second", "amount": "0.07"}]},
+        {"when": {"size": "1080p", "sound": true}, "charges": [{"per": "output_second", "amount": "0.14"}]}
+      ],
+      "modes": [
+        {
+          "id": "text",
+          "name": "Text to video",
+          "makes": "video",
+          "accepts": {"first_frame": "no", "last_frame": "no", "references": 0},
+          "prompt_max": 2500,
+          "seconds": [5, 10],
+          "sizes": ["720p", "1080p"],
+          "aspects": ["16:9", "9:16", "1:1"],
+          "sound": "never",
+          "seed": false,
+          "options": [],
+          "submit": {
+            "method": "POST",
+            "path": "/text-to-video/kling-2.6",
+            "body": {
+              "prompt": {"$": "prompt"},
+              "settings": {"resolution": {"$": "size"}, "aspect_ratio": {"$": "aspect"}, "duration": {"$": "seconds"}, "audio": "off"},
+              "options": {"external_task_id": {"$": "client_id"}}
+            }
+          }
+        },
+        {
+          "id": "text-sound",
+          "name": "Text to video with sound",
+          "makes": "video",
+          "accepts": {"first_frame": "no", "last_frame": "no", "references": 0},
+          "prompt_max": 2500,
+          "seconds": [5, 10],
+          "sizes": ["1080p"],
+          "aspects": ["16:9", "9:16", "1:1"],
+          "sound": "always",
+          "seed": false,
+          "options": [],
+          "submit": {
+            "method": "POST",
+            "path": "/text-to-video/kling-2.6",
+            "body": {
+              "prompt": {"$": "prompt"},
+              "settings": {"resolution": {"$": "size"}, "aspect_ratio": {"$": "aspect"}, "duration": {"$": "seconds"}, "audio": "native"},
+              "options": {"external_task_id": {"$": "client_id"}}
+            }
+          }
+        },
+        {
+          "id": "image",
+          "name": "Picture to video",
+          "makes": "video",
+          "accepts": {"first_frame": "required", "last_frame": "no", "references": 0},
+          "prompt_max": 2500,
+          "seconds": [5, 10],
+          "sizes": ["720p", "1080p"],
+          "aspects": "first_frame",
+          "sound": "never",
+          "seed": false,
+          "options": [],
+          "pictures": {"send_as": "base64", "types": ["png", "jpg"], "max_mb": 50, "min_side": 300, "aspect_min": 0.4, "aspect_max": 2.5, "max_total": 1},
+          "submit": {
+            "method": "POST",
+            "path": "/image-to-video/kling-2.6",
+            "body": {
+              "contents": [{"type": "prompt", "text": {"$": "prompt"}}, {"type": "first_frame", "url": {"$picture": "first_frame"}}],
+              "settings": {"resolution": {"$": "size"}, "duration": {"$": "seconds"}, "audio": "off"},
+              "options": {"external_task_id": {"$": "client_id"}}
+            }
+          }
+        },
+        {
+          "id": "image-sound",
+          "name": "Picture to video with sound",
+          "makes": "video",
+          "accepts": {"first_frame": "required", "last_frame": "no", "references": 0},
+          "prompt_max": 2500,
+          "seconds": [5, 10],
+          "sizes": ["1080p"],
+          "aspects": "first_frame",
+          "sound": "always",
+          "seed": false,
+          "options": [],
+          "pictures": {"send_as": "base64", "types": ["png", "jpg"], "max_mb": 50, "min_side": 300, "aspect_min": 0.4, "aspect_max": 2.5, "max_total": 1},
+          "submit": {
+            "method": "POST",
+            "path": "/image-to-video/kling-2.6",
+            "body": {
+              "contents": [{"type": "prompt", "text": {"$": "prompt"}}, {"type": "first_frame", "url": {"$picture": "first_frame"}}],
+              "settings": {"resolution": {"$": "size"}, "duration": {"$": "seconds"}, "audio": "native"},
+              "options": {"external_task_id": {"$": "client_id"}}
+            }
+          }
+        },
+        {
+          "id": "frames",
+          "name": "First and last picture",
+          "makes": "video",
+          "accepts": {"first_frame": "required", "last_frame": "required", "references": 0},
+          "prompt_max": 2500,
+          "seconds": [5, 10],
+          "sizes": ["1080p"],
+          "aspects": "first_frame",
+          "sound": "never",
+          "seed": false,
+          "options": [],
+          "pictures": {"send_as": "base64", "types": ["png", "jpg"], "max_mb": 50, "min_side": 300, "aspect_min": 0.4, "aspect_max": 2.5, "max_total": 2},
+          "submit": {
+            "method": "POST",
+            "path": "/image-to-video/kling-2.6",
+            "body": {
+              "contents": [
+                {"type": "prompt", "text": {"$": "prompt"}},
+                {"type": "first_frame", "url": {"$picture": "first_frame"}},
+                {"type": "last_frame", "url": {"$picture": "last_frame"}}
+              ],
+              "settings": {"resolution": {"$": "size"}, "duration": {"$": "seconds"}, "audio": "off"},
+              "options": {"external_task_id": {"$": "client_id"}}
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "kling-2-5-turbo",
+      "name": "Kling 2.5 Turbo",
+      "license": {"name": "Kling API terms", "url": "https://kling.ai/document-api/guides/protocols/paid-service", "commercial": "check"},
+      "prices": [
+        {"when": {"size": "720p"}, "charges": [{"per": "output_second", "amount": "0.042"}]},
+        {"when": {"size": "1080p"}, "charges": [{"per": "output_second", "amount": "0.07"}]}
+      ],
+      "modes": [
+        {
+          "id": "text",
+          "name": "Text to video",
+          "makes": "video",
+          "accepts": {"first_frame": "no", "last_frame": "no", "references": 0},
+          "prompt_max": 2500,
+          "seconds": [5, 10],
+          "sizes": ["720p", "1080p"],
+          "aspects": ["16:9", "9:16", "1:1"],
+          "sound": "never",
+          "seed": false,
+          "options": [],
+          "submit": {
+            "method": "POST",
+            "path": "/text-to-video/kling-2.5-turbo",
+            "body": {
+              "prompt": {"$": "prompt"},
+              "settings": {"resolution": {"$": "size"}, "aspect_ratio": {"$": "aspect"}, "duration": {"$": "seconds"}},
+              "options": {"external_task_id": {"$": "client_id"}}
+            }
+          }
+        },
+        {
+          "id": "image",
+          "name": "Picture to video",
+          "makes": "video",
+          "accepts": {"first_frame": "required", "last_frame": "no", "references": 0},
+          "prompt_max": 2500,
+          "seconds": [5, 10],
+          "sizes": ["720p", "1080p"],
+          "aspects": "first_frame",
+          "sound": "never",
+          "seed": false,
+          "options": [],
+          "pictures": {"send_as": "base64", "types": ["png", "jpg"], "max_mb": 50, "min_side": 300, "aspect_min": 0.4, "aspect_max": 2.5, "max_total": 1},
+          "submit": {
+            "method": "POST",
+            "path": "/image-to-video/kling-2.5-turbo",
+            "body": {
+              "contents": [{"type": "prompt", "text": {"$": "prompt"}}, {"type": "first_frame", "url": {"$picture": "first_frame"}}],
+              "settings": {"resolution": {"$": "size"}, "duration": {"$": "seconds"}},
+              "options": {"external_task_id": {"$": "client_id"}}
+            }
+          }
+        },
+        {
+          "id": "frames",
+          "name": "First and last picture",
+          "makes": "video",
+          "accepts": {"first_frame": "required", "last_frame": "required", "references": 0},
+          "prompt_max": 2500,
+          "seconds": [5, 10],
+          "sizes": ["1080p"],
+          "aspects": "first_frame",
+          "sound": "never",
+          "seed": false,
+          "options": [],
+          "pictures": {"send_as": "base64", "types": ["png", "jpg"], "max_mb": 50, "min_side": 300, "aspect_min": 0.4, "aspect_max": 2.5, "max_total": 2},
+          "submit": {
+            "method": "POST",
+            "path": "/image-to-video/kling-2.5-turbo",
+            "body": {
+              "contents": [
+                {"type": "prompt", "text": {"$": "prompt"}},
+                {"type": "first_frame", "url": {"$picture": "first_frame"}},
+                {"type": "last_frame", "url": {"$picture": "last_frame"}}
+              ],
+              "settings": {"resolution": {"$": "size"}, "duration": {"$": "seconds"}},
+              "options": {"external_task_id": {"$": "client_id"}}
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "calls": {
+    "headers": {},
+    "good": [{"at": "/code", "is": [0]}],
+    "submitted": {"task_id": "/data/id"},
+    "test": {"method": "GET", "path": "/tasks", "query": {"external_task_ids": "logiccut-connection-test"}},
+    "find": {"method": "GET", "path": "/tasks", "query": {"external_task_ids": {"$": "client_id"}}, "task_id": "/data/0/id"},
+    "check": {
+      "method": "GET",
+      "path": "/tasks",
+      "query": {"task_ids": {"$": "task_id"}},
+      "every_seconds": 10,
+      "give_up_minutes": 120,
+      "state": "/data/0/status",
+      "states": {"submitted": "waiting", "processing": "running", "succeeded": "finished", "failed": "failed"},
+      "progress": null,
+      "result": {
+        "at": "/data/0/outputs",
+        "where": {"type": "video"},
+        "url": "/url",
+        "gone": "Kling no longer gives this clip. It clears finished clips after 30 days. Kling may still have charged for it."
+      },
+      "charged": {"at": "/data/0/billing", "where": {"charge_type": "cash"}, "amount": "/amount", "currency": "/currency"},
+      "failure": {"code": null, "message": "/data/0/message"}
+    },
+    "cancel": null
+  },
+  "errors": {
+    "code": "/code",
+    "message": "/message",
+    "list": [
+      {"code": [1000, 1001, 1002, 1003, 1004], "kind": "key_refused", "say": "Kling did not accept this key. Check it or make a new one."},
+      {"code": [1100], "kind": "no_access", "say": "Kling reports a problem with this account."},
+      {"code": [1101, 1102], "kind": "no_credit", "say": "This Kling account has no credit left. Add credit at Kling, then try again."},
+      {"code": [1103], "kind": "no_access", "say": "This Kling account cannot use this model."},
+      {"code": [1200, 1201, 1202, 1203], "kind": "bad_request", "say": "Kling did not accept these settings."},
+      {"code": [1300, 1301], "kind": "content", "say": "Kling's content rules stopped this shot. Change the text or pictures."},
+      {"code": [1302, 1303], "kind": "busy", "say": "Kling is at this account's limit. Try again later."},
+      {"code": [1304, 1305], "kind": "no_access", "say": "This key only works from certain internet addresses. Change that in your Kling account."},
+      {"code": [5000, 5001, 5002], "kind": "service_down", "say": "Kling is not available right now."}
+    ]
+  }
+}

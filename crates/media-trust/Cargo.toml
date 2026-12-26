@@ -1,0 +1,31 @@
+[package]
+name = "media-trust"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-2.0-or-later"
+description = "Permissions, consent and content credentials for LogicCut Studio"
+
+[dependencies]
+media-core = { path = "../media-core" }
+serde_json = { version = "1", features = ["raw_value"] }
+sha2 = "0.10"
+# Already used by c2pa. Here it looks through damaged files.
+memchr = "2"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+# No HTTP feature: this program cannot reach the network.
+c2pa = { version = "0.90", default-features = false, features = ["rust_native_crypto", "file_io"] }
+# Already used by c2pa. Here it reads the signer's name and end date.
+x509-parser = "0.18"
+
+[dev-dependencies]
+tempfile = "3"
+# A separate implementation, used only to check our files. Its telemetry and network features are off.
+encypher-c2pa = { version = "1.10", default-features = false }
+
+[profile.dev]
+opt-level = 2
+debug = false
+
+# Standalone until the app's own workspace changes land. To join the root
+# workspace, delete this table and add the crate to its members.
+[workspace]

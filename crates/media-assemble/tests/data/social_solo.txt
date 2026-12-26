@@ -1,0 +1,39 @@
+|Ray: Okay, day one of fixing this van.
+|Ray: The light is terrible, sorry about that.
+[pause 2]
+S1|Ray: Most people think rust is the problem with an old van.
+M1|Ray: Rust you can see, and what you can see you can cut out.
+M1|Ray: I spent two weeks welding the floor of my last one.
+M1|Ray: It looked perfect, and I was so proud of it.
+P1|Ray: Then the wiring caught fire on the way home from the paint shop.
+[pause 2.5]
+|Ray: So this time I start with the wiring.
+|Ray: Every wire comes out and gets a label.
+|Ray: Red tape for power, green tape for ground.
+[pause 2]
+S2|Ray: Here is what I found behind the dashboard.
+M2|Ray: Somebody had fixed the heater fan with a coat hanger.
+M2|Ray: They had also wrapped it in what I think is a sock.
+P2|Ray: And the annoying thing is, the fan works better than the new one I bought.
+[pause 3]
+|Ray: I am going to put that aside.
+|Ray: Lunch, and then the back doors.
+[pause 2]
+S3|Ray: Why does a van door cost more than the van?
+M3|Ray: I called five yards and three of them laughed at me.
+M3|Ray: The fourth one wanted nine hundred for a door with a hole in it.
+M3|Ray: The fifth one said, come and get it, it is holding up my fence.
+P3|Ray: I drove two hundred miles and I now own a door and a small fence.
+[pause 2.5]
+|Ray: It is the wrong color, but it closes.
+|Ray: That is more than I can say for the other one.
+[pause 2]
+S4|Ray: My dad had one of these when I was six.
+M4|Ray: We slept in it by a lake, and it rained for the whole week.
+M4|Ray: He taught me every card game he knew, and then he made some up.
+M4|Ray: I asked him last year what the rules were for one of them.
+P4|Ray: He said there were no rules, he just wanted me to win.
+[pause 3]
+|Ray: Anyway, that is why I keep buying these.
+|Ray: Tomorrow I pull the seats.
+|Ray: See you then.

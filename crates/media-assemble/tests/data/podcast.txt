@@ -1,0 +1,101 @@
+# Tuning set. Written and labeled by hand. S setup, M middle, P payoff, with the number of the highlight.
+|Mara: Welcome back to the show, everybody.
+|Mara: Today we are sitting down with Theo, who builds boats in his garage.
+|Theo: Thanks for having me.
+|Mara: Before we start, a quick reminder that the newsletter goes out on Fridays.
+|Mara: There is a link in the description if you want it.
+|Theo: I read it every week.
+[pause 1.5]
+S1|Mara: So how did you end up building your first boat?
+M1|Theo: I was nineteen and I had no money at all.
+M1|Theo: My uncle gave me a pile of old plywood and told me to make something useful.
+M1|Theo: I worked on it every night for four months.
+P1|Theo: And the first time I put it in the water, it sank in eleven seconds!
+P1|Mara: No way.
+|Theo: Yeah.
+|Mara: Did you keep any of the wood from that one?
+|Theo: Some of it is a shelf in my kitchen now.
+|Mara: That is nice.
+[pause 2]
+|Mara: Let us talk about tools for a bit.
+|Theo: I mostly use hand tools and one table saw.
+|Theo: The saw is older than I am.
+|Theo: You want a good clamp, and then you want ten more of them.
+|Mara: What kind of glue do you use?
+|Theo: It is a marine epoxy, and it comes in two parts.
+|Theo: You mix it and then you have about twenty minutes.
+|Mara: Okay.
+[pause 2.5]
+S2|Mara: What is the biggest mistake that beginners make?
+M2|Theo: They buy expensive wood before they know how to cut it.
+M2|Theo: I ruined six hundred dollars of cedar in one weekend.
+P2|Theo: The truth is, you should ruin cheap wood until you stop being scared of it.
+|Mara: I like that.
+|Theo: It works for cooking too.
+[pause 2]
+|Mara: We had a question from a listener about storage.
+|Theo: Keep it dry and keep it off the floor.
+|Theo: That is really all there is to it.
+|Mara: Great, thank you.
+|Mara: I also want to mention that we are recording this in the new studio.
+|Mara: It has carpet, which is a huge improvement.
+|Theo: It sounds good in here.
+[pause 3]
+S3|Theo: One time a guy called me and said his boat was making a noise.
+M3|Theo: I drove two hours to look at it.
+M3|Theo: I took the whole floor out, piece by piece, and I could not find anything.
+M3|Mara: Oh no.
+P3|Theo: It turned out there was a cricket living in the cup holder.
+P3|Mara: [laughter]
+|Mara: Did you charge him for that?
+|Theo: I charged him for the gas.
+[pause 2]
+|Mara: How do you decide what a boat should cost?
+|Theo: I add up the materials and then I add up the hours.
+|Theo: Then I look at the number and I feel bad, and I take some off.
+|Mara: Everyone does that.
+|Theo: I suppose so.
+|Mara: Do you work with contracts?
+|Theo: Yes, a short one, two pages.
+|Theo: A lawyer looked at it once.
+[pause 2.5]
+|Mara: Let us get into the race.
+S4|Theo: Nobody thought a garage boat could finish the island race.
+M4|Theo: The other teams had sponsors and matching jackets.
+M4|Theo: Halfway through, the wind died and everybody just stopped.
+M4|Theo: But our boat was so light that we could paddle it.
+P4|Theo: We beat a two hundred thousand dollar yacht with a pair of kitchen brooms!
+P4|Mara: That is incredible.
+|Theo: They were good brooms.
+|Mara: Which year was this?
+|Theo: That was the spring of twenty nineteen, I think.
+|Theo: It might have been the year before.
+[pause 2]
+|Mara: We are going to take a short break here.
+|Mara: This part of the show is brought to you by a company that makes really amazing socks!
+|Mara: They are the best socks I have ever owned.
+|Mara: Use the code on your screen for ten percent off.
+[pause 3]
+|Mara: And we are back.
+|Mara: Theo, you teach a class now, right?
+|Theo: Every Saturday, eight people at a time.
+|Theo: We start at nine and we stop for lunch.
+|Theo: People bring their own gloves.
+[pause 2]
+S5|Mara: Has a student ever surprised you?
+M5|Theo: There was a woman named Ruth who was eighty one.
+M5|Theo: She told me she had never held a saw in her life.
+M5|Theo: Ten weeks later she finished before anyone else in the room.
+P5|Theo: She named the boat Finally, and I still cannot talk about it without crying.
+|Mara: That is beautiful.
+|Theo: She sends me a postcard every summer.
+[pause 2]
+|Mara: What are you building next?
+|Theo: Something small, maybe a canoe.
+|Theo: I have the drawings on the wall already.
+|Mara: Where can people find you?
+|Theo: Just search for the garage boat school.
+|Mara: We will put that in the notes.
+|Mara: Thank you so much for coming in.
+|Theo: This was fun!
+|Mara: See you all next week.

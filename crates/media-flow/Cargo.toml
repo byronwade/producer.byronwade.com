@@ -1,0 +1,20 @@
+[package]
+name = "media-flow"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-2.0-or-later"
+description = "Guided workflows that run LogicCut's media engines in order, with approval, resume and one clear receipt"
+
+[dependencies]
+media-core = { path = "../media-core" }
+serde_json = "1"
+sha2 = "0.10"
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.dev]
+opt-level = 2
+debug = false
+
+[workspace]

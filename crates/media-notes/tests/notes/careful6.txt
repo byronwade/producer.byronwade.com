@@ -1,0 +1,26 @@
+edit|0:28-0:30 remove this bit, she loses her thread|op:remove from:700 to:750
+edit|Hold shot 10 for 1 more second|op:extend
+edit|title should start 1 second later|op:shift
+edit|Move the end card 1 second earlier|op:shift
+edit|Change "How bread works" to "How bread rises"|op:text
+edit|voices up 1 dB from 2:00 to 2:30|op:level db:1
+edit|Move shot 4 to the end|op:move
+edit|swap shot 9 for take2|op:replace
+edit|tint -0.1 on shot 2|op:color value:-0.1
+edit|lose 3:10-3:15 please|op:remove from:4750 to:4875
+ask|Hold shot 10 2 seconds longer with a fade
+ask|Hold shot 10 2 seconds longer or cut to black
+ask|I like that we hold shot 10 2 seconds longer
+ask|Hold shot 10 until the music ends
+ask|title 1 second later in the vertical version
+ask|Move the end card logo 1 second earlier
+ask|Change "How bread works" to "How bread rises" in a bigger font
+ask|Someone suggested changing the title to "Hello"
+ask|voices up 1 dB from 2:00 to 2:30 on the podcast mix
+ask|Move shot 4 to the end of the trailer
+ask|swap shot 9 for take2 if you prefer
+ask|tint -0.1 on the shadows of shot 2
+ask|lose 3:10-3:15 of the music
+ask|lose 3:10-3:15, wait, maybe keep it
+ask|cut 3:10-3:15 down
+ask|the cut at 3:10-3:15 is lovely

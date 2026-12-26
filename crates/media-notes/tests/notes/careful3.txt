@@ -1,0 +1,40 @@
+edit|0:21-0:23 delete this please, she stumbles|op:remove from:525 to:575
+edit|1:50-1:53 out, we have seen this already|op:remove from:2750 to:2825
+edit|cut 2:28 to 2:31|op:remove from:3700 to:3775
+edit|would like to lose 3:50-3:55|op:remove from:5750 to:5875
+edit|the segment from 1:05 to 1:09 has to go|op:remove from:1625 to:1725
+edit|Remove shot 8, the interview is too long|op:remove from:4500 to:5750
+edit|0:49-0:51 chop it|op:remove from:1225 to:1275
+edit|delete the street walk shot|op:remove from:3500 to:4500
+edit|trim 6 frames off the start of shot 9|op:remove from:5750 to:5756
+edit|Remove the end card|op:delete
+edit|lower the music 5 dB between 2:00 and 2:10|op:level from:3000 to:3250 db:-5
+edit|no music from 4:00 to 4:10|op:level from:6000 to:6250
+edit|move shot 5 after shot 7|op:move from:1875 to:2500 before:4500
+edit|contrast +0.1 on shot 2|op:color value:0.1
+edit|replace shot 5 with broll_city|op:replace
+ask|0:10-0:12 cut the flash
+ask|0:10-0:20 cut about a quarter of this
+ask|1:00-1:05 cut the cough but leave the words
+ask|1:00-1:05 try cutting this
+ask|1:00-1:05 we talked about cutting this
+ask|1:00-1:05 cut or no cut
+ask|2:00-2:10 delete her name
+ask|2:00-2:10 lose the glasses
+ask|2:00-2:10 remove the black bars
+ask|2:00-2:10 take the shine off her nose
+ask|2:00-2:10 remove the captions
+ask|2:00-2:10 lose the sound
+ask|2:00-2:10 cut this to the beat
+ask|2:00-2:10 cut this shorter
+ask|I love that you did not cut 2:00-2:10
+ask|cut shot 6 where she laughs
+ask|remove shot 6 from the trailer
+ask|cut shot 3 later
+ask|make it feel like we cut 2:00-2:10
+ask|lower the music by 6 dB from 1:00 to 1:10 on the left side
+ask|music by 6 dB lower from 1:00 to 1:10 fading in slowly
+ask|move shot 9 before shot 6 in the trailer
+ask|exposure +0.3 on the left half of shot 7
+ask|replace the sky in shot 7 with broll_city
+ask|the client will hate it but cut 2:00-2:10 for the short version

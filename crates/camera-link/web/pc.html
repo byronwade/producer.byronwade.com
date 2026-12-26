@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Camera test · LogicCut</title>
+<link rel="stylesheet" href="page.css">
+<link rel="stylesheet" href="pc.css">
+<script src="pc.js" defer></script>
+</head>
+<body class="pc">
+<header class="top">
+<h1>Camera test</h1>
+<span class="quiet small" id="where" role="status"></span>
+<button id="stop" hidden>Stop sharing</button>
+<button class="plain" id="quit">Close</button>
+</header>
+<p class="notice" id="notice" role="alert" hidden></p>
+
+<main id="begin" class="begin" hidden>
+<div class="narrow">
+<h2>Test what your phones can record</h2>
+<p class="quiet">Each phone records a short clip and sends it here. This PC then measures the real file. Nothing leaves your network, and phones can reach this PC only while sharing is on.</p>
+<label>Network your phones are on<select id="network"></select></label>
+<div class="ask">
+<h3>Windows may ask about the firewall</h3>
+<p>The question names <b>logiccut-camera-test</b>. Phones can connect only if you allow it for the kind of network you are on, <b>Private</b> or <b>Public</b>. Windows 11 marks a new network as Public. To see yours, open Settings, Network &amp; internet, then the properties of your connection. Allow Public only if your own network is marked Public.</p>
+<p class="quiet">If you cancel, phones cannot connect. You can change it later in Windows Security, Firewall &amp; network protection, Allow an app through firewall.</p>
+</div>
+<button class="main" id="share">Start sharing</button>
+<button id="renew" hidden>Make a new certificate. Every phone must be set up again</button>
+</div>
+</main>
+
+<main id="desk" class="desk" hidden>
+<nav aria-label="Cameras">
+<ul id="devices"></ul>
+<button id="add">Add a phone or tablet</button>
+<button class="plain" id="results">Open results folder</button>
+</nav>
+
+<section id="adding" class="adding">
+<ol class="tabs" id="tabs"><li><button data-step="setup">1. Trust this PC</button></li><li><button data-step="code">2. Pair</button></li></ol>
+<div class="scan">
+<canvas id="qr" role="img" aria-label="QR code"></canvas>
+<div class="told">
+<h2 id="stepTitle"></h2>
+<p class="quiet" id="stepText"></p>
+<p class="typed"><span class="quiet small" id="typedLabel"></span><b class="mono" id="typed"></b></p>
+<p class="typed" id="codeRow" hidden><span class="quiet small">Code</span><b class="mono code" id="code"></b><span class="quiet small" id="left"></span></p>
+<div id="printRow">
+<p class="quiet small">Certificate <b id="label"></b>. Compare its SHA-256 fingerprint with the one the phone shows for it. If they differ, remove it from the phone.</p>
+<p class="mono small" id="fingerprint"></p>
+<p class="quiet small">iPhone and iPad: Settings, Profile Downloaded, More Details. After installing: General, VPN &amp; Device Management. Android: search Settings for “View security certificates” or “Trusted credentials”, then User.</p>
+</div>
+<div class="actions"><button class="main" id="forward"></button></div>
+</div>
+</div>
+<details id="help"><summary>The phone cannot open the page</summary>
+<ul class="quiet small">
+<li>Use the same Wi-Fi as this PC. Guest networks usually keep devices apart. Turn off a VPN on the phone.</li>
+<li>If Windows asked about the firewall and you chose Cancel, open Windows Security, Firewall &amp; network protection, Allow an app through firewall, and allow logiccut-camera-test.</li>
+<li>If the camera page shows a certificate warning, go back. The setup on the phone is not finished.</li>
+</ul></details>
+<details><summary>Certificate</summary>
+<p class="quiet small">Remove it on each phone when you no longer need it. iPhone and iPad: Settings, General, VPN &amp; Device Management. Android: search Settings for “Trusted credentials”, then User.</p>
+<div class="actions"><button id="saveCertificate">Save the certificate file</button><button id="forget">Start over with a new one</button></div>
+</details>
+</section>
+
+<section id="device" class="device" hidden>
+<div class="screen" id="screen"><p class="quiet" id="noPicture"></p></div>
+<div class="line"><h2 id="deviceName"></h2><span class="quiet" id="deviceState" role="status"></span><button class="plain" id="edit">Edit</button></div>
+<progress id="deviceBar" max="1" hidden aria-label="Progress"></progress>
+<form id="editing" hidden>
+<label>Name<input id="editName" maxlength="40" required></label>
+<label>Where it stands<select id="editRole"></select></label>
+<label>Exact model and system version<input id="editSystem" maxlength="80" placeholder="iPhone 18 Pro Max, iOS 27.3"></label>
+<div class="actions"><button class="main">Save</button><button type="button" class="plain" id="revoke">Remove this device</button></div>
+</form>
+<label id="takeRow" class="take" hidden>Test<select id="take"></select></label>
+<div class="rows" id="rows"></div>
+</section>
+</main>
+<main id="over" class="begin" hidden><div class="narrow"><h2 id="overTitle"></h2><p class="quiet" id="overText"></p></div></main>
+</body>
+</html>

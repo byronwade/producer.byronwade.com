@@ -1,0 +1,22 @@
+[package]
+name = "media-restore"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-2.0-or-later"
+description = "Noise reduction, careful sharpening, upscaling and frame interpolation for LogicCut Studio"
+
+[dependencies]
+media-core = { path = "../media-core" }
+serde_json = "1"
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.dev]
+# Level 3 gives the same pixels as level 2 in about half the time.
+opt-level = 3
+debug = false
+
+# Standalone until the app's own workspace changes land. To join the root
+# workspace, delete this table and add the crate to its members.
+[workspace]

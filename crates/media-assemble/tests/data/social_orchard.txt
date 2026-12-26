@@ -1,0 +1,39 @@
+# S starts a story, M goes on, P lands it. Lines without a letter are small talk.
+|Ivo: Can we do the outside shots now?
+|Meg: It looks like rain.
+|Ivo: Then we stay in.
+[pause 2.5]
+S1|Ivo: How did you end up with forty pear trees?
+M1|Meg: My aunt left them to the person who could name every one.
+M1|Ivo: And you could?
+M1|Meg: I had climbed most of them, and fallen out of a few.
+M1|Meg: My cousins brought books, and I brought a ladder.
+M1|Meg: I was nine when I learned the last name, and so was I the youngest there.
+P1|Meg: It turned out she had made half the names up, and only I knew which half.
+|Ivo: That is lovely.
+[pause 2.4]
+|Meg: Is that light meant to blink?
+|Ivo: It does that when it is cold.
+[pause 2.2]
+S2|Ivo: Tell me about the winter the river came in.
+M2|Meg: We woke up and the boots were floating past the stove.
+M2|Meg: My brother wanted to save the piano, and so did I.
+M2|Meg: So we tied it to the ceiling with washing line.
+M2|Ivo: Did it hold?
+M2|Meg: For two days it hung there like a big black bat.
+P2|Meg: The water never reached it, but the ceiling came down in the spring.
+|Ivo: Oh no.
+[pause 2.6]
+|Meg: Do you take sugar?
+|Ivo: Just the milk, thanks.
+[pause 2.3]
+S3|Meg: The first time I sold at the market, nobody bought a thing.
+M3|Meg: I stood there for six hours with ninety pears.
+M3|Meg: Everyone told me that they looked too good to be real.
+M3|Meg: I was cold and cross, and so was I ready to give up.
+M3|Meg: Then a boy took one bite and shouted for his mother.
+P3|Meg: In the end I had to hide the last pear, because I wanted to eat it myself.
+|Ivo: Quite right.
+[pause 2.1]
+|Ivo: What time does the bus go?
+|Meg: Ten past, if it comes.

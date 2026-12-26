@@ -1,0 +1,30 @@
+1|Drop shot 4 // Lower the music by 3 dB from 2:00 to 2:10 // Drop shot 9 // Strike number one
+1|Drop shot 4 // Lower the music by 3 dB from 2:00 to 2:10 // Drop shot 9 // The first three no longer count
+3|Drop shot 4 // Lower the music by 3 dB from 2:00 to 2:10 // Drop shot 9 // The first three no longer count
+1|Drop shot 4 // Lower the music by 3 dB from 2:00 to 2:10 // Drop shot 9 // Bin all my remarks so far
+1|Drop shot 4 // Lower the music by 3 dB from 2:00 to 2:10 // Drop shot 9 // The interview must survive
+1|Drop shot 4 // Lower the music by 3 dB from 2:00 to 2:10 // Drop shot 9 // Items 1 & 3: rejected
+3|Drop shot 4 // Lower the music by 3 dB from 2:00 to 2:10 // Drop shot 9 // Items 1 & 3: rejected
+1|Drop shot 4 // Lower the music by 3 dB from 2:00 to 2:10 // Drop shot 9 // Top one was for the trailer
+1|Drop shot 4 // Actually drop shot 9, I counted wrong
+1|Drop shot 4 // Only the last second of shot 4 should go
+1|Drop shot 4 // Trim the last 1 second of shot 4
+1|Drop shot 4 // Exposure +0.1 on shot 4
+1|Drop shot 4 // Hold shot 4 1 second longer
+1|Drop shot 4 // Drop shot 9 in place of 4
+1|Drop shot 4 // Lovely
+1|Drop shot 4 // Cheers
+1|Drop shot 4 // 👎
+1|Drop shot 4 // ❌
+1|Drop shot 4 // ???
+1|~~Drop shot 4~~
+2|What follows is void // Drop shot 4
+2|Hold off on the one below // Drop shot 4
+2|Time,Comment // 0:05,never mind about the interview // 0:47-1:15,cut this
+1|Time,Comment,Status // 0:47-1:15,cut this,Rejected
+1|Time,Comment,Reply // 0:47-1:15,cut this,"no, it stays"
+1|Replace shot 1 with take2.mp4 // The old one was nicer
+1|Move shot 9 before shot 6 // Order was right before
+1|Mute the music from 1:00 to 1:20 // I like the tune there
+1|Remove the title at 0:03 // Oh it's needed for legal
+1|Drop shot 4 // Musik zu laut // Doch nicht

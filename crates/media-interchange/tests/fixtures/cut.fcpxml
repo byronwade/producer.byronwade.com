@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE fcpxml>
+<fcpxml version="1.10">
+<resources>
+<format id="r1" name="FFVideoFormat1080p2997" frameDuration="1001/30000s" width="1920" height="1080"/>
+<asset id="r2" name="Take 1.mov" start="215999784/30000s" duration="3003000/30000s" hasVideo="1" format="r1" hasAudio="1"><media-rep kind="original-media" src="file:///C:/M%C3%BCller%20%26%20S%C3%B8n/Take%201.mov"/></asset>
+<asset id="r3" name="日本.mov" start="0s" duration="2002000/30000s" hasVideo="1" format="r1"><media-rep kind="original-media" src="file:///C:/Media/%E6%97%A5%E6%9C%AC.mov"/></asset>
+</resources>
+<library><event name="E"><project name="Cut &amp; テスト"><sequence format="r1" duration="350350/30000s" tcStart="107999892/30000s" tcFormat="DF">
+<spine>
+<asset-clip ref="r2" offset="107999892/30000s" name="Opening" start="216049834/30000s" duration="100100/30000s" tcFormat="DF">
+ <asset-clip ref="r3" lane="1" offset="216069854/30000s" name="Overlay" start="500500/30000s" duration="60060/30000s"/>
+ <marker start="216059844/30000s" duration="1001/30000s" value="Lächeln"/>
+</asset-clip>
+<transition name="Cross Dissolve" offset="108089982/30000s" duration="20020/30000s"/>
+<asset-clip ref="r3" offset="108099992/30000s" name="Street 日本" start="200200/30000s" duration="150150/30000s"/>
+<gap name="Gap" offset="108250142/30000s" start="3600s" duration="50050/30000s"/>
+<asset-clip ref="r2" offset="108300192/30000s" name="Fast" start="216500284/30000s" duration="50050/30000s" srcEnable="video"><timeMap><timept time="215999784/30000s" value="215999784/30000s" interp="linear"/><timept time="217501284/30000s" value="219002784/30000s" interp="linear"/></timeMap></asset-clip>
+</spine></sequence></project></event></library></fcpxml>

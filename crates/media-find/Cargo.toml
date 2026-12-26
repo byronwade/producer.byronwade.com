@@ -1,0 +1,24 @@
+[package]
+name = "media-find"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-2.0-or-later"
+description = "Find footage by describing it, and suggest supporting shots, for LogicCut Studio"
+
+[dependencies]
+media-core = { path = "../media-core" }
+ort = { version = "=2.0.0-rc.13", default-features = false, features = ["load-dynamic", "std"] }
+rusqlite = { version = "0.37", features = ["bundled", "serialize"] }
+serde_json = "1"
+sha2 = "0.10"
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.dev]
+opt-level = 2
+debug = false
+
+# Standalone until the app's own workspace changes land. To join the root
+# workspace, delete this table and add the crate to its members.
+[workspace]

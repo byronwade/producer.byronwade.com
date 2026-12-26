@@ -1,0 +1,22 @@
+[package]
+name = "media-notes"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-2.0-or-later"
+description = "Turn review notes into proposed movie edits that a person approves"
+
+[dependencies]
+media-core = { path = "../media-core" }
+# A saved movie must read back as exactly the same numbers.
+serde_json = { version = "1", features = ["float_roundtrip"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.dev]
+opt-level = 2
+debug = false
+
+# Standalone until the app's own workspace changes land. To join the root
+# workspace, delete this table and add the crate to its members.
+[workspace]

@@ -1,0 +1,38 @@
+w w|1:10-1:12 lose this // Belay that, ignore my last note
+w w|1:10-1:12 lose this // Pls ignore prev comment
+w w|1:10-1:12 lose this // Please ignore. Wrong video
+w w|1:10-1:12 lose this // You can disregard the note above, we fixed it
+w w|1:10-1:12 lose this // Cancel my last note thanks
+w w|1:10-1:12 lose this // Never mind my previous comment about this, all good now
+w w|1:10-1:12 lose this // Ignore that last one
+w w|1:10-1:12 lose this // Actually scrap my last comment
+w w|1:10-1:12 lose this // nevermind!
+w w|1:10-1:12 lose this // Let's ignore my last suggestion
+w w|1:10-1:12 lose this // Withdrawing my last note
+r w w|Drop shot 3 // 1:10-1:12 lose this // Undo that last note please
+w r w|Drop shot 3 // 1:10-1:12 lose this // Please undo note number 1
+w w w|Drop shot 3 // 1:10-1:12 lose this // Ignore the previous 2 notes
+r w w|Drop shot 3 // 1:10-1:12 lose this // Ignore the 1:10 note
+w w r|Drop shot 3 // Scratch that // 1:10-1:12 lose this
+r w w r|Drop shot 3 // Ignore my last note // No wait, ignore the last note, I do want that // 1:10-1:12 lose this
+w w w w|Drop shot 3 // Never mind // 1:10-1:12 lose this // Ignore the last comment
+h q|1:10-1:12 lose this // Hmm, not sure about my last note any more
+h q|1:10-1:12 lose this // No, don't cut that
+h q|1:10-1:12 lose this // Ignore my last note if it's too much work
+h h q|Drop shot 3 // 1:10-1:12 lose this // Ignore one of those
+h h q|Drop shot 3 // 1:10-1:12 lose this // Actually I was wrong, ignore my comments
+h h q|Drop shot 3 // 1:10-1:12 lose this // Please delete my comment
+h r q|Drop shot 3 // 1:10-1:12 lose this // Maybe ignore note 1
+w q w|Noor: Drop shot 3 // Eli: 1:10-1:12 lose this // Noor: ignore all my comments
+h r q r|Noor: Drop shot 3 // Eli: 1:10-1:12 lose this // Eli: ignore note 1 // Noor: Drop shot 8
+h h q r|Noor: Drop shot 3 // Eli: 1:10-1:12 lose this // Noor: scratch that // Eli: Drop shot 8
+r q|1:10-1:12 lose this // Ignore the boom mic in shot 5
+r q|1:10-1:12 lose this // The last note is sharp, can we retune it?
+r q|1:10-1:12 lose this // Undo the speed change at 2:00
+r q|1:10-1:12 lose this // Forget the plan for the intro, it opens on the oven
+r q|1:10-1:12 lose this // He says never mind, then walks out at 2:15
+r q|1:10-1:12 lose this // Scratch on the lens at 2:15
+r q|1:10-1:12 lose this // Never mind that noise at 2:15
+r q|1:10-1:12 lose this // Card at the end reads: please ignore the last note
+r n|1:10-1:12 lose this // Love it, keep the drone shot
+r r|1:10-1:12 lose this // Drop shot 8. It just undoes the pace

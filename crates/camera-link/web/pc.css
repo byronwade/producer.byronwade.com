@@ -1,0 +1,64 @@
+@font-face{font-family:Inter;src:url(Inter.woff2) format("woff2");font-weight:100 900;font-display:swap}
+.pc{font:450 14px/1.5 Inter,"Segoe UI",sans-serif;height:100dvh;display:grid;grid-template-rows:auto auto minmax(0,1fr)}
+.pc h1{font-size:14px;letter-spacing:-.01em}
+.pc h2{font-size:18px;letter-spacing:-.02em;line-height:1.3}
+.pc h3{font-size:14px;font-weight:600}
+.pc :is(button,input,select){min-height:34px;border-radius:6px;font-size:14px}
+.pc button{padding:5px 12px}
+.pc label{font-size:13px}
+.pc label>:is(input,select){font-size:14px;padding:5px 9px}
+.small{font-size:13px}
+.top{display:flex;align-items:center;gap:10px;padding:6px 10px 6px 16px;border-bottom:var(--line);background:var(--panel)}
+.top #where{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.notice{grid-row:2;padding:9px 16px;border-bottom:var(--line);color:var(--amber)}
+.pc>main{grid-row:3;min-height:0;overflow:auto}
+.begin{display:grid;place-items:center;padding:32px 20px}
+.narrow{width:min(100%,460px);display:grid;gap:18px}
+.narrow .main{min-height:40px}
+.ask{border-block:var(--line);padding:14px 0;display:grid;gap:6px}
+.desk{display:grid;grid-template-columns:248px minmax(0,1fr)}
+.desk nav{border-right:var(--line);background:var(--panel);padding:10px;display:flex;flex-direction:column;gap:6px;min-height:0;overflow:auto}
+#devices{list-style:none;padding:0;display:grid;gap:2px}
+#devices:not(:empty){margin-bottom:6px}
+#devices button{width:100%;display:grid;grid-template-columns:8px minmax(0,1fr);gap:0 10px;text-align:left;justify-content:start;border:0;background:none;padding:8px 10px;font-weight:450}
+#devices button[aria-current=true]{background:var(--hover)}
+#devices b{font-weight:560;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#devices .state{grid-column:2;color:var(--muted);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#devices .dot{align-self:center;background:var(--muted)}
+#devices .dot.on{background:var(--green)}
+#devices .dot.rec{background:var(--record)}
+nav #results{margin-top:auto}
+.desk>section{padding:24px clamp(20px,4vw,48px) 40px;overflow:auto;min-height:0}
+.adding{display:grid;gap:22px;align-content:start}
+.adding>*{width:min(100%,820px);margin-inline:auto}
+.tabs{list-style:none;padding:0;display:flex;gap:4px;border-bottom:var(--line)}
+.tabs button{border:0;background:none;border-radius:0;color:var(--muted);box-shadow:none}
+.tabs [aria-current=step]{color:var(--fg);box-shadow:inset 0 -2px var(--accent)}
+.scan{display:grid;grid-template-columns:auto minmax(0,1fr);gap:32px;align-items:start}
+#qr{width:clamp(200px,30vw,300px);height:auto;aspect-ratio:1;image-rendering:pixelated;border-radius:6px;background:#fff}
+.told{display:grid;gap:14px}
+.typed{display:grid;gap:2px}
+.typed b{font-size:16px;font-weight:500}
+.typed .code{font-size:28px;letter-spacing:.08em}
+#printRow{display:grid;gap:4px;border-top:var(--line);padding-top:14px}
+.adding details{border-top:var(--line)}
+.pc summary{min-height:36px}
+.adding ul{padding-left:18px;display:grid;gap:6px;padding-bottom:8px}
+.adding details .actions{padding:10px 0}
+.device{display:flex;flex-direction:column;gap:14px}
+.device>*{flex:none}
+.device>*{width:min(100%,960px);margin-inline:auto}
+.screen{aspect-ratio:16/9;max-height:52vh;background:#0c0c0c;border-radius:6px;overflow:hidden;display:grid;place-items:center}
+.screen>*{grid-area:1/1}
+.screen video{width:100%;height:100%;object-fit:contain;min-height:0;min-width:0}
+.screen .quiet{color:#b0b0b0;padding:20px;text-align:center}
+.line{display:flex;align-items:center;gap:12px}
+.line h2{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.line .quiet{flex:1;min-width:0;font-variant-numeric:tabular-nums}
+#editing{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;align-items:end;border-block:var(--line);padding:14px 0}
+#editing .actions{grid-column:1/-1}
+#editing .main{flex:none}
+.pc .actions .main{flex:none}
+.take{max-width:320px;margin-inline:0!important}
+.device>.take{align-self:start}
+@media (max-width:760px){.desk{grid-template-columns:minmax(0,1fr)}.desk nav{border-right:0;border-bottom:var(--line)}.desk>section{overflow:visible}.scan{grid-template-columns:minmax(0,1fr)}nav #results{margin-top:0}}

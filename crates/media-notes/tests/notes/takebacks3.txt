@@ -1,0 +1,40 @@
+1|4:00-4:05 snip this // 4:02 love this shot
+1|4:00-4:05 snip this // Love that
+1|4:00-4:05 snip this // It is perfect
+1|4:00-4:05 snip this // Is this still wanted?
+1|4:00-4:05 snip this // Why?
+1|4:00-4:05 snip this // How come?
+1|4:00-4:05 snip this // What for?
+1|4:00-4:05 snip this // Who asked for that?
+1|4:00-4:05 snip this // Consider the above obsolete
+1|4:00-4:05 snip this // Pulling that request
+1|4:00-4:05 snip this // Changed my mind about the snip
+1|4:00-4:05 snip this // Let us not do that
+1|4:00-4:05 snip this // Reads fine, no action
+1|4:00-4:05 snip this // Not doing this
+1|4:00-4:05 snip this // Nope
+1|4:00-4:05 snip this // Kill that note
+1|4:00-4:05 snip this // The comment before this is outdated
+1|4:00-4:05 snip this // Please delete what I wrote
+1|4:00-4:05 snip this // Withdrawn by me
+1|4:00-4:05 snip this // Nice shot! No cut please
+1|4:00-4:05 snip this // Great. What note? There is none
+1|4:00-4:05 snip this // I rather like this shot
+1|4:00-4:05 snip this // Annulé
+1|4:00-4:05 snip this // Bitte ignorieren
+1|4:00-4:05 snip this // 👎 no
+1|Get rid of shot 7 // Shot 7 is beautiful
+1|Get rid of shot 7 // I meant shot 6
+1|Get rid of shot 7 // Too harsh, sorry
+1|Get rid of shot 7 // Music by the way: great. And skip my note
+1|Get rid of shot 7 // Superseded
+1|Saturation +0.2 on shot 4 // Skip the saturation
+1|Saturation +0.2 on shot 4 // It was better plain
+1|Mute the music from 1:00 to 1:05 // Unmute it
+1|Mute the music from 1:00 to 1:05 // Keep the music playing
+1|Time,Comment // 4:00-4:05,snip this // 4:01,Beautiful shot
+1|Time,Comment // 4:00-4:05,snip this // 4:06,Scrap that thought
+1|Time,Comment // 1:00-1:05,cut this // 4:00-4:05,Remove this // 1:02,void
+2|Time,Author,Comment // 1:00-1:05,Jo,cut this // 4:00-4:05,Al,cut this // 4:30,Al,pls disregard
+1|Author,Comment // Jo,Get rid of shot 7 // Al,4:00-4:05 snip this // Jo,Sorry no
+2|Remove shot 2 // 4:00-4:05 snip this // Wait

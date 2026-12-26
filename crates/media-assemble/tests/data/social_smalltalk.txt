@@ -1,0 +1,27 @@
+|Ann: Is this on?
+|Bo: I think so, yes.
+|Ann: Can you move that chair a bit?
+|Bo: Like this?
+|Ann: A little more, thank you.
+[pause 3]
+|Bo: Did you get the parking sorted?
+|Ann: Behind the church, yes.
+|Bo: Good, good.
+[pause 2.5]
+|Ann: We have the room until four.
+|Bo: Then we should start with the forms.
+|Ann: The blue ones or the white ones?
+|Bo: Blue first.
+[pause 4]
+|Ann: This pen is dry.
+|Bo: There is one in my bag.
+|Ann: Thank you.
+[pause 2]
+S1|Bo: Did I tell you about the lady with the parrot?
+M1|Bo: She brought it to the counter to sign as a witness.
+P1|Ann: And did it sign?
+|Bo: It took the pen and would not give it back.
+[pause 3]
+|Ann: Right, page two.
+|Bo: Date of birth goes at the top.
+|Ann: Got it.

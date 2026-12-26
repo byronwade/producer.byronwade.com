@@ -1,0 +1,131 @@
+{
+  "about": "What a paid clip counts, step by step. crates/media-models/tests/cases.rs plays this against the engine, and studio-ui/story/tests/cases.test.mjs against the sample engine of the page. After every step all facts are compared. A fact that a step does not name is as it was after the step before.",
+  "steps": {
+    "order": "The person approves a clip of a shot, 'one' unless 'clip' names another. The paid request gets its number, unless 'answer' is 'lost' or 'busy'. 'says' is as in 'service'.",
+    "service": "From now on the service says about this clip: 'making', 'finished' or 'failed', with or without a 'bill', or 'not there', 'error' or 'silence'. With 'wait' a question stays open until the next step of this kind. 'elsewhere' puts the clip on a host that the plugin does not name.",
+    "look": "The person clicks Look again.", "cost": "The person says what the clip cost.", "limit": "The person changes the limit for a day.",
+    "key": "The person removes the key, or saves one.", "plugin": "The person removes the plugin, or installs it and saves a key.", "allow": "The person allows the host that the clip waits at, or takes that back.",
+    "day": "The clock goes on by a day.", "month": "The clock goes on by 31 days."
+  },
+  "facts": {
+    "sent": "how many paid requests left", "day": "what counts against the limit of today", "month": "and of this month", "next": "why Studio refuses another shot now, which costs as much as the dearest clip before it", "elsewhere": "how often Studio opened the host that the plugin does not name",
+    "state": "of the clip", "code": "of its error", "offers": "what the person can do", "looking": "Studio looks for it", "searches": "what the searches brought, the same in a row once", "new_key": "a key was saved after it was sent", "earlier": "the rows on the sheet for the same shot: amount, why, and whether it counts today"
+  },
+  "price": {"search": "1.175", "blind": "1.20"},
+  "first": {"sent": 0, "day": "0", "month": "0", "next": null, "elsewhere": 0, "state": null, "code": null, "offers": [], "looking": false, "searches": [], "new_key": false, "earlier": []},
+  "cases": [
+    {
+      "name": "An answer is lost, five searches fail, the key is removed, the person enters 0, and the key is saved again", "service": "search", "limit": "1.20",
+      "steps": [
+        {"do": "order", "answer": "lost", "says": "error", "then": {"sent": 1, "day": "1.175", "month": "1.175", "next": "over_limit", "state": "unknown", "code": "unknown", "offers": ["look", "cost"], "searches": ["no_answer"], "earlier": [["1.175", "lost", true]]}},
+        {"do": "key", "there": false, "then": {"next": "needs_key", "code": "key", "offers": ["cost"]}},
+        {"do": "cost", "amount": "0", "then": {"earlier": [["1.175", "typed", true]]}},
+        {"do": "key", "there": true, "then": {"next": "over_limit", "code": "unknown", "offers": ["look", "cost"], "new_key": true}},
+        {"do": "day", "then": {"day": "0", "next": null, "earlier": [["1.175", "typed", false]]}}
+      ]
+    },
+    {
+      "name": "The person enters 0 while Studio asks, and the clip turns up with a higher bill", "service": "search", "limit": "1.20",
+      "steps": [
+        {"do": "order", "answer": "lost", "says": "wait", "then": {"sent": 1, "day": "1.175", "month": "1.175", "next": "over_limit", "state": "unknown", "code": "unknown", "offers": ["look", "cost"], "looking": true, "earlier": [["1.175", "lost", true]]}},
+        {"do": "cost", "amount": "0", "then": {"earlier": [["1.175", "typed", true]]}},
+        {"do": "service", "says": "finished", "bill": "2.40", "then": {"day": "2.40", "month": "2.40", "state": "finished", "code": null, "offers": ["cost"], "looking": false, "searches": ["found"], "earlier": [["2.40", "billed", true]]}},
+        {"do": "month", "then": {"day": "0", "month": "0", "earlier": [["2.40", "billed", false]]}},
+        {"do": "limit", "amount": "2.40", "then": {"next": null}}
+      ]
+    },
+    {
+      "name": "The service cannot be searched, and the person enters 0. Only a higher limit makes room", "service": "blind", "limit": "1.25",
+      "steps": [
+        {"do": "order", "answer": "lost", "then": {"sent": 1, "day": "1.20", "month": "1.20", "next": "over_limit", "state": "unknown", "code": "unknown", "offers": ["cost"], "earlier": [["1.20", "lost", true]]}},
+        {"do": "cost", "amount": "0", "then": {"earlier": [["1.20", "typed", true]]}},
+        {"do": "limit", "amount": "2.40", "then": {"next": null}},
+        {"do": "order", "says": "making", "then": {"sent": 2, "day": "2.40", "month": "2.40", "next": "over_limit", "state": "running", "code": null, "offers": [], "earlier": [["1.20", "typed", true], ["1.20", "making", true]]}}
+      ]
+    },
+    {
+      "name": "Nobody says what a lost clip cost, so it counts on every later day until the person does", "service": "search", "limit": "1.20",
+      "steps": [
+        {"do": "order", "answer": "lost", "says": "not there", "then": {"sent": 1, "day": "1.175", "month": "1.175", "next": "over_limit", "state": "unknown", "code": "unknown", "offers": ["look", "cost"], "searches": ["not_there"], "earlier": [["1.175", "lost", true]]}},
+        {"do": "day", "then": {}},
+        {"do": "month", "then": {}},
+        {"do": "cost", "amount": "1.00", "then": {"day": "0", "month": "0", "next": null, "earlier": [["1.175", "typed", false]]}},
+        {"do": "service", "says": "silence", "then": {}},
+        {"do": "look", "then": {"searches": ["not_there", "no_answer"]}},
+        {"do": "service", "says": "finished", "bill": "3.00", "then": {}},
+        {"do": "look", "then": {"next": "over_limit", "state": "finished", "code": null, "offers": ["cost"], "searches": ["not_there", "no_answer", "found"], "earlier": [["3.00", "billed", false]]}}
+      ]
+    },
+    {
+      "name": "Neither a low bill nor a lower amount lowers anything", "service": "search", "limit": "1.20",
+      "steps": [
+        {"do": "order", "says": "finished", "bill": "0.50", "then": {"sent": 1, "day": "1.175", "month": "1.175", "next": "over_limit", "state": "finished", "offers": ["cost"], "earlier": [["1.175", "billed", true]]}},
+        {"do": "cost", "amount": "5.00", "then": {"day": "5.00", "month": "5.00", "earlier": [["5.00", "billed", true]]}},
+        {"do": "cost", "amount": "0.10", "then": {}},
+        {"do": "day", "then": {"day": "0", "next": null, "earlier": [["5.00", "billed", false]]}}
+      ]
+    },
+    {
+      "name": "A clip comes without a bill", "service": "blind", "limit": "1.25",
+      "steps": [
+        {"do": "order", "says": "finished", "then": {"sent": 1, "day": "1.20", "month": "1.20", "next": "over_limit", "state": "finished", "offers": ["look", "cost"], "earlier": [["1.20", "no_bill", true]]}},
+        {"do": "day", "then": {}},
+        {"do": "cost", "amount": "1.20", "then": {"day": "0", "next": null, "offers": ["cost"], "earlier": [["1.20", "typed", false]]}}
+      ]
+    },
+    {
+      "name": "The clip fails at the service, which gives no bill", "service": "search", "limit": "1.20",
+      "steps": [
+        {"do": "order", "says": "failed", "then": {"sent": 1, "day": "1.175", "month": "1.175", "next": "over_limit", "state": "failed", "code": "failed", "offers": ["look", "cost"], "earlier": [["1.175", "no_bill", true]]}},
+        {"do": "day", "then": {}},
+        {"do": "cost", "amount": "0", "then": {"day": "0", "next": null, "earlier": [["1.175", "typed", false]]}}
+      ]
+    },
+    {
+      "name": "The service refuses the request, which had left", "service": "search", "limit": "1.20",
+      "steps": [
+        {"do": "order", "answer": "busy", "says": "not there", "then": {"sent": 1, "day": "1.175", "month": "1.175", "next": "over_limit", "state": "failed", "code": "busy", "offers": ["look", "cost"], "earlier": [["1.175", "no_bill", true]]}},
+        {"do": "cost", "amount": "0", "then": {"earlier": [["1.175", "typed", true]]}},
+        {"do": "look", "then": {"searches": ["not_there"]}}
+      ]
+    },
+    {
+      "name": "The service gives a cost that is not money in this currency", "service": "search", "limit": "1.20",
+      "steps": [
+        {"do": "order", "says": "finished", "bill": "68.00 CNY", "then": {"sent": 1, "day": "1.175", "month": "1.175", "next": "unread_bill", "state": "finished", "offers": ["look", "cost"], "earlier": [["1.175", "no_bill", true]]}},
+        {"do": "cost", "amount": "3.00", "then": {"day": "3.00", "month": "3.00", "next": "over_limit", "offers": ["cost"], "earlier": [["3.00", "typed", true]]}}
+      ]
+    },
+    {
+      "name": "The clip is on a host that the plugin does not name, and the person allows it", "service": "search", "limit": "1.20",
+      "steps": [
+        {"do": "order", "says": "finished", "bill": "1.175", "elsewhere": true, "then": {"sent": 1, "day": "1.175", "month": "1.175", "next": "over_limit", "state": "needs_host", "offers": ["host", "cost"], "earlier": [["1.175", "host", true]]}},
+        {"do": "cost", "amount": "0", "then": {}},
+        {"do": "allow", "yes": true, "then": {"elsewhere": 1, "state": "finished", "offers": ["cost"], "earlier": [["1.175", "billed", true]]}},
+        {"do": "limit", "amount": "10.00", "then": {"next": null}},
+        {"do": "order", "clip": "two", "says": "finished", "bill": "1.175", "elsewhere": true, "then": {"sent": 2, "day": "2.35", "month": "2.35", "elsewhere": 2, "state": "finished", "offers": ["cost"], "earlier": [["1.175", "billed", true]]}},
+        {"do": "allow", "yes": false, "then": {}},
+        {"do": "order", "clip": "three", "says": "finished", "bill": "1.175", "elsewhere": true, "then": {"sent": 3, "day": "3.525", "month": "3.525", "state": "needs_host", "offers": ["host", "cost"], "earlier": [["1.175", "host", true]]}}
+      ]
+    },
+    {
+      "name": "The plugin is removed while the clip is made, and comes back", "service": "search", "limit": "1.20",
+      "steps": [
+        {"do": "order", "says": "making", "then": {"sent": 1, "day": "1.175", "month": "1.175", "next": "over_limit", "state": "running", "earlier": [["1.175", "making", true]]}},
+        {"do": "plugin", "there": false, "then": {"next": "unsupported", "state": "unknown", "code": "plugin", "offers": ["cost"], "earlier": [["1.175", "lost", true]]}},
+        {"do": "cost", "amount": "0", "then": {"earlier": [["1.175", "typed", true]]}},
+        {"do": "plugin", "there": true, "then": {"next": "first_clip", "state": "running", "code": null, "offers": [], "new_key": true, "earlier": [["1.175", "making", true]]}},
+        {"do": "service", "says": "finished", "bill": "3.00", "then": {"day": "3.00", "month": "3.00", "next": "over_limit", "state": "finished", "offers": ["cost"], "earlier": [["3.00", "billed", true]]}}
+      ]
+    },
+    {
+      "name": "With a new key Studio makes one clip at a time, and a lost one is no longer in the way once the person says what it cost", "service": "blind", "limit": "100.00", "key": "new",
+      "steps": [
+        {"do": "order", "answer": "lost", "then": {"sent": 1, "day": "1.20", "month": "1.20", "next": "first_clip", "state": "unknown", "code": "unknown", "offers": ["cost"], "earlier": [["1.20", "lost", true]]}},
+        {"do": "cost", "amount": "0", "then": {"next": null, "earlier": [["1.20", "typed", true]]}},
+        {"do": "order", "clip": "two", "says": "making", "then": {"sent": 2, "day": "2.40", "month": "2.40", "next": "first_clip", "state": "running", "earlier": [["1.20", "making", true]]}},
+        {"do": "service", "clip": "two", "says": "finished", "then": {"next": null, "state": "finished", "offers": ["look", "cost"], "earlier": [["1.20", "no_bill", true]]}}
+      ]
+    }
+  ]
+}
