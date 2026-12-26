@@ -18,7 +18,7 @@ import uuid
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
-ARTIFACTS = Path(os.environ.get('LOGICCUT_ARTIFACT_DIR', ROOT/'target'))
+ARTIFACTS = Path(os.environ.get('PRODUCER_ARTIFACT_DIR', ROOT/'target'))
 ARTIFACTS.mkdir(parents=True, exist_ok=True)
 
 
@@ -33,10 +33,10 @@ def main():
     with socket.socket() as sock:
         sock.bind(('127.0.0.1', 0))
         port = sock.getsockname()[1]
-    executable = Path(os.environ.get('LOGICCUT_VERIFY_EXE', ROOT / 'target/release/logiccut-studio.exe'))
+    executable = Path(os.environ.get('PRODUCER_VERIFY_EXE', ROOT / 'target/release/producer.exe'))
     env = dict(os.environ, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=f'--remote-debugging-port={port} --disable-background-networking --no-first-run',
                WEBVIEW2_USER_DATA_FOLDER=str(ARTIFACTS / 'webview-profiles' / uuid.uuid4().hex))
-    env.pop('LOGICCUT_MOCK_OBS', None)
+    env.pop('PRODUCER_MOCK_OBS', None)
     report = dict(passed=False, checks=0, errors=[], executable=dict(path=str(executable), bytes=executable.stat().st_size,
                   sha256=hashlib.sha256(executable.read_bytes()).hexdigest()))
     report['source_asset_hashes']={name:hashlib.sha256((ROOT/'studio-ui'/name).read_bytes()).hexdigest() for name in ['prototype.html','studio.js','studio.css','control-room.js','panels.js','open-at.js','model-picker.js','settings-page.js','column.js','levels.js','model-desk.js','tabs.js','live-board.js','devices.js','color.js','live.js','plugins.js','workspace.js','safety.js','placement.js','placement-keys.js','scanning.js','scan-volume.js','stage3d.js','set-editor.js','set-builder.js','three.min.js','quick-take.js','lighting.js','animation-workspace.js','rig-setup.js','movie-model.js','movie.js','tool-jobs.js','captions.js','layer-motion.js','choreography.js','motion-sequence.js','editable-session.js','editable-view.js','editable-surface.js','editable-set.js','shot-desk.js','studio-mcp.js','isolated.js','feature-list.js','board.js','insert.js','outline.js','chat-overlay.js','studio-actions.js','copilot.js','assistant.js','assistant-notes.js','channels.js','stream-setup.js','streamer.js','app-audio.js','crew.js','director.js','projects.js','overlays.js','graphic-style.js','designer.js','sidebar.js','header.js','graphics.js','control-room.css','safety.css','placement.css','scanning.css','set-editor.css','lighting.css','animation-workspace.css','rig-setup.css','movie.css','tool-jobs.css','captions.css','layer-motion.css','motion-sequence.css','shot-desk.css','editable-set.css','studio-mcp.css','isolated.css','feature-list.css','board.css','insert.css','outline.css','assistant.css','assistant-notes.css','channels.css','streamer.css','app-audio.css','crew.css','director.css','projects.css','designer.css','sidebar.css','model-picker.css','settings-page.css','live-board.css','tokens.css','commands.js','timeline.js','workflow.css','logo-mark.svg']}
@@ -166,7 +166,7 @@ def main():
             device_id=mic['settings']['device_id']
             native_before=api('native_state',dict(source_id=mic['id']))
             try:
-                tool('obs_update_source_settings',dict(scene=mic_scene,source=mic['name'],settings_patch=dict(device_id='logiccut-missing-endpoint-'+uuid.uuid4().hex)))
+                tool('obs_update_source_settings',dict(scene=mic_scene,source=mic['name'],settings_patch=dict(device_id='producer-missing-endpoint-'+uuid.uuid4().hex)))
                 deadline=time.monotonic()+8
                 while True:
                     reading=next(row for row in api('preview')['source_levels_db'] if row['id']==mic['id'])
@@ -363,7 +363,7 @@ def main():
             wait('() => studio.state.preview.source_levels_db.some(s=>s.available)')
             check(not report['errors'], f'Native browser errors: {report["errors"]}')
             check(not report.get('request_failures'), f'Native network errors: {report.get("request_failures")}')
-            if os.environ.get('LOGICCUT_NATIVE_SCREENSHOTS') == '1':
+            if os.environ.get('PRODUCER_NATIVE_SCREENSHOTS') == '1':
                 import ctypes
                 from PIL import Image, ImageStat
                 user32=ctypes.windll.user32
@@ -382,7 +382,7 @@ def main():
                 title=ctypes.create_unicode_buffer(256)
                 user32.GetWindowTextW(hwnd,title,len(title))
                 report['window_title']=title.value
-                check(title.value=='LogicCut Studio','Native window uses the LogicCut Studio title')
+                check(title.value=='Producer','Native window uses the Producer title')
                 was_maximized=bool(user32.IsZoomed(hwnd))
                 page.locator('#windowMaximize').click()
                 page.wait_for_timeout(300)
@@ -440,7 +440,7 @@ def main():
                     check(path.stat().st_size>20000 and max(stats.stddev)>10,'True nonempty nonblack PNG '+name)
                     check(path.read_bytes().startswith(bytes([137,80,78,71,13,10,26,10])),'PNG signature '+name)
                     captures.append(dict(path=str(path),width=picture.width,height=picture.height,bytes=path.stat().st_size,sha256=hashlib.sha256(path.read_bytes()).hexdigest(),method='Owned native WebView Playwright viewport 1440x900; no desktop capture'))
-                screenshot('logiccut-phase8-main.png')
+                screenshot('producer-phase8-main.png')
                 page.evaluate('studio.showRoom("live");studio.toggleAI(true)')
                 tool('obs_set_studio_mode',dict(enabled=True))
                 tool('obs_set_preview_scene',dict(name='Program'))
@@ -461,7 +461,7 @@ def main():
                 studio_room[0]='live'
                 page.evaluate('studio.toggleAI(true)')
                 page.wait_for_timeout(350)
-                screenshot('logiccut-phase8-live.png')
+                screenshot('producer-phase8-live.png')
                 report['screenshots']=captures
             # The phone runtime is lazy during C922 startup, and still loads
             # on an explicit user connection request without contacting it.
@@ -472,7 +472,7 @@ def main():
             report['droidcam_lazy_load_verified']=True
             ready.write_text(json.dumps(dict(pid=child.pid, port=port, checks=report['checks'], screenshot_ready=True)))
             report['screenshot_handoff'] = True
-            if os.environ.get('LOGICCUT_NATIVE_AUTOCLOSE') == '1':
+            if os.environ.get('PRODUCER_NATIVE_AUTOCLOSE') == '1':
                 close.touch()
             deadline = time.monotonic()+900
             while not close.exists():

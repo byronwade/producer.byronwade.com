@@ -21,18 +21,18 @@ fn take_intent(lower: &str) -> StudioResult<Option<TakeIntent>> {
         | "start multitrack rec" | "start multitrack recording" => TakeIntent::Start,
         "stop rec" | "stop recording" | "stop multitrack rec" | "stop multitrack recording"
         | "end recording" | "finish recording" => TakeIntent::Stop,
-        "send to logiccut" | "stop recording and send to logiccut" | "stop rec and send to logiccut" =>
+        "send to producer" | "stop recording and send to producer" | "stop rec and send to producer" =>
             TakeIntent::Handoff { stop: true },
-        "logiccut" | "intake" | "post-production" | "render" | "editing" | "logiccut intake"
-        | "logiccut greenscreen" | "logiccut render" | "logiccut editing"
-        | "send recording to logiccut" | "send the recording to logiccut"
-        | "send this recording to logiccut" | "send my recording to logiccut"
-        | "send to logiccut for editing" | "send to logiccut for greenscreen"
-        | "send to logiccut for render" => TakeIntent::Handoff { stop: false },
+        "producer" | "intake" | "post-production" | "render" | "editing" | "producer intake"
+        | "producer greenscreen" | "producer render" | "producer editing"
+        | "send recording to producer" | "send the recording to producer"
+        | "send this recording to producer" | "send my recording to producer"
+        | "send to producer for editing" | "send to producer for greenscreen"
+        | "send to producer for render" => TakeIntent::Handoff { stop: false },
         _ if command.split(|c: char| !c.is_alphanumeric()).any(|word| {
-            matches!(word, "rec" | "record" | "recording" | "intake" | "logiccut" | "render" | "editing")
+            matches!(word, "rec" | "record" | "recording" | "intake" | "producer" | "render" | "editing")
         }) || command.contains("post-production") => {
-            return Err("Please use a clear command such as Start recording, Stop recording, or Send the recording to LogicCut.".into());
+            return Err("Please use a clear command such as Start recording, Stop recording, or Send the recording to Producer.".into());
         }
         _ => return Ok(None),
     };
@@ -125,7 +125,7 @@ impl Inner {
                     input["recording"] = json!(r.config.output_path);
                     input["manifest"] = json!(r.manifest_path);
                 }
-                calls.push(self.tool("logiccut_dispatch", "LogicCut post-production", input));
+                calls.push(self.tool("producer_dispatch", "Producer post-production", input));
             }
         } else if lower.contains("audio") || lower.contains("track") || lower.contains("route") {
             let scene = self.server.controller.list_scenes()[self.active].clone();
@@ -230,11 +230,11 @@ impl Inner {
         let reply = if failed {
             "One or more studio operations failed. Inspect the tool details for the exact error."
         } else if queued {
-            "LogicCut job queued. Its completion status is available in the live studio state."
+            "Producer job queued. Its completion status is available in the live studio state."
         } else if lower.contains("rvm") {
-            "Studio inspected. RVM requires an authorized LogicCut post-production handoff; it is not a loaded video filter."
+            "Studio inspected. RVM requires an authorized Producer post-production handoff; it is not a loaded video filter."
         } else if calls.len() == 1 && calls[0].name == "obs_list_scenes" {
-            "Studio inspected. Use a scene, source, audio, recording, or LogicCut command to make a specific change."
+            "Studio inspected. Use a scene, source, audio, recording, or Producer command to make a specific change."
         } else {
             "Studio updated. The tool details show the executed operations."
         };
@@ -297,7 +297,7 @@ mod recording_handoff_tests {
         }
         for text in ["don't record", "do not stop recording", "should I record?", "stop rec?",
             "maybe start recording", "recording", "start recording and stop rec",
-            "never send to logiccut", "send my recording to logiccut without stopping"] {
+            "never send to producer", "send my recording to producer without stopping"] {
             assert!(take_intent(text).is_err(), "{text}");
         }
         for text in ["show recent takes", "show the recorder", "recover my file"] {
@@ -308,14 +308,14 @@ mod recording_handoff_tests {
         let file = dir.path().join("original.mkv");
         studio.start_recording(Some(file.to_string_lossy().into_owned()), Some("x264".into()),
             Some("mkv".into()), Some(vec![1])).unwrap();
-        for text in ["don't stop recording", "stop rec?", "send the recording to logiccut", "render"] {
+        for text in ["don't stop recording", "stop rec?", "send the recording to producer", "render"] {
             assert!(studio.run_ai_prompt(text.into()).is_err(), "{text}");
             assert!(studio.bootstrap().unwrap().recording.unwrap().active);
         }
         studio.run_ai_prompt("Stop recording".into()).unwrap();
-        let ready = studio.run_ai_prompt("Send the recording to LogicCut".into()).unwrap();
+        let ready = studio.run_ai_prompt("Send the recording to Producer".into()).unwrap();
         assert_eq!(ready.tool_calls.len(), 1);
-        assert_eq!(ready.tool_calls[0].name, "logiccut_dispatch");
+        assert_eq!(ready.tool_calls[0].name, "producer_dispatch");
         assert_eq!(ready.tool_calls[0].status, "complete");
         assert!(!ready.state.recording.unwrap().active);
         studio.shutdown().unwrap();
@@ -333,8 +333,8 @@ mod recording_handoff_tests {
         assert!(studio.stop_recording(Some(true)).is_err());
         assert!(studio.run_ai_prompt("post-production".into()).is_err());
         let input = json!({"recording":media, "manifest":manifest});
-        assert!(studio.handoff_to_logiccut("intake".into(), input.clone()).is_err());
-        let structured = json!({"name":"logiccut_dispatch","input":{
+        assert!(studio.handoff_to_producer("intake".into(), input.clone()).is_err());
+        let structured = json!({"name":"producer_dispatch","input":{
             "command":"intake","recording":media,"manifest":manifest
         }});
         let response = studio.run_ai_prompt(structured.to_string()).unwrap();
@@ -344,7 +344,7 @@ mod recording_handoff_tests {
         let done = studio.stop_recording(Some(true)).unwrap();
         assert_eq!(done["handoff"]["status"], "complete");
         let response = studio.run_ai_prompt("post-production".into()).unwrap();
-        assert_eq!(response.tool_calls[0].name, "logiccut_dispatch");
+        assert_eq!(response.tool_calls[0].name, "producer_dispatch");
         assert_eq!(response.tool_calls[0].status, "complete");
         studio.shutdown().unwrap();
     }

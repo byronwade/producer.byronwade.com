@@ -27,8 +27,8 @@ from studio_movie import (
 TICKS = 254_016_000_000
 MAX_DOCUMENT = 32 * 1024 * 1024
 MEDIA = AUDIO | VIDEO | IMAGE
-PACKAGE = "logiccut.movie.package/1"
-MODE = "logiccut.movie/1"
+PACKAGE = "producer.movie.package/1"
+MODE = "producer.movie/1"
 NLE_WARNING = ("Review trims, linking and sound before exporting. Effects, channel maps, transitions, "
                "speed ramps, masks, native graphics and application metadata may need rebuilding.")
 
@@ -532,7 +532,7 @@ def write_final(movie,paths):
         node=ET.SubElement(resources,"asset",**values)
         ET.SubElement(node,"media-rep",kind="original-media",src=path.as_uri())
     lib=ET.SubElement(out,"library")
-    event=ET.SubElement(lib,"event",name="LogicCut")
+    event=ET.SubElement(lib,"event",name="Producer")
     project=ET.SubElement(event,"project",name=label(movie["title"]))
     sequence=ET.SubElement(project,"sequence",format="r1",duration=stamp(span/rate),tcStart="0s",tcFormat="NDF",audioLayout="stereo",audioRate="48k")
     gap=ET.SubElement(ET.SubElement(sequence,"spine"),"gap",name="Timeline",offset="0s",start="0s",duration=stamp(span/rate))
@@ -702,7 +702,7 @@ def meter(work,size):
 
 
 def archive(movie,paths,work):
-    require(movie.get("format")==MODE,"Choose a LogicCut movie.")
+    require(movie.get("format")==MODE,"Choose a Producer movie.")
     assets=entries(movie.get("assets"),"sources",MAX_ASSETS)
     require(set(assets)==set(paths),"Find every missing file before making a portable copy.")
     file=work/"Edit.lcmovie"
@@ -768,7 +768,7 @@ def extract(path,work):
                 size+=count
             require(not allowed and size<=path.stat().st_size,"Missing original media in this project.")
             if work is None:
-                return {"format":"LogicCut movie","package":{"title":label(film.get("title")),"files":len(items),
+                return {"format":"Producer movie","package":{"title":label(film.get("title")),"files":len(items),
                                                           "size":size,"clips":len(film["clips"])}}
             require(shutil.disk_usage(work).free>size+4_194_304,"Free more space before unpacking this movie.")
             progress=meter(work,size)

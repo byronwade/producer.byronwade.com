@@ -129,9 +129,9 @@ fn acquire() -> Result<ProbeLease> {
 pub(super) fn fixture_enabled(storage: &Path) -> bool {
     fixture_for(
         storage,
-        "LOGICCUT_VERIFY_CHARACTER",
+        "PRODUCER_VERIFY_CHARACTER",
         ".verify-character",
-        b"logiccut/character-check/1",
+        b"producer/character-check/1",
     )
 }
 /// Automated desktop checks may skip a file dialog only when every condition
@@ -157,7 +157,7 @@ fn fixture_checked(
     if !args.iter().any(|s| s == "--verify-ui")
         || !args.iter().any(|s| s == "--verify-compositor")
         || var(key).as_deref() != Some("1".as_ref())
-        || var("LOGICCUT_ARTIFACT_DIR").as_deref() != Some(storage.as_os_str())
+        || var("PRODUCER_ARTIFACT_DIR").as_deref() != Some(storage.as_os_str())
         || !storage.is_absolute()
         || var("WEBVIEW2_USER_DATA_FOLDER").as_deref() != Some(storage.join("webview").as_os_str())
         || !exe.is_some_and(|f| {
@@ -311,7 +311,7 @@ mod fixture_tests {
         let args = ["studio", "--verify-ui", "--verify-compositor"].map(String::from);
         let vars = [
             ("KEY", std::ffi::OsString::from("1")),
-            ("LOGICCUT_ARTIFACT_DIR", storage.clone().into_os_string()),
+            ("PRODUCER_ARTIFACT_DIR", storage.clone().into_os_string()),
             (
                 "WEBVIEW2_USER_DATA_FOLDER",
                 storage.join("webview").into_os_string(),

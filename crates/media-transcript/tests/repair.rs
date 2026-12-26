@@ -36,7 +36,7 @@ fn setup(seconds: u32, hiss: [u32; 2]) -> Setup {
 
 impl Setup {
     fn go(&self, name: &str, env: &[(&str, &str)]) -> Result<Value, String> {
-        let mut all = vec![("LOGICCUT_SPEECH_ENGINE", text(&self.engine))];
+        let mut all = vec![("PRODUCER_SPEECH_ENGINE", text(&self.engine))];
         all.extend(env);
         run("transcribe", &self.dir.path().join(name), &json!({ "source": self.source }), &all)
     }
@@ -125,7 +125,7 @@ fn noise_after_clean_sound_is_reported_with_its_times() {
 
     // The same noise over a cut between two parts is still one place.
     let config = json!({ "source": s.source, "part_seconds": 60 });
-    let cut = run("transcribe", &s.dir.path().join("cut"), &config, &[("LOGICCUT_SPEECH_ENGINE", text(&s.engine))]).unwrap();
+    let cut = run("transcribe", &s.dir.path().join("cut"), &config, &[("PRODUCER_SPEECH_ENGINE", text(&s.engine))]).unwrap();
     assert_eq!(cut["parts"], 2);
     assert_eq!(cut["noisy"].as_array().unwrap().len(), 1, "{}", cut["noisy"]);
 

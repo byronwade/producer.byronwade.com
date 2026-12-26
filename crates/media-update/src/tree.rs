@@ -21,7 +21,7 @@ use zip::{CompressionMethod, ZipArchive};
 
 /// The archive's name inside the folder it is downloaded in.
 pub const PART: &str = "update.zip";
-pub const LIST: &str = ".logiccut-version.json";
+pub const LIST: &str = ".producer-version.json";
 const BLOCK: usize = 1 << 18;
 const WORKERS: usize = 4;
 
@@ -214,7 +214,7 @@ fn plan(zip: &mut ZipArchive<File>, limits: &Limits, folder: &Path) -> Result<Ve
         }
         // Older Windows programs, and the parts of OBS, cannot load longer paths.
         if folder.join(&name).to_string_lossy().encode_utf16().count() > 250 {
-            return Err(format!("The folder LogicCut Studio is in has too long a path for this update. Move it closer to the drive root. File: {name}"));
+            return Err(format!("The folder Producer is in has too long a path for this update. Move it closer to the drive root. File: {name}"));
         }
         let key = name.to_lowercase();
         for (at, _) in key.match_indices('/') {

@@ -3,7 +3,7 @@ name = "media-transcript"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-2.0-or-later"
-description = "Offline transcription and transcript search for LogicCut Studio"
+description = "Offline transcription and transcript search for Producer"
 
 [dependencies]
 media-core = { path = "../media-core" }

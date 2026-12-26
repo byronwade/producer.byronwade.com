@@ -1,6 +1,6 @@
 # Use phones and tablets as cameras
 
-This is the first part of the multicamera work: trusting the PC, pairing, and a test of what each device can really record (CAM-01, CAM-02 and CAM-03). It runs as its own small program, `logiccut-camera-test`. It is not part of the Studio window yet.
+This is the first part of the multicamera work: trusting the PC, pairing, and a test of what each device can really record (CAM-01, CAM-02 and CAM-03). It runs as its own small program, `producer-camera-test`. It is not part of the Studio window yet.
 
 **No phone or tablet has been tried.** Everything under “What has been tested” ran on one PC with Edge and its fake camera. The steps for real devices are at the end.
 
@@ -20,7 +20,7 @@ If no page opens, copy the address from the small window into a browser on this 
 
 ### The firewall question
 
-Windows may ask whether `logiccut-camera-test` can be reached from other devices. The program does not answer for you or change the firewall.
+Windows may ask whether `producer-camera-test` can be reached from other devices. The program does not answer for you or change the firewall.
 
 - Phones can connect only if you allow the kind of network you are on, **Private** or **Public**. Windows 11 marks a new network as Public. To see yours, open Settings, Network & internet, then the properties of your connection.
 - Allow **Public** only if your own network is marked Public.
@@ -52,7 +52,7 @@ Browsers open a camera only on a trusted page, so each device must trust a certi
 
 - It is limited to one name (your PC’s name ending in `.local`) and the private address ranges `10.x`, `172.16–31.x` and `192.168.x`. It cannot stand in for a website or a public address.
 - The limits are written twice, in the certificate the phone trusts and in the one that signs for the PC. Reading public source code suggests that Chrome on Android ignores limits that are only in the first. This needs proof on a phone.
-- The key of the trusted certificate is destroyed as soon as it has signed once. The signing key is kept in `%LOCALAPPDATA%\LogicCut Camera Test`, encrypted by Windows for your user account.
+- The key of the trusted certificate is destroyed as soon as it has signed once. The signing key is kept in `%LOCALAPPDATA%\Producer Camera Test`, encrypted by Windows for your user account.
 - The trusted certificate lasts two years. The server certificate lasts 30 days, exists only in memory, and is made again each time sharing starts. Phones do not have to trust anything new for that, also not at a new address.
 - The PC shows a short label and the SHA-256 fingerprint. Compare the fingerprint on the phone. The setup page uses plain HTTP, so this comparison is what proves that you got the right file. The PC goes on to pairing only when you choose **They match**, and the phone keeps showing the step.
 - If you rename the PC, choose **Start over with a new one** and set up each phone again.
@@ -87,7 +87,7 @@ If the PC removes a device while it records, the recording goes on and is kept. 
 
 ### The report
 
-Results are in `%LOCALAPPDATA%\LogicCut Camera Test\Results`, one folder for each test, with the recording, `Report.txt` and `report.json`. If you move or delete a recording there, the device no longer says that the PC has it.
+Results are in `%LOCALAPPDATA%\Producer Camera Test\Results`, one folder for each test, with the recording, `Report.txt` and `report.json`. If you move or delete a recording there, the device no longer says that the PC has it.
 
 The first line says whether the recording is complete. The device shows the same answer.
 
@@ -116,10 +116,10 @@ Up to three lost pictures in a row, and black, still or silent stretches under 0
 
 ## Remove the certificate
 
-- **iPhone and iPad:** Settings, General, VPN & Device Management. Choose LogicCut cameras, then Remove Profile.
-- **Android:** search Settings for “Trusted credentials” or “View security certificates”. Open User, choose LogicCut cameras, then Remove. While it is installed, Android can keep showing “Network may be monitored”.
+- **iPhone and iPad:** Settings, General, VPN & Device Management. Choose Producer cameras, then Remove Profile.
+- **Android:** search Settings for “Trusted credentials” or “View security certificates”. Open User, choose Producer cameras, then Remove. While it is installed, Android can keep showing “Network may be monitored”.
 
-On the PC, **Certificate, Start over with a new one** makes the old certificate useless. Still remove it from the phones. To remove everything from the PC, close the program and delete `%LOCALAPPDATA%\LogicCut Camera Test`. This also deletes the results.
+On the PC, **Certificate, Start over with a new one** makes the old certificate useless. Still remove it from the phones. To remove everything from the PC, close the program and delete `%LOCALAPPDATA%\Producer Camera Test`. This also deletes the results.
 
 ## What has been tested
 
@@ -144,8 +144,8 @@ Run the tests:
 cd crates/camera-link
 cargo test --offline --locked -j 3 -- --test-threads=2
 cargo build --offline --locked -j 3
-python ../../scripts/verify_camera_link.py --exe target/debug/logiccut-camera-test.exe --out <new empty folder>
-python ../../scripts/verify_camera_breaks.py --exe target/debug/logiccut-camera-test.exe --out <another new empty folder>
+python ../../scripts/verify_camera_link.py --exe target/debug/producer-camera-test.exe --out <new empty folder>
+python ../../scripts/verify_camera_breaks.py --exe target/debug/producer-camera-test.exe --out <another new empty folder>
 ```
 
 The pages are built into the program. `Start camera test.cmd` builds it again when its code or its pages changed, so an old program is never tested by mistake.
@@ -157,8 +157,8 @@ Do this for one device at a time. Plug it in, and note the exact model and syste
 1. On the PC, open `Start camera test.cmd`, check the network and choose **Start sharing**. Your own network is listed first. It is called Ethernet if the PC is on a cable, which is fine when the phones use the Wi-Fi of the same router. The entries marked “probably not this one” are not it. Answer the firewall question.
 2. On the phone, scan code 1 with the camera app. Use Safari on iPhone and iPad, Chrome on Android. Not a private tab: it keeps nothing. The browser can call this setup page “Not secure”, because it is plain HTTP. The camera page must open without a warning.
 3. Follow the steps on the phone page.
-   - **iPhone and iPad:** Download certificate, Allow. Within 8 minutes open Settings, Profile Downloaded. Open More Details and compare the SHA-256 fingerprint with the PC. If it differs, stop. Install. Then Settings, General, About, Certificate Trust Settings, and turn on LogicCut cameras. Do this at home or at work. Elsewhere, or if Stolen Device Protection is set to Always, you have to turn that protection off first, and Apple can make you wait an hour for that. Turn it on again afterwards. Lockdown Mode blocks the setup.
-   - **Android:** Download certificate. Search Settings for “CA certificate”. On Galaxy phones it is probably under Security and privacy, More security settings, Install from phone storage; this path is not confirmed. Choose CA certificate, Install anyway, then `logiccut-cameras.crt`. Compare the SHA-256 fingerprint under User certificates. If it differs, remove the certificate. A screen lock may be required.
+   - **iPhone and iPad:** Download certificate, Allow. Within 8 minutes open Settings, Profile Downloaded. Open More Details and compare the SHA-256 fingerprint with the PC. If it differs, stop. Install. Then Settings, General, About, Certificate Trust Settings, and turn on Producer cameras. Do this at home or at work. Elsewhere, or if Stolen Device Protection is set to Always, you have to turn that protection off first, and Apple can make you wait an hour for that. Turn it on again afterwards. Lockdown Mode blocks the setup.
+   - **Android:** Download certificate. Search Settings for “CA certificate”. On Galaxy phones it is probably under Security and privacy, More security settings, Install from phone storage; this path is not confirmed. Choose CA certificate, Install anyway, then `producer-cameras.crt`. Compare the SHA-256 fingerprint under User certificates. If it differs, remove the certificate. A screen lock may be required.
    - If the device shows no SHA-256 fingerprint, write that down and do not use that download. Remove it if it is installed. On the PC, open **Certificate**, choose **Save the certificate file**, and bring that file to the device in a way you trust, such as a cable or your own cloud storage.
 4. On the PC, choose **They match**. It then shows code 2. Scan it, enter a name and choose **Pair**.
 5. The PC asks for the exact model and system version. Type them before the first test.

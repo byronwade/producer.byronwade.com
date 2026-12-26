@@ -28,7 +28,7 @@ def check(folder, browser):
         import os
 
         b = pw.chromium.launch(
-            channel=os.getenv("LOGICCUT_BROWSER_CHANNEL", "chrome"), headless=True
+            channel=os.getenv("PRODUCER_BROWSER_CHANNEL", "chrome"), headless=True
         )
         p = b.new_page(viewport={"width": 1180, "height": 822})
         p.set_content(page.read_text(encoding="utf8"))

@@ -1,5 +1,5 @@
 {
-  "format": "logiccut.plugin/1", "id": "lumen", "version": "1.0.0", "type": "online", "name": "Lumen", "maker": "Your name",
+  "format": "producer.plugin/1", "id": "lumen", "version": "1.0.0", "type": "online", "name": "Lumen", "maker": "Your name",
   "about": "An example. Lumen is a made-up service, so this plugin makes no real clips.",
   "links": {"docs": "https://docs.lumen.example.com/video", "get_key": "https://lumen.example.com/keys", "terms": null, "privacy": null},
   "api_hosts": ["api.lumen.example.com"],

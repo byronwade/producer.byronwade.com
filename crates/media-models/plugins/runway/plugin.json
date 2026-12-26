@@ -1,10 +1,10 @@
 {
-  "format": "logiccut.plugin/1",
+  "format": "producer.plugin/1",
   "id": "runway",
   "version": "1.2.0",
   "type": "online",
   "name": "Runway",
-  "maker": "LogicCut Studio",
+  "maker": "Producer",
   "about": "Makes video with Runway's own models and Google Veo 3.1, with your own Runway API key.",
   "links": {"docs": "https://docs.dev.runwayml.com", "get_key": "https://dev.runway.com", "terms": null, "privacy": null},
   "api_hosts": ["api.dev.runwayml.com"],

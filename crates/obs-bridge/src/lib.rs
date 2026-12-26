@@ -401,7 +401,7 @@ impl<B: StudioBackend> ObsController<B> {
             .iter()
             .find(|s| Some(&s.id) == self.active_scene.as_ref())
             .map(|s| &s.name);
-        json!({"name":"LogicCut Studio","current_scene":active,"current_program_scene":active,
+        json!({"name":"Producer","current_scene":active,"current_program_scene":active,
             "scene_order":self.scenes.iter().map(|s| json!({"name":s.name})).collect::<Vec<_>>(),"sources":sources,"groups":[],"transitions":[],"quick_transitions":[]})
     }
 }

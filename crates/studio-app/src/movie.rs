@@ -154,7 +154,7 @@ fn generated(base: &Path, file: &Path) -> bool {
                 | "sessions"
                 | "capture"
                 | "replays"
-                | "logiccut-jobs"
+                | "producer-jobs"
                 | "productions"
                 | "shots"
                 | "generated"
@@ -172,7 +172,7 @@ fn unapproved(library: &Path, asked: &str) -> &'static str {
 }
 
 fn grant(path: &str) -> String {
-    format!("logiccut.movie.media/1\n{path}")
+    format!("producer.movie.media/1\n{path}")
 }
 
 /// Reopening a production can restore only a grant issued by this desktop for
@@ -284,8 +284,8 @@ fn worker_cmd(root: &Path, dir: &Path) -> StudioResult<Command> {
     .iter()
     .map(|p| root.join(p))
     .find(|p| p.is_file())
-    .or_else(|| std::env::var_os("LOGICCUT_PYTHON").map(PathBuf::from))
-    .unwrap_or_else(crate::logiccut_bridge::python);
+    .or_else(|| std::env::var_os("PRODUCER_PYTHON").map(PathBuf::from))
+    .unwrap_or_else(crate::producer_bridge::python);
     let mut cmd = Command::new(py);
     cmd.args(["-I", "-B", "-X", "utf8"])
         .arg(script)

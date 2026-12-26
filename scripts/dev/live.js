@@ -1,4 +1,4 @@
-// Added to the pages of LogicCut Studio Dev by scripts/dev/server.py.
+// Added to the pages of Producer Dev by scripts/dev/server.py.
 // Never part of a release: it lives outside studio-ui.
 (()=>{'use strict';
  const native=window.__TAURI_INTERNALS__?.invoke,panel=new URLSearchParams(location.search).has('panel');
@@ -58,7 +58,7 @@
  // ---- What a reload would forget
  // The chats, the words being typed, the open Settings section and how far lists were scrolled.
  // The place in Studio and the project are kept by Studio itself.
- const KEEP='logiccut.dev.keep';
+ const KEEP='producer.dev.keep';
  function keep(){
   if(panel)return;
   const data=from(()=>{

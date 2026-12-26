@@ -7,7 +7,7 @@ import uuid
 from studio_verification import Gateway, ROOT, isolated_auth_state, write_report
 
 
-ARTIFACTS = Path(__import__('os').environ.get('LOGICCUT_ARTIFACT_DIR', ROOT/'target'))
+ARTIFACTS = Path(__import__('os').environ.get('PRODUCER_ARTIFACT_DIR', ROOT/'target'))
 
 def main():
     report=dict(passed=False,turns=[],checks=[],restoration={})
@@ -59,14 +59,14 @@ def main():
             queued=app.api('proposal')['job']['id']
             deadline=time.monotonic()+120
             while True:
-                job=app.api('logiccut_jobs')[queued]
+                job=app.api('producer_jobs')[queued]
                 if job['status'] in ['done','error']:break
-                assert time.monotonic()<deadline,'LogicCut job timed out'
+                assert time.monotonic()<deadline,'Producer job timed out'
                 time.sleep(.2)
-            check(job['status']=='done' and job['result']['original_preserved'],'Live AI applied edit executes through real LogicCut bridge')
+            check(job['status']=='done' and job['result']['original_preserved'],'Live AI applied edit executes through real Producer bridge')
             check(hashlib.sha256(media.read_bytes()).hexdigest()==media_hash,'Live AI edit preserves original recording bytes')
-            report['logiccut_job']=job
-            report['logiccut_health']=app.api('logiccut_inspect')
+            report['producer_job']=job
+            report['producer_health']=app.api('producer_inspect')
             report['passed']=True
         finally:
             # Test scenes and filters belong to this process; restore the complete

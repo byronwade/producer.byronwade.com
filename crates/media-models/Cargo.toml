@@ -3,7 +3,7 @@ name = "media-models"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-2.0-or-later"
-description = "Video model plugins, keys, prices, limits and jobs for LogicCut Studio. The only crate here that connects to the internet"
+description = "Video model plugins, keys, prices, limits and jobs for Producer. The only crate here that connects to the internet"
 
 [dependencies]
 media-core = { path = "../media-core" }

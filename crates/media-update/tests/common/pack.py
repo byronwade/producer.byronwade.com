@@ -24,7 +24,7 @@ with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED, compresslevel=1) as z:
         big, small = 12, (mb << 20) // 5 // count
         for i in range(big):
             half = ((mb << 20) * 4 // 5 // big) // 2
-            z.writestr(f'obs-runtime/bin/64bit/lib{i}.dll', os.urandom(half) + b'logiccut' * (half // 8))
+            z.writestr(f'obs-runtime/bin/64bit/lib{i}.dll', os.urandom(half) + b'producer' * (half // 8))
         for i in range(count):
             z.writestr(f'obs-runtime/data/{i % 40}/file{i}.dat', os.urandom(small // 2) + bytes(small // 2))
     else:

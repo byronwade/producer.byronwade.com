@@ -1,5 +1,5 @@
 // Source for the pinned browser bundle. Rebuild using npm ci then npm run build.
-// Only vendor symbols used by LogicCut. The desktop app never fetches scripts.
+// Only vendor symbols used by Producer. The desktop app never fetches scripts.
 export {
  REVISION, WebGLRenderer, Scene, AmbientLight, HemisphereLight, DirectionalLight, PointLight,
  Mesh, SkinnedMesh, Bone, Skeleton, SpotLight, Points, PointsMaterial, Group, Object3D, InstancedMesh, BufferGeometry, Float32BufferAttribute,

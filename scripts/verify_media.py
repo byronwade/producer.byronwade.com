@@ -11,7 +11,7 @@ import urllib.request
 from contextlib import contextmanager
 
 ROOT=Path(__file__).resolve().parents[1]
-ARTIFACTS = Path(os.environ.get('LOGICCUT_ARTIFACT_DIR', ROOT/'target'))
+ARTIFACTS = Path(os.environ.get('PRODUCER_ARTIFACT_DIR', ROOT/'target'))
 ARTIFACTS.mkdir(parents=True, exist_ok=True)
 
 OUT=ARTIFACTS/'phase8-media'/uuid.uuid4().hex
@@ -20,10 +20,10 @@ OUT=ARTIFACTS/'phase8-media'/uuid.uuid4().hex
 
 @contextmanager
 def gateway():
-    executable=Path(os.environ.get('LOGICCUT_VERIFY_EXE',ROOT/'target/release/logiccut-studio.exe'))
+    executable=Path(os.environ.get('PRODUCER_VERIFY_EXE',ROOT/'target/release/producer.exe'))
     metadata=ARTIFACTS/'phase6-server.json'
     metadata.unlink(missing_ok=True)
-    child=subprocess.Popen([str(executable),'--serve-ui'],cwd=ROOT,env=dict(os.environ,LOGICCUT_MOCK_OBS='1'),stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=subprocess.CREATE_NO_WINDOW)
+    child=subprocess.Popen([str(executable),'--serve-ui'],cwd=ROOT,env=dict(os.environ,PRODUCER_MOCK_OBS='1'),stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=subprocess.CREATE_NO_WINDOW)
     http=urllib.request.build_opener(urllib.request.ProxyHandler({}))
     api=None
     try:
@@ -39,10 +39,10 @@ def gateway():
             assert result['ok'],result.get('error')
             return result['result']
         def worker(preset,config):
-            queued=api('logiccut_run',dict(preset=preset,config=config))
+            queued=api('producer_run',dict(preset=preset,config=config))
             deadline=time.monotonic()+600
             while True:
-                job=api('logiccut_jobs')[queued['id']]
+                job=api('producer_jobs')[queued['id']]
                 if job['status'] in ['done','error']:
                     assert job['status']=='done',job
                     return job['result']
@@ -95,7 +95,7 @@ def verify(worker,executable):
     assert hashlib.sha256(source.read_bytes()).hexdigest()==original
     duration=float(subprocess.check_output(['ffprobe','-v','error','-show_entries','format=duration','-of','default=nw=1:nk=1',result['output']],text=True,creationflags=subprocess.CREATE_NO_WINDOW).strip())
     assert abs(duration-12)<.2,duration
-    report=dict(passed=True,executable=executable,worker_sha256=hashlib.sha256((ROOT/'scripts/logiccut_worker.py').read_bytes()).hexdigest(),method='Real queued processing through the release gateway; capture explicitly mocked',fixture='Two generated camera files and speech-based alternating microphone tracks; not two physical cameras',segments=result['segments'],duration=duration,original_hashes=hashes,originals_unchanged=True,output=result['output'])
+    report=dict(passed=True,executable=executable,worker_sha256=hashlib.sha256((ROOT/'scripts/producer_worker.py').read_bytes()).hexdigest(),method='Real queued processing through the release gateway; capture explicitly mocked',fixture='Two generated camera files and speech-based alternating microphone tracks; not two physical cameras',segments=result['segments'],duration=duration,original_hashes=hashes,originals_unchanged=True,output=result['output'])
     voice=worker('crispvoice',dict(file=str(source),target_lufs=-16))
     mastered=voice['result']['output']
     measure=subprocess.run(['ffmpeg','-nostdin','-v','info','-i',mastered,'-af','loudnorm=I=-16:TP=-2:LRA=11:print_format=json','-f','null','-'],capture_output=True,text=True,timeout=90,creationflags=subprocess.CREATE_NO_WINDOW)

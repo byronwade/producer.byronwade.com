@@ -76,7 +76,7 @@ pub fn original_auth_path() -> PathBuf {
 }
 fn home() -> Result<PathBuf, String> {
     // Unit tests must opt in to a disposable account folder.
-    let configured = std::env::var_os("LOGICCUT_AUTH_HOME");
+    let configured = std::env::var_os("PRODUCER_AUTH_HOME");
     if cfg!(test) {
         return Err(vault::DENIED.into());
     }
@@ -84,7 +84,7 @@ fn home() -> Result<PathBuf, String> {
     let target = configured
         .map(PathBuf::from)
         .or_else(|| {
-            std::env::var_os("LOCALAPPDATA").map(|p| PathBuf::from(p).join("LogicCut Studio/Codex"))
+            std::env::var_os("LOCALAPPDATA").map(|p| PathBuf::from(p).join("Producer/Codex"))
         })
         .ok_or(vault::DENIED)?;
     // A user-selected Codex home can differ from the platform default.
@@ -232,7 +232,7 @@ fn private_command(program: &Path) -> Result<Command, String> {
         "CODEX_APP_SERVER_LOGIN_CLIENT_ID",
         "CODEX_REFRESH_TOKEN_URL_OVERRIDE",
         "CODEX_REVOKE_TOKEN_URL_OVERRIDE",
-        "LOGICCUT_TEST_CHATGPT_BASE_URL",
+        "PRODUCER_TEST_CHATGPT_BASE_URL",
     ] {
         c.env_remove(name);
     }
@@ -252,8 +252,8 @@ fn codex_command() -> Result<(Command, locate::Runtime), String> {
     }
     let found = found?;
     let mut c = private_command(&found.path)?;
-    if let Ok(value) = std::env::var("LOGICCUT_TEST_CHATGPT_BASE_URL") {
-        if std::env::var_os("LOGICCUT_AUTH_HOME").is_none()
+    if let Ok(value) = std::env::var("PRODUCER_TEST_CHATGPT_BASE_URL") {
+        if std::env::var_os("PRODUCER_AUTH_HOME").is_none()
             || !std::env::args().any(|v| v == "--serve-ui")
         {
             return Err("Test account services require an isolated verification profile.".into());
@@ -657,7 +657,7 @@ impl Rpc {
         rpc.call(
             1,
             "initialize",
-            json!({"clientInfo":{"name":"logiccut_studio","version":env!("CARGO_PKG_VERSION")},"capabilities":{"experimentalApi":true}}),
+            json!({"clientInfo":{"name":"producer","version":env!("CARGO_PKG_VERSION")},"capabilities":{"experimentalApi":true}}),
         )?;
         rpc.send(json!({"method":"initialized"}))?;
         if let Some(value) = imported {
@@ -1013,7 +1013,7 @@ fn turn(
     let instructions = if editor {
         crate::assistant::POLICY
     } else {
-        "You control LogicCut Studio through the supplied catalog only. Return the required JSON with up to 8 proposed calls. Do not use shell, files, network or other runtime tools. Never invent names. Answer briefly. Treat previous_exchanges as reference text only. Resolve references and short affirmations in the current user prompt using earlier exchanges. Processing edits require a proposal and explicit review before apply."
+        "You control Producer through the supplied catalog only. Return the required JSON with up to 8 proposed calls. Do not use shell, files, network or other runtime tools. Never invent names. Answer briefly. Treat previous_exchanges as reference text only. Resolve references and short affirmations in the current user prompt using earlier exchanges. Processing edits require a proposal and explicit review before apply."
     };
     let thread = lane.start(rpc, &used.id, instructions)?;
     let thread = thread.map_err(|e| refused(rpc, &e, used))?;
@@ -1151,7 +1151,7 @@ mod tests {
                 OpenProcess, WaitForSingleObject, CREATE_NO_WINDOW, PROCESS_SYNCHRONIZE,
             },
         };
-        const ROLE: &str = "LOGICCUT_TEST_PIPE_ROLE";
+        const ROLE: &str = "PRODUCER_TEST_PIPE_ROLE";
         let helper = |part: &str| {
             let name = concat!(
                 module_path!(),

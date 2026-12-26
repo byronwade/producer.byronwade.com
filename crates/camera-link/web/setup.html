@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Set up this phone · LogicCut</title>
+<title>Set up this phone · Producer</title>
 <link rel="stylesheet" href="page.css">
 <script src="setup.js" defer></script>
 </head>
@@ -20,19 +20,19 @@
 <button data-kind="iphone">iPhone</button><button data-kind="ipad">iPad</button><button data-kind="android">Android</button>
 </div>
 <ol class="steps" data-for="apple">
-<li><b>Download the certificate</b><span class="quiet">Use Safari. Tap Allow when it asks about a configuration profile.</span><a class="button main" href="logiccut-cameras.crt">Download certificate</a></li>
+<li><b>Download the certificate</b><span class="quiet">Use Safari. Tap Allow when it asks about a configuration profile.</span><a class="button main" href="producer-cameras.crt">Download certificate</a></li>
 <li><b>Open Settings within 8 minutes</b><span class="quiet">Tap Profile Downloaded near the top. If it is not there, download the certificate again.</span></li>
 <li><b>Check it before you install it</b><span class="quiet">Tap More Details, then the certificate. Compare its SHA-256 fingerprint with the one on your PC. If they differ, stop and remove the download. After installing, you find it under General, VPN &amp; Device Management.</span></li>
 <li><b>Tap Install at the top right</b><span class="quiet">Enter your passcode and follow the prompts.</span></li>
-<li><b>Turn on trust</b><span class="quiet">Go to Settings, General, About, Certificate Trust Settings. Turn on the LogicCut cameras certificate. The connection does not work without this step.</span></li>
+<li><b>Turn on trust</b><span class="quiet">Go to Settings, General, About, Certificate Trust Settings. Turn on the Producer cameras certificate. The connection does not work without this step.</span></li>
 <li><b>Come back here</b><span class="quiet">This page checks by itself.</span></li>
 </ol>
 <ol class="steps" data-for="android" hidden>
-<li><b>Download the certificate</b><span class="quiet">Use Chrome. Keep the file if it asks.</span><a class="button main" href="logiccut-cameras.crt">Download certificate</a></li>
+<li><b>Download the certificate</b><span class="quiet">Use Chrome. Keep the file if it asks.</span><a class="button main" href="producer-cameras.crt">Download certificate</a></li>
 <li><b>Open Settings and search for “CA certificate”</b><span class="quiet">It is usually under Security and privacy, More security settings, then Install from phone storage or Encryption and credentials. Names differ between phones.</span></li>
 <li><b>Choose CA certificate, then Install anyway</b><span class="quiet">Not “VPN and app” or “Wi-Fi”. Android warns that your data won’t be private. That is true of any certificate you do not know, so check this one in step 5. You may have to set a screen lock.</span></li>
-<li><b>Choose logiccut-cameras.crt</b><span class="quiet">It is in Downloads.</span></li>
-<li><b>Check it</b><span class="quiet">Search Settings for “View security certificates” or “Trusted credentials”, open User, and tap LogicCut cameras. Compare the SHA-256 fingerprint with the one on your PC. If they differ, remove it there.</span></li>
+<li><b>Choose producer-cameras.crt</b><span class="quiet">It is in Downloads.</span></li>
+<li><b>Check it</b><span class="quiet">Search Settings for “View security certificates” or “Trusted credentials”, open User, and tap Producer cameras. Compare the SHA-256 fingerprint with the one on your PC. If they differ, remove it there.</span></li>
 <li><b>Come back here</b><span class="quiet">This page checks by itself.</span></li>
 </ol>
 <p id="check" class="quiet small" role="status">Not trusted yet.</p>
@@ -47,8 +47,8 @@
 <p class="quiet">It was made on your PC for your phones. It is limited to that PC’s own name and to private home and office addresses, and it lasts two years. The key that made it was destroyed, and the key that signs for your PC stays there, protected by Windows.</p>
 </details>
 <details><summary>Remove it later</summary>
-<p class="quiet" data-for="apple">Settings, General, VPN &amp; Device Management. Choose LogicCut cameras, then Remove Profile.</p>
-<p class="quiet" data-for="android" hidden>Search Settings for “Trusted credentials” or “View security certificates”. Open User, choose LogicCut cameras, then Remove.</p>
+<p class="quiet" data-for="apple">Settings, General, VPN &amp; Device Management. Choose Producer cameras, then Remove Profile.</p>
+<p class="quiet" data-for="android" hidden>Search Settings for “Trusted credentials” or “View security certificates”. Open User, choose Producer cameras, then Remove.</p>
 </details>
 </main>
 </body>

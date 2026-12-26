@@ -1,10 +1,10 @@
 {
-  "format": "logiccut.plugin/1",
+  "format": "producer.plugin/1",
   "id": "minimax",
   "version": "1.2.0",
   "type": "online",
   "name": "MiniMax",
-  "maker": "LogicCut Studio",
+  "maker": "Producer",
   "about": "Makes video with MiniMax H3 models and your own MiniMax API key.",
   "links": {
     "docs": "https://platform.minimax.io/docs/api-reference/video-generation-v2-create",

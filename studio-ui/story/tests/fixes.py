@@ -438,7 +438,7 @@ def comfyui_requests_are_shown_whole(s):
     for w in ('POST http://127.0.0.1:8188/prompt', 'body, prompt, 6, inputs, text: (prompt)', 'body, prompt, 6, inputs, steps: 41', 'POST http://127.0.0.1:8188/upload/image', 'It gets no key'): assert w in t, (w, t)
     s.app("(app.show('story'), app.shot({ target: { ...app.entry('s3-d').shot.target, connection: 'comfyui-video', model: 'local-video', mode: null, size: '480p', options: {} } }, { ids: ['s3-d'] }), app.review(['s3-d']))"); s.p.wait_for_selector('dialog .full pre'); t = s.text('dialog'); s.p.locator('dialog .full').scroll_into_view_if_needed(); shoot(s, 'comfy-request')
     assert 'undefined' not in t and s.p.locator('dialog .full pre').last.is_visible(), t
-    for w in ('POST http://127.0.0.1:8188/upload/image', 'body, overwrite: "true"', 'body, image: (First frame, ', 'POST http://127.0.0.1:8188/prompt', 'header, Content-Type: "application/json"', 'body, client_id: "logiccut"', 'body, prompt_id: "', 'body, prompt, 6, inputs, steps: 41'): assert w in t, (w, t)
+    for w in ('POST http://127.0.0.1:8188/upload/image', 'body, overwrite: "true"', 'body, image: (First frame, ', 'POST http://127.0.0.1:8188/prompt', 'header, Content-Type: "application/json"', 'body, client_id: "producer"', 'body, prompt_id: "', 'body, prompt, 6, inputs, steps: 41'): assert w in t, (w, t)
 
 
 def a_word_saved_as_a_key_by_mistake_can_be_forgotten(s):

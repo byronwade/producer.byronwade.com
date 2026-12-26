@@ -7,7 +7,7 @@
 //!
 //! - `library` in the settings names it. It must sit outside the job folder.
 //! - Only `library-scan` creates it, and then says `"new_library": true`. Other jobs need one
-//!   that exists. A file that is empty, or not a LogicCut library, is refused before anything
+//!   that exists. A file that is empty, or not a Producer library, is refused before anything
 //!   opens it for writing. Every job that writes also refuses a damaged one.
 //! - Changes are SQLite transactions with full disk sync. An edit is one transaction:
 //!   all of it is saved or none. Scans and fingerprints save in batches, so a stopped

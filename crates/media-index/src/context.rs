@@ -58,7 +58,7 @@ pub fn run(output: &Path, config: &Value) -> Result<Value> {
     list.retain(|i| seen.insert(i.0));
 
     let revision = store::revision(&t)?;
-    let wrap = |items: &[Value], room: usize, held: usize| json!({"format": "logiccut-context/1", "about": ABOUT, "asked": asked(config), "revision": revision, "limit_bytes": limit, "warnings": warnings,
+    let wrap = |items: &[Value], room: usize, held: usize| json!({"format": "producer-context/1", "about": ABOUT, "asked": asked(config), "revision": revision, "limit_bytes": limit, "warnings": warnings,
         "left_out": {"no_room": room, "looks_like_a_file_path": held, "no_known_speaker": nobody, "no_date": undated}, "items": items});
     // Room for the largest counts, so the real ones always fit.
     let mut size = wrap(&[], list.len(), list.len()).to_string().len();

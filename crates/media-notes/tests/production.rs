@@ -22,7 +22,7 @@ fn production(dir: &Path) -> Value {
     let asset = |n: &str, file: &str, kind: &str, d: i64| json!({"id": n, "kind": kind, "name": file, "path": path(file), "duration": d, "width": 64, "height": 36, "audio": if kind == "audio" { json!([{"channels": 1}]) } else { json!([]) }});
     let track = |id: &str, role: &str| json!({"id": id, "name": id, "role": role, "mute": false, "hidden": false, "locked": false, "solo": false, "gain": 0, "pan": 0});
     let clip = |id: &str, kind: &str, track: &str, at: i64, n: i64, src: i64| json!({"id": id, "kind": kind, "track": track, "asset": id, "name": id, "at": at * 25, "n": n * 25, "src": src, "speed": 1, "gain": 0});
-    json!({"format": "logiccut.movie/1", "title": "Proof", "width": 64, "height": 36, "rate": "25", "background": "#000000",
+    json!({"format": "producer.movie/1", "title": "Proof", "width": 64, "height": 36, "rate": "25", "background": "#000000",
         "assets": [asset("one", "one.mkv", "video", 12), asset("two", "two.mkv", "video", 12), asset("three", "three.mkv", "video", 12), asset("voice", "voice.wav", "audio", 24), asset("music", "music.wav", "audio", 24)],
         "tracks": [track("v1", "picture"), track("a1", "dialogue"), track("a2", "music")],
         "clips": [clip("one", "video", "v1", 0, 8, 2), clip("two", "video", "v1", 8, 8, 1), clip("three", "video", "v1", 16, 8, 3), clip("voice", "audio", "a1", 0, 24, 0), clip("music", "audio", "a2", 0, 24, 0)],

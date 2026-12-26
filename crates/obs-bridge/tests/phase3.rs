@@ -39,7 +39,7 @@ fn installed_plugins_and_a_chosen_collection_are_read_only_and_lossless() {
     }
     assert!(paths.plugins.iter().filter(|p| p.origin == "core").count() >= 27);
     // Name an OBS scene collection to check a real one. Nothing is read otherwise.
-    let Some(path) = std::env::var_os("LOGICCUT_TEST_OBS_COLLECTION") else {
+    let Some(path) = std::env::var_os("PRODUCER_TEST_OBS_COLLECTION") else {
         return;
     };
     let path = std::path::PathBuf::from(path);

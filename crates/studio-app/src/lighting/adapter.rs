@@ -128,7 +128,7 @@ fn request(
 pub(super) fn disabled() -> bool {
     cfg!(test)
         || std::env::args_os().any(|s| s.to_string_lossy().starts_with("--verify"))
-        || ["LOGICCUT_ARTIFACT_DIR", "LOGICCUT_MOCK_OBS"]
+        || ["PRODUCER_ARTIFACT_DIR", "PRODUCER_MOCK_OBS"]
             .iter()
             .any(|k| std::env::var_os(k).is_some())
 }

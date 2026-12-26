@@ -86,8 +86,8 @@ def verify(p, out, session, graphics=False, extended=False, roundtrip=False, com
 
     def recovery_check(saved):
         previous=context()["clipCount"]
-        for n, payload in enumerate([{"format":"logiccut.edits/99","data":[{"original":"Unrecognized version"}]},
-                                     {"format":"logiccut.edits/1","items":[{"data":{"damaged":True}}]}]):
+        for n, payload in enumerate([{"format":"producer.edits/99","data":[{"original":"Unrecognized version"}]},
+                                     {"format":"producer.edits/1","items":[{"data":{"damaged":True}}]}]):
             # Each case starts with a clean, synthetic collection. Do not
             # carry source IDs from a restored case into its successor.
             p.evaluate("n=>projectDesk.open(null,null,'Recovery test '+n)", n)
@@ -717,7 +717,7 @@ def run(root, exe, graphics, extended, roundtrip, compositions=False, only=None)
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
-    env = dict(os.environ, LOGICCUT_ARTIFACT_DIR=str(out), LOGICCUT_MOCK_OBS="0" if graphics else "1",
+    env = dict(os.environ, PRODUCER_ARTIFACT_DIR=str(out), PRODUCER_MOCK_OBS="0" if graphics else "1",
                WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=f"--remote-debugging-port={port} --disable-background-networking --mute-audio --no-first-run",
                WEBVIEW2_USER_DATA_FOLDER=str(out / "webview"))
     http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -765,7 +765,7 @@ def run(root, exe, graphics, extended, roundtrip, compositions=False, only=None)
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--exe", type=Path, default=Path(os.environ.get("LOGICCUT_VERIFY_EXE", ROOT/"target/debug/logiccut-studio.exe")))
+    parser.add_argument("--exe", type=Path, default=Path(os.environ.get("PRODUCER_VERIFY_EXE", ROOT/"target/debug/producer.exe")))
     parser.add_argument("--graphics", action="store_true", help="Record and reopen a graphics-only take in verification mode")
     parser.add_argument("--extended", action="store_true", help="Test prompts, transport, grading, rendered playback, context actions and pointer trim")
     parser.add_argument("--roundtrip", action="store_true", help="Test protected library, offline media and production recovery")

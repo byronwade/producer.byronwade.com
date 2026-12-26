@@ -1,10 +1,10 @@
 {
-  "format": "logiccut.plugin/1",
+  "format": "producer.plugin/1",
   "id": "luma",
   "version": "1.2.0",
   "type": "online",
   "name": "Luma",
-  "maker": "LogicCut Studio",
+  "maker": "Producer",
   "about": "Makes video with Luma Ray 3.2 and your own Luma API key. Price not published: enter what your plan pays first.",
   "links": {"docs": "https://docs.agents.lumalabs.ai/guides/videos/generation/", "get_key": null, "terms": null, "privacy": null},
   "api_hosts": ["agents.lumalabs.ai"],

@@ -1,4 +1,4 @@
-"""Speech helper for LogicCut Studio. One JSON request per line in, one JSON answer per line out.
+"""Speech helper for Producer. One JSON request per line in, one JSON answer per line out.
 
 First line: {"model": folder, "device": "cpu"|"cuda", "threads": n}  -> {"ready": "engine name"}
 Then:       {"audio": wav file, "language": code or null}

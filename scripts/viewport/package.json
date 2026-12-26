@@ -1,5 +1,5 @@
 {
-  "name": "logiccut-viewport",
+  "name": "producer-viewport",
   "private": true,
   "version": "1.0.0",
   "description": "Repeatable offline WebView2 renderer bundle",

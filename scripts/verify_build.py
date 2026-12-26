@@ -43,7 +43,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_manifest as made  # noqa: E402
 from build_manifest import BuildError, NO_WINDOW, Pe, capture, component_of, files, require, sha, write_new  # noqa: E402
 
-PROGRAM = "logiccut-studio.exe"
+PROGRAM = "producer.exe"
 HTTP = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
@@ -344,8 +344,8 @@ def bare_environment(home):
         "APPDATA": home / "User/AppData/Roaming",
         "TEMP": home / "Temp",
         "TMP": home / "Temp",
-        "LOGICCUT_ARTIFACT_DIR": home / "Library",
-        "LOGICCUT_AUTH_HOME": home / "Account",
+        "PRODUCER_ARTIFACT_DIR": home / "Library",
+        "PRODUCER_AUTH_HOME": home / "Account",
         "WEBVIEW2_USER_DATA_FOLDER": home / "Web view",
     }
     for path in places.values():
@@ -354,7 +354,7 @@ def bare_environment(home):
     env.update(
         PATH=os.pathsep.join([rf"{windows}\System32", windows, rf"{windows}\System32\Wbem"]),
         PATHEXT=".COM;.EXE;.BAT;.CMD",
-        LOGICCUT_MOCK_OBS="1",
+        PRODUCER_MOCK_OBS="1",
         HTTP_PROXY="http://127.0.0.1:9",
         HTTPS_PROXY="http://127.0.0.1:9",
         NO_PROXY="127.0.0.1,localhost",
@@ -552,7 +552,7 @@ def wait_for(test, seconds, message):
 def studio(watch, app, home, *options, extra=None):
     """Start the packaged program. Refuse unless every folder it can write to is scratch."""
     env = bare_environment(home)
-    for key in ("USERPROFILE", "LOCALAPPDATA", "APPDATA", "TEMP", "LOGICCUT_ARTIFACT_DIR", "LOGICCUT_AUTH_HOME"):
+    for key in ("USERPROFILE", "LOCALAPPDATA", "APPDATA", "TEMP", "PRODUCER_ARTIFACT_DIR", "PRODUCER_AUTH_HOME"):
         require(Path(env[key]).is_relative_to(home), "The scratch library is not set. Studio was not started.")
     env.update(extra or {})
     # Only --verify-ui makes a packaged program use the scratch library.
@@ -645,10 +645,10 @@ def check_service(watch, app, home):
         tool("obs_start_recording")
         tool("obs_stop_recording")
         cut = {"file": str(clip), "preset": "clip", "selection": {"start": 1.2, "end": 2.2}}
-        job = ask("logiccut_run", preset="export", config=cut)["id"]
+        job = ask("producer_run", preset="export", config=cut)["id"]
 
         def finished():
-            state = ask("logiccut_jobs")[job]
+            state = ask("producer_jobs")[job]
             return state if state["status"] in ("done", "error") else None
 
         state = wait_for(finished, 300, "The export did not finish.")
@@ -678,7 +678,7 @@ def solid(name, at, count, color):
 
 
 MOVIE = {
-    "format": "logiccut.movie/1",
+    "format": "producer.movie/1",
     "title": "Clean run",
     "rate": "30",
     "width": 640,
@@ -770,7 +770,7 @@ def check_connector(watch, app, home):
         {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
     ]
     pipes = dict.fromkeys(("stdin", "stdout", "stderr"), subprocess.PIPE)
-    child = watch.start([str(app / "logiccut-mcp.exe")], cwd=home, env=bare_environment(home), **pipes)
+    child = watch.start([str(app / "producer-mcp.exe")], cwd=home, env=bare_environment(home), **pipes)
     try:
         out, problem = child.communicate("".join(json.dumps(ask) + "\n" for ask in asks).encode(), timeout=60)
     finally:
@@ -810,7 +810,7 @@ def messages(error):
 
 
 def run_checks(original, scratch, window, report):
-    app = scratch / "Studio folder with spaces" / "LogicCut Studio"
+    app = scratch / "Studio folder with spaces" / "Producer"
     print("Copying", len(original), "files", flush=True)
     for name, path in original.items():
         (app / name).parent.mkdir(parents=True, exist_ok=True)
@@ -1065,19 +1065,19 @@ class Checks(unittest.TestCase):
         self.put(source, "crates/studio-app/tauri.conf.json", '{"identifier": "com.wrenmaker.app"}')
         self.put(base, "bin/python/python314.zip", packed.getvalue())
         company = "CompanyName\0\0wrenmaker\0".encode("utf-16-le")
-        self.put(base, "logiccut-studio.exe", b"com.wrenmaker.app and codeword" + company)
+        self.put(base, "producer.exe", b"com.wrenmaker.app and codeword" + company)
         names = {"wren maker": "person's name", "codeword": "given word"}
         with unittest.mock.patch(f"{__name__}.personal_words", return_value=(names, [])):
             report = scan(base, source)
         self.assertEqual({r["file"] for r in report["others"]}, {"bin/python/python314.zip!lib/a.pyc"})
         self.assertEqual([r["kind"] for r in report["private"]], ["given word"])
-        self.assertEqual({r["file"] for r in report["credits"]}, {"LICENSE", "logiccut-studio.exe"})
+        self.assertEqual({r["file"] for r in report["credits"]}, {"LICENSE", "producer.exe"})
         # The same name anywhere else in those two files is a leak.
         self.put(base, "LICENSE", "Work by Wren Maker\nwren maker's laptop")
-        self.put(base, "logiccut-studio.exe", b"com.wrenmaker.app and wrenmaker-pc" + company)
+        self.put(base, "producer.exe", b"com.wrenmaker.app and wrenmaker-pc" + company)
         with unittest.mock.patch(f"{__name__}.personal_words", return_value=(names, [])):
             report = scan(base, source)
-        self.assertEqual(sorted(r["file"] for r in report["private"]), ["LICENSE", "logiccut-studio.exe"])
+        self.assertEqual(sorted(r["file"] for r in report["private"]), ["LICENSE", "producer.exe"])
 
     def test_the_builders_name_fails_in_any_file_or_file_name(self):
         leak = b"C:\\Users\\quill77\\secret\\scene.json"
@@ -1102,13 +1102,13 @@ class Checks(unittest.TestCase):
 
     def test_a_missing_library_is_found_and_python_does_not_lend_its_own(self):
         base = self.app()
-        self.put(base, "logiccut-mcp.exe", fake_pe(["KERNEL32.dll", "VCRUNTIME140.dll"]))
+        self.put(base, "producer-mcp.exe", fake_pe(["KERNEL32.dll", "VCRUNTIME140.dll"]))
         self.put(base, "bin/python/python.exe", fake_pe(["VCRUNTIME140.dll"]))
         self.put(base, "bin/python/vcruntime140.dll", fake_pe())
         self.put(base, "obs-runtime/core/x/x.dll", fake_pe(["obs.dll", "gone.dll"]))
         self.put(base, "obs-runtime/bin/64bit/obs.dll", fake_pe())
         missing = libraries(base, system=lambda name: name == "KERNEL32.dll")["missing"]
-        self.assertEqual(missing["VCRUNTIME140.dll"]["start"], ["logiccut-mcp.exe"])
+        self.assertEqual(missing["VCRUNTIME140.dll"]["start"], ["producer-mcp.exe"])
         self.assertEqual(missing["gone.dll"]["start"], ["obs-runtime/core/x/x.dll"])
         self.assertEqual(len(missing), 2)
 
@@ -1125,7 +1125,7 @@ class Checks(unittest.TestCase):
         real, own = str(Path.home()).lower(), str(self.root).lower()
         for key, value in env.items():
             self.assertTrue(value.lower().startswith(own) or not value.lower().startswith(real), key)
-        self.assertEqual(env["LOGICCUT_MOCK_OBS"], "1")
+        self.assertEqual(env["PRODUCER_MOCK_OBS"], "1")
 
     def test_hidden_folders_come_back_after_a_failure(self):
         folder = self.folder("build", a="1")
@@ -1277,11 +1277,11 @@ class Checks(unittest.TestCase):
 
     def test_programs_from_another_build_get_no_manifest(self):
         source, target, app, *rest = self.built()
-        self.put(app, "logiccut-studio.exe", fake_pe(stamp=77))
+        self.put(app, "producer.exe", fake_pe(stamp=77))
         self.relist(app)
-        with self.assertRaisesRegex(BuildError, "not from this build.*logiccut-studio.exe"):
+        with self.assertRaisesRegex(BuildError, "not from this build.*producer.exe"):
             made.manifest(source, target, app, *rest)
-        self.put(target, "release/logiccut-studio.exe", fake_pe(stamp=77))
+        self.put(target, "release/producer.exe", fake_pe(stamp=77))
         with self.assertRaisesRegex(BuildError, "changed after it was built"):
             made.manifest(source, target, app, *rest)
 
@@ -1357,14 +1357,14 @@ class Checks(unittest.TestCase):
         start = self.root / "a package"
         start.mkdir()
         said = {}
-        for name in ("studio_app", "logiccut_studio"):
+        for name in ("studio_app", "producer"):
             program = self.root / f"{name}.exe"
             command = [str(wrapper), "rustc", "--crate-name", name, "-o", str(program), str(crate / "main.rs")]
             subprocess.run(command, env=env, check=True, capture_output=True, creationflags=NO_WINDOW)
             run = subprocess.run([str(program)], cwd=start, check=True, capture_output=True, creationflags=NO_WINDOW)
             said[name] = run.stdout.decode().strip()
         self.assertEqual(said["studio_app"], "<build>/crates/app false")
-        self.assertEqual(said["logiccut_studio"], "crates/app true")
+        self.assertEqual(said["producer"], "crates/app true")
 
     def test_each_shipped_library_has_its_own_entry(self):
         want = {"libcrypto-3.dll": "openssl", "libssl-3.dll": "openssl", "sqlite3.dll": "sqlite"}

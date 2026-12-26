@@ -40,7 +40,7 @@ mod tests {
     use super::*;
     use std::time::Instant;
 
-    const HOW: &str = "LOGICCUT_TEST_HANG";
+    const HOW: &str = "PRODUCER_TEST_HANG";
 
     /// Started by the test below as a program of its own. By itself it does nothing.
     #[test]

@@ -76,7 +76,7 @@ class Publishing(TestCase):
             (dest / name).parent.mkdir(parents=True)
             (dest / name).write_bytes(b"synthetic")
         binaries.mkdir()
-        for name in ["logiccut-studio.exe", "logiccut-mcp.exe", *build.TOOLS[:-1]]:
+        for name in ["producer.exe", "producer-mcp.exe", *build.TOOLS[:-1]]:
             (binaries / name).write_bytes(b"synthetic")
         with self.assertRaises(FileNotFoundError):
             build.build(binaries, dest)

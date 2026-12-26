@@ -54,7 +54,7 @@ def create_sample(target):
     with wave.open(str(target), "wb") as w:
         w.setparams((2, 2, hz, 0, "NONE", ""))
         w.writeframes(sound.tobytes())
-    return {"format":"logiccut.movie/1", "title":"Delivery", "rate":RATE,
+    return {"format":"producer.movie/1", "title":"Delivery", "rate":RATE,
             "width":WIDTH, "height":HEIGHT, "background":"#000000", "limiter":False,
             "tracks":[{"id":"v","role":"picture"}, {"id":"a","role":"dialogue"}],
             "assets":[{"id":"signal",**service.probe(target)}],
@@ -192,7 +192,7 @@ def checks(stage, profile, key, movie, source, **changes):
 
 def vertical(stage, key):
     """Phone video is 1080 wide, which not every encoder accepts. The answer must be plain, not a crash."""
-    movie={"format":"logiccut.movie/1","title":"Phone","rate":"30","width":1080,"height":1920,
+    movie={"format":"producer.movie/1","title":"Phone","rate":"30","width":1080,"height":1920,
            "tracks":[{"id":"v","role":"picture"}],"assets":[],
            "clips":[{"id":"bar","at":0,"n":1,"kind":"solid","track":"v","color":"#ffffff"}]}
     target=stage/("vertical-"+key)
@@ -211,7 +211,7 @@ def photo(stage):
         "scale=out_color_matrix=bt601:out_range=pc,format=yuvj444p","-frames:v","1","-q:v","1","-update","1",str(still)],
         capture_output=True,timeout=120,creationflags=service.CREATE)
     check(made.returncode==0,"Make a photo")
-    movie={"format":"logiccut.movie/1","title":"Photo","rate":"30","width":640,"height":360,
+    movie={"format":"producer.movie/1","title":"Photo","rate":"30","width":640,"height":360,
            "tracks":[{"id":"v","role":"picture"}],"assets":[{"id":"p",**service.probe(still)}],
            "clips":[{"id":"a","at":0,"n":3,"kind":"image","asset":"p","track":"v"}]}
     target=stage/"photo"
@@ -256,7 +256,7 @@ def webp_delays(path):
 
 
 def plain(width, height, rate, length, fill="#4080C0"):
-    return {"format":"logiccut.movie/1","title":"Plain","rate":rate,"width":width,"height":height,
+    return {"format":"producer.movie/1","title":"Plain","rate":rate,"width":width,"height":height,
             "tracks":[{"id":"v","role":"picture"},{"id":"w","role":"picture"}],"assets":[],
             "clips":[{"id":"fill","at":0,"n":length,"kind":"solid","track":"v","color":fill}]}
 
@@ -320,7 +320,7 @@ def high_range(stage):
                "-colorspace","bt2020nc","-tag:v","hvc1",clip)
         info=service.probe(clip)
         check(info["transfer"]==transfer,"HDR sample")
-        movie={"format":"logiccut.movie/1","title":"High","rate":"30","width":320,"height":180,
+        movie={"format":"producer.movie/1","title":"High","rate":"30","width":320,"height":180,
                "tracks":[{"id":"v","role":"picture"},{"id":"w","role":"picture"}],
                "assets":[{"id":"h",**{k:v for k,v in info.items() if k!="transfer"}}],
                "clips":[{"id":"c","at":0,"n":10,"kind":"video","asset":"h","track":"v"}]}

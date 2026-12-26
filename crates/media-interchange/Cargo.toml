@@ -3,7 +3,7 @@ name = "media-interchange"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-2.0-or-later"
-description = "Move a cut between LogicCut Studio and other editors through OTIO, EDL, FCP7 XML and FCPXML"
+description = "Move a cut between Producer and other editors through OTIO, EDL, FCP7 XML and FCPXML"
 
 [dependencies]
 media-core = { path = "../media-core" }

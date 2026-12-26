@@ -1,4 +1,4 @@
-"""LogicCut's private Blender worker. Run only from the Studio shot service.
+"""Producer's private Blender worker. Run only from the Studio shot service.
 
 The native host validates the recipe, creates an empty job directory, starts
 Blender offline with auto-execution disabled, then reads progress from disk.
@@ -964,7 +964,7 @@ def animate_placement(root, item, actor=False):
     modes = {"hold": "CONSTANT", "smooth": "BEZIER", "linear": "LINEAR"}
     for channel, rows in values.items():
         key(root, channel, times[0], rows[0])
-    root["LogicCut placement keys"] = len(controls)
+    root["Producer placement keys"] = len(controls)
     root.animation_data.action.name = root.name + " · movement"
     for channel in curves(root):
         rows = values[channel.data_path]
@@ -1017,7 +1017,7 @@ def cast_members():
         ACCENT = member.get("accent", old[5])
         MOTION = member.get("motion", "idle")
         root = empty(label + " · placement")
-        root["LogicCut ID"] = member["id"]
+        root["Producer ID"] = member["id"]
         root.location = member.get("position", [0, 0, 0])
         root.rotation_euler = [radians(x) for x in member.get("rotation", [0, 0, 0])]
         root.scale = (member.get("scale", 1),) * 3
@@ -1035,8 +1035,8 @@ def cast_members():
         if rig.animation_data and rig.animation_data.action:
             rig.animation_data.action.name = label + " · performance"
         sc.frame_set(1)
-        rig["LogicCut base"] = [v for row in Matrix.Identity(4) for v in row]
-        rig["LogicCut start"] = [v for row in rig.matrix_basis for v in row]
+        rig["Producer base"] = [v for row in Matrix.Identity(4) for v in row]
+        rig["Producer start"] = [v for row in rig.matrix_basis for v in row]
     group, rig, P, FLAT, TINT, ACCENT, MOTION = old
 
 
@@ -1249,11 +1249,11 @@ def scan_model(item, name, mat, p, size):
     )
     layer.data.foreach_set("color", rgba.ravel())
     ob = bpy.data.objects.new(name, mesh)
-    ob["LogicCut model"] = key
+    ob["Producer model"] = key
     group.objects.link(ob)
     ob.location = p
     if count and scan_appearance(key, mesh, item, mat, ids):
-        ob["LogicCut textures"] = True
+        ob["Producer textures"] = True
     else:
         scan_material(mat, not count)
         mesh.materials.append(mat)
@@ -1330,7 +1330,7 @@ def primitives():
         if item.get("parent"):
             root.parent = anchors[item["parent"]]
         if item.get("id"):
-            root["LogicCut ID"] = item["id"]
+            root["Producer ID"] = item["id"]
             anchors[item["id"]] = root
         root.rotation_euler = rot
         ob.parent = root
@@ -1606,14 +1606,14 @@ def inspect():
         "dimensions": [WIDTH, HEIGHT],
         "subject": SUBJECT,
         "actors": sum(o.type == "ARMATURE" for o in sc.objects),
-        "imports": sum("LogicCut model" in o for o in sc.objects),
-        "textured": sum("LogicCut textures" in o for o in sc.objects),
+        "imports": sum("Producer model" in o for o in sc.objects),
+        "textured": sum("Producer textures" in o for o in sc.objects),
         "objects": len(sc.objects),
         "meshes": len(bpy.data.meshes),
         "materials": len(bpy.data.materials),
         "bones": sum(len(a.bones) for a in bpy.data.armatures),
         "poses": sum(len(curves(ob)) for ob in sc.objects if ob.type == "ARMATURE"),
-        "placements": sum("LogicCut placement keys" in ob for ob in sc.objects),
+        "placements": sum("Producer placement keys" in ob for ob in sc.objects),
         "shapes": sum(max(0, len(k.key_blocks) - 1) for k in bpy.data.shape_keys),
         "rigid": sum(
             bool(ob.rigid_body) and ob.rigid_body.type == "ACTIVE" for ob in sc.objects
@@ -1753,7 +1753,7 @@ class Reuse:
                 return
             manifest = json.loads(index.read_text(encoding="utf-8"))
             if (
-                manifest.get("format") != "logiccut/shot-cache/1"
+                manifest.get("format") != "producer/shot-cache/1"
                 or manifest.get("id") != key
                 or data.stat().st_size != manifest["bytes"]
             ):
@@ -1877,7 +1877,7 @@ def portable_source():
 
 
 def allow_glb():
-    models = [o for o in sc.objects if "LogicCut model" in o]
+    models = [o for o in sc.objects if "Producer model" in o]
     return (
         all(len(o.data.polygons) > 0 for o in models)
         and sum(len(o.data.vertices) for o in models) <= 1500000
@@ -1915,8 +1915,8 @@ def main():
         environment()
         configure_workspace()
         if rig:
-            rig["LogicCut base"] = [v for row in Matrix.Identity(4) for v in row]
-            rig["LogicCut start"] = [v for row in rig.matrix_basis for v in row]
+            rig["Producer base"] = [v for row in Matrix.Identity(4) for v in row]
+            rig["Producer start"] = [v for row in rig.matrix_basis for v in row]
     elif JOB.get("retarget") is not None:
         mapping = directed_artist()
         facial = animate_face(rig)
@@ -1929,7 +1929,7 @@ def main():
         return
     portable = False
     if not JOB.get("artist") or mapping is not None:
-        sc["LogicCut"] = json.dumps(P, ensure_ascii=False)
+        sc["Producer"] = json.dumps(P, ensure_ascii=False)
         # A portable source includes dialogue, actions, camera and materials.
         bpy.ops.file.pack_all()
         if not JOB.get("artist"):
@@ -1952,7 +1952,7 @@ def main():
         details["retarget"] = mapping
         details["expressionTracks"] = facial
     (BASE / "scene.json").write_text(json.dumps(details), encoding="utf-8")
-    print("LOGICCUT", json.dumps(details), flush=True)
+    print("PRODUCER", json.dumps(details), flush=True)
     cache = Reuse()
     progress("Rendering")
     for frame in JOB.get("frames", range(1, N + 1)):

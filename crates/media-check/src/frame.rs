@@ -12,8 +12,8 @@ pub fn run(output: &Path, config: &Value) -> Result<Value> {
     only(config, &["movie", "entries", "playhead", "profile", "options", "preview", "renderer", "python", "search_frames", "read_seconds"])?;
     let began = Instant::now();
     let movie = document(&config["movie"], "movie")?;
-    if movie["format"] != "logiccut.movie/1" {
-        return Err("Open a LogicCut movie to check".into());
+    if movie["format"] != "producer.movie/1" {
+        return Err("Open a Producer movie to check".into());
     }
     let links = media::links(&config["entries"])?;
     let profile = match &config["profile"] { Value::Null => "web", v => v.as_str().ok_or("profile must be the name of an export format")? };

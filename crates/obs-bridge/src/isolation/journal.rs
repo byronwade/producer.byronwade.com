@@ -486,7 +486,7 @@ impl Receipt {
         }
         let markers = markers(&files.master, seconds(end));
         Ok(
-            json!({"format":"logiccut.isolated/1","id":self.id,"name":self.started_utc.format("Take %Y-%m-%d %H.%M UTC").to_string(),
+            json!({"format":"producer.isolated/1","id":self.id,"name":self.started_utc.format("Take %Y-%m-%d %H.%M UTC").to_string(),
             "startedUtc":self.started_utc,"width":self.rate.width,"height":self.rate.height,
             "fps":self.rate.fps(),"fpsNum":self.rate.num,"fpsDen":self.rate.den,
             "duration":seconds(end),"program":program,"clean":clean,"layers":layers,

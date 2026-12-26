@@ -167,7 +167,7 @@ impl Picture {
         }
         put(0, b"SDPX");
         put(8, b"V1.0");
-        put(160, b"LogicCut Studio");
+        put(160, b"Producer");
         put(660, &none);
         put(770, &1u16.to_be_bytes());
         put(772, &word(w as u32));

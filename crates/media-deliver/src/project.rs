@@ -7,8 +7,8 @@ use std::{
     rc::Rc,
 };
 
-pub const FORMAT: &str = "logiccut.project/1";
-const MOVIE: &str = "logiccut.movie/1";
+pub const FORMAT: &str = "producer.project/1";
+const MOVIE: &str = "producer.movie/1";
 const LARGEST: u64 = 48 << 20;
 const DEEPEST: usize = 8;
 /// More than a year of frames at any rate. Larger numbers are damage.

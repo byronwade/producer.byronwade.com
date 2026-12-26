@@ -44,8 +44,8 @@ pub fn make_signer(name: &str, key: &[&str]) -> Signer {
     let new_key = |to: &str| { let mut a = vec!["genpkey", "-out", to]; a.extend(key); ssl(&a); };
     new_key("ca.key");
     new_key("signer.key");
-    let subject = format!("/O=LogicCut test only/CN={name}");
-    ssl(&["req", "-x509", "-new", "-config", "c.cnf", "-extensions", "ca", "-key", "ca.key", "-out", "ca.pem", "-days", "30", "-subj", "/O=LogicCut test only/CN=Throwaway authority"]);
+    let subject = format!("/O=Producer test only/CN={name}");
+    ssl(&["req", "-x509", "-new", "-config", "c.cnf", "-extensions", "ca", "-key", "ca.key", "-out", "ca.pem", "-days", "30", "-subj", "/O=Producer test only/CN=Throwaway authority"]);
     ssl(&["req", "-new", "-config", "c.cnf", "-key", "signer.key", "-out", "r.csr", "-subj", &subject]);
     ssl(&["x509", "-req", "-in", "r.csr", "-CA", "ca.pem", "-CAkey", "ca.key", "-CAcreateserial", "-days", "20", "-extfile", "c.cnf", "-extensions", "leaf", "-out", "signer.pem"]);
     Signer { dir }

@@ -32,7 +32,7 @@ impl Engines {
         }
         let file = format!("{name}{}", std::env::consts::EXE_SUFFIX);
         self.0.iter().map(|f| f.join(&file)).find(|p| p.is_file())
-            .ok_or_else(|| format!("The engine {name} is not installed. Install or repair LogicCut Studio, then continue. Everything finished so far is kept."))
+            .ok_or_else(|| format!("The engine {name} is not installed. Install or repair Producer, then continue. Everything finished so far is kept."))
     }
 }
 

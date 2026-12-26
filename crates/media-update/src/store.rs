@@ -25,12 +25,12 @@ pub fn say<E: std::fmt::Display>(what: &str) -> impl Fn(E) -> String + '_ {
 pub fn stage(name: &str) {
     use std::sync::Mutex;
     static SEEN: Mutex<BTreeMap<String, u32>> = Mutex::new(BTreeMap::new());
-    let Ok(want) = std::env::var("LOGICCUT_UPDATE_STOP_AT") else { return };
+    let Ok(want) = std::env::var("PRODUCER_UPDATE_STOP_AT") else { return };
     let mut seen = SEEN.lock().unwrap();
     let count = seen.entry(name.into()).or_default();
     *count += 1;
     if want == name && *count == 1 || want == format!("{name}#{count}") {
-        let _ = fs::write(std::env::var("LOGICCUT_UPDATE_STOPPED").unwrap(), name);
+        let _ = fs::write(std::env::var("PRODUCER_UPDATE_STOPPED").unwrap(), name);
         std::thread::sleep(Duration::from_secs(600));
     }
 }

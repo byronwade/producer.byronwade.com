@@ -319,7 +319,7 @@ const studioCopilot=(()=>{
   return null;
  }
  async function prompt(raw,ctx){
-  const a=String(raw).trim().replace(/^(?:(?:hey )?(?:logiccut|studio)[ ,]+)?(?:(?:please|(?:will|can|would|could) you(?: please)?|you (?:could|can|should)|i(?: would like| want) you to|let[’']?s)\s+)*/i,'')
+  const a=String(raw).trim().replace(/^(?:(?:hey )?(?:producer|studio)[ ,]+)?(?:(?:please|(?:will|can|would|could) you(?: please)?|you (?:could|can|should)|i(?: would like| want) you to|let[’']?s)\s+)*/i,'')
    .replace(/\s+(?:wity?h|witth|wiht|wih|wtih|wihth)\s+/ig,' with ').replace(/\s+(?:scean|sceen|sceanes|scen)(?=\b)/ig,' scene')
    .replace(/\s+form the live /ig,' from the live ').replace(/[.!?]+$/,'').trim();
   if(!a||a.length>900||/^\//.test(a)||/[\r\n]/.test(a))return null;

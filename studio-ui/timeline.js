@@ -36,7 +36,7 @@ const timeline=(()=>{
  const player=()=>$('clipPlayer');
  const rangeLabel=c=>label(c.start)+' – '+label(c.end);
  const ready=()=>!!(current&&state.clipPath===current.path&&state.room==='edit'&&number(player().duration));
- const validPath=()=>Boolean($('logiccutFile').value.trim());
+ const validPath=()=>Boolean($('producerFile').value.trim());
  const minimum=c=>Math.min(.1,c.length);
  function context(){
   if(!ready())return null;
@@ -108,14 +108,14 @@ const timeline=(()=>{
  }
  function serialize(){
   if(!recordBook.size&&!fileGrades.size&&!retained)return null;
-  return {format:'logiccut.clip-decisions/1',items:[...recordBook.values()],grades:[...fileGrades.values()],
+  return {format:'producer.clip-decisions/1',items:[...recordBook.values()],grades:[...fileGrades.values()],
    ...(retained?{preserved:retained}:{})};
  }
  function restore(data){
   detach();sessions.clear();recordBook.clear();fileGrades.clear();markerDraft=null;
   stopReview();output={file:'',choice:'default',selection:null,duration:0,framing:'fit',focus:50};
   retained=null;
-  if(data?.format==='logiccut.clip-decisions/1'&&Array.isArray(data.items)&&Array.isArray(data.grades)){
+  if(data?.format==='producer.clip-decisions/1'&&Array.isArray(data.items)&&Array.isArray(data.grades)){
    const unsupported=[],grades=[];
    for(const raw of data.items){
     const item=asDecision(raw);
@@ -434,11 +434,11 @@ const timeline=(()=>{
   }catch{/* Playback and timing remain available without a waveform. */}
  }
  function updateFileStatus(){
-  const path=$('logiccutFile').value.trim();
+  const path=$('producerFile').value.trim();
   const clip=sessions.get(path);
   $('editToDeliver').hidden=!path;
   $('editInfo').hidden=!clip;
-  $('proposeEdit').hidden=!path&&$('logiccutPreset').value!=='speaker-switch';
+  $('proposeEdit').hidden=!path&&$('producerPreset').value!=='speaker-switch';
   $('editMediaToggle').classList.toggle('commit',!path);
   setText('editTitle',path&&state.clipPath?baseName(path):'Edit');
   $('editTitle').title=path;
@@ -452,7 +452,7 @@ const timeline=(()=>{
    $('recentList').dataset.key=key;
    $('recentList').replaceChildren(...options.map(c=>{
     const b=button('','Open '+baseName(c.path),()=>{
-     setMediaField('logiccutFile',c.path);
+     setMediaField('producerFile',c.path);
      if(state.room!=='edit')showRoom('edit');
     });
     b.title=c.path;
@@ -511,7 +511,7 @@ const timeline=(()=>{
   if(current.marked)add('Clear selection','Edit',clear,'clear range');
  }
  function preset(){
-  const name=$('logiccutPreset').value;
+  const name=$('producerPreset').value;
   const info={
    'crispvoice':'Clean up speech and balance loudness.',
    'speaker-switch':'Switch cameras when the active speaker changes.',
@@ -522,7 +522,7 @@ const timeline=(()=>{
   updateFileStatus();
  }
  function editChanged(){
-  const value=$('logiccutFile').value.trim();
+  const value=$('producerFile').value.trim();
   if(current&&current.path!==value){
    detach();player().pause();$('clipTransport').hidden=true;
   }
@@ -548,7 +548,7 @@ const timeline=(()=>{
   return format()==='audio'?'WAV · 24-bit':format()==='shorts'?'1080 × 1920':format()==='master'?'1920 × 1080':'1280 × 720';
  }
  function toDelivery(){
-  const path=$('logiccutFile').value.trim();if(!path)return;
+  const path=$('producerFile').value.trim();if(!path)return;
   const clip=sessions.get(path);
   setMediaField('exportFile',path);
   if(clip?.marked){
@@ -560,7 +560,7 @@ const timeline=(()=>{
  }
  function backToEdit(){
   if(!output.file)return;
-  setMediaField('logiccutFile',output.file);showRoom('edit');$('stage').focus({preventScroll:true});
+  setMediaField('producerFile',output.file);showRoom('edit');$('stage').focus({preventScroll:true});
  }
  function area(){
   const v=review(),host=$('outputMonitor'),shape=$('outputShape');
@@ -588,7 +588,7 @@ const timeline=(()=>{
   $('reviewControls').hidden=!source;
   $('framingMode').hidden=!showPicture;
   $('deliverEdit').hidden=!source||liveDesk.isStream();
-  $('useCurrentEdit').hidden=!validPath()||output.file===$('logiccutFile').value.trim();
+  $('useCurrentEdit').hidden=!validPath()||output.file===$('producerFile').value.trim();
   setText('queueFile',source?baseName(output.file):'New export');
   $('queueFile').title=output.file;
   setText('queueHint',source?fileType()+(length&&loaded?' · '+label(length):''):'');
@@ -782,7 +782,7 @@ const timeline=(()=>{
   $('frameFocus').oninput=e=>{output.focus=Number(e.target.value);area();};
   $('frameFocus').ondblclick=()=>{output.focus=50;area();};
   bind('outputRange',editOutputRange);
-  $('logiccutPreset').addEventListener('change',preset);
+  $('producerPreset').addEventListener('change',preset);
   $('exportPreset').addEventListener('change',presetChanged);
   preset();outputState();bindRail();
   const p=player(),v=review();

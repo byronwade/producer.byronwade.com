@@ -326,7 +326,7 @@ impl Read for Body {
 /// Every header of a request except the one with the key. The page shows the same ones.
 /// Every header but the one with the key, whose name is `key`. A header that is set there or in `own` replaces Studio's.
 pub fn head_lines(method: &str, host: &str, own: &[(String, String)], key: Option<&str>, body: usize) -> Vec<(String, String)> {
-    let fixed = [("Host", host), ("User-Agent", "LogicCut-Studio"), ("Accept", "*/*"), ("Accept-Encoding", "identity"), ("Connection", "close")];
+    let fixed = [("Host", host), ("User-Agent", "Producer"), ("Accept", "*/*"), ("Accept-Encoding", "identity"), ("Connection", "close")];
     let mut all: Vec<(String, String)> = fixed.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
     all.retain(|(k, _)| !own.iter().map(|(o, _)| o.as_str()).chain(key).any(|o| o.eq_ignore_ascii_case(k)));
     all.extend_from_slice(own);

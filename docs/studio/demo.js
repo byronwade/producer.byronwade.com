@@ -1,4 +1,4 @@
-/* Runs the LogicCut Studio 1.0.1 interface in a web page.
+/* Runs the Producer 1.0.1 interface in a web page.
    The app talks to one address, /api. This answers it with sample data, draws the picture, and turns down anything a page can't do. */
 'use strict';
 (() => {
@@ -39,7 +39,7 @@
     shortcuts: { ai: 'Ctrl+Shift+A', ai_alt: 'Ctrl+/', cinema: 'F', help: '?', left_drawer: '[', mute: 'Ctrl+M', palette: 'Ctrl+K', record: 'Ctrl+Shift+R', right_drawer: ']', room_audio: '5', room_color: '4', room_deliver: '6', room_edit: '2', room_inputs: '1', room_live: '3', stream: 'Ctrl+Shift+S', studio: 'Ctrl+Shift+T', theme: 'T', transition: 'Space' },
   };
   const subscription = { account_label: 'Not in the web demo', auth_mode: 'none', availability: 'unavailable', connected: false, models: [], needs_refresh: false, plan: null, status: 'The assistant isn’t part of this web demo' };
-  const logiccut = { available: false, message: "Editing presets are not set up on this PC. They need a separate engine that is not part of this download. If you have it, set LOGICCUT_PROCESSING_FOLDER to its folder, then open Studio again.", environments: [], module_ready: false, outputs: '', path: '', presets: [], python: '', repo_health: 'not included', writes_to_repo: false };
+  const producer = { available: false, message: "Editing presets are not set up on this PC. They need a separate engine that is not part of this download. If you have it, set PRODUCER_PROCESSING_FOLDER to its folder, then open Studio again.", environments: [], module_ready: false, outputs: '', path: '', presets: [], python: '', repo_health: 'not included', writes_to_repo: false };
   const types = ['cut_transition', 'fade_transition'];
   const transitions = () => ({ current: { kind: live.way === 'cut' ? 'cut_transition' : 'fade_transition', duration_ms: live.ms, settings: {} }, preview: live.studio ? live.preview : null, program: live.scene, studio_mode: live.studio, supported: types, types });
   const status = () => ({ encoder: {}, hotkeys: {}, mixers: {}, profile: null, replay_buffer: { active: false }, scene_items: Object.fromEntries(scenes.flatMap(s => s.items).map(i => [i.id, { locked: !!locks[i.id] }])), simulated: true, stream: { active: false }, video: {}, virtual_cam: { active: false } });
@@ -48,7 +48,7 @@
   const studio = () => ({
     active_camera: {}, active_scene: live.scene, active_scene_index: scenes.indexOf(sceneOf(live.scene)),
     audio_tracks: [1, 2, 3, 4, 5, 6].map(n => ({ track: n, name: 'Track ' + n })), camera_defaults: {}, camera_status: '', camera_status_subtitle: '', connected_cameras: [], core_plugins: [],
-    logiccut_available: false, obs_live: false, obs_mode: 'demo', obs_running: false, preview_url: null, recording: null, handoffs: {},
+    producer_available: false, obs_live: false, obs_mode: 'demo', obs_running: false, preview_url: null, recording: null, handoffs: {},
     scenes: scenes.map(s => ({ id: s.id, name: s.name, items: s.items.map(strip) })), sources: scenes.flatMap(s => s.items.map(i => i.source)),
     studio: { audio_sources: mics, capabilities: {}, profiles: { current: null, list: [] }, status: status(), transitions: transitions() },
   });
@@ -93,7 +93,7 @@
     obs_configure_replay_buffer: () => only('The replay buffer'),
   };
   const operations = {
-    bootstrap: () => ({ catalog: [{ name: 'obs_list_scenes', description: 'List scenes', inputSchema: { type: 'object', properties: {} } }], destinations: { active: [], targets: [] }, logiccut, settings, studio: studio(), subscription }),
+    bootstrap: () => ({ catalog: [{ name: 'obs_list_scenes', description: 'List scenes', inputSchema: { type: 'object', properties: {} } }], destinations: { active: [], targets: [] }, producer, settings, studio: studio(), subscription }),
     preview: () => {
       const s = studio(), now = performance.now();
       return {
@@ -105,9 +105,9 @@
     grade: a => { grades.set(a.source, a); return { ok: true }; },
     settings: a => { Object.assign(settings, a); return settings; },
     subscription: () => subscription, subscription_probe: () => subscription, ai_events: () => [], proposal: a => a && a.preset ? only('Editing media') : null,
-    destinations: () => ({ active: [], targets: [] }), recordings: () => [], logiccut_jobs: () => [], logiccut_inspect: () => logiccut, microphones: () => [],
+    destinations: () => ({ active: [], targets: [] }), recordings: () => [], producer_jobs: () => [], producer_inspect: () => producer, microphones: () => [],
     auth: () => only('Signing in'), chat: () => only('The assistant'), destination_save: () => only('Streaming'), destination_start: () => only('Streaming'), destination_test: () => only('Streaming'),
-    export: () => only('Exporting'), logiccut_run: () => only('Processing'), connect_microphone: () => only('Connecting a microphone'), shutdown: () => close(),
+    export: () => only('Exporting'), producer_run: () => only('Processing'), connect_microphone: () => only('Connecting a microphone'), shutdown: () => close(),
   };
   const real = window.fetch.bind(window);
   window.fetch = async (url, options) => {
@@ -189,7 +189,7 @@
 
   /* Fields for keys, addresses, and files stay closed: nothing typed here should be real. */
   addEventListener('DOMContentLoaded', () => {
-    for (const id of ['streamKey', 'destinationUrl', 'destinationName', 'logiccutFile', 'exportFile', 'chatPrompt', 'toolArgs', 'ingestMapping', 'popPrompt']) {
+    for (const id of ['streamKey', 'destinationUrl', 'destinationName', 'producerFile', 'exportFile', 'chatPrompt', 'toolArgs', 'ingestMapping', 'popPrompt']) {
       const field = document.getElementById(id);
       if (field) { field.disabled = true; field.placeholder = 'Not in the web demo'; }
     }

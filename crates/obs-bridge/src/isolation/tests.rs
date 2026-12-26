@@ -208,7 +208,7 @@ fn solid_bmp(path: &Path, bgr: [u8; 3]) -> Result<()> {
 fn verifies_red_only(path: &Path) -> Result<()> {
     use std::os::windows::process::CommandExt;
     let output = std::process::Command::new(
-        std::env::var_os("LOGICCUT_TEST_FFMPEG").unwrap_or_else(|| "ffmpeg.exe".into()),
+        std::env::var_os("PRODUCER_TEST_FFMPEG").unwrap_or_else(|| "ffmpeg.exe".into()),
     )
     .creation_flags(0x08000000)
     .args([
@@ -367,7 +367,7 @@ fn exercise_source_change(
 fn probe(path: &Path, expected_tracks: usize, expected_size: [u32; 2]) -> Result<()> {
     use std::os::windows::process::CommandExt;
     let output = std::process::Command::new(
-        std::env::var_os("LOGICCUT_TEST_FFPROBE").unwrap_or_else(|| "ffprobe.exe".into()),
+        std::env::var_os("PRODUCER_TEST_FFPROBE").unwrap_or_else(|| "ffprobe.exe".into()),
     )
     .creation_flags(0x08000000)
     .args([
@@ -523,7 +523,7 @@ fn isolated_native_angles_survive_one_failed_writer_and_keep_master() -> Result<
         assert!(!studio.backend().isolated_scene_in_use(scene));
     }
     let receipt = isolated_session(&folder, id, studio.recording_gate())?;
-    assert_eq!(receipt["format"], "logiccut.isolated/1");
+    assert_eq!(receipt["format"], "producer.isolated/1");
     assert_eq!(receipt["program"]["audioTracks"], json!([1, 3, 6]));
     assert_eq!(receipt["markers"][0]["name"], "First move");
     assert!(receipt["cuts"].as_array().unwrap().len() >= 3);

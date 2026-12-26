@@ -13,7 +13,7 @@ const BAD_SET: &str = "This animation set is incomplete or incompatible with thi
 const TOO_BIG: &str = "Split this set into smaller shots before sharing.";
 const CANNOT_WRITE: &str =
     "Could not write the file. Choose another location or check available space.";
-const OPEN_SET: &str = "Choose a local LogicCut animation set.";
+const OPEN_SET: &str = "Choose a local Producer animation set.";
 static SOURCE: Mutex<Option<(Uuid, PathBuf, Instant)>> = Mutex::new(None);
 
 fn chunk(sink: &mut impl Write, data: &[u8]) -> Result<()> {
@@ -302,10 +302,10 @@ pub(in super::super) fn dialog(
         ),
         "glb" if !open => ("Export animated GLB", "Binary glTF scenes", "Scene.glb"),
         "wav" if !open => ("Save isolated dialogue", "Wave audio", "Dialogue.wav"),
-        "lcset" if open => ("Open an animation set", "LogicCut animation sets", ""),
+        "lcset" if open => ("Open an animation set", "Producer animation sets", ""),
         "lcset" => (
             "Save an animation set",
-            "LogicCut animation sets",
+            "Producer animation sets",
             "Scene.lcset",
         ),
         _ => return Err(OPEN_SET.into()),
@@ -406,7 +406,7 @@ pub(in super::super) fn emit_limit(
     write: impl FnOnce(&mut File) -> Result<usize>,
 ) -> Result<Value> {
     let dir = path.parent().ok_or(CANNOT_WRITE)?;
-    let pending = dir.join(format!(".logiccut-{}.part", Uuid::new_v4()));
+    let pending = dir.join(format!(".producer-{}.part", Uuid::new_v4()));
     let mut target = File::create_new(&pending).map_err(|_| CANNOT_WRITE)?;
     let result = (|| -> Result<Value> {
         let count = write(&mut target)?;

@@ -22,7 +22,7 @@ fn ffmpeg(args: &[&str], from: &Path, to: &Path) {
 /// A small solve written by hand, so that placing it needs no video.
 fn small_solve(placement: Value) -> Value {
     let camera: Vec<Value> = (0..10).map(|i| json!([0.1 * i as f64, 0., 1.6, 0.8, 0.6, 0., 0., 0.1])).collect();
-    json!({"kind": "logiccut_camera", "version": 1, "source": "C:/none.mp4", "first_frame": 0, "rate": [30, 1], "size": [1280, 720],
+    json!({"kind": "producer_camera", "version": 1, "source": "C:/none.mp4", "first_frame": 0, "rate": [30, 1], "size": [1280, 720],
         "pixel_aspect": 1., "tracked_size": [1280, 720], "focal_over_width": 0.9, "placement": placement, "camera": camera,
         "points": [[0., 5., 0., 0.1, 0, 9]], "cautions": [], "source_begins_at_frame": 0, "ground_height": 0.})
 }

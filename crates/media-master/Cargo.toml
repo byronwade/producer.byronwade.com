@@ -3,7 +3,7 @@ name = "media-master"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-2.0-or-later"
-description = "HDR and wide color conversion, professional masters and review copies for LogicCut Studio"
+description = "HDR and wide color conversion, professional masters and review copies for Producer"
 
 [dependencies]
 media-core = { path = "../media-core" }

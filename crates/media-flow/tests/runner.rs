@@ -7,7 +7,7 @@ use std::{fs, path::Path, thread, time::{Duration, Instant}};
 /// transcribe each recording -> choose (with approval) -> one more step after it.
 fn small() -> Value {
     json!({
-        "format": "logiccut.recipe/1", "id": "small", "name": "Small", "about": "For tests",
+        "format": "producer.recipe/1", "id": "small", "name": "Small", "about": "For tests",
         "inputs": {
             "recordings": {"label": "Recordings", "type": "files", "least": 1, "required": true},
             "brief": {"label": "Topic", "type": "text", "default": "boats"},
@@ -191,7 +191,7 @@ fn a_missing_or_failing_engine_stops_with_a_reason_and_keeps_the_rest() {
 fn an_answer_that_says_it_is_incomplete_is_not_a_success() {
     let b = Bench::new(&["media-deliver"]);
     let film = b.file("film.mov", "film");
-    let r = json!({"format": "logiccut.recipe/1", "id": "x", "name": "X", "about": "x", "inputs": {"film": {"label": "Film", "type": "file", "required": true}, "to": {"label": "To", "type": "new_folder", "required": true}},
+    let r = json!({"format": "producer.recipe/1", "id": "x", "name": "X", "about": "x", "inputs": {"film": {"label": "Film", "type": "file", "required": true}, "to": {"label": "To", "type": "new_folder", "required": true}},
         "steps": [{"id": "send", "title": "Export", "engine": "media-deliver", "preset": "deliver", "settings": {"file": {"$": "inputs.film"}, "title": "A", "destination": {"$": "inputs.to"}, "targets": ["master"]}, "creates": "Files",
             "expect": [{"at": {"$": "result.complete"}, "is": true, "say": "Some exports did not finish."}]}],
         "results": [{"label": "Files", "from": {"$": "steps.send.files"}}]});

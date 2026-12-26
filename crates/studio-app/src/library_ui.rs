@@ -86,7 +86,7 @@ mod dialog {
         fresh: &str,
     ) -> Option<(i32, usize)> {
         let show = indirect()?;
-        let (title, body, window) = (wide(title), wide(body), wide("LogicCut Studio"));
+        let (title, body, window) = (wide(title), wide(body), wide("Producer"));
         let lines: Vec<_> = lines.iter().map(|s| wide(s)).collect();
         let radios: Vec<_> = lines
             .iter()
@@ -159,7 +159,7 @@ mod dialog {
                 let Some(show) = indirect() else { return };
                 let title = wide("Copying your earlier work");
                 let body = wide("Studio opens when the copy is checked. The original stays in place.");
-                let (window, label) = (wide("LogicCut Studio"), wide("Please wait"));
+                let (window, label) = (wide("Producer"), wide("Please wait"));
                 let button = [TASKDIALOG_BUTTON {
                     nButtonID: 2,
                     pszButtonText: label.as_ptr(),
@@ -254,7 +254,7 @@ pub fn prepare() {
         eprintln!("Could not open the Studio library. {reason}");
         #[cfg(windows)]
         if !quiet {
-            message("LogicCut Studio · Library unavailable",&format!("{reason}\n\nStudio closed without replacing your library. Check your disk space and file permissions, then try again."),windows_sys::Win32::UI::WindowsAndMessaging::MB_ICONWARNING);
+            message("Producer · Library unavailable",&format!("{reason}\n\nStudio closed without replacing your library. Check your disk space and file permissions, then try again."),windows_sys::Win32::UI::WindowsAndMessaging::MB_ICONWARNING);
         }
         std::process::exit(2)
     }
@@ -273,16 +273,16 @@ pub fn prepare() {
         }
         std::process::exit(0);
     }
-    if env::args().any(|a| a == "--verify-ui") && env::var_os("LOGICCUT_AUTH_HOME").is_none() {
+    if env::args().any(|a| a == "--verify-ui") && env::var_os("PRODUCER_AUTH_HOME").is_none() {
         env::set_var(
-            "LOGICCUT_AUTH_HOME",
+            "PRODUCER_AUTH_HOME",
             artifact_dir(&application_root().expect("application directory")).join("review-auth"),
         );
     }
     // Also route the isolated OBS module configuration away from the app.
     if let Ok(root) = application_root() {
         env::set_var(
-            "LOGICCUT_MODULE_DIR",
+            "PRODUCER_MODULE_DIR",
             artifact_dir(&root).join("obs-module-config"),
         );
     }

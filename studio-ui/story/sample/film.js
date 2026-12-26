@@ -30,7 +30,7 @@ const shot = (id, number, seconds, framing, movement, description, more = {}) =>
 
 export function lanternStory() {
   return {
-    format: 'logiccut.story/1', id: 'lantern', revision: 12, title: 'The Lantern', logline: 'A keeper finds a light that was never lit.', rate: '24', width: 1920, height: 1080, script: null,
+    format: 'producer.story/1', id: 'lantern', revision: 12, title: 'The Lantern', logline: 'A keeper finds a light that was never lit.', rate: '24', width: 1920, height: 1080, script: null,
     style: { id: 'style', name: 'Painted storybook', realistic: false, description: 'Gouache painting, soft paper texture, warm lamplight', traits: [{ id: 'palette', text: 'amber, slate blue and cream only', locked: true }], references: [] },
     bible: [
       { id: 'mara', kind: 'character', name: 'Mara', description: 'A lighthouse keeper in her sixties', person: { real: false, subject: null }, traits: [{ id: 'hair', text: 'long silver hair', locked: true }], wears: ['oilskin'],
@@ -86,7 +86,7 @@ export function lanternEngine(options) {
     const { shot } = flat(engine.story).find(s => s.shot.id === id), r = requests.get(id), v = `${id}-v${number}`, generated = shot.kind === 'generated', seconds = shot.kind === 'still' ? null : generated ? Math.ceil(shot.seconds) : shot.seconds;
     const practiced = target === practice, cost = practiced ? '0.3' : (.235 * (seconds || 0)).toFixed(3).replace(/0+$/, '');
     engine.versions.set(v, {
-      format: 'logiccut.version/1', id: v, story: 'lantern', shot: id, number, created: `2026-12-21T2${number}:1${number}:00Z`, kind: shot.kind, file: shot.kind === 'still' ? 'picture.png' : shot.kind === 'filmed' ? null : 'clip.mp4', path: shot.kind === 'filmed' ? shot.source.path : null, sha256: 'sample',
+      format: 'producer.version/1', id: v, story: 'lantern', shot: id, number, created: `2026-12-21T2${number}:1${number}:00Z`, kind: shot.kind, file: shot.kind === 'still' ? 'picture.png' : shot.kind === 'filmed' ? null : 'clip.mp4', path: shot.kind === 'filmed' ? shot.source.path : null, sha256: 'sample',
       media: { type: shot.kind === 'still' ? 'picture' : 'video', seconds: practiced ? 6 : seconds, rate: '24', width: 1920, height: 1080, sound: generated }, people: 'invented', subjects: [], extends: null, segments: [{ version: v, in: 0, out: practiced ? 6 : seconds }],
       made: { by: { generated: 'connection', animated: 'animation', filmed: 'file', still: 'still' }[shot.kind], connection: generated ? target.connection : null, plugin_version: generated ? '1.0.0' : null, model: generated ? target.model : null, mode: generated ? (practiced ? 'any' : 'omni') : null, seed: generated ? target.seed : null,
         settings: generated ? { seconds: practiced ? 6 : seconds, size: '1080p', aspect: '16:9', options: target.options } : null, prompt: generated ? r.parts.map(p => p.text.replace(/ ?\[\[[^\]]+\]\]/g, '')).join('\n') : null, parts: r.parts, references: generated ? r.references.map(x => ({ id: x.id, sha256: x.sha256, role: x.role })).slice(0, practiced ? 4 : 10) : [], first_frame: null, last_frame: null, permissions: [], job: null, task_id: null,

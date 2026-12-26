@@ -71,7 +71,7 @@ def file_hash(path):
 
 
 def new_movie(rate="30", w=320, h=180):
-    return {"format":"logiccut.movie/1","title":"Morning light","rate":rate,"width":w,"height":h,
+    return {"format":"producer.movie/1","title":"Morning light","rate":rate,"width":w,"height":h,
             "tracks":[{"id":"v","role":"picture"},{"id":"x","role":"title"},
                       {"id":"a","role":"dialogue"},{"id":"m","role":"music"}],
             "assets":[],"clips":[]}

@@ -8,7 +8,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub const FORMAT: &str = "logiccut.story/1";
+pub const FORMAT: &str = "producer.story/1";
 /// The text rates in movie-model.js.
 pub const RATES: &[&str] = &["24000/1001", "24", "25", "30000/1001", "30", "48", "50", "60000/1001", "60", "100", "120"];
 /// The words in media-script/src/shots.rs.

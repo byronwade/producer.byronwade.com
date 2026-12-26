@@ -1,4 +1,4 @@
-"""Build LogicCut Studio Dev, the copy that shows studio-ui as it changes.
+"""Build Producer Dev, the copy that shows studio-ui as it changes.
 
     python scripts/dev/build.py HOME --target-dir PATH [--jobs 3] [--offline] [--shortcut FOLDER]
 
@@ -19,8 +19,8 @@ import sys
 sys.dont_write_bytecode = True
 from server import ADDRESS, CONFIG, ROOT
 
-TITLE = 'LogicCut Studio Dev'
-PROGRAM = 'logiccut-studio-dev.exe'
+TITLE = 'Producer Dev'
+PROGRAM = 'producer-dev.exe'
 TOOLS = ['media-tools', 'media-deliver', 'media-transcript', 'media-captions', 'media-textedit']
 
 
@@ -41,9 +41,9 @@ def main():
     parser.add_argument('--shortcut', type=Path, help='also put a shortcut in this folder')
     options = parser.parse_args()
     home, target = options.home.resolve(), options.target_dir.resolve()
-    env = {**os.environ, 'TAURI_CONFIG': json.dumps(config()), 'LOGICCUT_DEV_PAGES': ADDRESS}
+    env = {**os.environ, 'TAURI_CONFIG': json.dumps(config()), 'PRODUCER_DEV_PAGES': ADDRESS}
     flags = ['--locked', '-j', options.jobs, '--target-dir', str(target)] + ['--offline']*options.offline
-    subprocess.run(['cargo', 'build', '-p', 'studio-app', '--bin', 'logiccut-studio', *flags], cwd=ROOT, env=env, check=True)
+    subprocess.run(['cargo', 'build', '-p', 'studio-app', '--bin', 'producer', *flags], cwd=ROOT, env=env, check=True)
     for tool in TOOLS:
         subprocess.run(['cargo', 'build', '--bin', tool, *flags], cwd=ROOT/'crates'/tool, check=True)
 
@@ -53,7 +53,7 @@ def main():
         if folder.exists():
             shutil.rmtree(folder)
     making.mkdir(parents=True)
-    shutil.copy2(target/'debug/logiccut-studio.exe', making/PROGRAM)
+    shutil.copy2(target/'debug/producer.exe', making/PROGRAM)
     for tool in TOOLS:
         shutil.copy2(target/f'debug/{tool}.exe', making)
     now = datetime.datetime.now().isoformat(timespec='seconds')
@@ -70,7 +70,7 @@ def shortcut(home, folder):
     shutil.copy2(ROOT/'crates/studio-app/icons/icon.ico', icon)
     script = ('$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:DEV_LINK);$s.TargetPath=$env:DEV_PYTHON;'
               '$s.Arguments=$env:DEV_ARGS;$s.WorkingDirectory=$env:DEV_HOME;$s.IconLocation=$env:DEV_ICON;'
-              '$s.Description="LogicCut Studio with the newest design, updated while it is open";$s.Save()')
+              '$s.Description="Producer with the newest design, updated while it is open";$s.Save()')
     values = {'DEV_LINK': folder/f'{TITLE}.lnk', 'DEV_PYTHON': python, 'DEV_HOME': home, 'DEV_ICON': f'{icon},0',
               'DEV_ARGS': f'"{ROOT/"scripts/dev/launch.pyw"}" "{home}"'}
     subprocess.run(['powershell', '-NoProfile', '-Command', script], check=True,

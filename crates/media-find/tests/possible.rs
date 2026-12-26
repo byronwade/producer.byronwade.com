@@ -1,4 +1,4 @@
-//! Possible matches on real pictures, which this repository does not hold. Set LOGICCUT_TEST_LIBRARY to
+//! Possible matches on real pictures, which this repository does not hold. Set PRODUCER_TEST_LIBRARY to
 //! a folder with pictures and a questions.json: [{"query": "a dog", "right": ["dog.jpg"], "also": ["wolf.jpg"]}, ...].
 //! "right" lists every picture that shows it, and is empty when none does. "also" lists doubtful ones, which
 //! count for nothing. "within" limits the question to some of the pictures.
@@ -17,9 +17,9 @@ fn name(m: &Value) -> &str {
 }
 
 #[test]
-#[ignore = "needs LOGICCUT_TEST_LIBRARY, LOGICCUT_VISION_MODEL and LOGICCUT_ONNXRUNTIME"]
+#[ignore = "needs PRODUCER_TEST_LIBRARY, PRODUCER_VISION_MODEL and PRODUCER_ONNXRUNTIME"]
 fn possible_matches_help_and_absent_things_mostly_stay_absent() {
-    let folder = PathBuf::from(std::env::var_os("LOGICCUT_TEST_LIBRARY").expect("LOGICCUT_TEST_LIBRARY"));
+    let folder = PathBuf::from(std::env::var_os("PRODUCER_TEST_LIBRARY").expect("PRODUCER_TEST_LIBRARY"));
     let questions: Vec<Value> = serde_json::from_slice(&std::fs::read(folder.join("questions.json")).unwrap()).unwrap();
     let b = Bench::new();
     b.real("find-index", json!({"paths": [folder]}));

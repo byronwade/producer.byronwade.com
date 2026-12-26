@@ -48,7 +48,7 @@ def export_scene_glb():
             obj = bpy.context.object
         if obj.type != "MESH":
             continue
-        if "LogicCut model" in obj:
+        if "Producer model" in obj:
             export_materials(obj)
         if obj.data.shape_keys:
             continue

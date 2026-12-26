@@ -37,7 +37,7 @@ class Builder:
     def __init__(self):
         self.data = bytearray()
         self.doc = {
-            "asset": {"version": "2.0", "generator": "LogicCut set check"},
+            "asset": {"version": "2.0", "generator": "Producer set check"},
             "scene": 0,
             "extensionsUsed": [LIGHT],
             "extensions": {

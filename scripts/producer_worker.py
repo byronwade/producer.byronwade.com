@@ -1,4 +1,4 @@
-"""Isolated LogicCut jobs. Inputs are read-only; all caches/outputs stay in this harness."""
+"""Isolated Producer jobs. Inputs are read-only; all caches/outputs stay in this harness."""
 import contextlib
 import json
 import math
@@ -11,7 +11,7 @@ import wave
 
 ROOT = Path(__file__).resolve().parents[1]
 def artifact_folder():
-    override = os.environ.get('LOGICCUT_ARTIFACT_DIR')
+    override = os.environ.get('PRODUCER_ARTIFACT_DIR')
     if override:
         return Path(override).resolve()
     if sys.platform == 'win32':
@@ -20,7 +20,7 @@ def artifact_folder():
         user = Path.home() / 'Library' / 'Application Support'
     else:
         user = Path(os.environ.get('XDG_DATA_HOME', Path.home() / '.local/share'))
-    return (user / 'LogicCut Studio' / 'Library').resolve()
+    return (user / 'Producer' / 'Library').resolve()
 
 
 ARTIFACTS = artifact_folder()
@@ -42,9 +42,9 @@ def run(command, cwd=None):
 
 def processing_folder():
     """Studio passes the folder that the person chose in Settings."""
-    value = os.environ.get('LOGICCUT_PROCESSING_FOLDER', '')
+    value = os.environ.get('PRODUCER_PROCESSING_FOLDER', '')
     folder = Path(value)
-    if not value or not folder.is_absolute() or not (folder / 'logiccut' / '__init__.py').is_file():
+    if not value or not folder.is_absolute() or not (folder / 'producer' / '__init__.py').is_file():
         raise ValueError('Choose the editing tools folder in Settings')
     return folder
 
@@ -217,7 +217,7 @@ def export_copy(output, config):
 
 def main(preset, output, config):
     output = Path(output).resolve()
-    if not output.is_relative_to(ARTIFACTS / 'logiccut-jobs'):
+    if not output.is_relative_to(ARTIFACTS / 'producer-jobs'):
         raise ValueError('Job output must stay inside the Studio job library')
     output.mkdir(parents=True, exist_ok=True)
     work = TEMP_ROOT / output.name
@@ -228,15 +228,15 @@ def main(preset, output, config):
         return export_copy(output, config)
     sys.path.insert(0, str(processing_folder()))
     # Redirect the imported runtime's scratch root before importing media modules.
-    from logiccut import common
+    from producer import common
     common.ROOT = work
     os.environ['TMP'] = str(work)
     os.environ['TEMP'] = str(work)
     os.environ['PYTHONDONTWRITEBYTECODE'] = '1'
-    from logiccut.common import ff, ffmpeg, probe
+    from producer.common import ff, ffmpeg, probe
     if preset == 'crispvoice':
-        from logiccut import intake
-        from logiccut.crispvoice import export
+        from producer import intake
+        from producer.crispvoice import export
         source = media_file(config.get('file', ''))
         # Explicit raw microphone processing; preserve picture and create a fresh master.
         info = intake.streams(source)

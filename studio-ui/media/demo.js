@@ -77,7 +77,7 @@ const engines = {
   transcribe: s => ({ transcript: part.has(s.source) ? words(part.get(s.source)) : recorded.transcript }),
   'captions-fit': s => s.words.length === recorded.transcript.words.length ? recorded.captions : { track: { cues: s.words.length ? group(s.words) : [] } },
   'captions-write': s => recorded.write[s.format],
-  'captions-burn': () => ({ output: 'D:\\Footage\\LogicCut results\\captioned.mp4' }),
+  'captions-burn': () => ({ output: 'D:\\Footage\\Producer results\\captioned.mp4' }),
   // The recorded proxy belongs to the first clip. The others are 4K, so their proxies are made-up smaller ones.
   'proxy-make': s => ({ ...recorded.proxy, notes: s.source === MAIN ? recorded.proxy.notes : [], source: { path: s.source }, proxy: { ...recorded.proxy.proxy, path: s.source.replace(/\.\w+$/, '.proxy.mp4'), ...(s.source !== MAIN && { bytes: 4.1e6, width: 960, height: 540 }) } }),
   'proxy-check': s => ({ status: 'ready', edit_with: s.receipt.replace('receipt.json', 'proxy.mp4'), export_with: s.source }),
@@ -85,7 +85,7 @@ const engines = {
   relink: s => /Backup/.test(s.folders[0]) ? recorded.relink_sure : recorded.relink,
   sync: () => recorded.sync,
   beats: s => /music|theme/i.test(s.file) ? recorded.beats.music : recorded.beats.speech,
-  interchange: s => s.document ? { ...recorded.export[s.document.tracks.children.length > 2 ? 'many' : 'one'][s.format], output: 'D:\\Footage\\LogicCut results\\' + s.name.replace(/otio$/, s.format === 'fcp7' ? 'xml' : s.format) } : /edl$/i.test(s.source) ? recorded.import['cut.edl'] : recorded.import['extras.xml'],
+  interchange: s => s.document ? { ...recorded.export[s.document.tracks.children.length > 2 ? 'many' : 'one'][s.format], output: 'D:\\Footage\\Producer results\\' + s.name.replace(/otio$/, s.format === 'fcp7' ? 'xml' : s.format) } : /edl$/i.test(s.source) ? recorded.import['cut.edl'] : recorded.import['extras.xml'],
 };
 /** Short clips have no recorded captions, so the sample groups their words by eights. */
 const group = list => { const cues = []; for (let i = 0; i < list.length; i += 8) { const w = list.slice(i, i + 8); cues.push({ start: w[0].start, end: w.at(-1).end, text: w.map(x => x.text).join(' ') }); } return cues; };

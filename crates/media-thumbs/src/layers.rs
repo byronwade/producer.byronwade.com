@@ -101,7 +101,7 @@ fn put(a: Area) -> Value {
 
 impl Design {
     pub fn read(v: &Value) -> Result<Design> {
-        if v["kind"] != "logiccut_thumbnail" || v["version"] != 1 {
+        if v["kind"] != "producer_thumbnail" || v["version"] != 1 {
             return Err("This is not a thumbnail design that this version of Studio can open".into());
         }
         let text = |v: &Value, k: &str, d: &str| match &v[k] {
@@ -191,7 +191,7 @@ impl Design {
             }
             v
         }).collect();
-        json!({"kind": "logiccut_thumbnail", "version": 1, "name": self.name, "format": self.format, "width": self.w, "height": self.h,
+        json!({"kind": "producer_thumbnail", "version": 1, "name": self.name, "format": self.format, "width": self.w, "height": self.h,
             "background": color::write(self.background), "layers": layers})
     }
 

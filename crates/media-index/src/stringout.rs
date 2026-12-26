@@ -5,7 +5,7 @@ use rusqlite::params;
 use serde_json::{json, Value};
 use std::{collections::HashMap, path::Path};
 
-const FORMAT: &str = "logiccut-stringout/1";
+const FORMAT: &str = "producer-stringout/1";
 /// How far away, in seconds, the same person's words may be for a range to be made long enough to hold them.
 const REACH: f64 = 30.;
 

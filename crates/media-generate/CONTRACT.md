@@ -44,7 +44,7 @@ pub fn call(&self, caller: Caller, action: &str, args: &Value) -> Result<Value, 
 
 ```json
 {
-  "format": "logiccut.story/1", "id": "lantern", "revision": 12, "title": "The Lantern",
+  "format": "producer.story/1", "id": "lantern", "revision": 12, "title": "The Lantern",
   "logline": "A keeper finds a light that was never lit.",
   "rate": "24", "width": 1920, "height": 1080, "script": null,
   "style": {
@@ -131,7 +131,7 @@ All take `folder`, the absolute path of the story folder.
 
 ```json
 {
-  "format": "logiccut.request/1", "story": "lantern", "shot": "s1-a", "revision": 12, "makes": "video",
+  "format": "producer.request/1", "story": "lantern", "shot": "s1-a", "revision": 12, "makes": "video",
   "target": {"connection": "kling", "model": "kling-4-0", "mode": null, "size": "1080p", "sound": true, "seed": null, "options": {}},
   "parts": [
     {"id": "style", "source": "style", "label": "Style", "auto": "Gouache painting, soft paper texture, warm lamplight. amber, slate blue and cream only.", "auto_sha256": "41d2", "text": "Gouache painting, soft paper texture, warm lamplight. amber, slate blue and cream only.", "edited": false, "source_changed": false, "missing_traits": []},
@@ -159,7 +159,7 @@ All take `folder`, the absolute path of the story folder.
 
 ```json
 {
-  "format": "logiccut.version/1", "id": "s1-a-v3", "story": "lantern", "shot": "s1-a", "number": 3,
+  "format": "producer.version/1", "id": "s1-a-v3", "story": "lantern", "shot": "s1-a", "number": 3,
   "created": "2026-12-21T22:10:00Z", "kind": "generated", "file": "clip.mp4", "path": null, "sha256": "ab12",
   "media": {"type": "video", "seconds": 5.0, "rate": "24", "width": 1920, "height": 1080, "sound": true},
   "people": "invented", "subjects": [], "extends": null, "segments": [{"version": "s1-a-v3", "in": 0, "out": 5.0}],
@@ -216,7 +216,7 @@ These are parts of the included Kling plugin. `crates/media-models/plugins/kling
 
 ```json
 {
-  "format": "logiccut.plugin/1", "id": "kling", "version": "1.1.0", "type": "online", "name": "Kling", "maker": "LogicCut Studio",
+  "format": "producer.plugin/1", "id": "kling", "version": "1.1.0", "type": "online", "name": "Kling", "maker": "Producer",
   "about": "Makes video from text and pictures with your own Kling API key.",
   "links": {"get_key": "https://kling.ai/dev/api-key", "terms": "https://kling.ai/document-api/guides/protocols/paid-service"},
   "api_hosts": ["api-singapore.klingai.com"],
@@ -254,7 +254,7 @@ These are parts of the included Kling plugin. `crates/media-models/plugins/kling
     "headers": {},
     "good": [{"at": "/code", "is": [0]}],
     "submitted": {"task_id": "/data/id"},
-    "test": {"method": "GET", "path": "/tasks", "query": {"external_task_ids": "logiccut-connection-test"}},
+    "test": {"method": "GET", "path": "/tasks", "query": {"external_task_ids": "producer-connection-test"}},
     "find": {"method": "GET", "path": "/tasks", "query": {"external_task_ids": {"$": "client_id"}}, "task_id": "/data/0/id"},
     "check": {
       "method": "GET", "path": "/tasks", "query": {"task_ids": {"$": "task_id"}},
@@ -351,7 +351,7 @@ Digests hash canonical JSON: sorted keys, no spaces, UTF-8.
 ## 8. Keys
 
 - A key enters in one place: the password field on the plugin's page, through `key-save` (P). The page clears the field at once and keeps no copy. A key is 8 to 4,096 printable ASCII characters, trimmed. A text that is no key is refused with `bad_key` before Studio remembers it, and so is one that stands in an included plugin, such as a web address or a product name. An ordinary word can still be saved by mistake; see `key-forget`.
-- `media-models` stores it in `<data_dir>/keys.json` as `{"<plugin id>":{"key_digest":"..","saved":"..","sealed":"<base64>"}}`. `sealed` comes from Windows `CryptProtectData` for the current user, with no prompt, and with entropy `SHA-256("logiccut-key/1\n" + key_digest)`. The helper in `phase6.rs` is private and has no entropy, so write a new one. If Windows protection fails, nothing is saved.
+- `media-models` stores it in `<data_dir>/keys.json` as `{"<plugin id>":{"key_digest":"..","saved":"..","sealed":"<base64>"}}`. `sealed` comes from Windows `CryptProtectData` for the current user, with no prompt, and with entropy `SHA-256("producer-key/1\n" + key_digest)`. The helper in `phase6.rs` is private and has no entropy, so write a new one. If Windows protection fails, nothing is saved.
 - Opening it needs the installed plugin's current key digest to equal the stored one.
 - One function adds the key to a request. It checks that the scheme is HTTPS (or a stand-in on 127.0.0.1), the host is in `api_hosts` and the plugin digest is unchanged. No other code can read a key, and no type holding one can be printed or serialized.
 - **No action returns a key, part of a key, or its length.** The page sees `{"key":"none|saved|refused","saved":".."}`.
@@ -540,7 +540,7 @@ A ComfyUI plugin has `"type":"comfyui"`, no hosts, sign-in, pricing, calls or er
 
 ```json
 {
-  "format": "logiccut.cut/1", "story": "lantern", "revision": 12, "title": "The Lantern", "rate": "24", "width": 1920, "height": 1080,
+  "format": "producer.cut/1", "story": "lantern", "revision": 12, "title": "The Lantern", "rate": "24", "width": 1920, "height": 1080,
   "clips": [{"shot": "s1-a", "version": "s1-a-v3", "label": "1A Mara lifts the lantern", "kind": "video", "path": "C:/Films/lantern/versions/s1-a-v3/clip.mp4", "at": 0, "n": 108, "src": 0, "audio": true, "stale": false}],
   "gaps": [{"shot": "s1-b", "at": 108, "n": 72, "label": "1B Not made yet"}],
   "record": [{"shot": "s1-a", "version": "s1-a-v3", "kind": "generated", "model": "Kling 4.0", "cost": "1.175 USD (estimate)", "stand_in": false}],

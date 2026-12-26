@@ -24,7 +24,7 @@ const liveBoard=(()=>{
   ['back','Previous scene',''],['take','Show the next scene now',''],['pads-stop','Stop all sounds','Ctrl+Shift+X'],...Array.from({length:9},(_,i)=>['shot-'+(i+1),'Scene '+(i+1),''])];
  // The program knows only these names for keys that work in other apps. A button of the board borrows one that is free.
  const NAMES=[...SHOW.map(([id])=>id),...Array.from({length:9},(_,i)=>'pad-'+(i+1))];
- const MEMORY='logiccut.live.console.v1',LAST='logiccut.live.board.v1',SHARED='logiccut.live.keys.v1';
+ const MEMORY='producer.live.console.v1',LAST='producer.live.board.v1',SHARED='producer.live.keys.v1';
  let prefs={keys:{},hidden:false},tiles=[],skipped=[],board=null,rack=null,plus=null,done=null,editing=false,moving=null,taking=null,open=null;
  let outside=false,slots={},failed=[],left=[],queue=Promise.resolve(),again=0,drawn='',came=new Map(),showing='',mine='',since=0,clock=0,arrived=null;
  const els=new Map();

@@ -16,7 +16,7 @@ const MOST: usize = 1 << 20;
 /// The longest text of a service that is shown. The longest key fits in it, also percent-coded.
 const WORDS: usize = 16 << 10;
 /// Seals the salt. The number stays, so that a list from an earlier version still opens.
-const SALT: &[u8] = b"logiccut-old-keys/2";
+const SALT: &[u8] = b"producer-old-keys/2";
 
 pub fn percent(text: &str) -> String {
     let b = text.as_bytes();

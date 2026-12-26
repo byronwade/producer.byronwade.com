@@ -7,7 +7,7 @@ use crate::{
 use serde_json::{json, Value};
 use std::{collections::BTreeMap, path::Path};
 
-pub const FORMAT: &str = "logiccut.recipe/1";
+pub const FORMAT: &str = "producer.recipe/1";
 
 pub const SHIPPED: [(&str, &str); 6] = [
     ("rough-cut", include_str!("../recipes/rough-cut.json")),

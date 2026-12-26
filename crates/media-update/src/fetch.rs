@@ -45,7 +45,7 @@ impl Web {
             return Err("The update address must be a plain https address".into());
         }
         let client = Client::builder()
-            .user_agent("LogicCut-Studio-Updater")
+            .user_agent("Producer-Updater")
             // Applies to each wait for data, so a long download is fine but a silent one is not.
             .timeout(stall)
             .connect_timeout(stall)

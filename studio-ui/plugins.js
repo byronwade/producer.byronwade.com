@@ -2,7 +2,7 @@
 // Shareable declarative workflows. Plugin files are untrusted data.
 // They cannot contain script, make requests, publish or start outputs.
 const pluginsPage=(()=>{
- const storeKey='logiccut.workflows.v1',schema='logiccut/studio-workflow/v1';
+ const storeKey='producer.workflows.v1',schema='producer/studio-workflow/v1';
  let list=[],running=false,chooser;
  const operations={
   scene:['Switch scene','layers','scene'],
@@ -34,7 +34,7 @@ const pluginsPage=(()=>{
  function validate(plugin){
   if(!plugin||typeof plugin!=='object'||plugin.schema!==schema||!Array.isArray(plugin.steps)||
    plugin.steps.length<1||plugin.steps.length>32||typeof plugin.name!=='string'||!plugin.name.trim()||plugin.name.length>70)
-   throw Error('Choose a LogicCut workflow with a name and 1–32 actions.');
+   throw Error('Choose a Producer workflow with a name and 1–32 actions.');
   const steps=plugin.steps.map(step=>{
    if(!step||typeof step.op!=='string'||!Object.hasOwn(operations,step.op)||typeof(step.arg??'')!=='string')throw Error('This workflow has an action Studio does not know.');
    const kind=operations[step.op][2],arg=kind?(step.arg||'').trim():'';
@@ -151,7 +151,7 @@ const pluginsPage=(()=>{
  }
  function exportFile(plugin){
   const data=JSON.stringify(validate(plugin),null,2),link=node('a');
-  link.href=URL.createObjectURL(new Blob([data],{type:'application/json'}));link.download=plugin.name.replace(/[^\p{L}\p{N}-]+/gu,'-')+'.logiccut.json';
+  link.href=URL.createObjectURL(new Blob([data],{type:'application/json'}));link.download=plugin.name.replace(/[^\p{L}\p{N}-]+/gu,'-')+'.producer.json';
   document.body.append(link);link.click();link.remove();
   setTimeout(()=>URL.revokeObjectURL(link.href),5000);
  }
@@ -276,7 +276,7 @@ const pluginsPage=(()=>{
    $('pluginsMine').onclick=()=>{mine=!mine;kind='';$('pluginFind').value='';draw();};
    $('createPlugin').onclick=guarded(()=>appMenu.open($('createPlugin'),[{text:'Workflow',run:()=>editor()},{text:'Overlay',run:async()=>{await feedDesk.design();if(state.room!=='plugins')toast('Make it here. “Save to Plugins” in its settings keeps it.');}},null,{text:'From a file…',run:()=>chooser.click()}],'New','below'));
   }
-  chooser=node('input');chooser.type='file';chooser.hidden=true;chooser.accept='.json,.logiccut';
+  chooser=node('input');chooser.type='file';chooser.hidden=true;chooser.accept='.json,.producer';
   document.body.append(chooser);
   chooser.onchange=guarded(async()=>{
    const file=chooser.files?.[0];chooser.value='';if(!file)return;

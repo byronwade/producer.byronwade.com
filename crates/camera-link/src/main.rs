@@ -7,7 +7,7 @@ use std::{fs, path::PathBuf, time::Duration};
 
 fn settings() -> Result<(Config, bool)> {
     let home = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).ok_or("Windows did not say where to keep the test results.")?;
-    let mut config = Config::new(home.join("LogicCut Camera Test"));
+    let mut config = Config::new(home.join("Producer Camera Test"));
     let mut quiet = false;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
@@ -41,7 +41,7 @@ async fn run() -> Result<()> {
     if quiet {
         println!("{}", link.pc_url());
     } else {
-        println!("LogicCut camera test\n\nThe test is open in your browser. Keep this window open while you use it.\nClosing this window stops everything at once. After the page is closed it stops within about a minute, once no device is recording or sending.\n\nIf no page opened, copy this address into a browser on this PC:\n{}", link.pc_url());
+        println!("Producer camera test\n\nThe test is open in your browser. Keep this window open while you use it.\nClosing this window stops everything at once. After the page is closed it stops within about a minute, once no device is recording or sending.\n\nIf no page opened, copy this address into a browser on this PC:\n{}", link.pc_url());
         // The address above still works when Windows has no browser to offer.
         let _ = windows::open(&link.pc_url());
     }

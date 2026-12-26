@@ -1,4 +1,4 @@
-# Animation in LogicCut Studio
+# Animation in Producer
 
 Start in **Scenes** and open **Animation** for a layer, or use **Edit → Animation**. The stage, playback controls and motion track share the Edit workspace. Use the back button to return to the scene, clip or timeline that you came from. Press **Space** with the stage focused to play. Press **Esc** with no menu or text field open to go back.
 

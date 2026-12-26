@@ -3,7 +3,7 @@ name = "media-captions"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-2.0-or-later"
-description = "Offline caption jobs for LogicCut Studio: read, write, fit, attach and burn in timed text"
+description = "Offline caption jobs for Producer: read, write, fit, attach and burn in timed text"
 
 [dependencies]
 media-core = { path = "../media-core" }

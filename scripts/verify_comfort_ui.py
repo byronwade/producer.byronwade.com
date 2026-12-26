@@ -1,7 +1,7 @@
 """Privacy notice, keyboard focus and room layout in the real pages.
 
 Runs the Rust gateway with simulated capture. Assistant replies are answered in
-the browser, so nothing leaves this PC. LOGICCUT_ARTIFACT_DIR must point to a
+the browser, so nothing leaves this PC. PRODUCER_ARTIFACT_DIR must point to a
 test folder.
 """
 import json
@@ -13,7 +13,7 @@ import time
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
-ARTIFACTS = Path(os.environ['LOGICCUT_ARTIFACT_DIR'])
+ARTIFACTS = Path(os.environ['PRODUCER_ARTIFACT_DIR'])
 NOTICE = 'Read what the assistant sends before your first message.'
 REPLY = r"""notice=>{
  window.sentChats=[];const real=window.fetch,encoder=new TextEncoder();
@@ -41,7 +41,7 @@ def wait_for(page, expression, seconds=20):
 
 
 def main():
-    exe = Path(os.environ.get('LOGICCUT_VERIFY_EXE', ROOT/'target/release/logiccut-studio.exe'))
+    exe = Path(os.environ.get('PRODUCER_VERIFY_EXE', ROOT/'target/release/producer.exe'))
     ARTIFACTS.mkdir(parents=True, exist_ok=True)
     out = ARTIFACTS/'comfort-ui'
     out.mkdir(exist_ok=True)
@@ -57,7 +57,7 @@ def main():
         checks.append(label)
 
     log = (out/'server.log').open('wb')
-    child = subprocess.Popen([str(exe), '--serve-ui'], cwd=ROOT, env=dict(os.environ, LOGICCUT_MOCK_OBS='1'),
+    child = subprocess.Popen([str(exe), '--serve-ui'], cwd=ROOT, env=dict(os.environ, PRODUCER_MOCK_OBS='1'),
                              stdout=log, stderr=log, creationflags=subprocess.CREATE_NO_WINDOW)
     try:
         end = time.monotonic()+90
@@ -66,7 +66,7 @@ def main():
             time.sleep(.05)
         url = json.loads(meta.read_text())['url']
         with sync_playwright() as pw:
-            browser = pw.chromium.launch(headless=True, channel=os.environ.get('LOGICCUT_BROWSER_CHANNEL', 'msedge'))
+            browser = pw.chromium.launch(headless=True, channel=os.environ.get('PRODUCER_BROWSER_CHANNEL', 'msedge'))
             page = browser.new_page(viewport=dict(width=1440, height=900))
             page.set_default_timeout(8000)
             errors = []

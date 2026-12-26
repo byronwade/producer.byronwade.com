@@ -42,7 +42,7 @@ fn pick(owner: usize, video_only: bool, images: bool) -> StudioResult<Option<Str
     } else {
         format!("Video and audio\0{VIDEO};{AUDIO}\0Video files\0{VIDEO}\0Audio files\0{AUDIO}\0\0")
     };
-    let Some(path) = choose_document(owner,"Choose media for LogicCut Studio",&pattern)? else {return Ok(None)};
+    let Some(path) = choose_document(owner,"Choose media for Producer",&pattern)? else {return Ok(None)};
     let ext = std::path::Path::new(&path)
         .extension()
         .and_then(|v| v.to_str())
@@ -79,7 +79,7 @@ pub async fn studio_choose_processing(
         let owner = window.hwnd().map_err(|e| e.to_string())?.0 as usize;
         let state = state.inner().clone();
         tauri::async_runtime::spawn_blocking(move || {
-            let Some(file) = choose_document(owner, "Choose lc.py in your LogicCut tools folder", "LogicCut tools (lc.py)\0lc.py\0\0")? else { return Ok(None) };
+            let Some(file) = choose_document(owner, "Choose lc.py in your Producer tools folder", "Producer tools (lc.py)\0lc.py\0\0")? else { return Ok(None) };
             let folder = std::path::Path::new(&file).parent().ok_or("Choose the lc.py file.")?;
             state.choose_processing(folder).map(Some)
         })
@@ -100,7 +100,7 @@ fn owned_media(storage:&std::path::Path,path:&std::path::Path) -> bool {
     let Ok(relative)=path.strip_prefix(&base) else {return false};
     let mut parts=relative.components();
     let Some(std::path::Component::Normal(group))=parts.next() else {return false};
-    matches!(group.to_str(),Some("recordings"|"logiccut-jobs"|"productions"|"movies"|"takes"|"generated"|"shots"|"post"|"replays"|"isolated"))&&parts.next().is_some()
+    matches!(group.to_str(),Some("recordings"|"producer-jobs"|"productions"|"movies"|"takes"|"generated"|"shots"|"post"|"replays"|"isolated"))&&parts.next().is_some()
 }
 
 /// The real file behind a preview request, only when this library owns it.
@@ -267,7 +267,7 @@ fn choose_destination(owner: usize, file: &str) -> StudioResult<Option<String>> 
     let ext = std::path::Path::new(file).extension().and_then(|e| e.to_str()).ok_or("Missing format")?;
     let filter: Vec<_> = format!("{} file\0*.{ext}\0\0",ext.to_ascii_uppercase()).encode_utf16().collect();
     let default_ext: Vec<_> = format!("{ext}\0").encode_utf16().collect();
-    let title: Vec<_> = "Save a copy from LogicCut Studio\0".encode_utf16().collect();
+    let title: Vec<_> = "Save a copy from Producer\0".encode_utf16().collect();
     let mut path = vec![0u16; 32_768];
     for (out, ch) in path.iter_mut().take(32_766).zip(file.encode_utf16()) { *out = ch; }
     let mut dialog=OPENFILENAMEW {
@@ -344,7 +344,7 @@ pub async fn studio_open_project_file(
         let state=state.inner().clone();
         tauri::async_runtime::spawn_blocking(move ||{
             let _lease=lease;
-            let Some(path)=choose_document(owner,"Open a LogicCut Studio project","LogicCut project\0*.lcs\0\0")? else {return Ok(None)};
+            let Some(path)=choose_document(owner,"Open a Producer project","Producer project\0*.lcs\0\0")? else {return Ok(None)};
             state.import_project(std::path::Path::new(&path)).map(Some)
         }).await.map_err(|e|e.to_string())?
     }
@@ -427,7 +427,7 @@ mod save_tests {
     #[test]
     fn only_save_new_media_from_studio() {
         let dir=std::env::temp_dir().join(format!("studio-save-{}",uuid::Uuid::new_v4()));
-        let files=dir.join("logiccut-jobs");
+        let files=dir.join("producer-jobs");
         std::fs::create_dir_all(&files).unwrap();
         let source=files.join("film.mp4");
         std::fs::write(&source,b"test output").unwrap();

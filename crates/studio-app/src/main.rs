@@ -11,11 +11,11 @@ use studio_app::*;
 use tauri::{Emitter, Manager};
 /// Set only by scripts/dev/build.py. The pages then come from a small server on
 /// this computer, so a change to studio-ui shows up while Studio is open.
-const DEV_PAGES: Option<&str> = option_env!("LOGICCUT_DEV_PAGES");
+const DEV_PAGES: Option<&str> = option_env!("PRODUCER_DEV_PAGES");
 const NAME: &str = if DEV_PAGES.is_some() {
-    "LogicCut Studio Dev"
+    "Producer Dev"
 } else {
-    "LogicCut Studio"
+    "Producer"
 };
 /// A development build opens nothing until its own library and sign-in folders
 /// are named, so it can never fall back to the real ones.
@@ -25,10 +25,10 @@ fn development(pages: &str) {
             .map(std::path::PathBuf::from)
             .filter(|p| p.is_absolute())
     };
-    let library = folder("LOGICCUT_ARTIFACT_DIR");
+    let library = folder("PRODUCER_ARTIFACT_DIR");
     let used = application_root().ok().map(|root| artifact_dir(&root));
-    if library.is_none() || used != library || folder("LOGICCUT_AUTH_HOME").is_none() {
-        eprintln!("Open LogicCut Studio Dev from its shortcut. Nothing was opened.");
+    if library.is_none() || used != library || folder("PRODUCER_AUTH_HOME").is_none() {
+        eprintln!("Open Producer Dev from its shortcut. Nothing was opened.");
         std::process::exit(3);
     }
     security::register_origin(pages.into());
@@ -55,7 +55,7 @@ async fn studio_panel(
         "color" => ("Color", 480., 560., 350., 400.),
         "outputs" => ("Destinations", 416., 730., 348., 420.),
         "audience" => ("Audience", 438., 740., 344., 422.),
-        "chat" => ("Ask LogicCut", 420., 620., 350., 360.),
+        "chat" => ("Ask Producer", 420., 620., 350., 360.),
         "live" => ("Live controls", 416., 616., 352., 360.),
         _ => return Err("Unknown panel".into()),
     };
@@ -306,7 +306,7 @@ fn main() {
             studio_window_start_dragging,
         ])
         .build(tauri::generate_context!())
-        .expect("build LogicCut Studio")
+        .expect("build Producer")
         .run(|app, event| {
             if let tauri::RunEvent::WindowEvent {
                 label,

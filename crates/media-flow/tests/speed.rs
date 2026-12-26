@@ -15,7 +15,7 @@ fn three_hundred_recordings_and_a_long_transcript() {
     let mut f = fs::File::create(&big).unwrap();
     for _ in 0..64 { std::io::Write::write_all(&mut f, &block).unwrap(); }
     drop(f);
-    let r = json!({"format": "logiccut.recipe/1", "id": "s", "name": "S", "about": "s", "inputs": {"recordings": {"label": "R", "type": "files", "required": true}},
+    let r = json!({"format": "producer.recipe/1", "id": "s", "name": "S", "about": "s", "inputs": {"recordings": {"label": "R", "type": "files", "required": true}},
         "steps": [
             {"id": "listen", "title": "Listen", "engine": "media-assemble", "preset": "selects", "each": {"$": "inputs.recordings"}, "settings": {"takes": [{"file": {"$": "item"}}]}, "creates": "x"},
             {"id": "join", "title": "Join", "engine": "media-transcript", "preset": "search", "settings": {"query": "a", "transcripts": {"$each": {"$": "steps.listen"}, "do": {"$": "it.item"}}}, "creates": "x"}],

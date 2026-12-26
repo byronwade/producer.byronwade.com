@@ -114,7 +114,7 @@ fn client(address: &str) -> Result<Client, Cause> {
         .redirect(Policy::none())
         .connect_timeout(Duration::from_secs(10))
         .https_only(!local)
-        .user_agent(concat!("LogicCut-Studio/", env!("CARGO_PKG_VERSION")));
+        .user_agent(concat!("Producer/", env!("CARGO_PKG_VERSION")));
     if local {
         builder = builder.no_proxy();
     }

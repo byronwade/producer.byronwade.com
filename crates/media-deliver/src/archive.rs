@@ -13,7 +13,7 @@ use std::{
     time::Instant,
 };
 
-const ARCHIVE: &str = "logiccut.archive/1";
+const ARCHIVE: &str = "producer.archive/1";
 const PROOF_HEIGHT: u32 = 270;
 /// Cuts closer than this share one file.
 const GAP: f64 = 5.;
@@ -311,7 +311,7 @@ pub fn make(output: &Path, config: &Value) -> Result<Value> {
     let wanted = names::shorten(if wanted.is_empty() { "Project" } else { &wanted }, 80);
     let free = |n: u32| destination.join(if n == 1 { wanted.to_owned() } else { format!("{wanted} {n}") });
     // Built under another name, so a stopped job never looks like a finished archive.
-    let part = (1..10000).map(|n| destination.join(format!("{wanted}.logiccut-part{n}"))).find(|p| fs::create_dir(p).is_ok())
+    let part = (1..10000).map(|n| destination.join(format!("{wanted}.producer-part{n}"))).find(|p| fs::create_dir(p).is_ok())
         .ok_or("Cannot create a new folder in the destination")?;
     let mut progress = Progress::new(output);
     let built = (|| -> Result<Value> {

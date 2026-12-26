@@ -3,7 +3,7 @@ name = "media-find"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-2.0-or-later"
-description = "Find footage by describing it, and suggest supporting shots, for LogicCut Studio"
+description = "Find footage by describing it, and suggest supporting shots, for Producer"
 
 [dependencies]
 media-core = { path = "../media-core" }

@@ -5,7 +5,7 @@
 'use strict';
 const svg=path=>`<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
 const ICON={next:svg('<path d="m6 4 4 4-4 4"/>'),back:svg('<path d="m10 4-4 4 4 4"/>'),check:svg('<path d="m3 8.5 3.2 3L13 4.5"/>'),star:svg('<path d="m8 2 1.8 3.8 4.2.6-3 2.9.7 4.1L8 11.4l-3.7 2 .7-4.1-3-2.9 4.2-.6z"/>')};
-const MAIN=4,SEARCH_FROM=9,NAMES='logiccut.model.names';
+const MAIN=4,SEARCH_FROM=9,NAMES='producer.model.names';
 const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n};
 const icon=name=>{const t=el('template');t.innerHTML=ICON[name];return t.content.firstChild};
 const short=name=>String(name||'').replace(/^GPT-/,'');

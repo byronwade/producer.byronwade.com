@@ -1,4 +1,4 @@
-/* The live pieces of "Whatever you're making": a picture going to four places, a clip reframed by LogicCut's own tool, a robot you direct, and four cameras to cut between.
+/* The live pieces of "Whatever you're making": a picture going to four places, a clip reframed by Producer's own tool, a robot you direct, and four cameras to cut between.
    Each one starts when it comes near, stops when it leaves, and leaves its picture in place if it can't run. */
 const $ = (s, el = document) => el.querySelector(s), $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const still = matchMedia('(prefers-reduced-motion: reduce)'), version = new URL(import.meta.url).search, clamp = (n, a, b) => Math.min(b, Math.max(a, n));

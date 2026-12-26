@@ -232,7 +232,7 @@ pub fn by_program(id: usize, who: &str, start: f64, end: f64, unsure: f64) -> Va
 /// A small speakers.json written by hand, for two speakers in a minute of sound.
 pub fn document(folder: &Path, turns: Value) -> PathBuf {
     let person = |id: &str| json!({"id": id, "name": null, "seconds": 1, "turns": 1});
-    let doc = json!({"format": "logiccut-speakers-1", "project": "p", "analysis": "aa", "revision": 1, "source": "C:/talk.wav", "size": 1,
+    let doc = json!({"format": "producer-speakers-1", "project": "p", "analysis": "aa", "revision": 1, "source": "C:/talk.wav", "size": 1,
         "track": 0, "duration": 60, "engine": "built in", "trained_model": false,
         "reliability": {"level": "mixed", "reasons": ["Speakers A and B sound alike, so check for turns given to the wrong one."], "note": ""},
         "speakers": [person("A"), person("B")], "next_turn": turns.as_array().unwrap().len() + 1, "turns": turns, "words": [],

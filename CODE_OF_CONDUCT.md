@@ -2,7 +2,7 @@
 
 ## Our standard
 
-LogicCut Studio wants its project spaces, including issues, pull requests, and discussions, to be welcoming and useful to everyone who takes part, whatever their background or experience.
+Producer wants its project spaces, including issues, pull requests, and discussions, to be welcoming and useful to everyone who takes part, whatever their background or experience.
 
 Examples of behavior that helps:
 

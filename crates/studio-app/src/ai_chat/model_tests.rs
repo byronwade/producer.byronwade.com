@@ -3,7 +3,7 @@
 use super::*;
 use std::sync::Mutex;
 
-const ROLE: &str = "LOGICCUT_TEST_CODEX";
+const ROLE: &str = "PRODUCER_TEST_CODEX";
 
 /// The stand-in itself. It does nothing in an ordinary test run.
 #[test]
@@ -1048,7 +1048,7 @@ fn anything_but_words_stops_the_turn() {
     }
     for script in stopped {
         let e = go(script.clone(), "0.180.0", None, None).result.expect_err(&script.to_string());
-        let text = "The assistant tried something LogicCut does not allow.";
+        let text = "The assistant tried something Producer does not allow.";
         assert_eq!(e.event(), json!({"type":"error","code":"blocked","error":text}), "{script}");
     }
 }

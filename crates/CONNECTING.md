@@ -62,13 +62,13 @@ Add unit tests for `settings` (a wrong value, an extra key) and `result` (a real
 ```
 cargo test --offline --locked -j 4 -p studio-app --lib -- --test-threads=1 tool_jobs
 cargo test --offline --locked -j 4 -p studio-app --test ipc
-cargo build --offline --locked -j 4 --bin logiccut-studio
+cargo build --offline --locked -j 4 --bin producer
 python -B scripts/verify_preview_package.py
 python -B scripts/verify_tool_jobs.py --out FOLDER
 python -B scripts/verify_tool_jobs.py --out FOLDER --packaged
 ```
 
-`verify_captions.py` also needs `LOGICCUT_PYTHON`, a speech model on this PC, and the stand-in engine from `cargo build --examples` in `crates/media-transcript`. `--only PART` runs one part of it.
+`verify_captions.py` also needs `PRODUCER_PYTHON`, a speech model on this PC, and the stand-in engine from `cargo build --examples` in `crates/media-transcript`. `--only PART` runs one part of it.
 
 The page is built into the exe, so rebuild after every change to `studio-ui`. Look at the screenshots in `FOLDER`.
 
@@ -91,7 +91,7 @@ The page is built into the exe, so rebuild after every change to `studio-ui`. Lo
 | A made file changed or was cut short | It is not offered for saving or playing |
 | Local API, AI tools, other windows | Refused |
 
-Jobs live in `logiccut-jobs` in Studio's private storage. One runs at a time and 10 can wait. The newest 200 of each project are kept. A job with files stays until the person removes it, and words that were heard always stay. The folder is looked at on every call, so never keep a list of jobs of your own.
+Jobs live in `producer-jobs` in Studio's private storage. One runs at a time and 10 can wait. The newest 200 of each project are kept. A job with files stays until the person removes it, and words that were heard always stay. The folder is looked at on every call, so never keep a list of jobs of your own.
 
 ## Common mistakes
 

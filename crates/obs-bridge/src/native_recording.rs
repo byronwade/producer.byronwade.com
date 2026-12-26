@@ -503,7 +503,7 @@ mod tests {
             assert_eq!(&header[..4], &[0x1a, 0x45, 0xdf, 0xa3]);
         }
         let ffprobe =
-            std::env::var_os("LOGICCUT_TEST_FFPROBE").unwrap_or_else(|| "ffprobe.exe".into());
+            std::env::var_os("PRODUCER_TEST_FFPROBE").unwrap_or_else(|| "ffprobe.exe".into());
         let output = std::process::Command::new(ffprobe)
             .creation_flags(0x0800_0000) // CREATE_NO_WINDOW for this test-only process
             .args([

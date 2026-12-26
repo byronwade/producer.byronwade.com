@@ -533,7 +533,7 @@ impl<'a> Walk<'a> {
             list.push(json!({"path": p, "bytes": stamp.bytes, "changed": stamp.changed, "sha256": sum}));
         }
         let record = json!({
-            "format": "logiccut.workflow-step/1", "step": id, "title": s["title"], "item": label, "fingerprint": print,
+            "format": "producer.workflow-step/1", "step": id, "title": s["title"], "item": label, "fingerprint": print,
             "program": report_program(s, program), "preset": preset, "settings": settings, "copies": copies,
             "sources": trail.sources, "from": trail.steps, "folder": place, "files": list, "seconds": round(seconds), "finished_at": now(),
         });

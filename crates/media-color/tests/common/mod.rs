@@ -120,7 +120,7 @@ pub fn job(preset: &str, out: &Path, config: Value) -> Value {
 }
 
 /// The app's export writes this two-point cube for its sliders. Rebuilt here from
-/// scripts/logiccut_worker.py so that the crate's own formula is not what checks it.
+/// scripts/producer_worker.py so that the crate's own formula is not what checks it.
 fn slider_cube(g: &Value) -> String {
     let n = |k: &str| g[k].as_f64().unwrap_or_else(|| panic!("no {k} in {g}"));
     let (sat, c, temp, tint) = (1. + n("saturation"), 1. + n("contrast"), n("temperature"), n("tint"));

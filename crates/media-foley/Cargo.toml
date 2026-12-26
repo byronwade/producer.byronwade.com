@@ -3,7 +3,7 @@ name = "media-foley"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-2.0-or-later"
-description = "Room tone, ambience, foley and replacement dialogue timing for LogicCut Studio, with no model and no samples"
+description = "Room tone, ambience, foley and replacement dialogue timing for Producer, with no model and no samples"
 
 [dependencies]
 media-core = { path = "../media-core" }

@@ -82,7 +82,7 @@ const projectDesk=(()=>{
   b.querySelector('span').textContent=title;
   b.querySelector('small').textContent=status();
   b.dataset.saving=String(!!request||dirty);
-  document.title=title+' — LogicCut Studio';
+  document.title=title+' — Producer';
  }
  function touch(){
   if(!native)return;
@@ -237,7 +237,7 @@ const projectDesk=(()=>{
   state.selected=state.micSoloId=state.sourceSoloId=state.micSoloSaved=state.sourceSoloSaved=null;
   state.scale=false;selectContext('studio','Studio');
   unsavedEdits.reset();grading.resetProject();roomTools.resetProject();studioSidebar.clearOffers();
-  for(const id of ['logiccutFile','exportFile'])$(id).value='';
+  for(const id of ['producerFile','exportFile'])$(id).value='';
   state.clipDisabled=false;await syncClip(true);
   timeline.restore(data.clipEdits);
   if(typeof editorDesk!=='undefined')await editorDesk.restore(data.movie);

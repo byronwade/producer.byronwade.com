@@ -30,7 +30,7 @@ if __name__ != "__main__":
     from hashlib import sha256
     import json
 
-SCHEMA = "logiccut/scene-gate/1"
+SCHEMA = "producer/scene-gate/1"
 REQUEST_BYTES = 192 * 1024
 REPLY_BYTES = 1_048_576
 BASENAME = re.compile(r"set-work-[0-9a-f]{32}")

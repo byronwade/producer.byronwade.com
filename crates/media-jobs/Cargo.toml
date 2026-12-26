@@ -3,7 +3,7 @@ name = "media-jobs"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-2.0-or-later"
-description = "Background job queue and result cache for LogicCut Studio's media engines"
+description = "Background job queue and result cache for Producer's media engines"
 
 [dependencies]
 media-core = { path = "../media-core" }

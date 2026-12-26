@@ -20,7 +20,7 @@ async fn setup_page_offers_only_the_certificate() {
         }
     };
     let host = format!("127.0.0.1:{}", t.http);
-    let c = get("/logiccut-cameras.crt", host.clone()).await;
+    let c = get("/producer-cameras.crt", host.clone()).await;
     assert_eq!(c.body, t.link.root().unwrap());
     assert!(c.head.contains("application/x-x509-ca-cert"));
     assert_eq!(get("/", host.clone()).await.status, 200);
@@ -34,7 +34,7 @@ async fn setup_page_offers_only_the_certificate() {
 async fn nothing_works_without_pairing() {
     let t = Test::new().await;
     for (method, path) in [("GET", "/api/me".to_string()), ("POST", format!("/api/takes/{TAKE}")), ("GET", format!("/api/takes/{TAKE}")), ("PUT", format!("/api/takes/{TAKE}/pieces/1"))] {
-        for cookie in ["", "__Host-logiccut=", "__Host-logiccut=x.y", "__Host-logiccut=0000000000000000.0000"] {
+        for cookie in ["", "__Host-producer=", "__Host-producer=x.y", "__Host-producer=0000000000000000.0000"] {
             assert_eq!(t.ask(method, &path, cookie, "", b"").await.status, 401, "{method} {path} {cookie}");
         }
     }

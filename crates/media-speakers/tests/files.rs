@@ -57,7 +57,7 @@ fn a_change_to_the_recording_during_the_job_is_not_called_preserved() {
     save(&wav, &vec![0.; RATE]);
     fs::write(&engine, format!("@echo changed>>\"{}\"\r\n@echo {{\"name\": \"x\", \"turns\": []}}\r\n", text(&wav))).unwrap();
     let before = fs::read(&wav).unwrap();
-    let r = job_with("diarize", &d.path().join("o"), json!({"file": wav, "project": "p", "engine": "program"}), &[("LOGICCUT_SPEAKER_ENGINE", text(&engine))]);
+    let r = job_with("diarize", &d.path().join("o"), json!({"file": wav, "project": "p", "engine": "program"}), &[("PRODUCER_SPEAKER_ENGINE", text(&engine))]);
     assert_ne!(before, fs::read(&wav).unwrap(), "the stand-in did not run: {r}");
     assert_ne!(r["original_preserved"], true);
 }
@@ -68,7 +68,7 @@ fn another_engine_cannot_make_a_turn_that_ends_before_it_starts() {
     let (wav, engine) = (d.path().join("a.wav"), d.path().join("engine.cmd"));
     save(&wav, &vec![0.; RATE * 3]);
     fs::write(&engine, "@echo {\"name\": \"x\", \"turns\": [{\"speaker\": 1, \"start\": 3.05, \"end\": 3.3}]}\r\n").unwrap();
-    let r = job_with("diarize", &d.path().join("o"), json!({"file": wav, "project": "p", "engine": "program"}), &[("LOGICCUT_SPEAKER_ENGINE", text(&engine))]);
+    let r = job_with("diarize", &d.path().join("o"), json!({"file": wav, "project": "p", "engine": "program"}), &[("PRODUCER_SPEAKER_ENGINE", text(&engine))]);
     assert!(r["error"].is_string() || turns_of(&r).iter().all(|t| at(t, "end") > at(t, "start")), "{}", r["turns"]);
 }
 
@@ -185,7 +185,7 @@ fn one_person_from_another_engine_does_not_talk_over_themselves() {
     let (wav, engine) = (d.path().join("a.wav"), d.path().join("engine.cmd"));
     save(&wav, &vec![0.; RATE * 3]);
     fs::write(&engine, "@echo {\"name\": \"x\", \"turns\": [{\"speaker\": 1, \"start\": 0.5, \"end\": 2}, {\"speaker\": 1, \"start\": 1, \"end\": 2.5}]}\r\n").unwrap();
-    let r = job_with("diarize", &d.path().join("o"), json!({"file": wav, "project": "p", "engine": "program"}), &[("LOGICCUT_SPEAKER_ENGINE", text(&engine))]);
+    let r = job_with("diarize", &d.path().join("o"), json!({"file": wav, "project": "p", "engine": "program"}), &[("PRODUCER_SPEAKER_ENGINE", text(&engine))]);
     assert_eq!((turns_of(&r).len(), &r["speakers"][0]["seconds"]), (1, &json!(2.0)), "{r}");
 }
 
@@ -196,7 +196,7 @@ fn stopped(folder: &Path) -> bool {
     save(&wav, &vec![0.; RATE]);
     fs::write(&engine, format!("@cmd /c \"for /l %%i in (1,1,60) do @(echo x>>\"{}\" & ping -n 2 127.0.0.1 >nul)\"\r\n", text(&beat))).unwrap();
     let mut child = Command::new(env!("CARGO_BIN_EXE_media-speakers")).arg("diarize").arg(folder.join("o"))
-        .env("LOGICCUT_SPEAKER_ENGINE", &engine).stdin(Stdio::piped()).stdout(Stdio::null()).spawn().unwrap();
+        .env("PRODUCER_SPEAKER_ENGINE", &engine).stdin(Stdio::piped()).stdout(Stdio::null()).spawn().unwrap();
     std::io::Write::write_all(&mut child.stdin.take().unwrap(), json!({"file": wav, "project": "p", "engine": "program"}).to_string().as_bytes()).unwrap();
     let size = || fs::metadata(&beat).map_or(0, |m| m.len());
     let begun = (0..300).any(|_| { sleep(Duration::from_millis(100)); size() > 0 });
@@ -226,7 +226,7 @@ fn another_engine_gets_the_same_sound() {
     let temp = d.path().join("temp");
     fs::create_dir(&temp).unwrap();
     fs::write(&engine, format!("@for /d %%d in (\"{}\\*\") do @copy /y \"%%d\\sound.wav\" \"{}\" >nul\r\n@echo {{\"name\": \"x\", \"turns\": []}}\r\n", text(&temp), text(&kept))).unwrap();
-    let r = job_with("diarize", &out, json!({"file": late, "project": "p", "engine": "program"}), &[("LOGICCUT_SPEAKER_ENGINE", text(&engine)), ("TMP", text(&temp)), ("TEMP", text(&temp))]);
+    let r = job_with("diarize", &out, json!({"file": late, "project": "p", "engine": "program"}), &[("PRODUCER_SPEAKER_ENGINE", text(&engine)), ("TMP", text(&temp)), ("TEMP", text(&temp))]);
     assert_eq!(r["engine"]["name"], "x", "{r}");
     assert!(fs::read_dir(&temp).unwrap().next().is_none());
     // FFmpeg reads it without a complaint and finds the length its first lines promise.

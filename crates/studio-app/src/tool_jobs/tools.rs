@@ -194,7 +194,7 @@ pub(crate) fn explain(takes: Takes, raw: &str) -> Why {
     if has(&["has no sound to check", "has no sound track"]) {
         return Why { text: "This clip has no sound, so it has no pauses.".into(), detail: None, unreadable: true };
     }
-    let text = if has(&["No speech engine is installed", "No speech model is installed", "complete speech model", "LOGICCUT_SPEECH_ENGINE"]) {
+    let text = if has(&["No speech engine is installed", "No speech model is installed", "complete speech model", "PRODUCER_SPEECH_ENGINE"]) {
         super::speech::NOT_READY
     } else if has(&["Python is installed but cannot start"]) {
         "The Python that runs speech recognition cannot start. Repair it, or choose another one."
@@ -312,7 +312,7 @@ fn flushed(file: &Path) -> std::io::Result<u64> {
     file.sync_all()?;
     Ok(file.metadata()?.len())
 }
-const PART: &str = ".logiccut-part.";
+const PART: &str = ".producer-part.";
 /// Versions that were finished before the job stopped. The program gives a file
 /// its real name only after it has checked it, so those are safe to keep.
 pub(crate) fn kept(asked: &Value, folder: &Path) -> Value {
@@ -433,8 +433,8 @@ mod tests {
     }
     #[test]
     fn speech_problems_say_what_to_do() {
-        for raw in ["No speech engine is installed. Install faster-whisper for Python, or set LOGICCUT_PYTHON to one that has it.",
-            "No speech model is installed. Add one, or set LOGICCUT_SPEECH_MODEL to its folder.", "That folder does not hold a complete speech model"] {
+        for raw in ["No speech engine is installed. Install faster-whisper for Python, or set PRODUCER_PYTHON to one that has it.",
+            "No speech model is installed. Add one, or set PRODUCER_SPEECH_MODEL to its folder.", "That folder does not hold a complete speech model"] {
             assert_eq!(explain(Takes::Clip, raw).text, super::super::speech::NOT_READY);
         }
         let silent = explain(Takes::Clip, "This recording has no sound to transcribe");

@@ -4,7 +4,7 @@ Open **Settings → Accounts** and choose **Set up** beside the app you use. If 
 
 ## Pair a client
 
-1. Open **Set up Codex or another app**. Copy the Codex settings to your [Codex MCP configuration](https://developers.openai.com/codex/mcp/) or copy the JSON entry to a compatible stdio client. The path points to this copy of LogicCut Studio. If a server with this name already exists, replace that entry. Reload the client.
+1. Open **Set up Codex or another app**. Copy the Codex settings to your [Codex MCP configuration](https://developers.openai.com/codex/mcp/) or copy the JSON entry to a compatible stdio client. The path points to this copy of Producer. If a server with this name already exists, replace that entry. Reload the client.
 2. Choose **View only**, **Review each edit** or **Allow direct edits**. Choose a session length and turn on title sharing only if the client needs to read those words.
 3. Turn on **May work in Studio from its own window**. In the floating panel the button is **Start session**. Ask your client to call `studio_connect`. Compare the six characters in the client and Studio. Approve only the request you started. An app name is self-reported.
 4. Ask the client to inspect the layout, then describe the result you want. A reviewed proposal lists the destination and changed properties. Use **Allow once** to apply it or **Decline** to leave the scene alone.
@@ -86,7 +86,7 @@ Add files to the production in Editing first. The connected client sees up to 12
 
 ## Integration and verification
 
-The desktop executable accepts `--studio-mcp` by itself. The companion `logiccut-mcp --studio` forwards stdio to its sibling desktop executable. The original mock and independent capture modes remain separate. The worker implements the [MCP stdio transport](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio), [per-request discovery](https://modelcontextprotocol.io/specification/2026-07-28/server/discover) and [legacy initialization](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle).
+The desktop executable accepts `--studio-mcp` by itself. The companion `producer-mcp --studio` forwards stdio to its sibling desktop executable. The original mock and independent capture modes remain separate. The worker implements the [MCP stdio transport](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio), [per-request discovery](https://modelcontextprotocol.io/specification/2026-07-28/server/discover) and [legacy initialization](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle).
 
 A single temporary local connection accepts one worker. The rendezvous descriptor is protected by Windows DPAPI on Windows and owner-only permissions on Unix. Pairing still requires operator approval. This boundary assumes a trusted OS account. Each edit needs a short-lived ticket tied to its request. Only the main desktop window can claim it. The descriptor is removed on normal shutdown. A project switch, client disconnect, cancelled request or elapsed session stops access. The activity log is session-only.
 
@@ -94,7 +94,7 @@ Run the Rust tests and desktop proof serially from this checkout after building 
 
 ```
 cargo test --locked -p studio-app --lib studio_mcp:: -- --test-threads=1
-python -B scripts/verify_studio_mcp_ui.py --exe target/debug/logiccut-studio.exe --cli target/debug/logiccut-mcp.exe
+python -B scripts/verify_studio_mcp_ui.py --exe target/debug/producer.exe --cli target/debug/producer-mcp.exe
 ```
 
 The Windows proof uses an isolated directory, a graphics-only compositor and a local stdio test client. It checks permissions, stale proposals, grouped insertion and undo, real output locks, disconnection, cancellation and layout at two window sizes. It does not connect a cloud account or use physical capture devices.

@@ -23,7 +23,7 @@ pub(crate) mod tools;
 use run::{Live, Stopped, Used};
 use tools::{About, Takes, Tool, Why};
 
-const FORMAT: &str = "logiccut.tool-job/1";
+const FORMAT: &str = "producer.tool-job/1";
 const RECORD: &str = "record.json";
 const MAX_WAITING: usize = 10;
 /// For each project. A job that still has files is never dropped.
@@ -231,7 +231,7 @@ fn clear(folder: &Path, keep: &[String]) {
 }
 fn storage(root: &Path) -> StudioResult<PathBuf> {
     let base = artifact_dir(root);
-    let dir = base.join("logiccut-jobs");
+    let dir = base.join("producer-jobs");
     fs::create_dir_all(&dir).map_err(|_| "Studio cannot write to its library.")?;
     let real = |p: &Path| p.canonicalize().map_err(|_| "The Studio library is unavailable.".to_owned());
     if is_link(&dir) || real(&dir)?.parent() != Some(real(&base)?.as_path()) {
@@ -924,7 +924,7 @@ mod tests {
         fs::write(file, b"\0\0\0 not really a movie").unwrap();
         let real = file.canonicalize().unwrap();
         let path = real.to_str().unwrap().trim_start_matches(r"\\?\").to_owned();
-        json!({"id":id,"path":path,"grant":crate::phase6::protect(&format!("logiccut.movie.media/1\n{path}")).unwrap()})
+        json!({"id":id,"path":path,"grant":crate::phase6::protect(&format!("producer.movie.media/1\n{path}")).unwrap()})
     }
     impl Home {
         fn save(&self, title: &str, open: &Value) -> Value {
@@ -1659,7 +1659,7 @@ mod tests {
     }
     fn half(folder: &Path) {
         fs::write(folder.join("files/Film_delivery_v01.json"), r#"{"path":"C:/Users/Jo"}"#).unwrap();
-        fs::write(folder.join("files/Film_vertical_v01.logiccut-part.mp4"), b"half").unwrap();
+        fs::write(folder.join("files/Film_vertical_v01.producer-part.mp4"), b"half").unwrap();
         fs::write(folder.join("files/Film_square_v01.mp4"), b"an hour of encoding").unwrap();
     }
     fn complete(_: &Path, folder: &Path, _: &Tool, _: &Value, stop: &AtomicBool, _: &Mutex<Live>) -> (Result<Value, Stopped>, Used) {

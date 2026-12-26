@@ -35,7 +35,7 @@ pub fn write(info: &Info, sources: &[Info], shots: &[Value], joins: &[Value]) ->
             items.push(json!({
                 "OTIO_SCHEMA": "Gap.1", "name": shot["status"], "source_range": range(0., length, rate), "effects": [],
                 "markers": [{ "OTIO_SCHEMA": "Marker.2", "name": note, "color": "RED", "marked_range": range(0., 1., rate), "metadata": {} }],
-                "metadata": { "logiccut": shot },
+                "metadata": { "producer": shot },
             }));
             continue;
         };
@@ -58,7 +58,7 @@ pub fn write(info: &Info, sources: &[Info], shots: &[Value], joins: &[Value]) ->
                 "OTIO_SCHEMA": "ExternalReference.1", "target_url": url, "metadata": {},
                 "available_range": range(zero, source.steps(source.duration) as f64, source.fps),
             } },
-            "metadata": { "logiccut": { "confidence": shot["confidence"], "crop": shot["crop"], "mirrored": shot["mirrored"], "overlays": shot["overlays"] } },
+            "metadata": { "producer": { "confidence": shot["confidence"], "crop": shot["crop"], "mirrored": shot["mirrored"], "overlays": shot["overlays"] } },
         }));
     }
     let start = Timecode::new(info.timecode.as_deref(), rate).start as f64;

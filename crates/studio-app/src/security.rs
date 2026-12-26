@@ -308,8 +308,8 @@ mod tests {
             include_str!("ai_chat.rs"),
             include_str!("control_server.rs"),
             include_str!("phase6.rs"),
-            include_str!("../../logiccut-mcp/src/lib.rs"),
-            include_str!("../../logiccut-mcp/src/main.rs"),
+            include_str!("../../producer-mcp/src/lib.rs"),
+            include_str!("../../producer-mcp/src/main.rs"),
         ] {
             for name in ["studio_tool\"", "tool_request", "media-tools", "media-deliver"] {
                 assert!(!source.contains(name), "{name}");
@@ -329,8 +329,8 @@ mod tests {
         for source in [
             include_str!("control_server.rs"),
             include_str!("phase6.rs"),
-            include_str!("../../logiccut-mcp/src/lib.rs"),
-            include_str!("../../logiccut-mcp/src/main.rs"),
+            include_str!("../../producer-mcp/src/lib.rs"),
+            include_str!("../../producer-mcp/src/main.rs"),
         ] {
             for name in ["studio_models", "model-keys", "model-prefs", "key_set"] {
                 assert!(!source.contains(name), "{name}");

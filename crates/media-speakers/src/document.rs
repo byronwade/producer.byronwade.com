@@ -87,7 +87,7 @@ pub struct Document {
     pub history: Vec<Value>,
 }
 
-const FORMAT: &str = "logiccut-speakers-1";
+const FORMAT: &str = "producer-speakers-1";
 
 pub fn unnamed(id: &str) -> String {
     format!("Speaker {id}")

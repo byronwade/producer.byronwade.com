@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{ops::Range, path::{Path, PathBuf}};
 
-const FORMAT: &str = "logiccut-text-edit-2";
+const FORMAT: &str = "producer-text-edit-2";
 
 /// Words are named by their place in the original transcript, as [first, after last].
 type Words = Range<usize>;
@@ -70,9 +70,9 @@ pub struct Edit {
 
 impl Edit {
     pub fn load(file: &Path) -> Result<Edit> {
-        let value = read_json(file, "LogicCut text edit")?;
+        let value = read_json(file, "Producer text edit")?;
         if value["format"] != FORMAT {
-            return Err("This file is not a LogicCut text edit".into());
+            return Err("This file is not a Producer text edit".into());
         }
         serde_json::from_value(value).map_err(|_| "This text edit is damaged".into())
     }

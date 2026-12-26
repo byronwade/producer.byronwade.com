@@ -18,7 +18,7 @@ import html5lib
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
-ARTIFACTS = Path(os.environ.get('LOGICCUT_ARTIFACT_DIR', ROOT/'target'))
+ARTIFACTS = Path(os.environ.get('PRODUCER_ARTIFACT_DIR', ROOT/'target'))
 ARTIFACTS.mkdir(parents=True, exist_ok=True)
 
 SIZES = [(1024, 680), (1280, 800), (1440, 900), (1920, 1080)]
@@ -46,19 +46,19 @@ def wait_for(page, expression, **kwargs):
 
 def main():
     # The silence edit below runs the real processing tools on a generated file.
-    assert os.environ.get('LOGICCUT_PROCESSING_FOLDER'),'Set LOGICCUT_PROCESSING_FOLDER to the LogicCut tools folder first'
+    assert os.environ.get('PRODUCER_PROCESSING_FOLDER'),'Set PRODUCER_PROCESSING_FOLDER to the Producer tools folder first'
     run = ARTIFACTS/'phase8-ui'/datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
     run.mkdir(parents=True)
     report = dict(passed=False, checks=0, errors=[], layouts=[], scale={}, output=str(run))
     assets=['prototype.html','studio.js','studio.css','control-room.js','panels.js','open-at.js','model-picker.js','settings-page.js','column.js','levels.js','model-desk.js','tabs.js','live-board.js','devices.js','color.js','live.js','plugins.js','workspace.js','safety.js','placement.js','placement-keys.js','scanning.js','scan-volume.js','stage3d.js','set-editor.js','set-builder.js','three.min.js','quick-take.js','lighting.js','animation-workspace.js','rig-setup.js','movie-model.js','movie.js','tool-jobs.js','captions.js','layer-motion.js','choreography.js','motion-sequence.js','editable-session.js','editable-view.js','editable-surface.js','editable-set.js','shot-desk.js','studio-mcp.js','isolated.js','feature-list.js','board.js','insert.js','outline.js','chat-overlay.js','studio-actions.js','copilot.js','assistant.js','assistant-notes.js','channels.js','stream-setup.js','streamer.js','app-audio.js','crew.js','director.js','projects.js','overlays.js','graphic-style.js','designer.js','sidebar.js','header.js','graphics.js','control-room.css','safety.css','placement.css','scanning.css','set-editor.css','lighting.css','animation-workspace.css','rig-setup.css','movie.css','tool-jobs.css','captions.css','layer-motion.css','motion-sequence.css','shot-desk.css','editable-set.css','studio-mcp.css','isolated.css','feature-list.css','board.css','insert.css','outline.css','assistant.css','assistant-notes.css','channels.css','streamer.css','app-audio.css','crew.css','director.css','projects.css','designer.css','sidebar.css','model-picker.css','settings-page.css','live-board.css','tokens.css','commands.js','timeline.js','workflow.css','logo-mark.svg']
     report['asset_hashes']={name:hashlib.sha256((ROOT/'studio-ui'/name).read_bytes()).hexdigest() for name in assets}
-    exe = Path(os.environ.get('LOGICCUT_VERIFY_EXE', ROOT/'target/release/logiccut-studio.exe'))
+    exe = Path(os.environ.get('PRODUCER_VERIFY_EXE', ROOT/'target/release/producer.exe'))
     report['executable'] = dict(path=str(exe), bytes=exe.stat().st_size, sha256=hashlib.sha256(exe.read_bytes()).hexdigest())
     parser = html5lib.HTMLParser(strict=False)
     parser.parse((ROOT/'studio-ui/prototype.html').read_text('utf-8'))
     report['html_errors'] = [str(e) for e in parser.errors]
     meta = ARTIFACTS/'phase6-server.json';meta.unlink(missing_ok=True)
-    env = dict(os.environ, LOGICCUT_MOCK_OBS='1')
+    env = dict(os.environ, PRODUCER_MOCK_OBS='1')
     log = (ARTIFACTS/'ui-server.log').open('w', encoding='utf-8')
     vault = ARTIFACTS/'phase6-destinations.json';vault_snapshot = vault.read_bytes() if vault.exists() else None
     child = subprocess.Popen([str(exe), '--serve-ui'], cwd=ROOT, env=env, stdout=log, stderr=log, creationflags=subprocess.CREATE_NO_WINDOW)
@@ -91,7 +91,7 @@ def main():
         defaults={'shortcuts':{'projects':'Ctrl+O','save_version':'Ctrl+S','palette':'Ctrl+K','ai':'Ctrl+Shift+A','ai_alt':'Ctrl+/','record':'Ctrl+Shift+R','stream':'Ctrl+Shift+S','mute':'Ctrl+M','studio':'Ctrl+Shift+T','transition':'Space','help':'?','left_drawer':'[','right_drawer':']','theme':'T','cinema':'F',**{'room_'+r:str(i+1) for i,r in enumerate(ROOMS)}},'layout':{'left':250,'right':320,'mixer':200,'left_open':True,'right_open':False},'appearance':{'theme':'dark','room':'inputs'}}
         api('settings',defaults)
         with sync_playwright() as pw:
-            browser=pw.chromium.launch(headless=True,channel=os.environ.get('LOGICCUT_BROWSER_CHANNEL','msedge'));page=browser.new_page(viewport=dict(width=1440,height=900));page.set_default_timeout(7800)
+            browser=pw.chromium.launch(headless=True,channel=os.environ.get('PRODUCER_BROWSER_CHANNEL','msedge'));page=browser.new_page(viewport=dict(width=1440,height=900));page.set_default_timeout(7800)
             page.on('pageerror',lambda e:report['errors'].append(str(e)))
             page.on('console',lambda m:report['errors'].append(m.text) if m.type=='error' else None)
             page.on('response',lambda r:report['errors'].append(f'HTTP {r.status} {r.url.split("?")[0]}') if r.status>=400 else None)
@@ -315,11 +315,11 @@ def main():
             check(page.locator('#toast').inner_text()=='Choose a video file for export.' and page.evaluate('!Object.keys(studio.state.jobData).length'),'An audio file cannot start a video export')
             page.locator('#exportFile').fill('')
             page.evaluate('studio.showRoom("edit")')
-            check(page.locator('#logiccutFile').input_value()=='' and page.locator('#clipTransport').is_hidden(),'The export path leaves the editing input and monitor untouched')
-            page.locator('#logiccutFile').fill(str(ARTIFACTS/'phase6-narration.wav'));page.locator('#logiccutPreset').select_option('silence-trim');page.locator('#proposeEdit').click();wait_for(page,'studio.state.proposal?.status==="proposed"');check(page.locator('#propApply').is_disabled(),'Apply waits for review');page.locator('#propReview').click();page.wait_for_selector('#modalBackdrop:not([hidden])');check(page.locator('#modalTitle').inner_text()=='Review edit: Silence trim','Proposal review shows real config');page.keyboard.press('Escape');check(page.locator('#propApply').is_enabled(),'Reviewed proposal can apply');page.locator('#propDismiss').click();wait_for(page,'studio.state.proposal.status==="dismissed"');check(page.locator('#propApply').is_disabled(),'Dismissed proposal cannot run')
+            check(page.locator('#producerFile').input_value()=='' and page.locator('#clipTransport').is_hidden(),'The export path leaves the editing input and monitor untouched')
+            page.locator('#producerFile').fill(str(ARTIFACTS/'phase6-narration.wav'));page.locator('#producerPreset').select_option('silence-trim');page.locator('#proposeEdit').click();wait_for(page,'studio.state.proposal?.status==="proposed"');check(page.locator('#propApply').is_disabled(),'Apply waits for review');page.locator('#propReview').click();page.wait_for_selector('#modalBackdrop:not([hidden])');check(page.locator('#modalTitle').inner_text()=='Review edit: Silence trim','Proposal review shows real config');page.keyboard.press('Escape');check(page.locator('#propApply').is_enabled(),'Reviewed proposal can apply');page.locator('#propDismiss').click();wait_for(page,'studio.state.proposal.status==="dismissed"');check(page.locator('#propApply').is_disabled(),'Dismissed proposal cannot run')
             if (ARTIFACTS/'phase6-narration.wav').exists():
                 page.locator('#proposeEdit').click();wait_for(page,'studio.state.proposal.status==="proposed"');page.locator('#propReview').click();page.wait_for_selector('#modalBackdrop:not([hidden])');page.keyboard.press('Escape');page.locator('#propApply').click();wait_for(page,'Object.values(studio.state.jobData).some(j=>j.status==="done")',timeout=90000);check(page.locator('.timeline-segment').count()>0,'Applied real silence edit populates timeline')
-                page.locator('#logiccutJobs .job-row button').first.click()
+                page.locator('#producerJobs .job-row button').first.click()
                 completed=page.locator('#renderQueue article[data-status="done"]').first
                 check(completed.is_visible() and completed.locator('.job-state').inner_text()=='Complete','Completed edits open in Outputs with their actual job status')
                 check(not completed.locator('details').get_attribute('open') and not completed.locator('pre').is_visible(),'Technical details stay collapsed by default')

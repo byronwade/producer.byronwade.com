@@ -10,7 +10,7 @@ pub fn find(folder: &Value, name: &str) -> Result<PathBuf> {
         _ => media_core::local_path(folder)?,
     };
     let file = folder.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
-    if file.is_file() { Ok(file) } else { Err(format!("The engine {name} is not installed there. Give a finished mask instead, or repair LogicCut Studio.")) }
+    if file.is_file() { Ok(file) } else { Err(format!("The engine {name} is not installed there. Give a finished mask instead, or repair Producer.")) }
 }
 
 pub fn run(exe: &Path, preset: &str, folder: &Path, settings: &Value) -> Result<Value> {

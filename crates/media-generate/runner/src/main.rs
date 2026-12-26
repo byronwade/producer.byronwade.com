@@ -7,7 +7,7 @@ const HELP: &str = "media-generate-runner check|serve [--data FOLDER] [--plugin 
 fn main() {
     let mut args = std::env::args().skip(1);
     let command = args.next().unwrap_or_default();
-    let mut s = Settings::new(std::env::temp_dir().join("logiccut-check"));
+    let mut s = Settings::new(std::env::temp_dir().join("producer-check"));
     let mut check = json!({});
     let mut own_data = false;
     let (mut models, mut models_data) = (None, None);

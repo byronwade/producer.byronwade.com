@@ -304,14 +304,14 @@ fn a_first_frame_is_sent_without_its_name_or_details() {
         assert!(!sent.windows(secret.len()).any(|w| w == secret));
     }
     let name = s.submitted[0]["prompt"]["52"]["inputs"]["image"].as_str().unwrap();
-    assert!(name.starts_with("logiccut-") && String::from_utf8_lossy(sent).contains(name));
+    assert!(name.starts_with("producer-") && String::from_utf8_lossy(sent).contains(name));
     drop(s);
     // Without the picture this model cannot work.
     b.change(|s| s["scenes"][0]["shots"][3]["start"] = json!({"from": "none"}));
     assert_eq!(b.prepare(&e, json!([b.request("p")]))[0]["refused"]["code"], "unsupported");
 }
 
-/// Uses the real media-trust program from this branch. LOGICCUT_TOOLS can name another folder.
+/// Uses the real media-trust program from this branch. PRODUCER_TOOLS can name another folder.
 #[test]
 fn real_people_need_permission_when_asked_and_when_sent() {
     let c = Comfy::new(good(), Tricks::default());
@@ -323,7 +323,7 @@ fn real_people_need_permission_when_asked_and_when_sent() {
     });
     let refused = |b: &Bench| b.prepare(&b.engine(), json!([b.request("a")]))[0]["refused"]["code"].clone();
     assert_eq!(refused(&b), "person", "no program and no record");
-    let tools = std::env::var_os("LOGICCUT_TOOLS").map(Into::into)
+    let tools = std::env::var_os("PRODUCER_TOOLS").map(Into::into)
         .unwrap_or_else(|| std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../media-trust/target/debug"));
     let program = tools.join("media-trust.exe");
     if !program.exists() {

@@ -81,7 +81,7 @@ if (demo) {
   let frame, loaded, from, busy = false;
   const load = () => loaded ||= new Promise((done, fail) => {
     frame = document.createElement('iframe');
-    frame.title = 'LogicCut Studio 1.0.1 with sample data';
+    frame.title = 'Producer 1.0.1 with sample data';
     frame.addEventListener('load', async () => {
       const inside = frame.contentWindow;
       if (!inside.demo) return fail(Error('The demo did not load'));

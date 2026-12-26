@@ -17,7 +17,7 @@ use std::{
     time::Duration,
 };
 
-const FOLDER: &str = "logiccut-speaker-sound-";
+const FOLDER: &str = "producer-speaker-sound-";
 const SOUND: &str = "sound.wav";
 const RECORD: &str = "sound.wav.sha256";
 

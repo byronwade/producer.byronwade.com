@@ -526,7 +526,7 @@ mod tests {
         let area = json!({"x": 0, "y": 0, "width": 1280, "height": 720});
         let mut layer = area.clone();
         (layer["id"], layer["type"], layer["picture"], layer["crop"]) = (json!("a"), json!("picture"), json!("a"), area);
-        let design = Design::read(&json!({"kind": "logiccut_thumbnail", "version": 1, "format": "youtube", "background": "#000000", "layers": [layer]})).unwrap();
+        let design = Design::read(&json!({"kind": "producer_thumbnail", "version": 1, "format": "youtube", "background": "#000000", "layers": [layer]})).unwrap();
         let shot = |faces| Shot { id: "a".into(), picture: Picture::new(1280, 720, vec![90; 1280 * 720 * 3]), faces, cut: None, about: None };
         let say = |faces: Vec<Area>, looked| {
             let shots = [shot(faces)];

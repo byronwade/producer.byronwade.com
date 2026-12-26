@@ -1,7 +1,7 @@
 //! Speech to words and words to caption lines. Nothing here downloads: it finds
 //! what is already on this computer, or says plainly what is missing.
 use super::{discard, fresh, run, tools::About};
-use crate::{logiccut_bridge, process_job::{Limit, ProcessJob}, programs, StudioResult};
+use crate::{producer_bridge, process_job::{Limit, ProcessJob}, programs, StudioResult};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::{
@@ -78,15 +78,15 @@ fn has_engine(python: &Path) -> Option<bool> {
 }
 fn var(name: &str) -> Option<PathBuf> { std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from) }
 fn setup(root: &Path, probe: fn(&Path) -> Option<bool>) -> Setup {
-    if let Some(program) = var("LOGICCUT_SPEECH_ENGINE") {
+    if let Some(program) = var("PRODUCER_SPEECH_ENGINE") {
         return Setup { program: Some(program).filter(|p| p.is_absolute() && p.is_file()), ..Setup::default() };
     }
     // Only the environment, the folder the person chose in the Windows picker, and PATH.
     let path = std::env::var_os("PATH").unwrap_or_default();
     let named = format!("python{}", std::env::consts::EXE_SUFFIX);
-    let (python, bare) = choose(var("LOGICCUT_PYTHON").into_iter().chain([logiccut_bridge::python(), programs::find("python")])
+    let (python, bare) = choose(var("PRODUCER_PYTHON").into_iter().chain([producer_bridge::python(), programs::find("python")])
         .chain(std::env::split_paths(&path).map(|p| p.join(&named))), probe);
-    let model = match var("LOGICCUT_SPEECH_MODEL") {
+    let model = match var("PRODUCER_SPEECH_MODEL") {
         Some(p) if p.is_absolute() => whole(&p).then(|| (p.file_name().unwrap_or_default().to_string_lossy().into_owned(), p.clone())),
         _ => {
             let beside = tool(root, "media-transcript").ok().and_then(|p| Some(p.parent()?.join("models")));
@@ -131,8 +131,8 @@ pub(crate) fn describe(root: &Path, paces: Vec<[f64; 2]>) -> Value {
 pub(crate) fn prepare(root: &Path, cmd: &mut Command) -> StudioResult<()> {
     let s = setup(root, has_engine);
     if !s.ready() { return Err(NOT_READY.into()); }
-    if let Some(python) = s.python { cmd.env("LOGICCUT_PYTHON", python); }
-    if let Some((_, model)) = s.model { cmd.env("LOGICCUT_SPEECH_MODEL", model); }
+    if let Some(python) = s.python { cmd.env("PRODUCER_PYTHON", python); }
+    if let Some((_, model)) = s.model { cmd.env("PRODUCER_SPEECH_MODEL", model); }
     Ok(())
 }
 

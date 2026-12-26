@@ -3,7 +3,7 @@
 // preferences and chat, including any requests already in flight.
 const panels=(()=>{
  const mode=new URLSearchParams(location.search).get('panel')||'';
- const detached=new Map(),bus=mode||window.__TAURI_INTERNALS__?new BroadcastChannel('logiccut-panel-v1'):null;
+ const detached=new Map(),bus=mode||window.__TAURI_INTERNALS__?new BroadcastChannel('producer-panel-v1'):null;
  const popPath='M14 4h6v6m0-6L10 14M11 5H4v15h15v-7';
  let host,content,title,release,kind,info,back,origin,restoring=false,started=false,docked=false,quiet=false;
  // These two stay in front of the work. The rest open in the right column.
@@ -432,7 +432,7 @@ const panels=(()=>{
  }
  function ready(){
   if(!mode)return;
-  document.title='LogicCut Studio · '+mode;
+  document.title='Producer · '+mode;
   if(mode==='chat')document.body.append($('aiPanel'));
   if(mode==='devices')document.body.append($('multiStage'));
   post('ready');

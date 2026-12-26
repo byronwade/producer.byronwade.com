@@ -361,7 +361,7 @@ fn changed_copied_and_odd_plugins_are_caught() {
         ("cookie", |p| p["calls"]["headers"] = json!({"Cookie": "a"})),
         ("own-auth", |p| p["calls"]["headers"] = json!({"Authorization": "Bearer x"})),
         ("unused-picture", |p| p["models"][0]["modes"][0]["accepts"]["first_frame"] = json!("optional")),
-        ("future", |p| p["format"] = json!("logiccut.plugin/2")),
+        ("future", |p| p["format"] = json!("producer.plugin/2")),
     ];
     look("control", &real);
     for (name, edit) in edits {

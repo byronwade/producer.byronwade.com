@@ -6,7 +6,7 @@ use serde_json::json;
 use std::time::Instant;
 
 #[test]
-#[ignore = "needs LOGICCUT_VISION_MODEL and LOGICCUT_ONNXRUNTIME; writes about 600 MB"]
+#[ignore = "needs PRODUCER_VISION_MODEL and PRODUCER_ONNXRUNTIME; writes about 600 MB"]
 fn searches_200_000_pictures() {
     let b = Bench::new();
     colored(&b.footage("seed.mp4"), &["red"], 1.);
@@ -49,7 +49,7 @@ fn searches_200_000_pictures() {
 
 /// Twenty minutes of 1080p, made by repeating a 24-second cut 50 times without encoding it again.
 #[test]
-#[ignore = "needs LOGICCUT_VISION_MODEL and LOGICCUT_ONNXRUNTIME; takes minutes"]
+#[ignore = "needs PRODUCER_VISION_MODEL and PRODUCER_ONNXRUNTIME; takes minutes"]
 fn indexes_long_footage() {
     let b = Bench::new();
     let short = b.dir.path().join("short.mp4");

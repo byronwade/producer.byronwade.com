@@ -15,7 +15,7 @@ use std::{
 };
 
 /// Marks the list left beside finished files, so a cleanup knows them.
-pub const LIST: &str = "logiccut.delivery/1";
+pub const LIST: &str = "producer.delivery/1";
 /// Damage longer than this, in seconds, means a delivery is not complete.
 const DAMAGE: f64 = 0.5;
 const TEMPLATE: &str = "{title}_{target}_{language}_v{version}";
@@ -210,7 +210,7 @@ fn build(s: &Shared, r: &Ready, name: &str, sounds: &mut Vec<(audio::Want, audio
     let clock = Instant::now();
     let t = &r.target;
     let file = s.destination.join(format!("{name}.{}", r.kind));
-    let part = s.destination.join(format!("{name}.logiccut-part.{}", r.kind));
+    let part = s.destination.join(format!("{name}.producer-part.{}", r.kind));
     let tracks: Vec<usize> = match t.track {
         Some(n) => vec![n],
         // A loudness target makes one finished mix.
@@ -430,7 +430,7 @@ pub fn run(output: &Path, config: &Value) -> Result<Value> {
             around.1 = format!("{base}-{n}");
             n += 1;
         }
-        if destination.join(format!("{}.logiccut-part.{kind}", names::numbered(&around, 9999))).as_os_str().len() > 259 {
+        if destination.join(format!("{}.producer-part.{kind}", names::numbered(&around, 9999))).as_os_str().len() > 259 {
             return Err("The file names would be too long for Windows. Use a shorter title or folder.".into());
         }
         ready.push(Ready { target, look, around, kind });

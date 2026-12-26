@@ -69,7 +69,7 @@ pub fn transcript(source: &str, lines: &[(f64, &str)]) -> Value {
 
 /// Turns as (letter, start, end, uncertainty), with a name for some letters.
 pub fn speakers(source: &str, revision: u64, names: &[(&str, Option<&str>)], turns: &[(&str, f64, f64, f64)], words: &Value) -> Value {
-    json!({"format": "logiccut-speakers-1", "project": "test-show", "analysis": "one", "revision": revision, "source": source, "size": 1, "fingerprint": "x", "track": 0, "duration": 120.,
+    json!({"format": "producer-speakers-1", "project": "test-show", "analysis": "one", "revision": revision, "source": source, "size": 1, "fingerprint": "x", "track": 0, "duration": 120.,
         "reliability": {"level": "clear", "reasons": [], "note": "SECRET-RELIABILITY"}, "speakers": names.iter().map(|(l, n)| json!({"id": l, "name": n, "seconds": 1., "turns": 1})).collect::<Vec<_>>(),
         "turns": turns.iter().enumerate().map(|(i, t)| json!({"id": i, "speaker": t.0, "start": t.1, "end": t.2, "uncertainty": t.3, "overlap": false, "by": "program", "place": "whole"})).collect::<Vec<_>>(),
         "words": words, "history": [{"note": "SECRET-HISTORY"}]})
@@ -96,7 +96,7 @@ pub fn script(file: &str) -> Value {
 /// 25 fps. Clip v1 and its sound a1 play 10 to 20 s of `a` at 0. v2 plays 40 to 50 s of `b` backwards at double speed, at 10 s.
 pub fn movie(a: &str, b: &str) -> Value {
     let clip = |id: &str, kind: &str, track: &str, asset: &str, at: u32, n: u32, src: f64, speed: f64, reverse: bool| json!({"id": id, "kind": kind, "track": track, "asset": asset, "at": at, "n": n, "src": src, "speed": speed, "reverse": reverse, "text": Value::Null});
-    json!({"format": "logiccut.movie/1", "title": "Rough cut", "width": 640, "height": 360, "rate": "25",
+    json!({"format": "producer.movie/1", "title": "Rough cut", "width": 640, "height": 360, "rate": "25",
         "assets": [{"id": "m1", "kind": "video", "path": a, "name": "a.mp4", "duration": 120., "audio": [{}], "grant": "SECRET-GRANT", "thumb": "SECRET-THUMB"}, {"id": "m2", "kind": "video", "path": b, "name": "b.mp4", "duration": 120., "audio": [{}]}],
         "tracks": [{"id": "V1", "name": "Picture", "role": "video"}, {"id": "A1", "name": "Voice", "role": "audio"}],
         "clips": [clip("v1", "video", "V1", "m1", 0, 250, 10., 1., false), clip("a1", "audio", "A1", "m1", 0, 250, 10., 1., false), clip("v2", "video", "V1", "m2", 250, 125, 40., 2., true)],

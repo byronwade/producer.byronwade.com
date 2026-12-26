@@ -96,7 +96,7 @@ fn dates(p: &mut CertificateParams, days: i64) {
 /// Shared by the signer's own certificate and by the issuer rebuilt from disk.
 fn signer_params(label: &str, scope: &Scope) -> CertificateParams {
     let mut p = CertificateParams::default();
-    p.distinguished_name = named(format!("LogicCut camera signer {label}"));
+    p.distinguished_name = named(format!("Producer camera signer {label}"));
     p.is_ca = IsCa::Ca(BasicConstraints::Constrained(0));
     p.key_usages = vec![KeyUsagePurpose::KeyCertSign];
     p.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
@@ -111,7 +111,7 @@ impl Authority {
         let mark = crate::plain_code(&sha256(root_key.public_key_raw())[..8]);
         let label = format!("{}-{}", &mark[..4], &mark[4..8]);
         let mut root = CertificateParams::default();
-        root.distinguished_name = named(format!("LogicCut cameras {label}"));
+        root.distinguished_name = named(format!("Producer cameras {label}"));
         root.is_ca = IsCa::Ca(BasicConstraints::Constrained(1));
         root.key_usages = vec![KeyUsagePurpose::KeyCertSign];
         root.name_constraints = Some(scope.constraints());
@@ -192,7 +192,7 @@ impl Authority {
     pub fn sign(&self, names: Vec<SanType>) -> Result<(Vec<CertificateDer<'static>>, PrivateKeyDer<'static>)> {
         let key = new_key()?;
         let mut p = CertificateParams::default();
-        p.distinguished_name = named(format!("LogicCut camera server {}", hex(&random::<4>())));
+        p.distinguished_name = named(format!("Producer camera server {}", hex(&random::<4>())));
         p.subject_alt_names = names;
         p.key_usages = vec![KeyUsagePurpose::DigitalSignature];
         p.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];

@@ -260,7 +260,7 @@ fn answer(mut c: TcpStream, shared: &Mutex<Shared>, end: &AtomicBool) {
                 let name = if t.bad_name { "../../secret.webm" } else { "clip_00001_.webm" };
                 // Every starter workflow saves from node 9.
                 let out = if t.no_output { json!({}) } else {
-                    json!({"9": {"images": [{"filename": name, "subfolder": "logiccut", "type": "output"}], "animated": [true]}})
+                    json!({"9": {"images": [{"filename": name, "subfolder": "producer", "type": "output"}], "animated": [true]}})
                 };
                 json!({"outputs": out, "status": {"status_str": "success", "completed": true, "messages": []}})
             }

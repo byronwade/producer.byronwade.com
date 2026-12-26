@@ -1,7 +1,7 @@
 //! The real speech engine on spoken fixtures with a known script. Not run by default,
 //! because it needs an installed engine and model:
-//!   set LOGICCUT_PYTHON=<python with faster-whisper>
-//!   set LOGICCUT_SPEECH_MODEL=<name or folder>
+//!   set PRODUCER_PYTHON=<python with faster-whisper>
+//!   set PRODUCER_SPEECH_MODEL=<name or folder>
 //!   cargo test --test speech -- --ignored --nocapture --test-threads=1 <test name>
 //! The voices are Windows' own synthetic ones. Real speech is harder than this.
 mod common;
@@ -406,7 +406,7 @@ fn a_broken_engine_is_explained() {
     for name in ["model.bin", "config.json", "tokenizer.json"] {
         std::fs::write(model.join(name), "{").unwrap();
     }
-    let error = run("transcribe", &dir.path().join("2"), &config, &[("LOGICCUT_SPEECH_MODEL", text(&model))]).unwrap_err();
+    let error = run("transcribe", &dir.path().join("2"), &config, &[("PRODUCER_SPEECH_MODEL", text(&model))]).unwrap_err();
     println!("{error}");
     assert!(error.starts_with("The speech model cannot be loaded. It may be damaged."), "{error}");
     let log = std::fs::read_to_string(dir.path().join("2/engine.log")).unwrap();
@@ -422,7 +422,7 @@ fn the_helper_cannot_open_a_connection() {
     let helper = include_str!("../src/helper.py");
     let guard = helper.split("requests = queue.Queue()").next().unwrap();
     let attempt = format!("import socket\ntry:\n    socket.create_connection(('127.0.0.1', {port}), 2)\n    answer('connected')\nexcept OSError as e:\n    answer(str(e))\n");
-    let python = std::env::var_os("LOGICCUT_PYTHON").unwrap_or_else(|| "python".into());
+    let python = std::env::var_os("PRODUCER_PYTHON").unwrap_or_else(|| "python".into());
     let out = Command::new(python).args(["-B", "-c", &format!("{guard}{attempt}")]).output().unwrap();
     let said = String::from_utf8_lossy(&out.stdout).into_owned();
     assert!(said.contains("may not use the network"), "{said}");

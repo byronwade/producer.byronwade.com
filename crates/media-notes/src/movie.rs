@@ -1,4 +1,4 @@
-//! A saved Studio movie (`logiccut.movie/1`) and the edits that notes can make to it.
+//! A saved Studio movie (`producer.movie/1`) and the edits that notes can make to it.
 //!
 //! Every edit is written in the frames of the movie it was made for, and approved edits are applied together,
 //! once. So the order of approval cannot matter, and taking one back is the same as never approving it.
@@ -9,7 +9,7 @@ use std::{cell::RefCell, collections::{HashMap, HashSet}, rc::Rc};
 pub type Clip = Map<String, Value>;
 /// The ids of the clips that one edit changes. Notes for the same stretch share one list.
 pub type Clips = Rc<[String]>;
-pub const FORMAT: &str = "logiccut.movie/1";
+pub const FORMAT: &str = "producer.movie/1";
 /// The lowest volume there is, which Studio also saves for silence, and the highest.
 const GAIN: (f64, f64) = (-60., 18.);
 const MOST_KEYS: usize = 128;

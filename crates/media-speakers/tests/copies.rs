@@ -76,7 +76,7 @@ impl Desk {
     }
     fn start(&self, engine: &Path, out: &Path) -> Child {
         let mut child = Command::new(env!("CARGO_BIN_EXE_media-speakers")).arg("diarize").arg(out).arg("--json-result")
-            .env("LOGICCUT_SPEAKER_ENGINE", engine).env("TMP", &self.temp).env("TEMP", &self.temp)
+            .env("PRODUCER_SPEAKER_ENGINE", engine).env("TMP", &self.temp).env("TEMP", &self.temp)
             .stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
         child.stdin.take().unwrap().write_all(json!({"file": self.wav, "project": "p", "engine": "program"}).to_string().as_bytes()).unwrap();
         child
@@ -84,7 +84,7 @@ impl Desk {
     fn run(&self, name: &str, config: Value) -> Value {
         let mut all = json!({"file": self.wav, "project": "p"});
         config.as_object().unwrap().iter().for_each(|(k, v)| all[k] = v.clone());
-        job_with("diarize", &self.out(name), all, &[("LOGICCUT_SPEAKER_ENGINE", text(&self.quick)), ("TMP", text(&self.temp)), ("TEMP", text(&self.temp))])
+        job_with("diarize", &self.out(name), all, &[("PRODUCER_SPEAKER_ENGINE", text(&self.quick)), ("TMP", text(&self.temp)), ("TEMP", text(&self.temp))])
     }
     fn copies(&self) -> Vec<PathBuf> {
         fs::read_dir(&self.temp).unwrap().map(|e| e.unwrap().path().join("sound.wav")).filter(|p| p.exists()).collect()

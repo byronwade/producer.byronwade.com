@@ -171,7 +171,7 @@ pub(super) fn decorate_camera_status(live: &mut Value) {
         live["droidcam_reachable"] == true && live["obs64_running"] == true && !ready && droid;
     live["droidcam_busy_by_obs"] = json!(busy);
     live["camera_status_subtitle"] = json!(if busy {
-        "The phone camera allows one app at a time. Disconnect it from the other capture app and LogicCut Studio will reconnect automatically."
+        "The phone camera allows one app at a time. Disconnect it from the other capture app and Producer will reconnect automatically."
     } else {
         ""
     });
@@ -466,7 +466,7 @@ impl Inner {
             // A phone that is switched off must not hold up a scene change.
             let (tx, rx) = std::sync::mpsc::channel();
             let started = std::thread::Builder::new()
-                .name("logiccut-look-around".into())
+                .name("producer-look-around".into())
                 .spawn(move || tx.send(look_around(phone)));
             probe.looking = started.is_ok().then_some(rx);
         }
@@ -1403,7 +1403,7 @@ mod tests {
         assert!(process_running(
             &exe.file_name().unwrap().to_string_lossy().to_uppercase()
         ));
-        assert!(!process_running("logiccut-nonexistent-process-fixture.exe"));
+        assert!(!process_running("producer-nonexistent-process-fixture.exe"));
     }
 }
 

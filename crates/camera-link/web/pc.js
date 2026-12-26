@@ -225,7 +225,7 @@ press('results', () => act('results'))
 press('quit', async () => { closing = true; await act('quit').catch(() => {}); over('The camera test is closed', 'You can close this tab. Phones can no longer reach this PC.') })
 press('saveCertificate', async () => {
   const r = await fetch('/pc/certificate', { headers: { 'x-key': key } }), a = document.createElement('a')
-  a.href = URL.createObjectURL(await r.blob()); a.download = 'logiccut-cameras.crt'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000)
+  a.href = URL.createObjectURL(await r.blob()); a.download = 'producer-cameras.crt'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000)
 })
 press('forget', async () => {
   const b = $('forget')

@@ -14,7 +14,7 @@
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
 @container(max-width:550px){.input-layout .monitor-symbol,.input-layout #monitorHint,.input-layout .empty-state button{display:none}}
-/* LogicCut 1.0 — a quiet control room around the picture. */
+/* Producer 1.0 — a quiet control room around the picture. */
 :root{--bg:#101113;--panel:#16181b;--field:#111315;--fg:#e9e9e6;--muted:#a0a5ad;--border:#2b2e32;--hover:#24272b;--selected:#343026;--accent:#e6ba70;--commit:#e6ba70;--commit-fg:#201a10;--green:#8ec5ab;--red:#f18785;--mixer:180px;font-variant-numeric:tabular-nums}
 :root[data-theme=obsidian]{--bg:#08090a;--panel:#0e1012;--field:#090b0d;--border:#24272a;--hover:#1b1e21;--fg:#eeefec}
 :root[data-theme=light]{--bg:#e9ebed;--panel:#f8f9fa;--field:#f0f2f4;--fg:#202327;--muted:#5d646e;--border:#d1d5da;--hover:#e4e7ea;--green:#287151;--red:#ae3735}
@@ -715,9 +715,9 @@ html[data-mixer-style=auto] #main .mixer-host:has(#mixerList[data-total="1"]):no
 .export-field {flex:1;min-width:0}
 .export-field>label {display:block;margin-bottom:5px}
 .export-controls .commit {min-height:34px}
-#logiccutPanel .ingest-advanced {margin:10px 0 12px}
-#logiccutPanel #runLogiccut {margin-bottom:7px}
-#logiccutPanel>#logiccutJobs {margin-top:14px}
+#producerPanel .ingest-advanced {margin:10px 0 12px}
+#producerPanel #runProducer {margin-bottom:7px}
+#producerPanel>#producerJobs {margin-top:14px}
 #propText {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 #main .deliver-grid>.sheet {min-width:0;min-height:0;border-top:0}
 #main .deliver-grid .dock-heading {min-height:49px;border-bottom:var(--line);padding:7px var(--space)}
@@ -733,9 +733,9 @@ html[data-mixer-style=auto] #main .mixer-host:has(#mixerList[data-total="1"]):no
 #main .recording-row .glyph {color:var(--accent)}
 #main .recording-row:hover {background:var(--hover)}
 #main .recording-row[aria-pressed=true] {background:var(--tint)}
-:is(#renderQueue,#logiccutJobs) .job-row {border:0;border-bottom:var(--line);border-radius:0;margin:0;padding:14px var(--space);display:grid;gap:9px;font-size:13px}
+:is(#renderQueue,#producerJobs) .job-row {border:0;border-bottom:var(--line);border-radius:0;margin:0;padding:14px var(--space);display:grid;gap:9px;font-size:13px}
 #renderQueue .job-row:focus {outline:1px solid var(--accent);outline-offset:-1px}
-#logiccutJobs .job-row {padding:10px 0;border-top:var(--line);border-bottom:0;gap:5px}
+#producerJobs .job-row {padding:10px 0;border-top:var(--line);border-bottom:0;gap:5px}
 .job-row header,.job-actions {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .job-row header strong {font-weight:550;flex:1}
 .job-row .job-state {font-size:12px;display:inline-flex;align-items:center;gap:6px}
@@ -745,9 +745,9 @@ html[data-mixer-style=auto] #main .mixer-host:has(#mixerList[data-total="1"]):no
 .job-row:is([data-status=queued],[data-status=running]) .job-state {color:var(--accent)}
 .job-row .job-file,.job-row .job-error {margin:0;color:var(--muted);line-height:1.5;overflow-wrap:anywhere}
 .job-actions {gap:5px}
-.job-actions button,#logiccutJobs button {padding:4px 9px;font-weight:500;font-size:12px;min-height:28px}
-#logiccutJobs button {justify-self:start;color:var(--muted);background:none;padding:0}
-#logiccutJobs button:hover {color:var(--fg)}
+.job-actions button,#producerJobs button {padding:4px 9px;font-weight:500;font-size:12px;min-height:28px}
+#producerJobs button {justify-self:start;color:var(--muted);background:none;padding:0}
+#producerJobs button:hover {color:var(--fg)}
 .job-row details {margin:0;color:var(--muted);font-size:12px}
 .job-row summary {padding:4px 0;cursor:pointer;font-weight:450}
 .job-row pre {background:var(--field);padding:10px;line-height:1.55}

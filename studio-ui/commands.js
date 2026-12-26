@@ -53,7 +53,7 @@ const commandDesk = (() => {
   'Cinema mode':'bigger|big picture|hide everything',
   'Keyboard shortcuts':'hotkeys|shortcuts|key list',
   'Feature list':'what can it do|new features|what s new',
-  'Ask LogicCut':'question|help me|how do i|support'
+  'Ask Producer':'question|help me|how do i|support'
  };
  const keycap=b=>b?.replaceAll('+',' ')||'';
  const scopes=['All','Actions','Scenes','Sources'];
@@ -96,9 +96,9 @@ const commandDesk = (() => {
   };
   const roomActions={
    inputs:['Add to scene','Connect microphone','Add camera','Find a scene'],
-   edit:['Open media','Export selection','Export video','LogicCut processing'],
+   edit:['Open media','Export selection','Export video','Producer processing'],
    live:['Find a scene','Streaming destinations','Connect microphone','Preview first'],
-   audio:['Connect microphone','Filter microphones','LogicCut processing'],
+   audio:['Connect microphone','Filter microphones','Producer processing'],
    color:['Cycle composition guides','Cinema mode','Settings'],
    deliver:['Choose video for export','Shorts export','Streaming destinations']
   };
@@ -126,13 +126,13 @@ const commandDesk = (() => {
   add('Recording controls','Live',()=>{showRoom('live');$('recordQuick').focus();},'record|start recording|stop recording');
   add('Stream controls','Live',()=>{showRoom('live');$('goLive').focus();},'go live|start stream|stop stream');
   add('Streaming destinations','Live',()=>showTab('streaming'),'rtmp|vault|platforms');
-  add('Open media','Edit',()=>chooseMedia('logiccutFile','edit'),'choose media for editing|open file|import|load video|edit video|trim|in and out');
-  add('LogicCut processing','Edit',()=>{showRoom('edit');showTab('logiccut');$('logiccutPreset').focus();},'crispvoice|silence|silence trim|speaker|processing preset');
+  add('Open media','Edit',()=>chooseMedia('producerFile','edit'),'choose media for editing|open file|import|load video|edit video|trim|in and out');
+  add('Producer processing','Edit',()=>{showRoom('edit');showTab('producer');$('producerPreset').focus();},'crispvoice|silence|silence trim|speaker|processing preset');
   add('Export video','Deliver',()=>{showRoom('deliver');$('exportPreset').focus();},'export|render|queue|master');
   add('Choose video for export','Deliver',()=>chooseMedia('exportFile','deliver'),'file to export');
   add('Shorts export','Deliver',()=>{showRoom('deliver');$('exportPreset').value='shorts';$('exportPreset').dispatchEvent(new Event('change'));$('exportPreset').focus();},'shorts|vertical|portrait|9 16');
   timeline.commands(add);
-  add('Ask LogicCut','Assistant',openChat,'chat|open chat|assistant|ai','ai');
+  add('Ask Producer','Assistant',openChat,'chat|open chat|assistant|ai','ai');
   add('Close chat','Assistant',()=>toggleAI(false),'hide chat|close assistant');
   add('New chat','Assistant',studioChats.create,'new conversation','new_chat');
   add('Session conversations','Assistant',()=>{toggleAI(true);showChatList(true);},'chat history|previous chat|messages');
@@ -226,7 +226,7 @@ const commandDesk = (() => {
   else if(all){
    const suggestions=items.filter(c=>c.priority>=0).sort((a,b)=>a.priority-b.priority);
    const last=recent.map(id=>items.find(c=>c.id===id)).filter(Boolean);
-   items=[...new Set([...last,...suggestions,...items.filter(c=>['Settings','Ask LogicCut','Keyboard shortcuts','Cinema mode'].includes(c.label)),...items.filter(c=>c.group==='Room')])];
+   items=[...new Set([...last,...suggestions,...items.filter(c=>['Settings','Ask Producer','Keyboard shortcuts','Cinema mode'].includes(c.label)),...items.filter(c=>c.group==='Room')])];
   }
   const title=all?(recent.length?'Recent and suggested':'Suggested for '+(state.room==='design'?'Scenes':capital(state.room))):
    (items.length===1?'1 result':items.length+' results');

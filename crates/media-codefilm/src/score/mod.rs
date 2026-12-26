@@ -140,8 +140,8 @@ pub fn make(film: &Film, folder: &Path, seed: u64) -> Result<Value> {
         "cuts": film.cuts.iter().map(|c| round(film.tempo.seconds(*c))).collect::<Vec<_>>(),
         "files": files,
         "usage": {
-            "film": film.page["title"], "made_by": format!("LogicCut Studio film score {VERSION}"), "how": "Composed and played by this program from the mood, seed, tempo and cuts listed here",
-            "terms": "Not set. The owner of LogicCut Studio has not yet stated what you may do with this score",
+            "film": film.page["title"], "made_by": format!("Producer film score {VERSION}"), "how": "Composed and played by this program from the mood, seed, tempo and cuts listed here",
+            "terms": "Not set. The owner of Producer has not yet stated what you may do with this score",
             "recordings_used": 0, "music_models_used": 0, "paid_services_used": 0,
             "note": "No recording, loop or existing tune was used as a source. Common chord orders and short phrases can still resemble other music, and this record is not legal advice.",
         },

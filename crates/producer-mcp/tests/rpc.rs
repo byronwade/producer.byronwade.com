@@ -1,4 +1,4 @@
-use logiccut_mcp::*;
+use producer_mcp::*;
 use serde_json::{json, Value};
 use std::io::Write;
 
@@ -36,7 +36,7 @@ fn handshake_capabilities_notifications_and_ping() {
     );
     assert_eq!(
         response["result"]["serverInfo"]["name"],
-        "logiccut-obs-studio"
+        "producer-obs-studio"
     );
     assert!(server
         .handle_request(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#)
@@ -105,7 +105,7 @@ fn an_assistant_may_record_to_any_drive_of_this_pc() {
     }
 }
 #[test]
-fn full_jsonrpc_studio_to_logiccut_workflow() {
+fn full_jsonrpc_studio_to_producer_workflow() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("full-workflow.mp4");
     let mut server = McpServer::default();
@@ -196,7 +196,7 @@ fn full_jsonrpc_studio_to_logiccut_workflow() {
     assert_eq!(export["sources"].as_array().unwrap().len(), 4);
     let dispatched = call(
         &mut server,
-        "logiccut_dispatch",
+        "producer_dispatch",
         json!({"command":"intake","recording":path,"manifest":manifest,"args":["--dry-run"]}),
     );
     assert_eq!(dispatched["accepted"], true);
@@ -258,7 +258,7 @@ fn rpc_errors_envelopes_and_invalid_parameters() {
         request(
             &mut s,
             "tools/call",
-            json!({"name":"logiccut_dispatch","arguments":{"command":"publish"}})
+            json!({"name":"producer_dispatch","arguments":{"command":"publish"}})
         )["error"]["code"],
         -32602
     );
@@ -286,12 +286,12 @@ fn process_runner_uses_argv_and_captures_output_without_a_shell() {
         "import json,sys\nprint(json.dumps(sys.argv[1:]))\nprint('diagnostic', file=sys.stderr)\n",
     )
     .unwrap();
-    let mut runner = ProcessLogicCutRunner::new("python", &script);
+    let mut runner = ProcessProducerRunner::new("python", &script);
     for command in [
-        LogicCutCommand::Intake,
-        LogicCutCommand::Greenscreen,
-        LogicCutCommand::EditingCraft,
-        LogicCutCommand::Render,
+        ProducerCommand::Intake,
+        ProducerCommand::Greenscreen,
+        ProducerCommand::EditingCraft,
+        ProducerCommand::Render,
     ] {
         let name = command.as_str().to_owned();
         let value = runner
@@ -314,7 +314,7 @@ fn process_runner_nonzero_exit_and_timeout_are_failures() {
     let dir = tempfile::tempdir().unwrap();
     let script = dir.path().join("lc.py");
     let req = || DispatchRequest {
-        command: LogicCutCommand::Intake,
+        command: ProducerCommand::Intake,
         recording: None,
         manifest: None,
         args: vec![],
@@ -324,7 +324,7 @@ fn process_runner_nonzero_exit_and_timeout_are_failures() {
         "import sys\nprint('failure',file=sys.stderr)\nsys.exit(3)\n",
     )
     .unwrap();
-    let mut runner = ProcessLogicCutRunner::new("python", &script);
+    let mut runner = ProcessProducerRunner::new("python", &script);
     assert!(runner.run(req()).unwrap_err().contains("failure"));
     std::fs::write(&script, "import time\ntime.sleep(10)\n").unwrap();
     runner.timeout = std::time::Duration::from_millis(100);
@@ -332,7 +332,7 @@ fn process_runner_nonzero_exit_and_timeout_are_failures() {
 }
 #[test]
 fn stdio_binary_emits_only_responses_and_handles_multiple_lines() {
-    let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_logiccut-mcp"));
+    let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_producer-mcp"));
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

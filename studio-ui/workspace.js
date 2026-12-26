@@ -162,7 +162,7 @@ const workspaceUI=(()=>{
   $('pairList').append(group);
  }
  function mapping(){
-  if($('logiccutPreset').value!=='speaker-switch')return [];
+  if($('producerPreset').value!=='speaker-switch')return [];
   const pairs=[...$('pairList').children].map(row=>Object.fromEntries([...row.querySelectorAll('[data-file]')].map(input=>[input.dataset.file,input.type==='number'?input.valueAsNumber:input.value.trim()])));
   if(pairs.length<2||pairs.some(p=>!p.camera||!p.mic||!Number.isFinite(p.offset)))throw Error('Choose the camera and mic files for at least two angles.');
   return pairs;

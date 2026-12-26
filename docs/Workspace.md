@@ -1,4 +1,4 @@
-# LogicCut Studio workspace
+# Producer workspace
 
 The default workspace uses dark gray panels, a black monitor, and a left sidebar. Studio keeps your existing preferences. To try the new arrangement, click the sliders in the title bar.
 
@@ -23,21 +23,21 @@ Choose **Add input** or the **+** beside Sources. Type to filter the choices and
 - A solid color can be set with the swatch or a hex value. For media, choose a local file and turn on looping if needed. The inspector lets you change those choices later.
 - **Advanced source settings** opens the underlying source command for other types and settings.
 
-## Ask LogicCut
+## Ask Producer
 
-Click **Ask LogicCut**. Drag its title bar to move the floating window. Drag the lower-right grip to resize it. Before the first message the composer fits its contents. After the conversation opens, the grip adjusts height as well. Automatic placement keeps playback controls clear and uses the space beside portrait video when it fits. Choose a fixed position or drag to override it.
+Click **Ask Producer**. Drag its title bar to move the floating window. Drag the lower-right grip to resize it. Before the first message the composer fits its contents. After the conversation opens, the grip adjusts height as well. Automatic placement keeps playback controls clear and uses the space beside portrait video when it fits. Choose a fixed position or drag to override it.
 
 - **Double-click the title bar** to reset size and position. Focus the grip or move handle and press the arrow keys for precise adjustments. Hold **Shift** for larger steps.
 - **+** opens suggestions. The first suggestion changes with your room. **List my scenes** runs a local query immediately. Other suggestions insert drafts. A **Local** label means Studio handled the command directly. Expand an action to see its command and result.
 - Select a source or drag across the picture to include its name and region coordinates. The name in the command bar shows the current assistant selection. It can differ from the file in Edit. A region includes coordinates only. Use the × above the draft to clear the selection and keep your draft.
 - Pick a model below the draft. **Enter** sends, **Shift+Enter** inserts a line. Use the account icon to check or refresh the connection.
 - **Ctrl+F** in the assistant searches the current conversation. Press **Enter** or **Shift+Enter** to cycle through matches. **Reuse** inserts a previous message as a draft. **Copy** copies a reply. **Quote** adds it to your draft so you can ask a follow-up. Edit or remove the quoted text before sending.
-- While LogicCut is working, use the square **Stop reply** button to cancel the response. You can already type your next draft. Actions that have finished stay in effect. An action underway may finish before the assistant stops.
+- While Producer is working, use the square **Stop reply** button to cancel the response. You can already type your next draft. Actions that have finished stay in effect. An action underway may finish before the assistant stops.
 - Use **−** to hide message history, the diagonal arrow to minimize to a bubble, or the panel icon to dock on the right. The × closes the assistant. Reopening keeps your draft and messages in this session.
 
 ## Keep separate conversations
 
-Click **LogicCut** or the conversation title at the top of chat. **New chat** opens a fresh draft. Return to the list to resume an earlier chat with its draft, model and selection. The pencil renames a chat. Press **Enter** to save or **Escape** to cancel. Removing a chat takes two clicks. You can also search for **New chat** or **Session conversations** with **Ctrl+K**.
+Click **Producer** or the conversation title at the top of chat. **New chat** opens a fresh draft. Return to the list to resume an earlier chat with its draft, model and selection. The pencil renames a chat. Press **Enter** to save or **Escape** to cancel. Removing a chat takes two clicks. You can also search for **New chat** or **Session conversations** with **Ctrl+K**.
 
 - Studio keeps up to ten conversations in memory until you close the app. Closing the floating panel keeps the session available. Wait for a reply to finish or stop it before switching.
 - Previous exchanges are excluded from follow-up requests by default. Turn on **Include recent messages** for the active chat to include text from the last three completed exchanges, up to 1,400 characters per message. Use the × on the reminder above the draft to stop including them. For a single passage, use **Quote**.
@@ -76,6 +76,6 @@ The shortcuts in this guide are the defaults. The keyboard icon at the bottom of
 
 The v1.0.1 portable release bundles its OBS runtime in `obs-runtime/`; it does not require an OBS Studio installation. WebView2 is required. The local review build and screenshot gallery described below are separate review artifacts.
 
-On a PC with OBS Studio and WebView2 installed, open the executable directly. This build uses the local OBS runtime. Processing and export use your existing LogicCut Python environment. Model replies require the Codex runtime and a connected ChatGPT account.
+On a PC with OBS Studio and WebView2 installed, open the executable directly. This build uses the local OBS runtime. Processing and export use your existing Producer Python environment. Model replies require the Codex runtime and a connected ChatGPT account.
 
 The accompanying **Studio review** is an offline gallery of screenshots captured with synthetic media. Choose **More views** to see the file player, portrait layout, export and other workflows. Press **B** to compare designs, then drag the divider. The earlier layout is on the left.

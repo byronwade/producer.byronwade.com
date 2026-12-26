@@ -3,7 +3,7 @@ name = "media-steady"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-2.0-or-later"
-description = "Offline stabilization and technical take checks for LogicCut Studio"
+description = "Offline stabilization and technical take checks for Producer"
 
 [dependencies]
 media-core = { path = "../media-core" }

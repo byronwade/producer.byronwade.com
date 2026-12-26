@@ -1,4 +1,4 @@
-//! OpenTimelineIO JSON. Details OTIO has no field for travel in a "logiccut" note.
+//! OpenTimelineIO JSON. Details OTIO has no field for travel in a "producer" note.
 use crate::{
     model::*,
     paths::{from_url, to_url},
@@ -8,7 +8,7 @@ use media_core::Result;
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 
-const NOTE: &str = "logiccut";
+const NOTE: &str = "producer";
 
 fn schema(v: &Value) -> &str {
     v["OTIO_SCHEMA"].as_str().unwrap_or("").split('.').next().unwrap_or("")
@@ -457,7 +457,7 @@ pub fn write(line: &Timeline, report: &mut Report) -> Result<String> {
         }));
     }
     if line.drop || line.size.is_some() || line.clips().any(|c| c.link.is_some() || c.channel.is_some()) {
-        report.add("note", "Drop-frame, frame size, clip links and audio channels have no OTIO field. They are saved as LogicCut notes that other apps ignore", "", "");
+        report.add("note", "Drop-frame, frame size, clip links and audio channels have no OTIO field. They are saved as Producer notes that other apps ignore", "", "");
     }
     kept(line, line.clips().count(), line.transitions(), line.marks(), report);
     let doc = json!({

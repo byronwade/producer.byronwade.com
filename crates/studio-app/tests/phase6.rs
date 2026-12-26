@@ -1,5 +1,5 @@
 use serde_json::json;
-use studio_app::{logiccut_bridge, Phase6, StudioState};
+use studio_app::{producer_bridge, Phase6, StudioState};
 #[test]
 fn canonical_workspace_root_can_start_and_flush_recording() {
     let dir = tempfile::tempdir().unwrap();
@@ -74,10 +74,10 @@ fn gateway_preserves_obs_features_and_scale_queries() {
 }
 
 #[test]
-fn actual_logiccut_silence_preset_executes_to_new_output() {
+fn actual_producer_silence_preset_executes_to_new_output() {
     // The integration is explicitly local. No external package installation or repository writes.
-    let Some(tools) = std::env::var_os(logiccut_bridge::FOLDER_VARIABLE) else {
-        println!("Skipped. Set {} to run it.", logiccut_bridge::FOLDER_VARIABLE);
+    let Some(tools) = std::env::var_os(producer_bridge::FOLDER_VARIABLE) else {
+        println!("Skipped. Set {} to run it.", producer_bridge::FOLDER_VARIABLE);
         return;
     };
     let studio = StudioState::mock().unwrap();
@@ -125,7 +125,7 @@ fn actual_logiccut_silence_preset_executes_to_new_output() {
         wav.extend(n.to_le_bytes())
     }
     std::fs::write(&fixture, &wav).unwrap();
-    let result = logiccut_bridge::run(&root, &id, "silence-trim", json!({"file":fixture})).unwrap();
+    let result = producer_bridge::run(&root, &id, "silence-trim", json!({"file":fixture})).unwrap();
     assert_eq!(result["original_preserved"], true);
     assert_eq!(result["segments"].as_array().unwrap().len(), 2);
     assert!(std::path::Path::new(result["output"].as_str().unwrap()).is_file());

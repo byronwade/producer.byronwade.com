@@ -520,7 +520,7 @@ fn build(open: &Open, scene: &Value, shot: &Value, mode: &Value, more: Option<(&
     }).collect();
     let [first, last] = ends;
     Ok(json!({
-        "format": "logiccut.request/1", "story": open.story["id"], "shot": shot["id"], "revision": open.revision(), "makes": makes,
+        "format": "producer.request/1", "story": open.story["id"], "shot": shot["id"], "revision": open.revision(), "makes": makes,
         "target": target, "parts": parts(open, scene, shot, &sent, &u, more.map(|m| m.2)), "avoid": text(shot, "avoid"),
         "seconds": num(more.map_or_else(|| shot["seconds"].as_f64().unwrap_or(0.), |m| m.1)), "aspect": aspect(&open.story),
         "first_frame": first, "last_frame": last, "extends": more.map(|m| &m.0["id"]), "references": references, "realistic": realistic,

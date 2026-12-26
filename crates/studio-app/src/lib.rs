@@ -2,8 +2,8 @@
 //! Tauri shares only an Arc<Mutex<Sender>>; no unsafe Send for native handles.
 use chrono::Utc;
 use libobs_sys::{ObsLibrary, ObsRuntimePaths};
-use logiccut_mcp::{
-    DispatchRequest, LogicCutRunner, McpServer, MockLogicCutRunner, ProcessLogicCutRunner,
+use producer_mcp::{
+    DispatchRequest, ProducerRunner, McpServer, MockProducerRunner, ProcessProducerRunner,
 };
 use obs_bridge::*;
 use serde::{Deserialize, Serialize};
@@ -30,20 +30,20 @@ pub struct RuntimeStatus {
     pub core_plugins: Vec<PathBuf>,
     pub obs_running: bool,
     pub fallback_reason: Option<String>,
-    pub logiccut_path: Option<PathBuf>,
-    pub logiccut_available: bool,
+    pub producer_path: Option<PathBuf>,
+    pub producer_available: bool,
 }
 /// Read-only inventory; never controls obs64.exe or opens its devices.
 pub fn obs_process_running() -> bool {
     phase4::process_running("obs64.exe")
 }
-fn allowed_logiccut_path(p: &std::path::Path) -> bool {
+fn allowed_producer_path(p: &std::path::Path) -> bool {
     let text = p.to_string_lossy().replace('/', "\\").to_lowercase();
     p.is_absolute()
         && text.starts_with("c:\\")
         // The processing folder is someone's working copy. Its tools run
         // through the job worker, which writes only to the Studio library.
-        && !logiccut_bridge::folder().is_some_and(|folder| p.starts_with(folder))
+        && !producer_bridge::folder().is_some_and(|folder| p.starts_with(folder))
 }
 pub fn discover_runtime(headless: bool) -> RuntimeStatus {
     let paths = ObsRuntimePaths::discover();
@@ -66,16 +66,16 @@ pub fn discover_runtime(headless: bool) -> RuntimeStatus {
             .unwrap_or_default(),
         obs_running: running,
         fallback_reason: None,
-        logiccut_path: std::env::var_os("LOGICCUT_SCRIPT").map(PathBuf::from),
-        logiccut_available: false,
+        producer_path: std::env::var_os("PRODUCER_SCRIPT").map(PathBuf::from),
+        producer_available: false,
     };
-    r.logiccut_available = r
-        .logiccut_path
+    r.producer_available = r
+        .producer_path
         .as_ref()
-        .is_some_and(|p| allowed_logiccut_path(p) && p.is_file());
+        .is_some_and(|p| allowed_producer_path(p) && p.is_file());
     r.fallback_reason = if headless
         || cfg!(test)
-        || std::env::var("LOGICCUT_MOCK_OBS").as_deref() == Ok("1")
+        || std::env::var("PRODUCER_MOCK_OBS").as_deref() == Ok("1")
     {
         Some("Headless/test or explicitly requested mock mode; capture devices untouched".into())
     } else {
@@ -207,16 +207,16 @@ struct AsyncRunner {
     jobs: Arc<Mutex<Value>>,
     script: Option<PathBuf>,
 }
-impl LogicCutRunner for AsyncRunner {
+impl ProducerRunner for AsyncRunner {
     fn run(&mut self, request: DispatchRequest) -> StudioResult<Value> {
-        let script=self.script.clone().filter(|p|allowed_logiccut_path(p)&&p.is_file()).ok_or("Set LOGICCUT_SCRIPT to an authorized existing lc.py outside protected production trees")?;
+        let script=self.script.clone().filter(|p|allowed_producer_path(p)&&p.is_file()).ok_or("Set PRODUCER_SCRIPT to an authorized existing lc.py outside protected production trees")?;
         let id = uuid::Uuid::new_v4().to_string();
         let receipt = json!({"job_id":id,"status":"queued","request":request});
         self.jobs.lock().map_err(|e| e.to_string())?[&id] = receipt.clone();
         let jobs = self.jobs.clone();
-        let python = std::env::var_os("LOGICCUT_PYTHON").unwrap_or_else(|| "python".into());
+        let python = std::env::var_os("PRODUCER_PYTHON").unwrap_or_else(|| "python".into());
         std::thread::spawn(move || {
-            let result = ProcessLogicCutRunner::new(PathBuf::from(python), script).run(request);
+            let result = ProcessProducerRunner::new(PathBuf::from(python), script).run(request);
             if let Ok(mut j) = jobs.lock() {
                 j[&id]["status"] = json!(if result.is_ok() { "complete" } else { "failed" });
                 j[&id]["result"] = match result {
@@ -228,8 +228,8 @@ impl LogicCutRunner for AsyncRunner {
         Ok(receipt)
     }
 }
-struct BoxRunner(Box<dyn LogicCutRunner + Send>);
-impl LogicCutRunner for BoxRunner {
+struct BoxRunner(Box<dyn ProducerRunner + Send>);
+impl ProducerRunner for BoxRunner {
     fn run(&mut self, r: DispatchRequest) -> StudioResult<Value> {
         self.0.run(r)
     }
@@ -239,7 +239,7 @@ pub mod ai_chat;
 mod assistant;
 mod benchmark;
 pub mod control_server;
-pub mod logiccut_bridge;
+pub mod producer_bridge;
 pub mod programs;
 pub mod phase6;
 pub mod scale;
@@ -575,7 +575,7 @@ impl Inner {
             let directory = if self.runtime.obs_mode=="native" {
                 application_root().ok().map(|root|artifact_dir(&root).join("recordings"))
             } else { None };
-            directory.unwrap_or_else(||std::env::temp_dir().join("logiccut-studio-test-recordings"))
+            directory.unwrap_or_else(||std::env::temp_dir().join("producer-test-recordings"))
                 .join(format!("take-{}.{}", uuid::Uuid::new_v4(), ext))
         });
         let config:RecordingConfig=serde_json::from_value(json!({"output_path":path,"encoder":encoder.unwrap_or_else(||match defaults.encoder_id.as_str(){"jim_nvenc"=>"nvenc_h264","amd_amf_h264"=>"amf_h264","amd_amf_hevc"=>"amf_hevc",_=>"x264"}.into()),"container":container,"audio_tracks":tracks.unwrap_or_else(||(1..=6).collect()),"fps":(video.fps_num/video.fps_den).max(1),"resolution":[video.output_width,video.output_height]})).map_err(|e|e.to_string())?;
@@ -906,14 +906,14 @@ impl StudioState {
         Self::launch(false, None)
     }
     pub fn mock() -> StudioResult<Self> {
-        Self::with_runner(MockLogicCutRunner::default())
+        Self::with_runner(MockProducerRunner::default())
     }
-    pub fn with_runner(runner: impl LogicCutRunner + Send + 'static) -> StudioResult<Self> {
+    pub fn with_runner(runner: impl ProducerRunner + Send + 'static) -> StudioResult<Self> {
         Self::launch(true, Some(Box::new(runner)))
     }
     fn launch(
         headless: bool,
-        runner: Option<Box<dyn LogicCutRunner + Send>>,
+        runner: Option<Box<dyn ProducerRunner + Send>>,
     ) -> StudioResult<Self> {
         let (tx, rx) = mpsc::channel::<Job>();
         let sender = Arc::new(Mutex::new(tx));
@@ -923,7 +923,7 @@ impl StudioState {
         let ahead = first.clone();
         let (ready_tx, ready_rx) = mpsc::sync_channel(1);
         let owner = std::thread::Builder::new()
-            .name("logiccut-obs-owner".into())
+            .name("producer-obs-owner".into())
             .spawn(move || {
                 // Verification of the GPU compositor must never seed a camera,
                 // open a microphone or connect to a phone. Test compositions
@@ -969,14 +969,14 @@ impl StudioState {
                 let runner = runner.unwrap_or_else(|| {
                     Box::new(AsyncRunner {
                         jobs: jobs.clone(),
-                        script: runtime.logiccut_path.clone(),
+                        script: runtime.producer_path.clone(),
                     })
                 });
                 // The page is told of every packet of sound. Without this it asks for the level as before.
                 // The stand-in engine of the tests has no sound, so some is made for it.
                 let levels = match controller.backend() {
                     Backend::Native(backend) => Some(backend.sound_levels()),
-                    Backend::Mock(_) => std::env::var("LOGICCUT_MOCK_OBS")
+                    Backend::Mock(_) => std::env::var("PRODUCER_MOCK_OBS")
                         .is_ok_and(|v| v == "1")
                         .then(Arc::default),
                 };
@@ -1260,12 +1260,12 @@ impl StudioState {
         })
     }
     pub fn stop_recording(&self, auto_handoff: Option<bool>) -> StudioResult<Value> {
-        self.execute(move|i|{let status=i.call("obs_stop_recording","Take + studio manifest",json!({}))?;if auto_handoff.unwrap_or(false){let handoff=i.tool("logiccut_dispatch","LogicCut",json!({"command":"intake","recording":status["config"]["output_path"],"manifest":status["manifest_path"]}));return Ok(json!({"recording":status,"handoff":handoff}))}Ok(status)})
+        self.execute(move|i|{let status=i.call("obs_stop_recording","Take + studio manifest",json!({}))?;if auto_handoff.unwrap_or(false){let handoff=i.tool("producer_dispatch","Producer",json!({"command":"intake","recording":status["config"]["output_path"],"manifest":status["manifest_path"]}));return Ok(json!({"recording":status,"handoff":handoff}))}Ok(status)})
     }
-    pub fn handoff_to_logiccut(&self, command: String, payload: Value) -> StudioResult<Value> {
+    pub fn handoff_to_producer(&self, command: String, payload: Value) -> StudioResult<Value> {
         self.execute(move |i| {
             let input = i.dispatch_input(&command, payload)?;
-            i.call("logiccut_dispatch", "LogicCut", input)
+            i.call("producer_dispatch", "Producer", input)
         })
     }
     pub fn live_preview_frame(&self) -> StudioResult<Value> {

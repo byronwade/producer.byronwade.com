@@ -151,7 +151,7 @@ pub(super) fn stays(name: &str) -> bool {
         Some(rest) => STAYS.iter().any(|start| rest.starts_with(start)),
         None => {
             let other = ["CLAUDECODE", "BETA_TRACING_ENDPOINT"].contains(&&*name) || LOGS.contains(&&*name);
-            !other && !name.starts_with("OTEL_LOG_") && !name.starts_with("LOGICCUT_")
+            !other && !name.starts_with("OTEL_LOG_") && !name.starts_with("PRODUCER_")
         }
     }
 }
@@ -171,7 +171,7 @@ impl Room {
         } else {
             [Some("/tmp".into()), None, None]
         };
-        let own = format!("logiccut-{}", uuid::Uuid::new_v4().simple());
+        let own = format!("producer-{}", uuid::Uuid::new_v4().simple());
         ROOMS.fetch_add(1, Ordering::AcqRel);
         Self(places.into_iter().flatten().map(|p| p.join(&own)).find(|p| std::fs::create_dir(p).is_ok()))
     }

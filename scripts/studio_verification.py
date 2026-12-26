@@ -10,7 +10,7 @@ import urllib.parse
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
-ARTIFACTS = Path(os.environ.get('LOGICCUT_ARTIFACT_DIR', ROOT/'target'))
+ARTIFACTS = Path(os.environ.get('PRODUCER_ARTIFACT_DIR', ROOT/'target'))
 ARTIFACTS.mkdir(parents=True, exist_ok=True)
 
 EXTERNAL = ARTIFACTS
@@ -19,7 +19,7 @@ HTTP = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
 def isolated_auth_file():
-    home = Path(os.environ['LOGICCUT_AUTH_HOME']).resolve()
+    home = Path(os.environ['PRODUCER_AUTH_HOME']).resolve()
     protected = (Path.home()/'.codex').resolve()
     assert home != protected and not home.is_relative_to(protected), 'Verification requires an isolated Studio account'
     path = home/'studio-session.dpapi'
@@ -49,13 +49,13 @@ class Gateway:
     def __enter__(self):
         metadata = ARTIFACTS/'phase6-server.json'
         metadata.unlink(missing_ok=True)
-        self.exe = Path(os.environ.get('LOGICCUT_VERIFY_EXE', ROOT/'target/release/logiccut-studio.exe'))
+        self.exe = Path(os.environ.get('PRODUCER_VERIFY_EXE', ROOT/'target/release/producer.exe'))
         env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1', TEMP=str(EXTERNAL), TMP=str(EXTERNAL))
         env.update(self.overrides)
         if self.live:
-            env.pop('LOGICCUT_MOCK_OBS', None)
+            env.pop('PRODUCER_MOCK_OBS', None)
         else:
-            env['LOGICCUT_MOCK_OBS'] = '1'
+            env['PRODUCER_MOCK_OBS'] = '1'
         self.logpath = EXTERNAL/(self.name+'-studio.log')
         self.log = self.logpath.open('wb')
         # The packaged binary honors the disposable artifact root only in
@@ -124,7 +124,7 @@ class Gateway:
         if self.child and self.child.poll() is None:
             try:
                 self.api('auth',dict(action='cancel_login'))
-                if self.overrides.get('LOGICCUT_TEST_CHATGPT_BASE_URL') and self.overrides.get('LOGICCUT_AUTH_HOME'):
+                if self.overrides.get('PRODUCER_TEST_CHATGPT_BASE_URL') and self.overrides.get('PRODUCER_AUTH_HOME'):
                     self.api('auth',dict(action='logout'))
                 self.api('shutdown')
                 self.child.wait(timeout=25)

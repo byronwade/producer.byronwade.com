@@ -5,7 +5,7 @@ const grading=(()=>{
  const saved=new Map(),defaults={exposure:0,contrast:0,saturation:0,temperature:0,tint:0,look:'neutral'};
  let unsaved,targetKey='',currentGrade,lastChoices='',mediaMode=false,beforeKey='',pop=null,gradeTimer;
  const inputs=()=>[...document.querySelectorAll('[data-grade]')];
- const path=()=>$('logiccutFile').value.trim();
+ const path=()=>$('producerFile').value.trim();
  const onFile=()=>mediaMode&&!!path();
  const active=()=>state.room==='color'||panels.mode==='color';
  function fileGrade(file){return saved.get('clip:'+file)?.values;}
@@ -15,7 +15,7 @@ const grading=(()=>{
   if(!existing)return {...defaults};
   return {exposure:Math.round((existing.brightness||0)*100/.15)/100,
    contrast:existing.contrast||0,saturation:existing.saturation||0,
-   temperature:existing.logiccut_temperature||0,tint:existing.logiccut_tint||0,
+   temperature:existing.producer_temperature||0,tint:existing.producer_tint||0,
    look:/warm-17/.test(look)?'warm':/cool-17/.test(look)?'cool':'neutral'};
  }
  function matrix(v){

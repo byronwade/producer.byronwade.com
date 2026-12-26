@@ -198,7 +198,7 @@ impl Stage {
             (optional!(lib, obs_view_create), optional!(lib, obs_view_set_source), optional!(lib, obs_view_add2));
         let private = optional!(lib, obs_source_create_private);
         let (_, _) = (optional!(lib, obs_view_remove), optional!(lib, obs_view_destroy));
-        let scene = unsafe { optional!(lib, obs_scene_create_private)(c"LogicCut delay card".as_ptr()) };
+        let scene = unsafe { optional!(lib, obs_scene_create_private)(c"Producer delay card".as_ptr()) };
         if scene.is_null() {
             return Err(Error::Native("The card could not be made.".into()));
         }
@@ -206,7 +206,7 @@ impl Stage {
         let size = [info.base_width as f32, info.base_height as f32];
         let place = |kind: &CStr, settings: Value| -> Result<()> {
             let data = Data::new(&lib, &settings)?;
-            let source = unsafe { private(kind.as_ptr(), c"LogicCut delay card".as_ptr(), data.raw) };
+            let source = unsafe { private(kind.as_ptr(), c"Producer delay card".as_ptr(), data.raw) };
             let source = Owned::new(source, lib.obs_source_release);
             if source.raw.is_null() {
                 return Err(Error::Native("The card could not be drawn.".into()));
@@ -391,7 +391,7 @@ impl LibObsBackend {
     /// An output that goes nowhere, with a pair of encoders of its own.
     fn delay_output(&self, spec: &Spec, video: *mut ffi::video_t, mix: usize) -> Result<Output> {
         self.ensure_module("obs-ffmpeg")?;
-        let name = c"LogicCut delay";
+        let name = c"Producer delay";
         let data = Data::new(&self.lib, &json!({}))?;
         let raw = unsafe { (self.lib.obs_output_create)(c"null_output".as_ptr(), name.as_ptr(), data.raw, ptr::null_mut()) };
         if raw.is_null() {
@@ -571,7 +571,7 @@ impl LibObsBackend {
         let data = Data::new(&self.lib, &settings)?;
         let pair = self.delay_encoders()?;
         let raw = unsafe {
-            (self.lib.obs_output_create)(c"rtmp_output".as_ptr(), c"LogicCut Output".as_ptr(), data.raw, ptr::null_mut())
+            (self.lib.obs_output_create)(c"rtmp_output".as_ptr(), c"Producer Output".as_ptr(), data.raw, ptr::null_mut())
         };
         let mut out = Output {
             lib: self.lib.clone(),

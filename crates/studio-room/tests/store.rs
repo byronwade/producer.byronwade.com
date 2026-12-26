@@ -1,4 +1,4 @@
-//! REAL-03, saving: nothing is lost by damage, a power cut, a second window or a newer LogicCut, and undo never
+//! REAL-03, saving: nothing is lost by damage, a power cut, a second window or a newer Producer, and undo never
 //! turns an old place into a fact. Everything happens in temporary folders.
 mod common;
 use common::*;
@@ -175,7 +175,7 @@ fn content_that_no_studio_wrote_is_not_taken_in() {
     for (what, text) in [
         ("a repeated field", swap("\"name\":\"Three\"", "\"name\":\"Three\",\"name\":\"Four\"")),
         ("a field of nobody", swap("\"name\":\"Three\"", "\"name\":\"Three\",\"color\":\"red\"")),
-        ("another format", swap("logiccut-room", "logiccut-devices")),
+        ("another format", swap("producer-room", "producer-devices")),
         ("a number without end", swap("1.45", "1e999")),
         ("a turn that is none", swap("\"turn\":{\"how\":\"unknown\"", "\"turn\":{\"how\":\"estimated\"")),
         ("a thing on itself", swap("\"at\":{", &format!("\"parent\":\"{camera}\",\"at\":{{"))),
@@ -324,11 +324,11 @@ fn cameras_work_whatever_happened_to_the_device_list() {
     assert!(open.registry().find("camera-link", "two").is_some());
     assert_eq!((files(folder.path()).len(), fs::read_to_string(&wreck).unwrap().as_str()), (1, "not a list"), "nothing is written over it");
 
-    // A newer LogicCut saves the list while this window is open. It goes on in memory, and says so once.
+    // A newer Producer saves the list while this window is open. It goes on in memory, and says so once.
     let folder = tempfile::tempdir().unwrap();
     let mut open = OpenDevices::open(folder.path()).unwrap();
     open.edit(T0, |d| d.look(phone("one"))).unwrap();
-    plant(folder.path(), 2, r#"{"format":"logiccut-devices","version":2,"number":2,"saved":1,"body":{}}"#);
+    plant(folder.path(), 2, r#"{"format":"producer-devices","version":2,"number":2,"saved":1,"body":{}}"#);
     for key in ["two", "three"] {
         open.edit(T0, |d| d.look(phone(key))).unwrap();
         assert!(open.registry().find("camera-link", key).is_some());
@@ -642,9 +642,9 @@ fn a_change_that_another_program_deletes_is_not_called_saved() {
 }
 
 #[test]
-fn a_newer_logiccut_is_respected() {
+fn a_newer_producer_is_respected() {
     let (folder, mut open) = three();
-    let newer = r#"{"format":"logiccut-room","version":2,"number":4,"saved":1,"body":{"something":"new"},"and":"more"}"#;
+    let newer = r#"{"format":"producer-room","version":2,"number":4,"saved":1,"body":{"something":"new"},"and":"more"}"#;
     plant(folder.path(), 4, newer);
     let before = fs::read_dir(folder.path()).unwrap().count();
     assert_eq!(reopen(folder.path()).err(), Some(Stop::Newer(2)));
@@ -661,9 +661,9 @@ fn a_newer_logiccut_is_respected() {
     // The device list goes on in memory and leaves the folder alone.
     let folder = tempfile::tempdir().unwrap();
     OpenDevices::open(folder.path()).unwrap().edit(T0, |d| d.look(phone("one"))).unwrap();
-    plant(folder.path(), 2, &newer.replace("logiccut-room", "logiccut-devices").replace("\"number\":4", "\"number\":2"));
+    plant(folder.path(), 2, &newer.replace("producer-room", "producer-devices").replace("\"number\":4", "\"number\":2"));
     let mut open = OpenDevices::open(folder.path()).unwrap();
-    assert!(open.registry().find("camera-link", "one").is_some() && open.notes().iter().any(|n| n.contains("newer LogicCut")));
+    assert!(open.registry().find("camera-link", "one").is_some() && open.notes().iter().any(|n| n.contains("newer Producer")));
     let before = fs::read_dir(folder.path()).unwrap().count();
     open.edit(T0, |d| d.look(phone("two"))).unwrap();
     assert!(open.registry().find("camera-link", "two").is_some());
@@ -961,14 +961,14 @@ fn files_of_version_1_open_in_every_later_version() {
     let design = fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/Reality-engine-design.md")).unwrap().replace("\r\n", "\n");
     let shown: Vec<serde_json::Value> = design.split("```json\n").skip(1).map(|b| serde_json::from_str(b.split("```").next().unwrap()).unwrap()).collect();
     // The small pair is in the design. The full pair has every kind of field that version 1 can write.
-    for (file, format) in [("room-v1.json", "logiccut-room"), ("devices-v1.json", "logiccut-devices"), ("room-v1-full.json", "logiccut-room"), ("devices-v1-full.json", "logiccut-devices")] {
+    for (file, format) in [("room-v1.json", "producer-room"), ("devices-v1.json", "producer-devices"), ("room-v1-full.json", "producer-room"), ("devices-v1-full.json", "producer-devices")] {
         let text = fs::read_to_string(format!("{}/tests/files/{file}", env!("CARGO_MANIFEST_DIR"))).unwrap().replace("\r\n", "\n");
         let value: serde_json::Value = serde_json::from_str(&text).unwrap();
         assert_eq!(value["format"], format);
         assert!(shown.contains(&value) || file.contains("full"), "the design shows another {file}");
         let folder = tempfile::tempdir().unwrap();
         plant(folder.path(), value["number"].as_u64().unwrap(), &text);
-        let body = if format == "logiccut-room" {
+        let body = if format == "producer-room" {
             let open = reopen(folder.path()).unwrap();
             assert_eq!(open.notes(), &[] as &[String]);
             serde_json::to_value(open.room()).unwrap()

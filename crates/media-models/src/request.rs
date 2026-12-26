@@ -1,4 +1,4 @@
-//! logiccut.request/1, as media-generate writes it.
+//! producer.request/1, as media-generate writes it.
 use crate::util::{is_id, problem, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -97,7 +97,7 @@ impl Request {
     pub fn read(value: &Value) -> Result<Request> {
         let no = |m: String| problem("bad_request", format!("This shot request cannot be read: {m}."));
         let r: Request = serde_json::from_value(value.clone()).map_err(|e| no(e.to_string()))?;
-        if r.format != "logiccut.request/1" {
+        if r.format != "producer.request/1" {
             return Err(no("it was made by another version of Studio".into()));
         }
         if !is_id(&r.story) || !is_id(&r.shot) || r.references.iter().any(|p| !is_id(&p.id)) {

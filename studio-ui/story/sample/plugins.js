@@ -4,7 +4,7 @@ const mode = (id, name, accepts, more) => ({ id, name, makes: 'video', accepts: 
 
 export const PLUGINS = [
   {
-    id: 'kling', version: '1.0.0', type: 'online', name: 'Kling', maker: 'LogicCut Studio', about: 'Makes video from text and pictures with your own Kling API key.', included: true, stand_in: false, finds: true,
+    id: 'kling', version: '1.0.0', type: 'online', name: 'Kling', maker: 'Producer', about: 'Makes video from text and pictures with your own Kling API key.', included: true, stand_in: false, finds: true,
     links: { docs: 'https://kling.ai/document-api/api/get-started/authentication', get_key: 'https://kling.ai/dev/api-key', terms: 'https://kling.ai/document-api/guides/protocols/paid-service', privacy: 'https://kling.ai/document-api/guides/protocols/privacy-policy' },
     api_hosts: ['api-singapore.klingai.com'], file_hosts: ['files.kling.example.com'], sign_in: { type: 'bearer', label: 'API key' },
     pricing: { currency: 'USD', checked: '2026-12-21', source: 'https://kling.ai/document-api/pricing/base/video' },
@@ -17,7 +17,7 @@ export const PLUGINS = [
     }],
   },
   {
-    id: 'practice', version: '1.0.0', type: 'online', name: 'Practice model', maker: 'LogicCut Studio', about: 'A made-up model for trying Studio. It returns drawings, never real footage.', included: true, stand_in: true,
+    id: 'practice', version: '1.0.0', type: 'online', name: 'Practice model', maker: 'Producer', about: 'A made-up model for trying Studio. It returns drawings, never real footage.', included: true, stand_in: true,
     links: {}, api_hosts: ['127.0.0.1:8099'], file_hosts: ['127.0.0.1:9'], sign_in: { type: 'bearer', label: 'Practice key' }, pricing: { currency: 'USD', checked: '2026-12-21', source: '' }, unconfirmed: [],
     models: [{
       id: 'practice-1', name: 'Practice 1', license: { name: 'Sample only', url: '', commercial: 'no' }, prices: [{ when: {}, charges: [{ per: 'output_second', amount: '0.05' }] }],

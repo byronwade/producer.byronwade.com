@@ -2,7 +2,7 @@
 // Only finite numbers, booleans and plain text can replace data slots. Data
 // is never interpreted as HTML, CSS, a URL, a plugin or a Studio command.
 const feedDesk=(()=>{
- const schema='logiccut/overlay/v1',key='logiccut.overlay.library.v1',sources=new Map();
+ const schema='producer/overlay/v1',key='producer.overlay.library.v1',sources=new Map();
  let pending=false,received=0,templates=[],revision=0,rerender=null;
  const scalar=value=>value!=null&&['string','boolean','number'].includes(typeof value);
  const display=(v,format)=>{
@@ -192,7 +192,7 @@ const feedDesk=(()=>{
   rerender=refresh;return refresh;
  }
  function validate(data){
-  if(!data||data.schema!==schema||!data.name?.trim||data.name.length>80||!data.name.trim())throw Error('Choose a LogicCut overlay plugin.');
+  if(!data||data.schema!==schema||!data.name?.trim||data.name.length>80||!data.name.trim())throw Error('Choose a Producer overlay plugin.');
   const s=data.graphic;
   if(!s||!webGraphics.presets.some(([id])=>id===s.template))throw Error('Choose a supported graphic type.');
   const out=webGraphics.initial(s.template);
@@ -229,7 +229,7 @@ const feedDesk=(()=>{
   modal(importing?'Review overlay':'Save overlay',f,{width:460});name.focus();name.select();
  }
  function exportFile(p){
-  const link=node('a');link.download=p.name.replace(/[^\p{Letter}\p{Number}-]+/gu,'-')+'.logiccut-overlay.json';
+  const link=node('a');link.download=p.name.replace(/[^\p{Letter}\p{Number}-]+/gu,'-')+'.producer-overlay.json';
   link.href=URL.createObjectURL(new Blob([JSON.stringify(validate(p),null,2)],{type:'application/json'}));
   document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(link.href),3000);
  }

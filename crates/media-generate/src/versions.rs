@@ -192,7 +192,7 @@ fn build(open: &Open, shot: &Value, args: &Value, made: Value, kind: &str, from:
     }
     let video = look.kind == "video";
     Ok(json!({
-        "format": "logiccut.version/1", "story": open.story["id"], "shot": shot["id"], "created": now(), "kind": kind,
+        "format": "producer.version/1", "story": open.story["id"], "shot": shot["id"], "created": now(), "kind": kind,
         "file": name, "path": linked.then(|| from.to_string_lossy().replace('\\', "/")), "sha256": sha,
         "media": {"type": look.kind, "seconds": video.then(|| num(look.seconds)), "rate": video.then_some(&look.rate),
             "width": look.width, "height": look.height, "sound": look.sound},

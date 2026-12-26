@@ -399,7 +399,7 @@ def check_render_bounds():
 
     media = {"id":"media","kind":"video","duration":1}
     shot = {"id":"shot","track":"picture","asset":"media","at":0,"kind":"video","n":1}
-    data = {"format":"logiccut.movie/1","width":192,"height":108,"assets":[media],
+    data = {"format":"producer.movie/1","width":192,"height":108,"assets":[media],
             "tracks":[{"id":"picture","role":"picture"}],"clips":[shot]}
     count = 0
     for old in service.FPS:

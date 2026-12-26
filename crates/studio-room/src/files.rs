@@ -48,7 +48,7 @@ pub enum Stop {
     Busy,
     /// Another window has saved since this one looked.
     Changed,
-    /// A newer LogicCut saved it, in this version of the format.
+    /// A newer Producer saved it, in this version of the format.
     Newer(u32),
     /// There are files, and none of them is whole.
     Damaged,
@@ -67,7 +67,7 @@ impl fmt::Display for Stop {
         f.write_str(match self {
             Stop::Busy => "Another window or program is using this file. Try again in a moment.",
             Stop::Changed => "Another window has saved a change. Look at it before you change more.",
-            Stop::Newer(_) => "A newer LogicCut saved this. This version can only make a copy of what it understands.",
+            Stop::Newer(_) => "A newer Producer saved this. This version can only make a copy of what it understands.",
             Stop::Damaged => "None of the saved files can be read. Nothing was deleted.",
             Stop::Foreign => "What is saved in this folder belongs to something else, such as another room.",
             Stop::Nothing => "Nothing is saved here.",
@@ -257,7 +257,7 @@ impl<T: Document> Store<T> {
         Err(why)
     }
 
-    /// The newest whole file of this document. One that is in use or from a newer LogicCut is never passed over. If
+    /// The newest whole file of this document. One that is in use or from a newer Producer is never passed over. If
     /// two have the same number, the later one counts. Every number that is there twice is named, because another PC
     /// has saved beside this one, and what one of them changed may be missing.
     #[allow(clippy::type_complexity)]

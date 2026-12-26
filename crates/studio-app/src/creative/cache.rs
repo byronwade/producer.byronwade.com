@@ -16,7 +16,7 @@ use uuid::Uuid;
 
 const ARCHIVE: &str = "preview-frames.lcc";
 const INDEX: &str = "preview-index.json";
-const FORMAT: &str = "logiccut/shot-cache/1";
+const FORMAT: &str = "producer/shot-cache/1";
 const SHOT_CAP: u64 = 512 * 1024 * 1024;
 const TOTAL_CAP: u64 = 2 * 1024 * 1024 * 1024;
 const MIB: u64 = 1024 * 1024;

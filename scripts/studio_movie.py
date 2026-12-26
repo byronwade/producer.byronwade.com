@@ -658,7 +658,7 @@ def decimals(samples, rate=48000):
 
 class Timeline:
     def __init__(self, data, paths, profile, options):
-        require(data.get("format") == "logiccut.movie/1", "Open a LogicCut movie sequence.")
+        require(data.get("format") == "producer.movie/1", "Open a Producer movie sequence.")
         self.profile = profile
         self.options = options
         self.av = {**PROFILES, **INTERNAL}[profile]

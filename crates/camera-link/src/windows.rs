@@ -11,7 +11,7 @@ use windows_sys::Win32::{
     UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL},
 };
 
-const PURPOSE: &[u8] = b"LogicCut Studio camera signing key 1";
+const PURPOSE: &[u8] = b"Producer camera signing key 1";
 
 fn blob(bytes: &[u8]) -> CRYPT_INTEGER_BLOB {
     CRYPT_INTEGER_BLOB { cbData: bytes.len() as u32, pbData: bytes.as_ptr() as *mut u8 }
@@ -58,7 +58,7 @@ pub fn local_name() -> String {
     let name = if ok { String::from_utf16_lossy(&text[..size as usize]).to_lowercase() } else { String::new() };
     let plain = !name.is_empty() && name.len() <= 63 && !name.starts_with('-') && !name.ends_with('-')
         && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
-    format!("{}.local", if plain { &name } else { "logiccut-studio" })
+    format!("{}.local", if plain { &name } else { "producer" })
 }
 
 pub fn free_space(folder: &Path) -> Option<u64> {

@@ -3,7 +3,7 @@ name = "studio-room"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-2.0-or-later"
-description = "The real studio as data for LogicCut Studio: its devices and what each can do, the saved room, switches, locks and limits"
+description = "The real studio as data for Producer: its devices and what each can do, the saved room, switches, locks and limits"
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

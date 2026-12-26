@@ -1,10 +1,10 @@
 {
-  "format": "logiccut.plugin/1",
+  "format": "producer.plugin/1",
   "id": "replicate",
   "version": "1.1.2",
   "type": "online",
   "name": "Replicate",
-  "maker": "LogicCut Studio",
+  "maker": "Producer",
   "about": "Makes video with Google Veo 3.1 and Seedance 2.0 through your own Replicate API token.",
   "links": {"docs": "https://replicate.com/docs/reference/http", "get_key": "https://replicate.com/account/api-tokens", "terms": null, "privacy": null},
   "api_hosts": ["api.replicate.com"],

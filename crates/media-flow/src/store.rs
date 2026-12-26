@@ -17,7 +17,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const FORMAT: &str = "logiccut.workflow/1";
+const FORMAT: &str = "producer.workflow/1";
 const LONGEST: usize = 150;
 
 pub struct Folder {

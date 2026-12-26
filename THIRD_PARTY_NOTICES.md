@@ -1,10 +1,10 @@
 # Third-Party Notices
 
-LogicCut Studio is licensed under the GNU General Public License v2.0 (or later).
+Producer is licensed under the GNU General Public License v2.0 (or later).
 
 ## Bundled Runtime Components
 
-The portable Windows distribution of LogicCut Studio bundles compiled runtime libraries from the OBS Project (`libobs` and core plugins) in `obs-runtime/` to provide hardware-accelerated video compositing, capture, encoding, and RTMP streaming:
+The portable Windows distribution of Producer bundles compiled runtime libraries from the OBS Project (`libobs` and core plugins) in `obs-runtime/` to provide hardware-accelerated video compositing, capture, encoding, and RTMP streaming:
 
 - **OBS Studio / libobs**
   - License: GNU General Public License v2.0 or later (GPL-2.0-or-later)
@@ -25,7 +25,7 @@ The portable Windows distribution of LogicCut Studio bundles compiled runtime li
 - **Geist Mono** (SIL Open Font License 1.1)
 - **Tauri 2** (Apache-2.0 / MIT)
 
-All custom LogicCut Studio Rust crates, desktop UI, AI control layer, and branding are original work by Byron Wade.
+All custom Producer Rust crates, desktop UI, AI control layer, and branding are original work by Byron Wade.
 
 ## Three.js 0.188.0
 

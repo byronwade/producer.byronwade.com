@@ -34,7 +34,7 @@ const editorDesk=(()=>{
  const visual=c=>M.visKinds.includes(c?.kind),sourceKind=c=>['audio','image','video'].includes(c?.kind);
  const pathName=p=>String(p||'').split(/[\\/]/).pop();
  const unique=()=>M.uid();
- const schema='logiccut.edits/1';
+ const schema='producer.edits/1';
  const call=(action,args={})=>{if(!native)throw Error('Open the desktop app to use local media.');return native('studio_movie',{action,args});};
  const icon=name=>roomTools.icon(icons[name]||name);
  const btn=(hint,art,fn,label='',cls='')=>roomTools.action(label,hint,art?icons[art]||art:null,fn,cls);
@@ -2512,7 +2512,7 @@ const editorDesk=(()=>{
    ['Remove from edit','remove',()=>remove(),'Del'],
    c.captureSource&&captureInfo()&&['Remove recorded layer throughout','remove',()=>removeSource(c.captureSource)],
    ['Ripple delete','cut',()=>remove(true),'Shift Del'],
-   '-', ['Ask LogicCut','ai',()=>ask(c)]];
+   '-', ['Ask Producer','ai',()=>ask(c)]];
   menu(e,options,'Clip actions');
  }
  function generalMenu(e){
@@ -2524,7 +2524,7 @@ const editorDesk=(()=>{
     ['Add marker','mark',()=>markerPanel(),hintFor('marker')],
     '-',['Edit audio mix','audio',mix,hintFor('mix')],['Render preview','play',renderPreview,hintFor('preview')],
     ['Export queue','list',queuePanel],['Export movie','export',exportMovie,hintFor('export')],
-    ['Shortcuts','controls',keysPanel],['Ask LogicCut','ai',()=>ask()]]);
+    ['Shortcuts','controls',keysPanel],['Ask Producer','ai',()=>ask()]]);
  }
  function trimPanel(c){
   const wrap=group('Timing');
@@ -2817,7 +2817,7 @@ const editorDesk=(()=>{
   const a=media(c),path=a?.path;
   if(path&&a?.offline)throw Error(offlineAdvice([a],'Relink this clip before opening the original.'));
   if(path&&/\.(?:mp4|mov|webm|mkv|avi|mp3|m4a|aac|wav|ogg|flac)$/i.test(path)){
-   setMediaField('logiccutFile',path);
+   setMediaField('producerFile',path);
    if(c.grade)grading.restore(path,c.grade);
   }
   mode=aside=false;pause();releasePreview();closeTool();
@@ -2950,7 +2950,7 @@ const editorDesk=(()=>{
  }
  async function exportMovie(first){
   if(!duration()){
-   if(!mode&&$('logiccutFile').value){showRoom('deliver');return;}
+   if(!mode&&$('producerFile').value){showRoom('deliver');return;}
    return signal('Place a clip or title on the timeline to export.');
   }
   if(!active())activate();pause();
@@ -3296,7 +3296,7 @@ const editorDesk=(()=>{
     ['Media or project','media',()=>importMedia(),hintFor('media')],!!animationHost&&['Animate','film',()=>animate()],['Nested movie','film',()=>nestOptions()],['Camera angles','video',configureCameras,hintFor('angles')],['Marker','mark',()=>markerPanel(),hintFor('marker')],
     ['Track settings','controls',()=>trackOptions(seq.clip?.track||seq.data.tracks[0].id)],'-',
     ['Review quiet sections','audio',reviewPauses],['Music mix','music',mix],['Clip settings','props',()=>properties()],
-    ['Ask LogicCut','ai',()=>ask()]]);
+    ['Ask Producer','ai',()=>ask()]]);
  }
  function handleInput(wrapper){
   const search=el('div','movie-filter');
@@ -3438,7 +3438,7 @@ const editorDesk=(()=>{
   const room=document.querySelector('[data-view="edit"]');
   heading=room.querySelector('.room-heading');
   sourceToggle=identify(btn('Open the multitrack editor','film',()=>{
-   const file=$('logiccutFile').value;
+   const file=$('producerFile').value;
    if(file&&!seq.data.clips.length)return queueDrop(()=>addFiles([file]));
    activate();fitTimeline();
   },'New movie'),'Start');
@@ -3485,7 +3485,7 @@ const editorDesk=(()=>{
   root.hidden=!active();
   if(typeof animationDesk!=='undefined')animationDesk.toolbar();
   keyTitles();
-  sourceToggle.querySelector('span').textContent=duration()?'Movie timeline':$('logiccutFile').value?'Edit in movie':'New movie';
+  sourceToggle.querySelector('span').textContent=duration()?'Movie timeline':$('producerFile').value?'Edit in movie':'New movie';
   menuClose();
   if(active()){
    $('clipPlayer').pause();$('livePreviewImg').removeAttribute('src');$('scenePreviewImg').removeAttribute('src');

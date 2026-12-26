@@ -39,7 +39,7 @@ pub fn run(output: &Path, config: &Value) -> Result<Value> {
         (edit::from_cuts(&document(&config["cuts"], "cuts")?, &document(&config["titles"], "titles")?, &labels, fps, seconds)?, file)
     } else {
         let movie = document(&config["movie"], "movie")?;
-        if movie["format"] != "logiccut.movie/1" { return Err("Open a LogicCut movie to check".into()) }
+        if movie["format"] != "producer.movie/1" { return Err("Open a Producer movie to check".into()) }
         let renderer = Renderer::find(config)?;
         let (plan, options) = plan(&renderer, output, &movie, &links, video.is_none())?;
         let edit = edit::from_movie(&movie, &plan, &links, &labels)?;

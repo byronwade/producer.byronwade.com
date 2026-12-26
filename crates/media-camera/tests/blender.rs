@@ -150,7 +150,7 @@ def fresh():
 
 fresh()
 exec(compile(open(files["blender"], encoding="utf-8").read(), "open_in_blender.py", "exec"), {})
-s = bpy.data.scenes["LogicCut camera"]
+s = bpy.data.scenes["Producer camera"]
 measure("script", s)
 picture = s.camera.data.background_images[0]
 result["script"]["clip"] = [picture.clip.frame_duration, picture.clip.frame_start, list(picture.clip.size)]

@@ -1,6 +1,6 @@
 """Exercise clip playback and the docked chat in Windows WebView2 with synthetic media.
 
-Set LOGICCUT_VERIFY_EXE to select a build and LOGICCUT_ARTIFACT_DIR for reports.
+Set PRODUCER_VERIFY_EXE to select a build and PRODUCER_ARTIFACT_DIR for reports.
 Requires ffmpeg, Python Playwright and the WebView2 runtime. Uses an isolated profile,
 a mock studio and generated recordings. Does not open a physical capture device.
 """
@@ -17,8 +17,8 @@ import uuid
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
-EXE = Path(os.environ.get("LOGICCUT_VERIFY_EXE", ROOT / "target/release/logiccut-studio.exe")).resolve()
-ARTIFACTS = Path(os.environ.get("LOGICCUT_ARTIFACT_DIR", ROOT / "target")).resolve()
+EXE = Path(os.environ.get("PRODUCER_VERIFY_EXE", ROOT / "target/release/producer.exe")).resolve()
+ARTIFACTS = Path(os.environ.get("PRODUCER_ARTIFACT_DIR", ROOT / "target")).resolve()
 
 
 def make_video(path, size, sar):
@@ -49,7 +49,7 @@ def inspect_player(page, clips, unselected, report):
     assert page.evaluate("studio.state.studio.obs_mode !== 'native'")
     page.evaluate("studio.showRoom('edit')")
     assert page.locator("#chooseRecording").is_visible()
-    field = page.locator("#logiccutFile")
+    field = page.locator("#producerFile")
     # Typing an external path should never grant preview access.
     field.fill(str(unselected))
     field.press("Tab")
@@ -125,7 +125,7 @@ def main():
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
-    env = dict(os.environ, LOGICCUT_MOCK_OBS="1", LOGICCUT_ARTIFACT_DIR=str(run),
+    env = dict(os.environ, PRODUCER_MOCK_OBS="1", PRODUCER_ARTIFACT_DIR=str(run),
                WEBVIEW2_USER_DATA_FOLDER=str(run / "profile"),
                WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=f"--remote-debugging-port={port} --no-first-run")
     http = urllib.request.build_opener(urllib.request.ProxyHandler({}))

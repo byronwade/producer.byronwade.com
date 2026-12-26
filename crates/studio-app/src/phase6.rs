@@ -1,5 +1,5 @@
 //! One feature gateway for native IPC and the capability-protected loopback API.
-use crate::{ai_chat::{self, Code, Problem}, logiccut_bridge, scale::ChannelStore, StudioResult, StudioState};
+use crate::{ai_chat::{self, Code, Problem}, producer_bridge, scale::ChannelStore, StudioResult, StudioState};
 use serde_json::{json, Value};
 use std::{
     collections::BTreeMap,
@@ -84,10 +84,10 @@ impl Phase6 {
                 settings["shortcuts"][key] = value.clone();
             }
         }
-        migrate_setup(&mut settings, std::env::var_os(logiccut_bridge::FOLDER_VARIABLE).map(PathBuf::from));
+        migrate_setup(&mut settings, std::env::var_os(producer_bridge::FOLDER_VARIABLE).map(PathBuf::from));
         // A folder that has moved stays in the settings, but nothing runs from it.
-        logiccut_bridge::use_folder(settings["processingFolder"].as_str()
-            .and_then(|p| logiccut_bridge::check_folder(std::path::Path::new(p)).ok()));
+        producer_bridge::use_folder(settings["processingFolder"].as_str()
+            .and_then(|p| producer_bridge::check_folder(std::path::Path::new(p)).ok()));
         studio.keep_cameras_ready(crate::camera_awake::wanted(&settings));
         Self {
             studio,
@@ -119,7 +119,7 @@ impl Phase6 {
     /// The folder Studio runs its processing tools from. Only the native file
     /// picker calls this. It is not an operation that a page can request.
     pub fn choose_processing(&self, folder: &std::path::Path) -> StudioResult<Value> {
-        let folder = logiccut_bridge::check_folder(folder)?;
+        let folder = producer_bridge::check_folder(folder)?;
         {
             let mut d = self.data.lock().map_err(|_| "Settings are unavailable.")?;
             let mut settings = d.settings.clone();
@@ -128,8 +128,8 @@ impl Phase6 {
             d.stores.preferences.store(&settings)?;
             d.settings = settings;
         }
-        logiccut_bridge::use_folder(Some(folder));
-        Ok(logiccut_bridge::inspect())
+        producer_bridge::use_folder(Some(folder));
+        Ok(producer_bridge::inspect())
     }
     pub fn cancel_ai(&self) -> bool {
         let active = self.ai_active.lock().unwrap();
@@ -158,7 +158,7 @@ impl Phase6 {
         match op {
             "storage_status" => Ok(self.storage_status()),
             "bootstrap" => Ok(
-                json!({"storage":self.storage_status(),"studio":self.studio.bootstrap()?,"settings":self.data.lock().unwrap().settings,"subscription":ai_chat::subscription(&ai_chat::auth_path()),"destinations":self.destinations(),"logiccut":logiccut_bridge::inspect(),"catalog":self.studio.tool_catalog()?}),
+                json!({"storage":self.storage_status(),"studio":self.studio.bootstrap()?,"settings":self.data.lock().unwrap().settings,"subscription":ai_chat::subscription(&ai_chat::auth_path()),"destinations":self.destinations(),"producer":producer_bridge::inspect(),"catalog":self.studio.tool_catalog()?}),
             ),
             "preview" => self.studio.live_preview(args),
             "layer_motion"=>self.studio.layer_motion(args),
@@ -311,8 +311,8 @@ impl Phase6 {
                 }
                 Ok(json!(result))
             }
-            "logiccut_inspect" => Ok(logiccut_bridge::inspect()),
-            "logiccut_mapping" => {
+            "producer_inspect" => Ok(producer_bridge::inspect()),
+            "producer_mapping" => {
                 let mapping = args["mapping"]
                     .as_array()
                     .ok_or("mapping must be an array")?;
@@ -322,8 +322,8 @@ impl Phase6 {
                 self.data.lock().unwrap().mapping = json!(mapping);
                 Ok(json!({"mapping":mapping}))
             }
-            "logiccut_run" => self.queue_job(args),
-            "logiccut_jobs" => Ok(self.data.lock().unwrap().jobs.clone()),
+            "producer_run" => self.queue_job(args),
+            "producer_jobs" => Ok(self.data.lock().unwrap().jobs.clone()),
             "grade" | "retry_edit" | "recordings" | "recording_recover" | "proposal" | "proposal_review" | "proposal_dismiss"
             | "proposal_apply" | "export" => self.phase7(op, args),
             _ => Err(format!("Unknown Studio operation: {op}")),
@@ -338,7 +338,7 @@ impl Phase6 {
         let lease=crate::movie::claim_write()?;
         let preset = args["preset"].as_str().ok_or("Missing preset")?.to_owned();
         if !["crispvoice", "speaker-switch", "silence-trim", "export"].contains(&preset.as_str()) {
-            return Err("Unknown LogicCut preset".into());
+            return Err("Unknown Producer preset".into());
         }
         let id = uuid::Uuid::new_v4().to_string();
         let config = args.get("config").cloned().unwrap_or(json!({}));
@@ -384,7 +384,7 @@ impl Phase6 {
         std::thread::spawn(move || {
             let _lease=lease;
             this.data.lock().unwrap().jobs[&job_id]["status"] = json!("running");
-            let result = logiccut_bridge::run(&this.root, &job_id, &preset, config);
+            let result = producer_bridge::run(&this.root, &job_id, &preset, config);
             let mut d = this.data.lock().unwrap();
             let j = &mut d.jobs[&job_id];
             j["status"] = json!(if result.is_ok() { "done" } else { "error" });
@@ -483,7 +483,7 @@ impl Phase6 {
                 args["activate"].as_bool().unwrap_or(true),
                 args["usb_device"].as_str().map(str::to_owned),
             ),
-            "logiccut_inspect" | "logiccut_run" | "logiccut_jobs" | "logiccut_mapping" => {
+            "producer_inspect" | "producer_run" | "producer_jobs" | "producer_mapping" => {
                 self.request(name, args)
             }
             "obs_list_microphones" => self.request("microphones", args),
@@ -690,7 +690,7 @@ fn migrate_setup(settings: &mut Value, folder: Option<PathBuf>) {
         }
     }
     if settings.get("processingFolder").is_none() {
-        if let Some(folder) = folder.and_then(|p| logiccut_bridge::check_folder(&p).ok()) {
+        if let Some(folder) = folder.and_then(|p| producer_bridge::check_folder(&p).ok()) {
             settings["processingFolder"] = json!(folder);
         }
     }
@@ -705,8 +705,8 @@ pub fn direct_plan(prompt: &str) -> Option<Value> {
         ("obs_list_scenes".into(), json!({}))
     } else if p == "list cameras" {
         ("obs_list_cameras".into(), json!({}))
-    } else if p == "inspect logiccut" {
-        ("logiccut_inspect".into(), json!({}))
+    } else if p == "inspect producer" {
+        ("producer_inspect".into(), json!({}))
     } else if let Some(name) = text.strip_prefix("switch scene ") {
         ("obs_select_scene".into(), json!({"name":name}))
     } else if p == "start recording" {
@@ -985,8 +985,8 @@ mod tests {
     fn only_the_picker_changes_the_processing_folder() {
         let d = tempfile::tempdir().unwrap();
         let tools = tempfile::tempdir().unwrap();
-        std::fs::create_dir(tools.path().join("logiccut")).unwrap();
-        for file in ["lc.py", "logiccut/__init__.py"] {
+        std::fs::create_dir(tools.path().join("producer")).unwrap();
+        for file in ["lc.py", "producer/__init__.py"] {
             std::fs::write(tools.path().join(file), "").unwrap();
         }
         let studio = StudioState::mock().unwrap();
@@ -995,9 +995,9 @@ mod tests {
         v["processingFolder"] = json!(tools.path());
         let saved = s.request("settings", v.clone()).unwrap();
         assert!(saved.get("processingFolder").is_none());
-        assert!(logiccut_bridge::folder().is_none());
+        assert!(producer_bridge::folder().is_none());
         assert!(s.request("choose_processing", json!({"folder":tools.path()})).is_err());
-        let error = logiccut_bridge::run(d.path(), &uuid::Uuid::new_v4().to_string(), "silence-trim", json!({"mapping":[]})).unwrap_err();
+        let error = producer_bridge::run(d.path(), &uuid::Uuid::new_v4().to_string(), "silence-trim", json!({"mapping":[]})).unwrap_err();
         assert!(error.contains("Settings"), "{error}");
         assert!(s.choose_processing(d.path()).is_err());
         s.choose_processing(tools.path()).unwrap();
@@ -1009,10 +1009,10 @@ mod tests {
         }
         let next = Phase6::new(studio.clone(), d.path().into());
         assert_eq!(next.request("settings", Value::Null).unwrap()["processingFolder"], json!(tools.path()));
-        assert_eq!(logiccut_bridge::folder().unwrap(), tools.path());
+        assert_eq!(producer_bridge::folder().unwrap(), tools.path());
         std::fs::remove_file(tools.path().join("lc.py")).unwrap();
         Phase6::new(studio.clone(), d.path().into());
-        assert!(logiccut_bridge::folder().is_none());
+        assert!(producer_bridge::folder().is_none());
         studio.shutdown().unwrap();
     }
     #[test]

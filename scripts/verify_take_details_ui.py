@@ -357,7 +357,7 @@ def verify(p, out, session, *_):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--out", type=Path, required=True)
-    ap.add_argument("--exe", type=Path, default=Path(os.environ.get("LOGICCUT_VERIFY_EXE", ROOT/"target/debug/logiccut-studio.exe")))
+    ap.add_argument("--exe", type=Path, default=Path(os.environ.get("PRODUCER_VERIFY_EXE", ROOT/"target/debug/producer.exe")))
     options = ap.parse_args()
     ui.inputs, ui.verify = inputs, verify
     ui.run(options.out.resolve(), options.exe.resolve(), False, False, False)

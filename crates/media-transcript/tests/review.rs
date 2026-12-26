@@ -25,7 +25,7 @@ fn a_recording_in_the_output_folder_survives() {
     let source = dir.path().join("part.wav");
     beeps(&source);
     let before = std::fs::read(&source).unwrap();
-    let _ = run("transcribe", dir.path(), &json!({ "source": source }), &[("LOGICCUT_SPEECH_ENGINE", text(&engine))]);
+    let _ = run("transcribe", dir.path(), &json!({ "source": source }), &[("PRODUCER_SPEECH_ENGINE", text(&engine))]);
     assert!(std::fs::read(&source).is_ok_and(|now| now == before), "the person's recording was changed or deleted");
 }
 
@@ -42,7 +42,7 @@ fn other_files_in_the_output_folder_survive() {
     for name in names {
         std::fs::write(job.join(name), "mine").unwrap();
     }
-    let _ = run("transcribe", &job, &json!({ "source": source }), &[("LOGICCUT_SPEECH_ENGINE", text(&engine))]);
+    let _ = run("transcribe", &job, &json!({ "source": source }), &[("PRODUCER_SPEECH_ENGINE", text(&engine))]);
     let lost: Vec<_> = names.into_iter().filter(|n| std::fs::read(job.join(n)).ok().as_deref() != Some(b"mine")).collect();
     assert!(lost.is_empty(), "changed or deleted: {lost:?}");
 }
@@ -51,7 +51,7 @@ fn other_files_in_the_output_folder_survive() {
 fn continuing_a_finished_job_keeps_the_engine_name() {
     let dir = tempfile::tempdir().unwrap();
     let engine = beep_engine();
-    let env = [("LOGICCUT_SPEECH_ENGINE", text(&engine))];
+    let env = [("PRODUCER_SPEECH_ENGINE", text(&engine))];
     let source = dir.path().join("a.wav");
     beeps(&source);
     let (one, two) = (dir.path().join("one"), dir.path().join("two"));
@@ -68,7 +68,7 @@ fn stereo_with_one_side_inverted_is_still_heard() {
     let (mono, stereo) = (dir.path().join("a.wav"), dir.path().join("b.wav"));
     beeps(&mono);
     ffmpeg(&["-i", text(&mono), "-af", "pan=stereo|c0=c0|c1=-1*c0", text(&stereo)]);
-    let result = run("transcribe", &dir.path().join("job"), &json!({ "source": stereo }), &[("LOGICCUT_SPEECH_ENGINE", text(&engine))]).unwrap();
+    let result = run("transcribe", &dir.path().join("job"), &json!({ "source": stereo }), &[("PRODUCER_SPEECH_ENGINE", text(&engine))]).unwrap();
     assert!(result["words"].as_u64().unwrap() > 0, "{result}");
 }
 
@@ -93,7 +93,7 @@ fn an_accent_matches_however_it_is_stored() {
 fn the_helper_never_runs_code_from_the_working_folder() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("wave.py"), "open('ran', 'w').close()\nraise ImportError('planted')").unwrap();
-    let python = std::env::var_os("LOGICCUT_PYTHON").unwrap_or_else(|| "python".into());
+    let python = std::env::var_os("PRODUCER_PYTHON").unwrap_or_else(|| "python".into());
     let _ = Command::new(python).args(["-B", "-X", "utf8", "-c", include_str!("../src/helper.py")])
         .current_dir(dir.path()).stdin(std::process::Stdio::null()).output().unwrap();
     assert!(!dir.path().join("ran").exists(), "a file in the working folder was run as code");
@@ -107,7 +107,7 @@ fn a_recording_inside_the_job_folder_is_refused() {
     let source = dir.path().join("job").join("mine.wav");
     std::fs::create_dir(source.parent().unwrap()).unwrap();
     beeps(&source);
-    let error = run("transcribe", source.parent().unwrap(), &json!({ "source": source }), &[("LOGICCUT_SPEECH_ENGINE", text(&engine))]).unwrap_err();
+    let error = run("transcribe", source.parent().unwrap(), &json!({ "source": source }), &[("PRODUCER_SPEECH_ENGINE", text(&engine))]).unwrap_err();
     assert!(error.contains("inside the job folder"), "{error}");
     assert_eq!(std::fs::read_dir(source.parent().unwrap()).unwrap().count(), 1, "nothing may be added either");
 }
@@ -121,7 +121,7 @@ fn a_folder_with_only_an_empty_lock_can_be_used() {
     beeps(&source);
     std::fs::create_dir(&job).unwrap();
     std::fs::write(job.join("lock"), "").unwrap();
-    let env = [("LOGICCUT_SPEECH_ENGINE", text(&engine))];
+    let env = [("PRODUCER_SPEECH_ENGINE", text(&engine))];
     assert_eq!(run("transcribe", &job, &json!({ "source": source }), &env).unwrap()["words"], 4);
 }
 
@@ -131,7 +131,7 @@ fn a_folder_with_only_an_empty_lock_can_be_used() {
 fn parts_of_other_sound_are_never_reused() {
     let dir = tempfile::tempdir().unwrap();
     let engine = beep_engine();
-    let env = [("LOGICCUT_SPEECH_ENGINE", text(&engine))];
+    let env = [("PRODUCER_SPEECH_ENGINE", text(&engine))];
     let (source, job) = (dir.path().join("a.wav"), dir.path().join("job"));
     beeps(&source);
     run("transcribe", &job, &json!({ "source": source }), &env).unwrap();

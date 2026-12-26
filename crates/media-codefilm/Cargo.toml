@@ -3,7 +3,7 @@ name = "media-codefilm"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-2.0-or-later"
-description = "Films drawn by code for LogicCut Studio: typed plans, frames, original scores and picture checks"
+description = "Films drawn by code for Producer: typed plans, frames, original scores and picture checks"
 
 [dependencies]
 media-core = { path = "../media-core" }

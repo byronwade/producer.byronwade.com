@@ -3,7 +3,7 @@ name = "media-preprod"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-2.0-or-later"
-description = "Planning jobs for LogicCut Studio: shooting schedule, call sheet, animatic and scratch narration"
+description = "Planning jobs for Producer: shooting schedule, call sheet, animatic and scratch narration"
 
 [dependencies]
 media-core = { path = "../media-core" }

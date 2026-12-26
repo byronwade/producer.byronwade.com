@@ -140,7 +140,7 @@ impl Levels {
 }
 
 fn name(source: &Source, track: usize) -> String {
-    format!("LogicCut levels 4 {} {} {track}\n", source.bytes, source.modified)
+    format!("Producer levels 4 {} {} {track}\n", source.bytes, source.modified)
 }
 
 pub fn percentile(values: &[f32], share: f64) -> f32 {

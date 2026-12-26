@@ -92,7 +92,7 @@ impl Plugin {
     fn check(&self) -> Result<()> {
         let a = &self.about;
         only_keys(a, &["format", "id", "version", "type", "name", "maker", "about", "links", "unconfirmed", "models", "stand_in"], "plugin.json")?;
-        if a["format"] != "logiccut.plugin/1" || a["type"] != "comfyui" || !is_id(self.id()) || text(a, "name").is_empty() || text(a, "version").is_empty() {
+        if a["format"] != "producer.plugin/1" || a["type"] != "comfyui" || !is_id(self.id()) || text(a, "name").is_empty() || text(a, "version").is_empty() {
             return bad("This is not a ComfyUI plugin that Studio can use.");
         }
         let mut used = Vec::new();
@@ -265,7 +265,7 @@ impl Plugin {
         }
         for f in ["first_frame", "last_frame"] {
             if has(f) {
-                values.insert(f.into(), json!(format!("logiccut-{}.png", &hash_text(text(&r[f], "sha256"))[..32])));
+                values.insert(f.into(), json!(format!("producer-{}.png", &hash_text(text(&r[f], "sha256"))[..32])));
             }
         }
         Ok(Plan { model: model.clone(), mode: mode.clone(), values, settings, prompt, left_out, warnings, seconds, size: size.into(),

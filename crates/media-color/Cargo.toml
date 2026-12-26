@@ -3,7 +3,7 @@ name = "media-color"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-2.0-or-later"
-description = "Offline color jobs for LogicCut Studio: automatic correction, shot matching and looks from a picture"
+description = "Offline color jobs for Producer: automatic correction, shot matching and looks from a picture"
 
 [dependencies]
 media-core = { path = "../media-core" }

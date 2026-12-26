@@ -423,7 +423,7 @@ def unreadable(d):
     for words in ("", ", nothing heard"):
         if words:
             # Nothing is left of what was heard in the second talk.
-            gone = [f.parent for f in (d.out / "logiccut-jobs").glob("*/record.json") if "Second talk" in f.read_text(encoding="utf-8")]
+            gone = [f.parent for f in (d.out / "producer-jobs").glob("*/record.json") if "Second talk" in f.read_text(encoding="utf-8")]
             check(len(gone) == 1, gone)
             shutil.rmtree(gone[0])
         for how, gate in ways:
@@ -895,13 +895,13 @@ PARTS = {f.__name__: f for f in (locked, room, tab, listening, message, show, el
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--exe", type=Path, default=Path(os.environ.get("LOGICCUT_VERIFY_EXE", ROOT / "target/debug/logiccut-studio.exe")))
+    parser.add_argument("--exe", type=Path, default=Path(os.environ.get("PRODUCER_VERIFY_EXE", ROOT / "target/debug/producer.exe")))
     parser.add_argument("--only", nargs="+", choices=list(PARTS))
     args = parser.parse_args()
     check(os.name == "nt" and args.exe.is_file(), "Use a Windows build of Studio.")
     ears = args.exe.resolve().parent / "examples/beep_engine.exe"
     check(ears.is_file(), "Build the examples of media-transcript first.")
-    os.environ.update(LOGICCUT_SPEECH_ENGINE=str(ears), BEEP_LOSES_AFTER="100000")  # It then numbers its words.
+    os.environ.update(PRODUCER_SPEECH_ENGINE=str(ears), BEEP_LOSES_AFTER="100000")  # It then numbers its words.
     base = args.out.resolve()
     base.mkdir(parents=True, exist_ok=True)
     stamp, failed = time.strftime("%H%M%S"), []

@@ -6,10 +6,10 @@
 use super::*;
 use std::ffi::{c_char, c_void};
 
-pub const GRAPHIC_ID: &str = "logiccut_graphic";
+pub const GRAPHIC_ID: &str = "producer_graphic";
 const MAX_PIXELS: u64 = 3840 * 2160;
 unsafe extern "C" fn name(_: *mut c_void) -> *const c_char {
-    c"LogicCut graphic".as_ptr()
+    c"Producer graphic".as_ptr()
 }
 // Asynchronous capture inputs discard stale frames before first visibility.
 // Graphics have different semantics. Give each source its own persistent
@@ -147,7 +147,7 @@ impl LibObsBackend {
         // used by this source have static lifetime. No frontend handles cross.
         unsafe {
             let mut info:ffi::obs_source_info=std::mem::zeroed();
-            info.id=c"logiccut_graphic".as_ptr();
+            info.id=c"producer_graphic".as_ptr();
             info.type_=ffi::OBS_SOURCE_TYPE_INPUT;
             info.output_flags=ffi::OBS_SOURCE_VIDEO|ffi::OBS_SOURCE_SRGB;
             info.get_width=Some(width);
@@ -200,8 +200,8 @@ impl LibObsBackend {
         // synchronous copies of a checked, tightly packed RGBA plane.
         unsafe {
             let kind=(self.lib.obs_source_get_id)(ptr);
-            if kind.is_null() || CStr::from_ptr(kind) != c"logiccut_graphic" {
-                return Err(Error::Invalid("Select a LogicCut graphic.".into()));
+            if kind.is_null() || CStr::from_ptr(kind) != c"producer_graphic" {
+                return Err(Error::Invalid("Select a Producer graphic.".into()));
             }
             let g=get(ptr.cast()).cast::<Graphic>().as_ref().ok_or_else(||Error::Native("Graphic context unavailable.".into()))?;
             let api=g.api.get_or_init(||api);

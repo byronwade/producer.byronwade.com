@@ -222,7 +222,7 @@ impl Sharp {
         let source = if self.through(program) { self.direct } else { program };
         if source != self.item {
             unsafe {
-                let scene = create(c"LogicCut recording".as_ptr());
+                let scene = create(c"Producer recording".as_ptr());
                 if scene.is_null() {
                     return false;
                 }
@@ -262,7 +262,7 @@ impl Sharp {
             if self.direct.is_null() {
                 self.direct = new(
                     c"cut_transition".as_ptr(),
-                    c"LogicCut recording".as_ptr(),
+                    c"Producer recording".as_ptr(),
                     ptr::null_mut(),
                 );
             }

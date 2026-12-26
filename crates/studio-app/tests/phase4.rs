@@ -6,7 +6,7 @@ use studio_app::{handle_ipc, StudioState};
 fn shared_files() -> Vec<(String, String)> {
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut files: Vec<_> = [
-        "scripts/logiccut_worker.py",
+        "scripts/producer_worker.py",
         "crates/studio-app/tauri.conf.json",
         "README.md",
         "THIRD_PARTY_NOTICES.md",
@@ -62,7 +62,7 @@ fn the_window_and_the_program_have_the_same_version() {
     let window: Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
     assert_eq!(window["version"], env!("CARGO_PKG_VERSION"));
     let readme = include_str!("../../../README.md");
-    let download = format!("LogicCut-Studio-v{}-win64.zip", env!("CARGO_PKG_VERSION"));
+    let download = format!("Producer-v{}-win64.zip", env!("CARGO_PKG_VERSION"));
     assert!(readme.contains(&download));
 }
 

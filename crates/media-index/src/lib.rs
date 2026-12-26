@@ -5,8 +5,8 @@
 //!
 //! `index-update` reads the results of the other engines and the app's edits as plain JSON. It never opens
 //! the media itself. It takes script-parse (or script-breakdown and script-shots), transcript.json,
-//! speakers.json, a list of shots, a library-query result, and an edit: `logiccut.movie/1`,
-//! `logiccut.edits/1`, an opened `logiccut-production/1`, or a timeline of the assembly engine.
+//! speakers.json, a list of shots, a library-query result, and an edit: `producer.movie/1`,
+//! `producer.edits/1`, an opened `producer-production/1`, or a timeline of the assembly engine.
 //!
 //! # The index file
 //!

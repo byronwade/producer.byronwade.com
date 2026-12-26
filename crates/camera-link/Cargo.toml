@@ -3,10 +3,10 @@ name = "camera-link"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-2.0-or-later"
-description = "Pairs phones and tablets with LogicCut Studio over the local network and tests what they can record"
+description = "Pairs phones and tablets with Producer over the local network and tests what they can record"
 
 [[bin]]
-name = "logiccut-camera-test"
+name = "producer-camera-test"
 path = "src/main.rs"
 
 [dependencies]

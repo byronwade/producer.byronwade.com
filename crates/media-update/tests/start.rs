@@ -68,7 +68,7 @@ fn a_leftover_hold_is_never_work() {
 #[test]
 fn start_arguments_of_the_wrong_type_are_an_error() {
     let w = World::new();
-    for args in [json!("film.logiccut"), json!(["film.logiccut", 5])] {
+    for args in [json!("film.producer"), json!(["film.producer", 5])] {
         let r = w.job("update_start", json!({"args": args}));
         w.wait_closed();
         assert!(r["error"].is_string(), "{args} gave {r}; the app got {:?}", w.started());
@@ -143,13 +143,13 @@ fn a_record_that_cannot_be_saved_does_not_stop_the_app() {
 fn a_fresh_copy_starts() {
     let mut w = World::new();
     fs::remove_dir_all(w.root.join("updates")).unwrap();
-    fs::remove_file(w.root.join(".logiccut-version.json")).unwrap();
+    fs::remove_file(w.root.join(".producer-version.json")).unwrap();
     // Some other program beside the launcher is never started.
     let r = w.launcher().stderr(Stdio::piped()).output().unwrap();
     assert!(!r.status.success() && String::from_utf8_lossy(&r.stderr).contains("not found"), "{r:?}");
     assert!(w.started().is_empty());
     // The name the app's program has in the real package.
-    fs::rename(w.root.join("app.exe"), w.root.join("logiccut-studio.exe")).unwrap();
+    fs::rename(w.root.join("app.exe"), w.root.join("producer.exe")).unwrap();
     let r = w.launcher().stderr(Stdio::piped()).output().unwrap();
     assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
     wait_for("1.0.0 runs", 30, || w.started().len() == 1);

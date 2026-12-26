@@ -547,10 +547,10 @@ class Checks(unittest.TestCase):
         self.assertEqual(find_blender(self.root / "Programs", None)["help"], "")
 
     def test_speech_is_never_ready_in_a_version_without_it(self):
-        with unittest.mock.patch.dict(os.environ, {"LOGICCUT_PYTHON": sys.executable}):
+        with unittest.mock.patch.dict(os.environ, {"PRODUCER_PYTHON": sys.executable}):
             row = speech()
         self.assertEqual((row["state"], row["need"]), ("not in this version", "not used"))
-        self.assertNotIn("LOGICCUT", row["help"])
+        self.assertNotIn("PRODUCER", row["help"])
 
     def test_a_missing_runtime_and_driver_are_explained(self):
         self.put("System32/vcruntime140.dll")

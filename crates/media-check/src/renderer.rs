@@ -33,7 +33,7 @@ impl Renderer {
             }
         };
         let script = given("renderer", "STUDIO_MOVIE_RENDERER")?.or_else(|| beside(&["scripts/studio_movie.py"])).ok_or(MISSING)?;
-        let python = given("python", "LOGICCUT_PYTHON")?
+        let python = given("python", "PRODUCER_PYTHON")?
             .or_else(|| beside(&["bin/python/python.exe", ".runtime/Scripts/python.exe", "bin/python3", ".runtime/bin/python3"]))
             .unwrap_or_else(|| if cfg!(windows) { "python".into() } else { "python3".into() });
         let bytes = std::fs::read(&script).map_err(|_| MISSING)?;

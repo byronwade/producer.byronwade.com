@@ -122,7 +122,7 @@ One `Ability` row is one fact about one part of a device. No row means that nobo
 
 | Mark | Who | Meaning |
 |---|---|---|
-| Measured | `file`, `frames` or `meter` | LogicCut saw the effect |
+| Measured | `file`, `frames` or `meter` | Producer saw the effect |
 | Documented | `maker`, `standard`, `device`, `driver`, `browser` or `person` | A named party says so. Not checked yet |
 | Unknown | `nobody` | Nobody looked, or the look failed |
 
@@ -384,7 +384,7 @@ reality/rooms/<room id>/000008-41ab07c9d2e65f13.json
 - **Two PCs in one folder,** such as a synchronized one, can save the same number. Both files stay. Studio shows the later one by its date, names both, and says that what one of them changed may be missing.
 - **In use or denied.** Studio says so and tries again, and never falls back to an older file for this.
 - **Older file.** `upgrade` changes the body in memory, one version at a time.
-- **Newer file.** An older Studio writes nothing in that folder and says that a newer LogicCut saved it. `OpenRoom::copy` opens the newest file it understands as a new room, and says from when that is, because later limits are missing there.
+- **Newer file.** An older Studio writes nothing in that folder and says that a newer Producer saved it. `OpenRoom::copy` opens the newest file it understands as a new room, and says from when that is, because later limits are missing there.
 - **Nothing is dropped silently.** Unknown fields, repeated fields and numbers that are not finite are refused. **So a new field, word or kind raises `version`**, and adds one step to `upgrade` and one stored example. Otherwise an older Studio would call the file damaged.
 - **Size.** 4 MB for a file. When a folder has more than 220 files, the oldest go until 200 are left, except those that the newest file needs for undo and redo, 20 steps far, and those that Studio cannot read or that belong to something else. A take that refers to a room therefore keeps its own copy.
 - **Numbers** need serde_json's `float_roundtrip`. Without it one length in six changed its last digit when saved and loaded. Cargo then turns it on for the whole app.
@@ -411,7 +411,7 @@ The layout is things, names, places, relations, distances and calibration. Undo 
 
 ### The device list
 
-Cameras have to work whatever happens to this file. A damaged file is passed over as for a room. If no file is whole, or a newer LogicCut has written one, `OpenDevices` works in memory with the newest list it can read, or an empty one. It says so once and saves nothing. If two windows learn something at the same time, the change is made again on top of the other one.
+Cameras have to work whatever happens to this file. A damaged file is passed over as for a room. If no file is whole, or a newer Producer has written one, `OpenDevices` works in memory with the newest list it can read, or an empty one. It says so once and saves nothing. If two windows learn something at the same time, the change is made again on top of the other one.
 
 **After an error nothing has changed,** on the drive and in this window, so the same call can simply be made again. There is one exception, because cameras must work: if the list cannot be saved at all, as on a full drive, the change counts in this window. One note says that new devices are kept only in memory. The next change tries to save again, and the note goes when that works. The list has no id, so Studio cannot notice a list that comes from another PC.
 
@@ -431,7 +431,7 @@ A room after the conversation in section 5. A test compares both examples with t
 
 ```json
 {
-  "format": "logiccut-room", "version": 1, "number": 5, "saved": 1798087800000, "undo": "000002-828afd0777e63178.json",
+  "format": "producer-room", "version": 1, "number": 5, "saved": 1798087800000, "undo": "000002-828afd0777e63178.json",
   "body": {
     "id": "61ebb16c-d402-4c8e-bdbe-85635fd99454", "name": "Workshop", "count": 4,
     "things": [
@@ -470,7 +470,7 @@ The registry after one camera test. The numbers are from a stored report of a fa
 
 ```json
 {
-  "format": "logiccut-devices", "version": 1, "number": 2, "saved": 1798085300000,
+  "format": "producer-devices", "version": 1, "number": 2, "saved": 1798085300000,
   "body": {
     "devices": [
       {
@@ -594,7 +594,7 @@ Each part below adds code beside this library. Where the files need something ne
 
 **Lights (REAL-17 to REAL-20).** A fixture and its controller are two devices, joined by `through`. `level` and `color_temperature` are ranges, with `set: never` on plain DMX and `set: device` on a Key Light. The provider turns % and K into channels. A light array is a thing with one child for each zone, and `part` names the zone. Rows, columns, emitters and the channel map become one new field on `Thing`. What a light does to a camera is a `Calibration` on that light, true for one camera with locked exposure, with its pictures beside the room. That needs a light that is known again after a restart, so it waits for open question 1. Permission to change lights stays in memory in `lighting.rs`, and no saved file can grant it.
 
-The list of words has no tint, effect, aperture, pan or tilt yet. Each needs one unit and one meaning, so it comes with the tool that sets it. All of them together raise the file version once. An older Studio then says that a newer LogicCut saved the room and offers a copy. The other way, saving unknown words as text, would let a value pass its limit under another name. Until open question 1 is answered, a light in a room names no device. So it has no control, and `judge` asks about its settings.
+The list of words has no tint, effect, aperture, pan or tilt yet. Each needs one unit and one meaning, so it comes with the tool that sets it. All of them together raise the file version once. An older Studio then says that a newer Producer saved the room and offers a copy. The other way, saving unknown words as text, would let a value pass its limit under another name. Until open question 1 is answered, a light in a room names no device. So it has no control, and `judge` asks about its settings.
 
 **The best setup (REAL-21).** The search reads controls, places with their errors, and limits. Every candidate is an `Idea`. It tries a setting only if `enough_for_a_machine` is true, sends it through the provider and reads the `Outcome`. Places are only suggested, because a person moves them. If the measured picture is not better, the search puts the old values back. To add: `judge` compares moves with walls and things that have a place and a size. The list "Not checked" then gets shorter, and only then may a motor act on a yes (REAL-31).
 
@@ -647,7 +647,7 @@ What the reader makes of a report:
 | `reported_by_browser.formats`, `.controls` | Tried, by `browser`, without `set`. `offered: false` is unknown, because it can also mean that the browser has no such list |
 | `reported_by_browser.camera`, `.storage` | The label becomes `part`. The largest listed size is a choice, by `browser`. The storage is what the browser allows, never free space |
 
-It refuses a report from a newer LogicCut, and one that does not say when it was made. An interrupted test says so in its rows. It read all reports of the fake camera that are stored with the tests, two older and three new ones, and no row is a control.
+It refuses a report from a newer Producer, and one that does not say when it was made. An interrupted test says so in its rows. It read all reports of the fake camera that are stored with the tests, two older and three new ones, and no row is a control.
 
 **A field that goes, or that changes its meaning, needs a new `version` in the report.** On December 24 `missing` went and `complete` came, and the version stayed 1. A reader of the first format would have said "none found" about a recording that lacks 26 seconds. This one repeats what `camera-link` says itself, and says that it does not know when nothing is there.
 
@@ -719,7 +719,7 @@ What each item asks for, and the test that stands for it:
 | REAL-04 | `each_switch_alone_and_in_pairs_changes_nothing_else`, `hiding_a_camera_asks_nothing_of_it`, `a_locked_property_is_safe_from_the_assistant_and_from_programs` | A real take. The library only shows that nothing is asked of the camera |
 | REAL-05 | `every_place_and_size_says_how_it_is_known`, `an_estimate_never_takes_the_place_of_a_measurement`, `ten_taped_distances_are_compared_at_once` | Ten distances with a tape in the real studio. The ten in the test are invented |
 | REAL-22, only the limits | `the_conversation_from_the_request`, `what_is_still_free_is_offered` | The director, its chat and its numbers |
-| Damaged files | `every_single_byte_counts`, `a_damaged_file_is_kept_and_the_one_before_is_used`, `a_power_cut_leaves_either_the_change_or_a_word_about_it`, `a_newer_logiccut_is_respected` | A full drive, a network drive and a real power cut. The tests only make the files that one would leave behind |
+| Damaged files | `every_single_byte_counts`, `a_damaged_file_is_kept_and_the_one_before_is_used`, `a_power_cut_leaves_either_the_change_or_a_word_about_it`, `a_newer_producer_is_respected` | A full drive, a network drive and a real power cut. The tests only make the files that one would leave behind |
 
 **Needs real hardware**
 

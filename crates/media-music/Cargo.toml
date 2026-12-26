@@ -3,7 +3,7 @@ name = "media-music"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-2.0-or-later"
-description = "Offline music jobs for LogicCut Studio: cuts aligned to the beat, and music fitted to a length"
+description = "Offline music jobs for Producer: cuts aligned to the beat, and music fitted to a length"
 
 [dependencies]
 media-core = { path = "../media-core" }

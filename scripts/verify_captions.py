@@ -1,6 +1,6 @@
 """Make captions in the real Windows app, on generated speech.
 
-Real speech needs a Python with faster-whisper (LOGICCUT_PYTHON) and a model on
+Real speech needs a Python with faster-whisper (PRODUCER_PYTHON) and a model on
 this PC. Cancel, restart and project switches use the crate's own stand-in
 engine, which hears one word for each beep, so they take the same time each run.
 Everything lives in a new folder under --out. Nothing is downloaded.
@@ -26,7 +26,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CRATE = ROOT / "crates/media-transcript"
 PANEL = "document.querySelector('.cap-panel')"
 # On a busy PC everything takes longer. This stretches every wait and changes no check.
-PATIENCE = float(os.environ.get("LOGICCUT_VERIFY_PATIENCE", "1"))
+PATIENCE = float(os.environ.get("PRODUCER_VERIFY_PATIENCE", "1"))
 VIEW = "()=>document.querySelector('.cap-main')?.dataset.view||''"
 
 
@@ -354,7 +354,7 @@ def setting(**values):
 
 
 def stand_in(exe, delay=0, deaf=100000):
-    return setting(LOGICCUT_SPEECH_ENGINE=exe.parent / "examples/beep_engine.exe", BEEP_DELAY_MS=delay, BEEP_LOSES_AFTER=deaf)
+    return setting(PRODUCER_SPEECH_ENGINE=exe.parent / "examples/beep_engine.exe", BEEP_DELAY_MS=delay, BEEP_LOSES_AFTER=deaf)
 
 
 def live(app):
@@ -387,7 +387,7 @@ def interrupted(root, exe):
             app.view("trouble", 20)
             check("Nothing was changed" in app.page.locator(".cap-main").inner_text() and not app.captions(), "Cancel says what happened")
             ended(tools, job["id"])
-            check(not (out / "logiccut-jobs" / job["id"] / "work").exists(), "A cancelled job left files")
+            check(not (out / "producer-jobs" / job["id"] / "work").exists(), "A cancelled job left files")
             # Asking again does not start by itself after a cancel.
             app.button("Close captions").click()
             app.make()
@@ -449,7 +449,7 @@ def interrupted(root, exe):
             check(len(app.words()) == number, len(app.words()))
             last = app.jobs()[0]
             check(last["id"] not in (first["id"], job["id"]) and last["seconds"] < whole - 4, ("Finished parts were not used", last["seconds"], whole))
-            check(not list((out / "logiccut-jobs").glob("*/work")), "Old parts stay behind")
+            check(not list((out / "producer-jobs").glob("*/work")), "Old parts stay behind")
             check(not app.errors, app.errors)
             app.close()
     print("Carried on in", round(last["seconds"], 1), "s, the whole took", round(whole, 1), "s", flush=True)
@@ -563,7 +563,7 @@ def setup(root, exe):
     """No engine, then no model, then both. The clear next step is on the page each time."""
     out = folder(root, "setup")
     talk = film(out, "Talk.mp4", speak(out, "Hello and welcome back to the channel.", "Microsoft Zira Desktop", "hello"), "640x360")
-    good = os.environ["LOGICCUT_PYTHON"]
+    good = os.environ["PRODUCER_PYTHON"]
     model = next(Path(os.environ["USERPROFILE"], ".cache/huggingface/hub").glob("*--faster-whisper-small/snapshots/*/model.bin")).parent
     (out / "nothing").mkdir()
     # Every Windows PC has a python.exe that only opens the Store. This one is no Python either.
@@ -576,18 +576,18 @@ def setup(root, exe):
         with App(exe, out, engine) as app:
             project = app.open_movie(movie("Talk", [talk], 640, 360, seconds=3))
             app.close()
-        with setting(LOGICCUT_PYTHON=None, PATH=str(store) + os.pathsep + os.environ["PATH"], HF_HUB_CACHE=out / "nothing"), App(exe, out, engine) as app:
+        with setting(PRODUCER_PYTHON=None, PATH=str(store) + os.pathsep + os.environ["PATH"], HF_HUB_CACHE=out / "nothing"), App(exe, out, engine) as app:
             app.reopen(project)
             app.make()
             app.view("setup", 60)
             text = app.page.locator(".cap-main").inner_text()
-            check("Speech engine: not found" in text and "pip install faster-whisper" in text and "Speech model: not found" in text and "Choose LogicCut folder" in text, text)
+            check("Speech engine: not found" in text and "pip install faster-whisper" in text and "Speech model: not found" in text and "Choose Producer folder" in text, text)
             named = app.page.locator(".cap-code code").first.inner_text()
             check(str(store).lower() not in named.lower() and Path(re.search(r'"(.+?)"', named)[1]).is_file(), ("It names a program that is not Python", named))
             check(not app.jobs() and "error" not in text.lower(), "A missing part must not start or fail a job")
             app.looks("setup")
             app.close()
-        with setting(LOGICCUT_PYTHON=None, PATH=windows, HF_HUB_CACHE=out / "nothing"), App(exe, out, engine) as app:
+        with setting(PRODUCER_PYTHON=None, PATH=windows, HF_HUB_CACHE=out / "nothing"), App(exe, out, engine) as app:
             app.reopen(project)
             app.make()
             app.view("setup", 60)
@@ -745,7 +745,7 @@ PARTS = {"talk": talk, "jobs": interrupted, "edits": edits, "setup": setup, "lon
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--exe", type=Path, default=Path(os.environ.get("LOGICCUT_VERIFY_EXE", ROOT / "target/debug/logiccut-studio.exe")))
+    parser.add_argument("--exe", type=Path, default=Path(os.environ.get("PRODUCER_VERIFY_EXE", ROOT / "target/debug/producer.exe")))
     parser.add_argument("--only", nargs="+", choices=PARTS)
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)

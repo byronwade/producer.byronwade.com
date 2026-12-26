@@ -67,7 +67,7 @@ pub struct Transcript {
 impl Transcript {
     pub fn load(file: &Path) -> Result<Self> {
         let data = std::fs::read(file).map_err(|e| format!("Cannot open this transcript: {e}"))?;
-        serde_json::from_slice(&data).map_err(|_| "This file is not a LogicCut transcript".into())
+        serde_json::from_slice(&data).map_err(|_| "This file is not a Producer transcript".into())
     }
 }
 

@@ -29,8 +29,8 @@ const chatUI=(()=>{
  function message(role,text,context,meta={}){
   const user=role==='user',m=node('div','chat-message '+role);
   m._entry={role,text,context,meta};
-  if(meta.say){m.setAttribute('aria-live','off');m.append(node('small','sr-only','LogicCut'),says.row(meta.say));append(m);if(activeChat.follow)jumpToLatest();return;}
-  const head=node('small','sr-only',(user?'You':'LogicCut')+(context?' · '+engine(context):''));
+  if(meta.say){m.setAttribute('aria-live','off');m.append(node('small','sr-only','Producer'),says.row(meta.say));append(m);if(activeChat.follow)jumpToLatest();return;}
+  const head=node('small','sr-only',(user?'You':'Producer')+(context?' · '+engine(context):''));
   m.append(head,user?node('div','question-body',text):formatReply(text));
   if(user){
    if(context)m.title='Asked about '+context;
@@ -137,7 +137,7 @@ const chatUI=(()=>{
    obs_update_source_settings:'Edit layer',obs_set_transform:'Move layer',obs_set_audio_mixer:'Adjust audio',
    obs_add_source:'Add source',obs_create_scene:'Create scene',obs_list_scenes:'List scenes',obs_select_scene:'Switch scene',
    obs_list_cameras:'Find cameras',obs_list_microphones:'Find microphones',studio_grade:'Adjust color',
-   studio_propose_edit:'Prepare edit',studio_apply_edit:'Start edit',logiccut_inspect:'Check editor',
+   studio_propose_edit:'Prepare edit',studio_apply_edit:'Start edit',producer_inspect:'Check editor',
    obs_start_recording:'Start recording',obs_stop_recording:'Stop recording'
   };
   const name=toolLabel(tool).replace(/^studio /,'');

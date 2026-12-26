@@ -241,7 +241,7 @@ fn refuses_what_it_should() {
     for text in [fs::read(b.library()).unwrap(), b"My diary".to_vec(), vec![0; 4096]] {
         fs::write(b.library(), &text).unwrap();
         for (job, more) in [("library-scan", json!({"folders": [m]})), ("library-edit", json!({"changes": [{"do": "create_bin", "bin": "x"}]})), ("library-query", json!({}))] {
-            assert!(b.job(job, more).unwrap_err().contains("not a LogicCut media library"));
+            assert!(b.job(job, more).unwrap_err().contains("not a Producer media library"));
         }
         assert_eq!(fs::read(b.library()).unwrap(), text);
     }

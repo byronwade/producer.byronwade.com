@@ -192,7 +192,7 @@ fn a_copied_name_and_a_borrowed_maker_are_each_pointed_out() {
         let w = look(name, "Someone");
         assert!(w.contains("Kling") && w.contains("different") && !w.contains("made by"), "{name}: {w}");
     }
-    assert!(look("Clip Maker", "LogicCut Studio").contains("did not come with Studio"));
+    assert!(look("Clip Maker", "Producer").contains("did not come with Studio"));
     assert!(look("Clip Maker", "L\u{43e}gicCut").contains("did not come with Studio"));
     assert_eq!(look("Clip Maker", "Someone"), "[]");
 }

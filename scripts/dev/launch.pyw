@@ -1,4 +1,4 @@
-"""Open LogicCut Studio Dev. The desktop shortcut runs this without a console.
+"""Open Producer Dev. The desktop shortcut runs this without a console.
 
     pythonw scripts/dev/launch.pyw HOME
 
@@ -25,9 +25,9 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from server import ADDRESS, ROOT, Server, Watch, pages
 
-TITLE = 'LogicCut Studio Dev'
-PROGRAM = 'logiccut-studio-dev.exe'
-QUIET = os.environ.get('LOGICCUT_DEV_HIDDEN') == '1'  # Tests run without a window or a message.
+TITLE = 'Producer Dev'
+PROGRAM = 'producer-dev.exe'
+QUIET = os.environ.get('PRODUCER_DEV_HIDDEN') == '1'  # Tests run without a window or a message.
 COPIES = 12
 
 
@@ -156,9 +156,9 @@ def own_environment(home):
     """Everything Studio writes goes under HOME. Other Studio variables are dropped."""
     data = home/'data'
     # Tests ask for the stand-in capture engine. A shortcut never sets this.
-    keep = {'LOGICCUT_MOCK_OBS', 'LOGICCUT_PROCESSING_FOLDER', 'LOGICCUT_PYTHON'}
-    env = {k: v for k, v in os.environ.items() if not k.upper().startswith('LOGICCUT_') or k.upper() in keep}
-    folders = {'LOGICCUT_ARTIFACT_DIR': 'library', 'LOGICCUT_AUTH_HOME': 'account',
+    keep = {'PRODUCER_MOCK_OBS', 'PRODUCER_PROCESSING_FOLDER', 'PRODUCER_PYTHON'}
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith('PRODUCER_') or k.upper() in keep}
+    folders = {'PRODUCER_ARTIFACT_DIR': 'library', 'PRODUCER_AUTH_HOME': 'account',
                'WEBVIEW2_USER_DATA_FOLDER': 'webview', 'TEMP': 'temp', 'TMP': 'temp'}
     for name, folder in folders.items():
         (data/folder).mkdir(parents=True, exist_ok=True)

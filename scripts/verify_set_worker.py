@@ -29,7 +29,7 @@ def ask(python, glb, operation, changes):
         folder = Path(parent).resolve() / ("set-work-" + uuid.uuid4().hex)
         folder.mkdir()
         request = json.dumps(
-            {"schema": "logiccut/scene-gate/1", "operation": operation, "changes": changes}
+            {"schema": "producer/scene-gate/1", "operation": operation, "changes": changes}
         ).encode()
         (folder / "source.glb").write_bytes(glb)
         (folder / "proposal.json").write_bytes(request)

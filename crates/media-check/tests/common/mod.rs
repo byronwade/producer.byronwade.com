@@ -60,7 +60,7 @@ pub struct Film {
 impl Film {
     pub fn new(folder: &Path, w: u32, h: u32, rate: &str) -> Self {
         let tracks = json!([{"id": "v", "role": "picture"}, {"id": "v2", "role": "picture"}, {"id": "x", "role": "title"}, {"id": "a", "role": "dialogue"}, {"id": "m", "role": "music"}]);
-        Film { folder: folder.into(), entries: vec![], movie: json!({"format": "logiccut.movie/1", "title": "Test", "rate": rate, "width": w, "height": h, "tracks": tracks, "assets": [], "clips": []}) }
+        Film { folder: folder.into(), entries: vec![], movie: json!({"format": "producer.movie/1", "title": "Test", "rate": rate, "width": w, "height": h, "tracks": tracks, "assets": [], "clips": []}) }
     }
 
     /// Add a file the way Studio does: its own reader looks at it first.

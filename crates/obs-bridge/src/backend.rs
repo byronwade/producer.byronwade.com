@@ -322,7 +322,7 @@ mod collection_tests {
             .add_source(
                 id,
                 "Guest",
-                SourceKind::Custom("logiccut_graphic".into()),
+                SourceKind::Custom("producer_graphic".into()),
                 json!({"template":"lower","title":"Welcome"}),
             )
             .unwrap();

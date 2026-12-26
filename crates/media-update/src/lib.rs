@@ -31,12 +31,12 @@ pub const JOBS: &[(&str, Job)] = &[
     ("update_start", start_app),
 ];
 /// The launcher's name in the install folder, and what the app passes when it restarts itself.
-pub const LAUNCHER: &str = if cfg!(windows) { "LogicCut Studio.exe" } else { "logiccut-studio-launcher" };
+pub const LAUNCHER: &str = if cfg!(windows) { "Producer.exe" } else { "producer-launcher" };
 pub const AFTER_CLOSE: &str = "--start-after-close";
 
 fn root(config: &Value) -> Result<Root> {
-    let root = local_path(&config["root"]).map_err(|_| "Select the folder LogicCut Studio is in")?;
-    if root.is_dir() { Ok(Root(root)) } else { Err("Select the folder LogicCut Studio is in".into()) }
+    let root = local_path(&config["root"]).map_err(|_| "Select the folder Producer is in")?;
+    if root.is_dir() { Ok(Root(root)) } else { Err("Select the folder Producer is in".into()) }
 }
 fn text<'a>(config: &'a Value, key: &str) -> Result<Option<&'a str>> {
     match &config[key] {
@@ -60,7 +60,7 @@ fn setup(_: &Path, config: &Value) -> Result<Value> {
     let (version, folder) = (version(name)?.to_string(), text(config, "folder")?.unwrap_or("."));
     let start = text(config, "start")?.unwrap_or(feed::PROGRAM);
     if tree::safe_name(start).is_err() || folder != "." && tree::safe_name(folder).is_err() {
-        return Err("The program must be inside the LogicCut Studio folder".into());
+        return Err("The program must be inside the Producer folder".into());
     }
     let installed = Installed { folder: folder.into(), start: start.into(), archive: String::new(), ran: true };
     let path = root.folder(&installed);
@@ -77,7 +77,7 @@ fn setup(_: &Path, config: &Value) -> Result<Value> {
     root.create(&state, || {
         let place = path.join(LIST);
         if place.exists() && Inventory::read(&path).is_err() {
-            return Err(format!("There is already another file named {LIST} in the LogicCut Studio folder. Move it, then try again."));
+            return Err(format!("There is already another file named {LIST} in the Producer folder. Move it, then try again."));
         }
         let text = serde_json::to_vec(&list).map_err(|e| e.to_string())?;
         store::replace(&place, &text).map_err(say("The file list cannot be saved"))
@@ -127,7 +127,7 @@ fn read_feed(root: &Root, config: &Value) -> Result<(Web, Feed, State)> {
         // The two files may have been replaced between the two requests, so look once more.
         tries += 1;
         if tries == 2 {
-            return Err("The release list is not signed by LogicCut Studio, so it was refused".into());
+            return Err("The release list is not signed by Producer, so it was refused".into());
         }
         std::thread::sleep(Duration::from_millis(300));
     };

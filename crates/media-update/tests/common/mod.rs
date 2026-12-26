@@ -199,12 +199,12 @@ impl World {
     }
     pub fn waiting(health_seconds: u64) -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().join("LogicCut Studio é");
+        let root = dir.path().join("Producer é");
         fs::create_dir_all(root.join("projects")).unwrap();
         fs::copy(pretend_app(), root.join("app.exe")).unwrap();
         fs::write(root.join("version.txt"), "1.0.0").unwrap();
-        fs::copy(env!("CARGO_BIN_EXE_studio-launcher"), root.join("LogicCut Studio.exe")).unwrap();
-        fs::write(root.join("projects/film.logiccut"), vec![5; 300_000]).unwrap();
+        fs::copy(env!("CARGO_BIN_EXE_studio-launcher"), root.join("Producer.exe")).unwrap();
+        fs::write(root.join("projects/film.producer"), vec![5; 300_000]).unwrap();
         fs::write(root.join("settings.json"), r#"{"theme":"obsidian"}"#).unwrap();
         fs::create_dir_all(dir.path().join("AppData")).unwrap();
         fs::write(dir.path().join("AppData/stream.json"), "{}").unwrap();
@@ -229,7 +229,7 @@ impl World {
         self.publish_zip(version, channel, &zip, files, bytes);
     }
     pub fn publish_zip(&mut self, version: &str, channel: &str, zip: &Path, files: u64, unpacked: u64) {
-        let name = format!("LogicCut-Studio-v{version}-win64.zip");
+        let name = format!("Producer-v{version}-win64.zip");
         let data = fs::read(zip).unwrap();
         self.releases.retain(|r| r["version"] != version);
         self.releases.push(json!({"version": version, "channel": channel, "notes": format!("What changed in {version}"), "published": "2026-12-21",
@@ -239,7 +239,7 @@ impl World {
         self.publish();
     }
     pub fn list(&self) -> Value {
-        json!({"schema": 1, "app": "logiccut-studio", "sequence": self.sequence, "releases": self.releases})
+        json!({"schema": 1, "app": "producer", "sequence": self.sequence, "releases": self.releases})
     }
     pub fn publish(&mut self) {
         self.sequence += 1;
@@ -252,7 +252,7 @@ impl World {
         self.server.put("releases.json", data, Fault::default());
     }
     pub fn fault(&self, version: &str, fault: Fault) {
-        self.server.fault(&format!("LogicCut-Studio-v{version}-win64.zip"), fault);
+        self.server.fault(&format!("Producer-v{version}-win64.zip"), fault);
     }
     pub fn command(&self, preset: &str, extra: Value) -> Child {
         self.spawn(preset, extra, &[])
@@ -273,8 +273,8 @@ impl World {
         serde_json::from_slice(&done.stdout).unwrap()
     }
     pub fn launcher(&self) -> Command {
-        let mut c = Command::new(self.root.join("LogicCut Studio.exe"));
-        c.env("LOGICCUT_QUIET", "1").stdout(Stdio::null()).stderr(Stdio::null());
+        let mut c = Command::new(self.root.join("Producer.exe"));
+        c.env("PRODUCER_QUIET", "1").stdout(Stdio::null()).stderr(Stdio::null());
         c
     }
     /// Start the app the way a person does, and return the version that really ran last.
@@ -306,7 +306,7 @@ impl World {
     }
     /// Hash and time of everything that belongs to the creator, or that came with version 1.0.0.
     pub fn precious(&self) -> Vec<(String, std::time::SystemTime)> {
-        ["projects/film.logiccut", "settings.json", "app.exe", "version.txt", "../AppData/stream.json"]
+        ["projects/film.producer", "settings.json", "app.exe", "version.txt", "../AppData/stream.json"]
             .iter()
             .map(|f| self.root.join(f))
             .map(|p| (certutil(&p), fs::metadata(&p).unwrap().modified().unwrap()))
@@ -354,7 +354,7 @@ pub fn folder(w: &World, version: &str) -> PathBuf {
 pub fn killed_at(w: &World, preset: &str, step: &str) {
     let note = w.dir.path().join("note");
     let _ = fs::remove_file(&note);
-    let mut child = w.spawn(preset, json!({}), &[("LOGICCUT_UPDATE_STOP_AT", step), ("LOGICCUT_UPDATE_STOPPED", note.to_str().unwrap())]);
+    let mut child = w.spawn(preset, json!({}), &[("PRODUCER_UPDATE_STOP_AT", step), ("PRODUCER_UPDATE_STOPPED", note.to_str().unwrap())]);
     wait_for(step, 120, || { assert!(child.try_wait().unwrap().is_none(), "{step} was never reached"); note.exists() });
     child.kill().unwrap();
     child.wait().unwrap();

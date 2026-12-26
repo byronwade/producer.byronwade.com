@@ -39,8 +39,8 @@ def run(case, folder, exe):
         port = sock.getsockname()[1]
     env = dict(
         os.environ,
-        LOGICCUT_MOCK_OBS="1" if fixture else "0",
-        LOGICCUT_ARTIFACT_DIR=str(out),
+        PRODUCER_MOCK_OBS="1" if fixture else "0",
+        PRODUCER_ARTIFACT_DIR=str(out),
         WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=f"--remote-debugging-port={port} --disable-background-networking --no-first-run",
         WEBVIEW2_USER_DATA_FOLDER=str(out / "webview"),
     )
@@ -1207,14 +1207,14 @@ if __name__ == "__main__":
         type=Path,
         default=Path(
             os.environ.get(
-                "LOGICCUT_VERIFY_EXE", ROOT / "target/debug/logiccut-studio.exe"
+                "PRODUCER_VERIFY_EXE", ROOT / "target/debug/producer.exe"
             )
         ),
     )
     parser.add_argument(
         "--out",
         type=Path,
-        default=Path(os.environ.get("LOGICCUT_ARTIFACT_DIR", ROOT / "target"))
+        default=Path(os.environ.get("PRODUCER_ARTIFACT_DIR", ROOT / "target"))
         / "ui-verification",
     )
     args = parser.parse_args()

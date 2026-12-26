@@ -8,7 +8,7 @@ fn basename(s:&str)->Option<&str>{
     let exe=s.rsplit(':').next()?.trim();
     if exe.len()<5||exe.len()>145||!exe.to_ascii_lowercase().ends_with(".exe")||
        exe.contains(['/', '\\', '#', '"','|','?','*','<','>'])||exe.chars().any(char::is_control)||
-       matches!(exe.to_ascii_lowercase().as_str(),"logiccut-studio.exe"|"msedgewebview2.exe"|"explorer.exe") {
+       matches!(exe.to_ascii_lowercase().as_str(),"producer.exe"|"msedgewebview2.exe"|"explorer.exe") {
         return None;
     }
     Some(exe)
@@ -53,7 +53,7 @@ fn match_group(s:&SourceInfo,group:&str)->bool{
         "desktop"=>is_desktop(s),
         "discord"=>is_call(s)||is_desktop(s),
         "apps"=>s.kind.obs_id()==LOOPBACK||is_desktop(s),
-        "all"=>!matches!(s.kind.obs_id(),"scene"|"group"|"logiccut_graphic"|"image_source"|"color_source_v3"|"text_gdiplus_v3"),
+        "all"=>!matches!(s.kind.obs_id(),"scene"|"group"|"producer_graphic"|"image_source"|"color_source_v3"|"text_gdiplus_v3"),
         _=>false
     }
 }
@@ -107,7 +107,7 @@ impl Inner{
                 // OBS WINDOW_PRIORITY_EXE = 2. Use neutral non-empty values
                 // for the first two fields, even when the app changes titles.
                 controller.add_source(&scene,&name,SourceKind::ApplicationAudio,
-                    json!({"window":format!("LogicCut:Application:{exe}"),"priority":2}))
+                    json!({"window":format!("Producer:Application:{exe}"),"priority":2}))
             };
             match result{
                 Ok(item)=>{added.push((scene,item.id));source=Some(item.source);}
@@ -212,20 +212,20 @@ mod tests{
     }
     #[test]
     fn inventory_omits_chat_titles_and_collapses_duplicate_windows(){
-        let data=json!({"windows":[{"device_id":"private call:Chrome:Discord.exe"},{"device_id":"secret:Window:DISCORD.EXE"},{"device_id":"Do not share:W:DiscordCanary.exe"},{"device_id":"x:W:logiccut-studio.exe"},{"device_id":"x:W:fakeDiscord.exe"}]});
+        let data=json!({"windows":[{"device_id":"private call:Chrome:Discord.exe"},{"device_id":"secret:Window:DISCORD.EXE"},{"device_id":"Do not share:W:DiscordCanary.exe"},{"device_id":"x:W:producer.exe"},{"device_id":"x:W:fakeDiscord.exe"}]});
         let apps=catalog(data);
         assert_eq!(apps.len(),3);
         assert_eq!(apps["discord.exe"]["name"],"Discord");
         assert_eq!(apps["discordcanary.exe"]["call"],true);
         assert_eq!(apps["fakediscord.exe"]["call"],false);
         let json=json!(apps).to_string();
-        for t in ["private call","secret","Do not share","logiccut-studio"] {assert!(!json.contains(t));}
+        for t in ["private call","secret","Do not share","producer"] {assert!(!json.contains(t));}
     }
     #[test]
     fn call_starts_private_and_record_only_bypasses_live_track(){
         let mut c=ObsController::new(MockBackend::default());
         let scene=c.create_scene("Interview").unwrap();
-        let i=c.add_source(&scene.id,"Call",SourceKind::ApplicationAudio,json!({"window":"LogicCut:Application:Discord.exe","priority":2})).unwrap();
+        let i=c.add_source(&scene.id,"Call",SourceKind::ApplicationAudio,json!({"window":"Producer:Application:Discord.exe","priority":2})).unwrap();
         assert!(i.source.audio.muted&&match_group(&i.source,"discord"));
         let patch=route(&i.source,"record",4).unwrap();
         let result=c.set_audio_mixer(&i.source.id,patch).unwrap();

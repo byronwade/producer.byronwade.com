@@ -193,7 +193,7 @@ pub fn part(id: &str, text: &str) -> Value {
 
 pub fn request(connection: &str, model: &str) -> Value {
     json!({
-        "format": "logiccut.request/1", "story": "lantern", "shot": "s1-a", "revision": 12, "makes": "video",
+        "format": "producer.request/1", "story": "lantern", "shot": "s1-a", "revision": 12, "makes": "video",
         "target": {"connection": connection, "model": model, "mode": null, "size": null, "sound": null, "seed": null, "options": {}},
         "parts": [part("action", "A lamp turns on.")], "avoid": "", "seconds": 5, "aspect": "16:9", "first_frame": null, "last_frame": null, "extends": null,
         "references": [], "realistic": false, "people": [], "inputs": {"style": "9b1c"}, "waiting": null

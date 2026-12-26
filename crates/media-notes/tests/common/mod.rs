@@ -39,7 +39,7 @@ pub fn movie() -> Value {
     ] {
         clips.push(json!({"id": id, "kind": kind, "track": if kind == "title" { "t1" } else { "t2" }, "at": from * 25, "n": (to - from) * 25, "src": 0, "speed": 1, "text": text, "x": 200, "y": y, "w": 1500, "h": 120, "size": 64}));
     }
-    json!({"format": "logiccut.movie/1", "title": "How bread works", "width": 1920, "height": 1080, "rate": "25", "background": "#000000", "assets": assets,
+    json!({"format": "producer.movie/1", "title": "How bread works", "width": 1920, "height": 1080, "rate": "25", "background": "#000000", "assets": assets,
         "tracks": [track("v1", "Picture", "picture"), track("t1", "Titles", "title"), track("t2", "Captions", "title"), track("a1", "Voice", "dialogue"), track("a2", "Music", "music")],
         "clips": clips, "markers": [], "nests": []})
 }

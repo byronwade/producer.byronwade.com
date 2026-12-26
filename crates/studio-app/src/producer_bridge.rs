@@ -9,7 +9,7 @@ use std::{
 /// Studio runs Python from this folder, so only the person chooses it, in the
 /// Windows file picker. No setting, assistant or page request can change it.
 static FOLDER: RwLock<Option<PathBuf>> = RwLock::new(None);
-pub const FOLDER_VARIABLE: &str = "LOGICCUT_PROCESSING_FOLDER";
+pub const FOLDER_VARIABLE: &str = "PRODUCER_PROCESSING_FOLDER";
 const CHOOSE: &str = "Choose the editing tools folder first. Open Settings, then Files.";
 
 pub fn folder() -> Option<PathBuf> {
@@ -20,7 +20,7 @@ pub(crate) fn use_folder(path: Option<PathBuf>) {
 }
 /// Accept a normal folder on this computer that holds the processing tools.
 pub fn check_folder(path: &Path) -> StudioResult<PathBuf> {
-    const MISSING: &str = "This is not the LogicCut tools folder. Choose the lc.py file inside it.";
+    const MISSING: &str = "This is not the Producer tools folder. Choose the lc.py file inside it.";
     let text = path.to_string_lossy();
     let plain = PathBuf::from(text.strip_prefix(r"\\?\").unwrap_or(&text));
     let local = !plain.to_string_lossy().starts_with(r"\\")
@@ -29,7 +29,7 @@ pub fn check_folder(path: &Path) -> StudioResult<PathBuf> {
     if !local {
         return Err("Choose a folder on this computer.".into());
     }
-    if !plain.join("lc.py").is_file() || !plain.join("logiccut/__init__.py").is_file() {
+    if !plain.join("lc.py").is_file() || !plain.join("producer/__init__.py").is_file() {
         return Err(MISSING.into());
     }
     Ok(plain)
@@ -55,7 +55,7 @@ pub fn inspect() -> Value {
         }
         let ready = root.join("lc.py").is_file() && python().is_file() && {
             let mut command = Command::new(python());
-            command.args(["-B", "-c", "import importlib.util,sys;sys.path.insert(0,sys.argv[1]);assert all(importlib.util.find_spec(m) for m in ['logiccut','numpy','scipy']);print('ready')"])
+            command.args(["-B", "-c", "import importlib.util,sys;sys.path.insert(0,sys.argv[1]);assert all(importlib.util.find_spec(m) for m in ['producer','numpy','scipy']);print('ready')"])
                 .arg(root)
                 .env("PYTHONDONTWRITEBYTECODE", "1");
             bounded_process(command, String::new(), Duration::from_secs(8)).is_ok_and(|s| s.trim() == "ready")
@@ -66,7 +66,7 @@ pub fn inspect() -> Value {
     let has = |file: &str| root.as_ref().is_some_and(|root| root.join(file).is_file());
     json!({"path":root,"chosen":root.is_some(),"available":ready,"repo_health":if ready {"ready"} else {"unavailable"},"module_ready":ready,
         "environments":[{"name":"Runtime","available":has(".runtime/Scripts/python.exe")},{"name":"Python","available":has(".venv/Scripts/python.exe")}],
-        "presets":[{"id":"crispvoice","name":"CrispVoice · −16.0 LUFS"},{"id":"speaker-switch","name":"Multi-cam · active speaker"},{"id":"silence-trim","name":"Silence / approved filler trim"}],"outputs":"Studio library / logiccut-jobs","writes_to_repo":false})
+        "presets":[{"id":"crispvoice","name":"CrispVoice · −16.0 LUFS"},{"id":"speaker-switch","name":"Multi-cam · active speaker"},{"id":"silence-trim","name":"Silence / approved filler trim"}],"outputs":"Studio library / producer-jobs","writes_to_repo":false})
 }
 pub fn run(root: &Path, id: &str, preset: &str, config: Value) -> StudioResult<Value> {
     if uuid::Uuid::parse_str(id).is_err() {
@@ -74,15 +74,15 @@ pub fn run(root: &Path, id: &str, preset: &str, config: Value) -> StudioResult<V
     }
     crate::security::validate_paths(&config, root)?;
     if !["crispvoice", "speaker-switch", "silence-trim", "export"].contains(&preset) {
-        return Err("Unknown LogicCut preset".into());
+        return Err("Unknown Producer preset".into());
     }
     let tools = folder();
     if preset != "export" && tools.is_none() {
         return Err(CHOOSE.into());
     }
-    let output = crate::artifact_dir(root).join("logiccut-jobs").join(id);
+    let output = crate::artifact_dir(root).join("producer-jobs").join(id);
     std::fs::create_dir_all(&output).map_err(|e| e.to_string())?;
-    // Exports are self-contained. The optional external LogicCut engine
+    // Exports are self-contained. The optional external Producer engine
     // owns its scientific Python environment for its advanced presets.
     let embedded = root.join("bin/python/python.exe");
     let mut command = Command::new(if preset == "export" && embedded.is_file() {
@@ -95,9 +95,9 @@ pub fn run(root: &Path, id: &str, preset: &str, config: Value) -> StudioResult<V
         command.env(FOLDER_VARIABLE, tools);
     }
     command
-        .env("LOGICCUT_ARTIFACT_DIR", crate::artifact_dir(root))
+        .env("PRODUCER_ARTIFACT_DIR", crate::artifact_dir(root))
         .arg("-B")
-        .arg(root.join("scripts/logiccut_worker.py"))
+        .arg(root.join("scripts/producer_worker.py"))
         .arg(preset)
         .arg(&output)
         .arg("--json-result")
@@ -106,9 +106,9 @@ pub fn run(root: &Path, id: &str, preset: &str, config: Value) -> StudioResult<V
         .env("OMP_NUM_THREADS", "1");
     let text = bounded_process(command, config.to_string(), Duration::from_secs(600))?;
     let v: Value = serde_json::from_str(text.trim())
-        .map_err(|_| "LogicCut returned invalid result".to_string())?;
+        .map_err(|_| "Producer returned invalid result".to_string())?;
     if let Some(e) = v.get("error") {
-        return Err(e.as_str().unwrap_or("LogicCut failed").to_string());
+        return Err(e.as_str().unwrap_or("Producer failed").to_string());
     }
     Ok(v)
 }
@@ -125,15 +125,15 @@ mod tests {
     fn only_a_local_folder_with_the_tools_is_accepted() {
         let d = tempfile::tempdir().unwrap();
         assert!(check_folder(d.path()).is_err());
-        std::fs::create_dir(d.path().join("logiccut")).unwrap();
+        std::fs::create_dir(d.path().join("producer")).unwrap();
         std::fs::write(d.path().join("lc.py"), "").unwrap();
         assert!(check_folder(d.path()).is_err());
-        std::fs::write(d.path().join("logiccut/__init__.py"), "").unwrap();
+        std::fs::write(d.path().join("producer/__init__.py"), "").unwrap();
         assert_eq!(check_folder(d.path()).unwrap(), d.path());
         assert_eq!(check_folder(&PathBuf::from(format!(r"\\?\{}", d.path().display()))).unwrap(), d.path());
-        assert!(check_folder(Path::new("logiccut")).is_err());
-        assert!(check_folder(Path::new(r"\\server\share\logiccut")).is_err());
-        assert!(check_folder(&d.path().join("logiccut/..")).is_err());
+        assert!(check_folder(Path::new("producer")).is_err());
+        assert!(check_folder(Path::new(r"\\server\share\producer")).is_err());
+        assert!(check_folder(&d.path().join("producer/..")).is_err());
     }
     #[test]
     fn unknown_preset_does_not_create_job() {

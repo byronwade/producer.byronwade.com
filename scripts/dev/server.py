@@ -1,4 +1,4 @@
-"""Serve the pages of LogicCut Studio Dev and tell open windows what changed.
+"""Serve the pages of Producer Dev and tell open windows what changed.
 
 This computer only, reading only, and only from one page folder. The page
 script it adds (live.js) lives here, outside the pages, so a release can never
@@ -22,7 +22,7 @@ CONFIG = ROOT/'crates/studio-app/tauri.conf.json'
 CLIENT = Path(__file__).with_name('live.js')
 # The program is built for this address, so the port can't change on its own.
 # Tests use another port, and a program built for that one.
-HOST, PORT = '127.0.0.1', int(os.environ.get('LOGICCUT_DEV_PORT') or 47823)
+HOST, PORT = '127.0.0.1', int(os.environ.get('PRODUCER_DEV_PORT') or 47823)
 ADDRESS = f'http://{HOST}:{PORT}'
 STEP = .2
 QUIET = .6  # A change is often saved in several files. Wait until they rest.
@@ -223,7 +223,7 @@ class Pages(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.headers.get('Host') != f'{HOST}:{PORT}':
-            return self.reply(403, 'text/plain', b'This address is only for LogicCut Studio Dev.')
+            return self.reply(403, 'text/plain', b'This address is only for Producer Dev.')
         path = unquote(urlsplit(self.path).path)
         if path == '/__dev/status':
             return self.reply(200, TYPES['.json'], json.dumps(self.server.status()).encode())

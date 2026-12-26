@@ -8,7 +8,7 @@ use serde_json::Value as Json;
 use std::path::Path;
 
 impl Document for Room {
-    const FORMAT: &'static str = "logiccut-room";
+    const FORMAT: &'static str = "producer-room";
     const VERSION: u32 = 1;
     fn upgrade(from: u32, _old: Json) -> Result<Json, String> {
         Err(format!("Nobody knows how to read version {from} of a room."))
@@ -19,7 +19,7 @@ impl Document for Room {
 }
 
 impl Document for Registry {
-    const FORMAT: &'static str = "logiccut-devices";
+    const FORMAT: &'static str = "producer-devices";
     const VERSION: u32 = 1;
     fn upgrade(from: u32, _old: Json) -> Result<Json, String> {
         Err(format!("Nobody knows how to read version {from} of the device list."))
@@ -56,7 +56,7 @@ impl OpenRoom {
     }
 
     /// The newest save that this Studio understands, as a new room in another folder. For a room that a newer
-    /// LogicCut has written to. Also returns when that save was made: later limits are missing.
+    /// Producer has written to. Also returns when that save was made: later limits are missing.
     pub fn copy(from: &Path, id: Id, to: &Path, when: Ms) -> Result<(OpenRoom, Ms), Stop> {
         let last = Store::<Room>::newest_understood(from, Some(id))?;
         Ok((OpenRoom::create(to, last.body.as_another(), when)?, last.saved))
@@ -144,7 +144,7 @@ impl OpenRoom {
 /// The device list, open in this window. It has no id, so a list from another PC cannot be noticed.
 pub struct OpenDevices {
     registry: Registry,
-    /// None: the files are damaged, from a newer LogicCut or something else, so nothing is saved.
+    /// None: the files are damaged, from a newer Producer or something else, so nothing is saved.
     store: Option<Store<Registry>>,
     notes: Vec<String>,
 }

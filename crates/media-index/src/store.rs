@@ -82,7 +82,7 @@ fn recognise(path: &Path) -> Result<()> {
     let mut head = Vec::new();
     std::fs::File::open(path).and_then(|f| f.take(100).read_to_end(&mut head)).map_err(|e| format!("Cannot read the index file: {e}"))?;
     if head.len() < 100 || !head.starts_with(b"SQLite format 3\0") || head[68..72] != APP.to_be_bytes() {
-        return Err("This file is not a LogicCut index. Nothing was changed.".into());
+        return Err("This file is not a Producer index. Nothing was changed.".into());
     }
     match i32::from_be_bytes(head[60..64].try_into().unwrap()) {
         VERSION => Ok(()),

@@ -45,13 +45,13 @@ def main():
     environment = {**os.environ, "CARGO_ENCODED_RUSTFLAGS": SPLIT.join(flags(os.environ, Path.home()))}
     environment.pop("RUSTFLAGS", None)
     # A shared build always holds its own pages. These two belong to scripts/dev.
-    for name in ("TAURI_CONFIG", "LOGICCUT_DEV_PAGES"):
+    for name in ("TAURI_CONFIG", "PRODUCER_DEV_PAGES"):
         environment.pop(name, None)
     # Tauri's development mode writes the source folder into the program. This feature is its shipping mode.
-    subprocess.run(["cargo", "build", "--release", "-p", "studio-app", "-p", "logiccut-mcp",
-                    "--bin", "logiccut-studio", "--bin", "logiccut-mcp", "--features", "tauri/custom-protocol",
+    subprocess.run(["cargo", "build", "--release", "-p", "studio-app", "-p", "producer-mcp",
+                    "--bin", "producer", "--bin", "producer-mcp", "--features", "tauri/custom-protocol",
                     "--target-dir", str(target), *extra], cwd=ROOT, env=environment, check=True)
-    for name in ("logiccut-studio", "logiccut-mcp"):
+    for name in ("producer", "producer-mcp"):
         file = target / "release" / (name + (".exe" if os.name == "nt" else ""))
         found = personal_paths(file)
         if found:

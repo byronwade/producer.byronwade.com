@@ -99,23 +99,23 @@
 #main .room-heading #editSetup {padding:5px;min-width:29px;justify-content:center}
 #main .edit-identity {min-width:0;flex:0 1 auto}
 #main #editTitle {white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:41cqw}
-html:is([data-room=audio],[data-room=edit]) #inspector:has(#logiccutPanel:not([hidden])) .drawer-context {display:none}
-html:is([data-room=audio],[data-room=edit]) #inspector:has(#logiccutPanel:not([hidden])) .inspector-tabs {margin-top:14px}
-#logiccutPanel {padding:12px var(--space) 16px}
-#logiccutPanel label {margin:0 0 6px;display:block;font-weight:490;color:var(--fg)}
-#logiccutPanel .file-info {margin:6px 0;font-variant-numeric:tabular-nums}
-#logiccutPanel :is(.processing-box,#recentClips,#completedSegments,.runtime-details) {margin:16px 0 0;border-top:var(--line);padding:14px 0 0}
-#logiccutPanel h3 {margin:0 0 8px;font-size:var(--ui-text);color:var(--fg);font-weight:540}
-#logiccutPanel #runLogiccut {display:block;background:var(--hover);width:100%;min-height:32px;text-align:center;margin:12px 0 6px}
-#logiccutPanel #runLogiccut:hover {background:var(--tint)}
-#logiccutPanel #presetInfo {margin:7px 0}
-#logiccutPanel details.ingest-advanced {padding:0;margin:12px 0;border:0;color:var(--muted)}
-#logiccutPanel summary {font-size:var(--ui-text);min-height:26px;padding:4px 0}
-#logiccutPanel #engineSummary {color:var(--muted)}
-#logiccutPanel .runtime-details {padding-block:8px}
-#logiccutPanel .muted {font-size:var(--meta-text);line-height:1.5}
-#logiccutPanel .runtime-details button {margin-block:8px}
-#logiccutPanel .timeline-tracks {padding:0}
+html:is([data-room=audio],[data-room=edit]) #inspector:has(#producerPanel:not([hidden])) .drawer-context {display:none}
+html:is([data-room=audio],[data-room=edit]) #inspector:has(#producerPanel:not([hidden])) .inspector-tabs {margin-top:14px}
+#producerPanel {padding:12px var(--space) 16px}
+#producerPanel label {margin:0 0 6px;display:block;font-weight:490;color:var(--fg)}
+#producerPanel .file-info {margin:6px 0;font-variant-numeric:tabular-nums}
+#producerPanel :is(.processing-box,#recentClips,#completedSegments,.runtime-details) {margin:16px 0 0;border-top:var(--line);padding:14px 0 0}
+#producerPanel h3 {margin:0 0 8px;font-size:var(--ui-text);color:var(--fg);font-weight:540}
+#producerPanel #runProducer {display:block;background:var(--hover);width:100%;min-height:32px;text-align:center;margin:12px 0 6px}
+#producerPanel #runProducer:hover {background:var(--tint)}
+#producerPanel #presetInfo {margin:7px 0}
+#producerPanel details.ingest-advanced {padding:0;margin:12px 0;border:0;color:var(--muted)}
+#producerPanel summary {font-size:var(--ui-text);min-height:26px;padding:4px 0}
+#producerPanel #engineSummary {color:var(--muted)}
+#producerPanel .runtime-details {padding-block:8px}
+#producerPanel .muted {font-size:var(--meta-text);line-height:1.5}
+#producerPanel .runtime-details button {margin-block:8px}
+#producerPanel .timeline-tracks {padding:0}
 #recentList {margin-inline:-6px}
 #recentList button {min-height:35px;gap:7px;display:flex;align-items:center;padding:4px 6px;width:100%;text-align:left}
 #recentList .glyph {width:15px;flex:none;color:var(--muted)}

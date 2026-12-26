@@ -92,7 +92,7 @@ def mapped_bones(ob, overrides=None):
     for name in all_names:
         aliases.setdefault(normalize_bone(name), []).append(name)
     try:
-        saved = json.loads(ob.get("LogicCut joints", "{}"))
+        saved = json.loads(ob.get("Producer joints", "{}"))
         if not isinstance(saved, dict):
             saved = {}
     except (TypeError, ValueError, RecursionError):
@@ -357,7 +357,7 @@ def orig_basis(actor):
     # Reopening a baked Studio action must not apply its first-frame
     # translation twice. Keep edits an artist made since the last take.
     try:
-        for key in ("LogicCut base", "LogicCut start"):
+        for key in ("Producer base", "Producer start"):
             if len(actor[key]) != 16:
                 raise ValueError()
             if not all(math.isfinite(v) for v in actor[key]):
@@ -367,7 +367,7 @@ def orig_basis(actor):
             v = tuple(actor[key])
             return Matrix(tuple(v[i : i + 4] for i in range(0, 16, 4)))
 
-        basis = basis @ mat("LogicCut start").inverted() @ mat("LogicCut base")
+        basis = basis @ mat("Producer start").inverted() @ mat("Producer base")
     except (ValueError, TypeError, KeyError):
         pass
     return basis
@@ -498,10 +498,10 @@ def bake_character(actor, guide, names):
                 k.interpolation = "LINEAR"
             fc.update()
     actor.animation_data.action.name = "Studio · " + P.get("name", "Performance")
-    actor["LogicCut joints"] = json.dumps(names, ensure_ascii=False)
+    actor["Producer joints"] = json.dumps(names, ensure_ascii=False)
     sc.frame_set(1)
-    actor["LogicCut base"] = matrix_values(original)
-    actor["LogicCut start"] = matrix_values(actor.matrix_basis)
+    actor["Producer base"] = matrix_values(original)
+    actor["Producer start"] = matrix_values(actor.matrix_basis)
     return placement
 
 

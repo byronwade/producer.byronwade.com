@@ -145,13 +145,13 @@ pub fn tools() -> Vec<Value> {
     tool::<StartRecording>("obs_start_recording","Record to a new full path on a drive of this PC using Hybrid MP4 or MKV, H.264, and selected audio tracks."),
     tool::<Empty>("obs_stop_recording","Stop recording, wait for output finalization, and write <stem>.studio.json. Retry if sidecar persistence fails."),
     tool::<Empty>("obs_export_scene_collection","Export an OBS-compatible scene collection JSON object."),
-    tool::<DispatchRequest>("logiccut_dispatch","Send intake, greenscreen, editing_craft, or render to the configured LogicCut runner with recording and studio manifest paths."),
+    tool::<DispatchRequest>("producer_dispatch","Send intake, greenscreen, editing_craft, or render to the configured Producer runner with recording and studio manifest paths."),
 ];
     list.extend(feature_tools());
     list
 }
 
-pub struct McpServer<B: StudioBackend = MockBackend, R: LogicCutRunner = MockLogicCutRunner> {
+pub struct McpServer<B: StudioBackend = MockBackend, R: ProducerRunner = MockProducerRunner> {
     pub controller: ObsController<B>,
     pub runner: R,
     pub initialized: bool,
@@ -160,11 +160,11 @@ impl Default for McpServer {
     fn default() -> Self {
         Self::new(
             ObsController::new(MockBackend::default()),
-            MockLogicCutRunner::default(),
+            MockProducerRunner::default(),
         )
     }
 }
-impl<B: StudioBackend, R: LogicCutRunner> McpServer<B, R> {
+impl<B: StudioBackend, R: ProducerRunner> McpServer<B, R> {
     pub fn new(controller: ObsController<B>, runner: R) -> Self {
         Self {
             controller,
@@ -234,7 +234,7 @@ impl<B: StudioBackend, R: LogicCutRunner> McpServer<B, R> {
                     _ => "2025-06-18",
                 };
                 Ok(
-                    json!({"protocolVersion":version,"capabilities":{"tools":{"listChanged":false}},"serverInfo":{"name":"logiccut-obs-studio","version":env!("CARGO_PKG_VERSION")},"instructions":"Studio tools execute on the selected backend. The default backend and LogicCut runner are mock simulations."}),
+                    json!({"protocolVersion":version,"capabilities":{"tools":{"listChanged":false}},"serverInfo":{"name":"producer-obs-studio","version":env!("CARGO_PKG_VERSION")},"instructions":"Studio tools execute on the selected backend. The default backend and Producer runner are mock simulations."}),
                 )
             }
             "notifications/initialized" => {
@@ -327,7 +327,7 @@ impl<B: StudioBackend, R: LogicCutRunner> McpServer<B, R> {
                 let _: Empty = decode(args)?;
                 Ok(self.controller.export_scene_collection())
             }
-            "logiccut_dispatch" => {
+            "producer_dispatch" => {
                 let p: DispatchRequest = decode(args.clone())?;
                 if let Err(error) = self.controller.check_recording_handoff(&args) {
                     return Ok(tool_result(json!({"error":error.to_string()}), true));
@@ -391,14 +391,14 @@ mod recording_handoff_tests {
         let manifest = config.manifest_path();
         server.controller.start_recording(config).unwrap();
         let args = json!({"command":"intake","recording":path,"manifest":manifest});
-        assert_eq!(server.call("logiccut_dispatch", args.clone()).unwrap()["isError"], true);
+        assert_eq!(server.call("producer_dispatch", args.clone()).unwrap()["isError"], true);
         std::fs::write(&manifest, b"previous file").unwrap();
         assert!(server.controller.stop_recording().is_err());
-        assert_eq!(server.call("logiccut_dispatch", args.clone()).unwrap()["isError"], true);
+        assert_eq!(server.call("producer_dispatch", args.clone()).unwrap()["isError"], true);
         assert!(server.runner.calls.is_empty());
         std::fs::rename(&manifest, dir.path().join("previous.json")).unwrap();
         server.controller.stop_recording().unwrap();
-        assert_eq!(server.call("logiccut_dispatch", args).unwrap()["isError"], false);
+        assert_eq!(server.call("producer_dispatch", args).unwrap()["isError"], false);
         assert_eq!(server.runner.calls.len(), 1);
     }
 }

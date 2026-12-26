@@ -1,8 +1,8 @@
-use logiccut_mcp::{LogicCutRunner, McpServer, MockLogicCutRunner, ProcessLogicCutRunner};
+use producer_mcp::{ProducerRunner, McpServer, MockProducerRunner, ProcessProducerRunner};
 use obs_bridge::{LibObsBackend, MockBackend, ObsController, StudioBackend};
 use std::io::{self, BufRead, Write};
 
-fn serve<B: StudioBackend, R: LogicCutRunner>(mut server: McpServer<B, R>) -> io::Result<()> {
+fn serve<B: StudioBackend, R: ProducerRunner>(mut server: McpServer<B, R>) -> io::Result<()> {
     let stdin = io::stdin();
     let mut stdout = io::BufWriter::new(io::stdout().lock());
     for line in stdin.lock().lines() {
@@ -18,10 +18,10 @@ fn run<B: StudioBackend>(backend: B, process: bool) -> Result<(), Box<dyn std::e
     if process {
         serve(McpServer::new(
             controller,
-            ProcessLogicCutRunner::from_env().map_err(io::Error::other)?,
+            ProcessProducerRunner::from_env().map_err(io::Error::other)?,
         ))?;
     } else {
-        serve(McpServer::new(controller, MockLogicCutRunner::default()))?;
+        serve(McpServer::new(controller, MockProducerRunner::default()))?;
     }
     Ok(())
 }
@@ -34,9 +34,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let folder = executable
             .parent()
             .ok_or("Missing installation directory")?;
-        let studio = folder.join(format!("logiccut-studio{}", std::env::consts::EXE_SUFFIX));
+        let studio = folder.join(format!("producer{}", std::env::consts::EXE_SUFFIX));
         if !std::fs::symlink_metadata(&studio).is_ok_and(|entry| entry.is_file()) {
-            return Err("Keep logiccut-studio alongside logiccut-mcp to use --studio.".into());
+            return Err("Keep producer alongside producer-mcp to use --studio.".into());
         }
         let status = std::process::Command::new(studio)
             .arg("--studio-mcp")
@@ -44,17 +44,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         std::process::exit(status.code().unwrap_or(1));
     }
     if args.iter().any(|a| a == "--help" || a == "-h") {
-        eprintln!("logiccut-mcp --studio\nConnect via the desktop's temporary Connected apps grant. Use this flag by itself.");
-        eprintln!("logiccut-mcp [--real] [--process-logiccut]\nDefault: mock studio and runner. --real initializes a separate libobs session. --process-logiccut requires LOGICCUT_SCRIPT; optional LOGICCUT_PYTHON.");
+        eprintln!("producer-mcp --studio\nConnect via the desktop's temporary Connected apps grant. Use this flag by itself.");
+        eprintln!("producer-mcp [--real] [--process-producer]\nDefault: mock studio and runner. --real initializes a separate libobs session. --process-producer requires PRODUCER_SCRIPT; optional PRODUCER_PYTHON.");
         return Ok(());
     }
     if args
         .iter()
-        .any(|a| a != "--real" && a != "--process-logiccut")
+        .any(|a| a != "--real" && a != "--process-producer")
     {
         return Err("unknown argument; use --help".into());
     }
-    let process = args.iter().any(|a| a == "--process-logiccut");
+    let process = args.iter().any(|a| a == "--process-producer");
     if args.iter().any(|a| a == "--real") {
         run(LibObsBackend::load_default()?, process)
     } else {

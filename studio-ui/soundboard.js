@@ -6,7 +6,7 @@
 // What this version does not know is kept as it is, so a newer Studio finds it again.
 const soundboard=(()=>{
  // The program keeps nine sounds ready and plays four at once.
- const SEATS=9,VOICES=4,SEARCH=20,MOST=500,MEMORY='logiccut.live.sounds.v1';
+ const SEATS=9,VOICES=4,SEARCH=20,MOST=500,MEMORY='producer.live.sounds.v1';
  const icons={sound:'M4 9.5v5h4l5 4v-13l-5 4zM16.5 9.5q2 2.5 0 5M19 7q4 5 0 10',stop:'M7 7h10v10H7z',
   again:'M4 12V9.5A3.5 3.5 0 0 1 7.5 6H19M16 3l3 3-3 3M20 12v2.5a3.5 3.5 0 0 1-3.5 3.5H5M8 21l-3-3 3-3'};
  const playable=/\.(wav|flac|mp3|m4a|aac|ogg|mp4|mkv|mov|webm|avi)$/i;

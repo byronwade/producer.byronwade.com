@@ -18,10 +18,10 @@ import urllib.request
 AUTH_ONLY = __name__ == '__main__' and '--auth-only' in sys.argv[1:]
 if AUTH_ONLY:
     from uuid import uuid4
-    base = Path(os.environ.get('LOGICCUT_ARTIFACT_DIR', Path(__file__).resolve().parents[1]/'target'))
+    base = Path(os.environ.get('PRODUCER_ARTIFACT_DIR', Path(__file__).resolve().parents[1]/'target'))
     profile = (base/('account-check-' + uuid4().hex)).resolve()
     profile.mkdir(parents=True)
-    os.environ.update(LOGICCUT_ARTIFACT_DIR=str(profile), LOGICCUT_AUTH_HOME=str(profile/'outer'),
+    os.environ.update(PRODUCER_ARTIFACT_DIR=str(profile), PRODUCER_AUTH_HOME=str(profile/'outer'),
                       HTTP_PROXY='http://127.0.0.1:9', HTTPS_PROXY='http://127.0.0.1:9',
                       ALL_PROXY='http://127.0.0.1:9', NO_PROXY='127.0.0.1,localhost')
     for key in ['OPENAI_API_KEY','CODEX_API_KEY','CODEX_ACCESS_TOKEN','OPENAI_BASE_URL','CODEX_HOME']:
@@ -44,7 +44,7 @@ def wait_for(page, expression, **kwargs):
         page.wait_for_timeout(50)
 
 
-ARTIFACTS = Path(__import__('os').environ.get('LOGICCUT_ARTIFACT_DIR', ROOT/'target'))
+ARTIFACTS = Path(__import__('os').environ.get('PRODUCER_ARTIFACT_DIR', ROOT/'target'))
 
 def main():
     original=auth_hash()
@@ -79,7 +79,7 @@ def main():
                     self.send_response(200);self.send_header('Content-Type','application/json');self.send_header('Content-Length',str(len(response)));self.end_headers();self.wfile.write(response)
             issuer=ThreadingHTTPServer(('127.0.0.1',0),Issuer)
             thread=threading.Thread(target=issuer.serve_forever,daemon=True);thread.start()
-            env=dict(LOGICCUT_AUTH_HOME=home,CODEX_APP_SERVER_LOGIN_ISSUER=f'http://127.0.0.1:{issuer.server_port}',CODEX_REFRESH_TOKEN_URL_OVERRIDE=f'http://127.0.0.1:{issuer.server_port}/oauth/token',CODEX_REVOKE_TOKEN_URL_OVERRIDE=f'http://127.0.0.1:{issuer.server_port}/oauth/revoke',LOGICCUT_TEST_CHATGPT_BASE_URL=f'http://127.0.0.1:{issuer.server_port}')
+            env=dict(PRODUCER_AUTH_HOME=home,CODEX_APP_SERVER_LOGIN_ISSUER=f'http://127.0.0.1:{issuer.server_port}',CODEX_REFRESH_TOKEN_URL_OVERRIDE=f'http://127.0.0.1:{issuer.server_port}/oauth/token',CODEX_REVOKE_TOKEN_URL_OVERRIDE=f'http://127.0.0.1:{issuer.server_port}/oauth/revoke',PRODUCER_TEST_CHATGPT_BASE_URL=f'http://127.0.0.1:{issuer.server_port}')
             try:
                 with Gateway('security',env=env) as app:
                     report['executable_sha256']=hashlib.sha256(app.exe.read_bytes()).hexdigest()
@@ -90,7 +90,7 @@ def main():
                         for host in ['evil.example',f'127.0.0.1:{app.port}.evil.example',f'127.0.0.1:{app.port+1}']:
                             check(app.request('bootstrap',headers={'Host':host})[0] in [400,403],'Exact Host validation: '+host)
                         for path in [r'C:\a\..\auth.json',r'\\server\share\movie.mp4',r'\\?\C:\movie.mp4',str(Path.home()/'.codex/auth.json')]:
-                            check(app.request('logiccut_run',dict(preset='silence-trim',config=dict(file=path)))[0]==400,'Unsafe media path rejected: '+('UNC' if path.startswith('\\') else Path(path).name))
+                            check(app.request('producer_run',dict(preset='silence-trim',config=dict(file=path)))[0]==400,'Unsafe media path rejected: '+('UNC' if path.startswith('\\') else Path(path).name))
                         for command in ['studio_tool','tool_request']:
                             reply=app.request(command,dict(action='start',args=dict(tool='shots',media=dict(path=__file__)),project={}))[2]
                             check(json.loads(reply)==json.loads(app.request('no_such_command')[2].replace(b'no_such_command',command.encode())),'Local API does not know tool jobs: '+command)

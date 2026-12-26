@@ -127,7 +127,7 @@ fn every_preset_meets_its_specification() {
     let after = snapshot(&out);
     assert_eq!(after.len(), first.len() + 3);
     assert!(first.iter().all(|(n, f)| after[n] == *f));
-    assert!(names(&out).iter().all(|n| !n.contains("logiccut-part")));
+    assert!(names(&out).iter().all(|n| !n.contains("producer-part")));
 }
 
 #[test]

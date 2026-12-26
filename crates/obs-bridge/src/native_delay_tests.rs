@@ -72,7 +72,7 @@ pub(crate) struct Viewer {
 impl Viewer {
     fn new(dir: &Path, name: &str, port: u16, base: (Instant, i64)) -> Result<Self> {
         let log = dir.join(format!("{name}.log"));
-        let program = std::env::var_os("LOGICCUT_TEST_FFMPEG").unwrap_or_else(|| "ffmpeg.exe".into());
+        let program = std::env::var_os("PRODUCER_TEST_FFMPEG").unwrap_or_else(|| "ffmpeg.exe".into());
         let mut child = Command::new(program)
             .args(["-hide_banner", "-loglevel", "warning", "-y", "-probesize", "200000", "-analyzeduration", "1000000"])
             .args(["-listen", "1", "-i", &format!("rtmp://127.0.0.1:{port}/live/test"), "-map", "0:v:0"])
@@ -189,7 +189,7 @@ pub(crate) struct World {
 impl World {
     pub(crate) fn new() -> Result<Self> {
         assert!(
-            std::env::var("LOGICCUT_TEST_ADAPTER").is_ok(),
+            std::env::var("PRODUCER_TEST_ADAPTER").is_ok(),
             "Say which adapter is the software renderer. This test never draws on a graphics card."
         );
         let mut paths = ffi::ObsRuntimePaths::discover()?;

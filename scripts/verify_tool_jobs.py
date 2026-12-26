@@ -68,7 +68,7 @@ class App:
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
-        env = dict(os.environ, LOGICCUT_ARTIFACT_DIR=str(out), LOGICCUT_MOCK_OBS="1",
+        env = dict(os.environ, PRODUCER_ARTIFACT_DIR=str(out), PRODUCER_MOCK_OBS="1",
                    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=f"--remote-debugging-port={port} --disable-background-networking --mute-audio --no-first-run",
                    WEBVIEW2_USER_DATA_FOLDER=str(out / "webview"))
         if path is not None:
@@ -175,7 +175,7 @@ def record(out, job):
     # Windows refuses to open a file in the moment that Studio replaces it.
     for left in range(40, -1, -1):
         try:
-            return json.loads((out / "logiccut-jobs" / job / "record.json").read_text(encoding="utf-8"))
+            return json.loads((out / "producer-jobs" / job / "record.json").read_text(encoding="utf-8"))
         except PermissionError:
             if not left:
                 raise
@@ -208,7 +208,7 @@ def running(app, tool):
 
 def empty(out, job):
     """Nothing is left but versions that were finished before the job stopped."""
-    folder = out / "logiccut-jobs" / job
+    folder = out / "producer-jobs" / job
     made = [f["name"] for f in (record(out, job)["result"] or {}).get("files", [])]
     left = [f.name for f in (folder / "files").iterdir()] if (folder / "files").exists() else []
     check(not (folder / "work").exists() and sorted(left) == sorted(made), ("An unfinished job left files", left, made))
@@ -539,7 +539,7 @@ def finished(app):
     check("68% of the picture is cut off" in text and "master" not in text.lower() and "Checked:" not in text, text)
     made = app.jobs()[0]
     check(made["status"] == "done" and not made["result"]["failed"] and len(made["result"]["files"]) == 2, made)
-    folder = app.out / "logiccut-jobs" / made["id"]
+    folder = app.out / "producer-jobs" / made["id"]
     check(not (folder / "work").exists() and sorted(f.name for f in (folder / "files").iterdir()) == sorted(f["name"] for f in made["result"]["files"]), "Only the finished files stay")
     for f in made["result"]["files"]:
         info = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,width,height:format=duration", "-of", "json",
@@ -602,7 +602,7 @@ def late(app, long):
     gone(tools, started["id"])
     kept = empty(app.out, started["id"])
     check(len(kept) == 1, ("The finished version is kept", kept))
-    file = app.out / "logiccut-jobs" / started["id"] / "files" / kept[0]
+    file = app.out / "producer-jobs" / started["id"] / "files" / kept[0]
     ff("-xerror", "-i", file, "-f", "null", "-")
     info = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(file)], capture_output=True, text=True, check=True, timeout=60)
     check(abs(float(info.stdout) - 9) < .2, info.stdout)
@@ -634,7 +634,7 @@ def unsaved(engine, exe, out, path, project, job):
         p.locator(".tool-place input[value=vertical]").uncheck()
         p.locator("[data-task=go]").click()
         started, _ = running(app, "versions")
-        folder = out / "logiccut-jobs" / started["id"]
+        folder = out / "producer-jobs" / started["id"]
         # Python opens it without leave to replace it, as a scanner can.
         with open(folder / "record.json", "rb"):
             p.locator(".tool-sheet [role=alert]").wait_for(timeout=400000)
@@ -827,7 +827,7 @@ def restart(engine, exe, out, long, path, scenes, job_before):
             check(app.ev("document.activeElement.textContent.trim()") == "Keep", "Removing asks first")
             app.page.locator("[data-task='remove-" + old["id"] + "']").click()
             app.wait("id=>!toolDesk.jobs().some(j=>j.id===id)", 20, old["id"])
-            check(not (out / "logiccut-jobs" / old["id"]).exists(), "Remove takes the files away")
+            check(not (out / "producer-jobs" / old["id"]).exists(), "Remove takes the files away")
         p = reopened(app, project, job)
         app.menu("Find cuts")
         second, tools = running(app, "shots")
@@ -878,7 +878,7 @@ def packaged(root, exe):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--exe", type=Path, default=Path(os.environ.get("LOGICCUT_VERIFY_EXE", ROOT / "target/debug/logiccut-studio.exe")))
+    parser.add_argument("--exe", type=Path, default=Path(os.environ.get("PRODUCER_VERIFY_EXE", ROOT / "target/debug/producer.exe")))
     parser.add_argument("--only", choices=["cuts", "tools", "jobs"], help="Only find and split cuts, also check and make versions, or only cancel, switch and restart")
     parser.add_argument("--packaged", action="store_true", help="Run all three tools from a folder laid out like the download, with no FFmpeg or tool on PATH")
     args = parser.parse_args()

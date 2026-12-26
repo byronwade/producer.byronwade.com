@@ -5,7 +5,7 @@ use super::*;
 use serde::{Deserialize, Serialize};
 
 const NAME: &str = "export.json";
-const FORMAT: &str = "logiccut.export/1";
+const FORMAT: &str = "producer.export/1";
 /// Stands for the edit that is open before any project was opened or saved.
 static START: LazyLock<String> = LazyLock::new(|| format!("start-{}", Uuid::new_v4()));
 static SHELF: LazyLock<Mutex<std::collections::HashMap<PathBuf, Vec<Made>>>> = LazyLock::new(Default::default);

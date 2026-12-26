@@ -1,5 +1,5 @@
 {
-  "format": "logiccut.recipe/1",
+  "format": "producer.recipe/1",
   "id": "preproduction",
   "version": 1,
   "name": "Prepare a shoot",

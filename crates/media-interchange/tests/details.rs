@@ -530,7 +530,7 @@ fn otio_marker_notes_are_in_the_comment_field() {
     assert_eq!((&m["name"], &m["comment"]), (&json!("m"), &json!("fix this")));
     // Files this app saved earlier kept the note in its own metadata.
     let m = &mut doc["tracks"]["children"][0]["children"][0]["markers"][0];
-    (m["comment"], m["metadata"]) = (json!(""), json!({"logiccut": {"note": "older"}}));
+    (m["comment"], m["metadata"]) = (json!(""), json!({"producer": {"note": "older"}}));
     assert_eq!(open(&doc.to_string()).unwrap().0.clips().next().unwrap().markers[0].note, "older");
 }
 

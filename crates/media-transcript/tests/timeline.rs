@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 fn a_found_word_seeks_the_frame_on_screen() {
     let dir = tempfile::tempdir().unwrap();
     let engine = beep_engine();
-    let env = [("LOGICCUT_SPEECH_ENGINE", text(&engine))];
+    let env = [("PRODUCER_SPEECH_ENGINE", text(&engine))];
     // name, rate, video filter, delay of the sound, sound filter, steady rate expected
     let gap = "aselect='not(between(t,2.2,3.4))'";
     let cases = [

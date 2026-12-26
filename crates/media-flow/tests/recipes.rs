@@ -32,7 +32,7 @@ fn mistakes_are_refused_before_anything_runs() {
     let good = shipped("rough-cut");
     assert!(recipe::problems(&good).is_empty());
     let cases: Vec<(&str, Value, &str)> = vec![
-        ("/format", json!("logiccut.recipe/9"), "must say"),
+        ("/format", json!("producer.recipe/9"), "must say"),
         ("/steps/search/id", json!("listen"), "two steps are called"),
         ("/steps/search/id", json!("../up"), "small letters"),
         ("/steps/search/id", json!("con"), "small letters"),

@@ -3,7 +3,7 @@ name = "media-index"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-2.0-or-later"
-description = "One offline index over a production for LogicCut Studio: search, related items, context packs and string-outs"
+description = "One offline index over a production for Producer: search, related items, context packs and string-outs"
 
 [dependencies]
 media-core = { path = "../media-core" }

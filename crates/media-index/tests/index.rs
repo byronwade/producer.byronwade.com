@@ -190,12 +190,12 @@ fn a_file_that_is_gone_keeps_its_items_and_a_bad_one_changes_nothing() {
 fn other_files_are_refused() {
     let (s, f) = built();
     fs::write(s.path("notes.txt"), "my notes").unwrap();
-    assert!(s.fail("index-update", json!({"index": s.text("notes.txt"), "inputs": []})).contains("not a LogicCut index"));
+    assert!(s.fail("index-update", json!({"index": s.text("notes.txt"), "inputs": []})).contains("not a Producer index"));
     assert_eq!(fs::read_to_string(s.path("notes.txt")).unwrap(), "my notes");
     let db = rusqlite::Connection::open(s.path("other.db")).unwrap();
     db.execute_batch("CREATE TABLE a(b)").unwrap();
     drop(db);
-    assert!(s.fail("index-search", json!({"index": s.text("other.db"), "words": "x"})).contains("not a LogicCut index"));
+    assert!(s.fail("index-search", json!({"index": s.text("other.db"), "words": "x"})).contains("not a Producer index"));
     assert!(s.fail("index-search", json!({"index": s.text("none.lcindex"), "words": "x"})).contains("no index here"));
     assert!(s.fail("index-search", json!({"wrods": "x"})).contains("wrods"));
 
@@ -283,9 +283,9 @@ fn the_app_and_the_assembly_engine_give_the_same_places() {
     };
     let plain = place(&f.inputs[7].1);
     assert_eq!(plain.len(), 4);
-    let edits = json!({"format": "logiccut.edits/1", "current": "main", "items": [{"id": "main", "version": 3, "data": m}]});
+    let edits = json!({"format": "producer.edits/1", "current": "main", "items": [{"id": "main", "version": 3, "data": m}]});
     assert_eq!(place(&s.write("in/edits-one.json", &edits)), plain);
-    let production = json!({"format": "logiccut-production/1", "summary": {"title": "SECRET"}, "sceneCollection": {}, "edit": {"movie": edits}});
+    let production = json!({"format": "producer-production/1", "summary": {"title": "SECRET"}, "sceneCollection": {}, "edit": {"movie": edits}});
     assert_eq!(place(&s.write("in/production-one.json", &production)), plain);
 }
 

@@ -791,7 +791,7 @@ impl Plugin {
     }
 
     pub fn check(&self) -> Check {
-        need(self.format == "logiccut.plugin/1", || "this plugin was written for another version of Studio".into())?;
+        need(self.format == "producer.plugin/1", || "this plugin was written for another version of Studio".into())?;
         need(is_id(&self.id), || "the plugin ID must use small letters, digits and hyphens".into())?;
         let numbers: Vec<&str> = self.version.split('.').collect();
         need(numbers.len() == 3 && numbers.iter().all(|n| n.parse::<u32>().is_ok_and(|v| v.to_string() == **n)), || "the version must look like 1.0.0".into())?;

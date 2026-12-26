@@ -23,7 +23,7 @@ fn only_lists_signed_with_a_trusted_key_are_read() {
         w.server.put("releases.json", data.to_vec(), Fault::default());
         w.server.put("releases.json.sig", sig.as_bytes().to_vec(), Fault::default());
     };
-    let why = "not signed by LogicCut Studio";
+    let why = "not signed by Producer";
     // Every one of 40 single changed bytes, spread over the list.
     for i in 0..40 {
         let mut bad = list.clone();
@@ -115,7 +115,7 @@ fn older_versions_cannot_be_chosen() {
 fn a_changed_archive_is_refused_before_it_is_opened() {
     let mut w = World::new();
     w.release("1.1.0", "stable", "well");
-    let name = "LogicCut-Studio-v1.1.0-win64.zip";
+    let name = "Producer-v1.1.0-win64.zip";
     let good = fs::read(w.dir.path().join("1.1.0.zip")).unwrap();
     for at in [0, good.len() / 2, good.len() - 1] {
         let mut bad = good.clone();
@@ -146,8 +146,8 @@ fn signed_but_unsafe_archives_are_refused() {
         ("a//b.txt", "leaves its folder"), ("./b.txt", "leaves its folder"), ("..\\escape.txt", "backslash"), ("C:/escape.txt", "does not allow"),
         ("C:escape.txt", "does not allow"), ("app.exe:hidden", "does not allow"), ("//server/share/x", "leaves its folder"), ("NUL", "reserves"),
         ("data/com1.txt", "reserves"), ("CON .txt", "reserves"), ("lpt\u{b9}", "reserves"), ("app.exe.", "dot or space"), ("app.exe ", "dot or space"),
-        ("APP.EXE", "same name twice"), ("app.exe/x.dll", "a file and a folder"), ("a\u{1}b", "does not allow"), (".logiccut-version.json", "keeps for itself"),
-        (".LOGICCUT-VERSION.JSON", "keeps for itself"),
+        ("APP.EXE", "same name twice"), ("app.exe/x.dll", "a file and a folder"), ("a\u{1}b", "does not allow"), (".producer-version.json", "keeps for itself"),
+        (".PRODUCER-VERSION.JSON", "keeps for itself"),
     ];
     for (name, why) in names {
         let (files, bytes) = pack("names", &zip, &[name]);
@@ -212,7 +212,7 @@ fn only_secure_addresses_are_used() {
     w.publish();
     w.fault("1.1.0", Fault { redirect: Some("http://example.invalid/a.zip".into()), ..Default::default() });
     refused(&w, json!({"retries": 0}), "not secure");
-    let url = w.server.url("LogicCut-Studio-v1.1.0-win64.zip");
+    let url = w.server.url("Producer-v1.1.0-win64.zip");
     w.fault("1.1.0", Fault { redirect: Some(url), ..Default::default() });
     refused(&w, json!({"retries": 0}), "too many redirects");
     // Clean control: one redirect, as GitHub does.

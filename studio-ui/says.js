@@ -41,7 +41,7 @@ const says=(()=>{
    case 'slow':return w(`${name} took too long to answer.`,'','Try again','again');
    case 'too_long':return w('This chat is too long to continue. A new one takes your message along.','','New chat','new_chat');
    case 'model_gone':return w(plain(text)||'This model is not available right now.','','Choose a model','models');
-   case 'blocked':return w('The answer asked for something LogicCut never allows. Nothing was changed.','','Try again','again');
+   case 'blocked':return w('The answer asked for something Producer never allows. Nothing was changed.','','Try again','again');
    default:return /choose another/i.test(text)?w(plain(text),'','Choose a model','models'):w(plain(text)||'The chat could not finish this.','','Try again','again');
   }
  }
@@ -272,7 +272,7 @@ const says=(()=>{
   });
   again.className='commit';note.setAttribute('role','status');row.append(node('code','',text),copy);
   steps.append(node('li','','Copy this line.'),node('li','','Open PowerShell from the Windows start menu, paste the line and press Enter.'),node('li','','Come back here when it is finished.'));
-  box.append(node('p','',`LogicCut talks to ${name} through a small free program from ${makers.chatgpt}.`),row,steps,note,again);
+  box.append(node('p','',`Producer talks to ${name} through a small free program from ${makers.chatgpt}.`),row,steps,note,again);
   modal((old?'Update':'Install')+' the '+name+' helper',box,{});
  }
 

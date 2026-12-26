@@ -1,10 +1,10 @@
 {
-  "format": "logiccut.plugin/1",
+  "format": "producer.plugin/1",
   "id": "seedance",
   "version": "1.2.0",
   "type": "online",
   "name": "Seedance",
-  "maker": "LogicCut Studio",
+  "maker": "Producer",
   "about": "Makes video with ByteDance's Seedance models and your own BytePlus ModelArk API key. BytePlus asks for a balance above USD 30, a savings plan or a resource pack before you can use it.",
   "links": {
     "docs": "https://docs.byteplus.com/en/docs/modelark/create-video-generation-task-api",

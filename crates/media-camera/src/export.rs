@@ -118,7 +118,7 @@ impl Scene {
         let checks: Vec<Value> = self.checks.iter().map(|c| json!({"focal_over_width": c.focal, "ground_height": c.ground,
             "camera": c.stands().iter().map(|(p, q)| [p.x, p.y, p.z, q.w, q.i, q.j, q.k]).collect::<Vec<_>>(),
             "points": c.points.iter().map(|p| (!p.at.x.is_nan()).then_some([p.at.x, p.at.y, p.at.z])).collect::<Vec<_>>()})).collect();
-        json!({"kind": "logiccut_camera", "version": 1, "source": self.source, "first_frame": self.first, "source_begins_at_frame": self.offset, "frames": self.cams.len(),
+        json!({"kind": "producer_camera", "version": 1, "source": self.source, "first_frame": self.first, "source_begins_at_frame": self.offset, "frames": self.cams.len(),
             "rate": [self.info.rate.0, self.info.rate.1], "size": [self.info.w, self.info.h], "pixel_aspect": self.info.pixel,
             "tracked_size": [self.small.0, self.small.1], "focal_over_width": self.focal, "placement": self.placement, "cautions": self.cautions, "distance_doubt": self.sway, "unsure": self.unsure, "ground_height": self.ground,
             "space": "Meters, z up. Cameras look along their own -z with y up, as in Blender.",
@@ -130,7 +130,7 @@ impl Scene {
         let bad = || "This is not a camera solve. Select the camera.json made by camera_solve.".to_owned();
         let text = std::fs::read_to_string(file).map_err(|_| bad())?;
         let v: Value = serde_json::from_str(&text).map_err(|_| bad())?;
-        if v["kind"] != "logiccut_camera" || v["version"] != 1 {
+        if v["kind"] != "producer_camera" || v["version"] != 1 {
             return Err(bad());
         }
         let whole = |v: &Value| v.as_u64().filter(|n| *n < 1 << 31).map(|n| n as usize).ok_or_else(bad);
@@ -241,7 +241,7 @@ impl Scene {
         let camera = list(self.stands().iter().map(|(p, q)| vec![p.x, p.y, p.z, q.w, q.i, q.j, q.k]).collect());
         let points = list(self.points.iter().map(|p| vec![p.at.x, p.at.y, p.at.z]).collect());
         format!(
-            r#"# Opens a LogicCut camera track in Blender. In Blender: Scripting tab, Open, Run.
+            r#"# Opens a Producer camera track in Blender. In Blender: Scripting tab, Open, Run.
 # It adds a new scene and leaves your other scenes alone.
 import bpy
 
@@ -258,7 +258,7 @@ CAMERA = {camera}
 
 POINTS = {points}
 
-scene = bpy.data.scenes.new("LogicCut camera")
+scene = bpy.data.scenes.new("Producer camera")
 scene.render.resolution_x, scene.render.resolution_y = SIZE
 scene.render.resolution_percentage = 100
 scene.render.pixel_aspect_x = max(1.0, PIXEL)
@@ -405,7 +405,7 @@ def Xform "World"
         let channel = |k: usize, path: &str| json!({"sampler": k, "target": {"node": 0, "path": path}});
         let sampler = |output: usize| json!({"input": 0, "output": output, "interpolation": "LINEAR"});
         let doc = json!({
-            "asset": {"version": "2.0", "generator": "LogicCut Studio"}, "scene": 0,
+            "asset": {"version": "2.0", "generator": "Producer"}, "scene": 0,
             "scenes": [{"nodes": if spots.is_empty() { vec![0] } else { vec![0, 1] }, "extras": {"fps": fps, "source": self.source}}],
             "nodes": [{"name": "Tracked camera", "camera": 0}, {"name": "Tracked points", "mesh": 0}],
             "cameras": [{"name": "Tracked camera", "type": "perspective", "perspective":

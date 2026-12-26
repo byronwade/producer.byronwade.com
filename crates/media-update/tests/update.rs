@@ -129,12 +129,12 @@ fn never_applied_while_something_is_going_on() {
     assert_eq!(w.job("update_status", json!({}))["state"], "ready");
     assert_eq!(w.job("update_restart", json!({}))["restart"], true, "being open does not stop a restart");
     // The app restarting itself: the launcher waits for it to close.
-    let mut launcher = w.launcher().arg("--start-after-close").arg("my film.logiccut").spawn().unwrap();
+    let mut launcher = w.launcher().arg("--start-after-close").arg("my film.producer").spawn().unwrap();
     std::thread::sleep(Duration::from_millis(700));
     assert!(launcher.try_wait().unwrap().is_none());
     drop(open);
     assert!(launcher.wait().unwrap().success());
-    assert_eq!(w.started().last().unwrap(), "1.1.0 well my film.logiccut");
+    assert_eq!(w.started().last().unwrap(), "1.1.0 well my film.producer");
 }
 
 /// Work that begins while the waiting version is being checked.
@@ -165,7 +165,7 @@ fn a_version_that_wrote_in_its_own_folder_still_counts() {
         w.release(v, "stable", "well");
         assert_eq!(w.job("update_download", json!({}))["ready"], *v);
         assert_eq!(w.open(), v);
-        fs::write(w.root.join(format!("versions/{v}/film.logiccut")), v).unwrap();
+        fs::write(w.root.join(format!("versions/{v}/film.producer")), v).unwrap();
     }
     assert!(w.root.join("versions/1.1.0/cache.log").exists());
     w.job("update_back", json!({}));
@@ -185,7 +185,7 @@ fn a_version_that_wrote_in_its_own_folder_still_counts() {
     assert_eq!(w.job("update_download", json!({"version": "1.2.0"}))["ready"], "1.2.0");
     assert_eq!(w.open(), "1.2.0");
     assert_eq!(folder(&w, "1.2.0"), w.root.join("versions/1.2.0 (2)"));
-    assert_eq!(fs::read(w.root.join("versions/1.2.0/film.logiccut")).unwrap(), b"1.2.0");
+    assert_eq!(fs::read(w.root.join("versions/1.2.0/film.producer")).unwrap(), b"1.2.0");
     // The copy with another name is found again too when the record is lost.
     for name in ["state.json", "state.copy.json"] {
         fs::remove_file(w.root.join("updates").join(name)).unwrap();
@@ -250,12 +250,12 @@ fn work_saved_inside_an_old_version_is_kept() {
         assert_eq!(w.job("update_download", json!({}))["ready"], *v);
         assert_eq!(w.open(), v);
         if v == "1.1.0" {
-            fs::write(w.root.join("versions/1.1.0/my film.logiccut"), b"precious").unwrap();
+            fs::write(w.root.join("versions/1.1.0/my film.producer"), b"precious").unwrap();
             fs::write(w.root.join("versions/1.1.0/obs-runtime/part 3.txt"), b"edited by hand").unwrap();
         }
     }
     assert_eq!(w.job("update_download", json!({}))["state"], "current");
-    assert_eq!(fs::read(w.root.join("versions/1.1.0/my film.logiccut")).unwrap(), b"precious");
+    assert_eq!(fs::read(w.root.join("versions/1.1.0/my film.producer")).unwrap(), b"precious");
     assert_eq!(fs::read(w.root.join("versions/1.1.0/obs-runtime/part 3.txt")).unwrap(), b"edited by hand");
     assert!(!w.root.join("versions/1.1.0/app.exe").exists());
 }
@@ -320,7 +320,7 @@ fn a_copy_made_by_hand_is_not_emptied() {
     installed(&mut w, "1.1.0");
     let copy = w.root.join("versions/1.1.0 - Copy");
     fs::create_dir_all(copy.join("obs-runtime/bin")).unwrap();
-    for f in ["app.exe", "version.txt", ".logiccut-version.json", "obs-runtime/bin/obs.dll"] {
+    for f in ["app.exe", "version.txt", ".producer-version.json", "obs-runtime/bin/obs.dll"] {
         fs::copy(w.root.join("versions/1.1.0").join(f), copy.join(f)).unwrap();
     }
     assert_eq!(w.job("update_download", json!({}))["state"], "current");

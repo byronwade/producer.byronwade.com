@@ -28,7 +28,7 @@ impl Code {
             Code::SignedOut => "Sign in to ChatGPT again.",
             Code::TooLong => "This chat is too long to continue.",
             Code::Slow => "This took too long, so I stopped.",
-            Code::Blocked => "The assistant tried something LogicCut does not allow.",
+            Code::Blocked => "The assistant tried something Producer does not allow.",
             // The first three come with their own words, which hold a name or a command.
             Code::ModelGone | Code::CodexOld | Code::CodexMissing | Code::Other => {
                 "Chat could not finish this."

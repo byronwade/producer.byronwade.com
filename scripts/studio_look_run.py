@@ -56,7 +56,7 @@ def blender_path():
 def lock_path():
     """One fixed place per person, so every copy of the project shares the same lock."""
     root = os.environ.get("LOCALAPPDATA")
-    return (Path(root) / "Temp" if root else Path(tempfile.gettempdir())) / "logiccut-render.lock"
+    return (Path(root) / "Temp" if root else Path(tempfile.gettempdir())) / "producer-render.lock"
 
 
 LOCK_BYTE = 1 << 20  # Past the owner note, so waiting programs can still read who holds it.

@@ -3,7 +3,7 @@ name = "media-thumbs"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-2.0-or-later"
-description = "Thumbnails and key art from a person's own footage for LogicCut Studio"
+description = "Thumbnails and key art from a person's own footage for Producer"
 
 [dependencies]
 media-core = { path = "../media-core" }

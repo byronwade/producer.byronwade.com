@@ -3,7 +3,7 @@ name = "media-update"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-2.0-or-later"
-description = "Signed app updates for LogicCut Studio: check, download, stage, start, and return to the previous version"
+description = "Signed app updates for Producer: check, download, stage, start, and return to the previous version"
 
 [[bin]]
 name = "media-update"

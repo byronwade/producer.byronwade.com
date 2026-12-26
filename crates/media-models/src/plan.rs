@@ -11,7 +11,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use serde_json::{json, Map, Value};
 
 /// Studio's name for itself at ComfyUI.
-pub const CLIENT: &str = "logiccut";
+pub const CLIENT: &str = "producer";
 
 /// One POST to ComfyUI, as it is shown and as it is sent.
 pub struct Post {
@@ -31,7 +31,7 @@ pub struct Sent {
 impl Sent {
     /// Its name at ComfyUI, which says what is in it.
     pub fn file(&self) -> String {
-        format!("logiccut-{}.{}", &crate::util::sha(&self.picture.bytes)[..16], self.picture.kind)
+        format!("producer-{}.{}", &crate::util::sha(&self.picture.bytes)[..16], self.picture.kind)
     }
 }
 
@@ -104,7 +104,7 @@ impl Plan {
 
     /// Hand a picture to ComfyUI.
     pub fn upload(&self, p: &Sent) -> Post {
-        const MARK: &str = "logiccut-7f3a1c5e9b2d4860";
+        const MARK: &str = "producer-7f3a1c5e9b2d4860";
         let mut body = format!("--{MARK}\r\nContent-Disposition: form-data; name=\"overwrite\"\r\n\r\ntrue\r\n--{MARK}\r\nContent-Disposition: form-data; name=\"image\"; filename=\"{}\"\r\nContent-Type: {}\r\n\r\n", p.file(), p.picture.mime()).into_bytes();
         body.extend(&p.picture.bytes);
         body.extend(format!("\r\n--{MARK}--\r\n").bytes());

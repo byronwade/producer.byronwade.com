@@ -43,7 +43,7 @@ fn client()->Result<Client>{
     Client::builder().https_only(true)
         .redirect(reqwest::redirect::Policy::none()).connect_timeout(Duration::from_secs(7))
         .timeout(Duration::from_secs(16))
-        .user_agent(concat!("LogicCut-Studio/",env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("Producer/",env!("CARGO_PKG_VERSION")))
         .build().map_err(|_|"The secure connection could not start.".into())
 }
 pub(super) fn allowed(u:&Url)->bool{

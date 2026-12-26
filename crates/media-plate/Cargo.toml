@@ -3,7 +3,7 @@ name = "media-plate"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-2.0-or-later"
-description = "Object removal from real frames of the same shot, and matte refinement, for LogicCut Studio"
+description = "Object removal from real frames of the same shot, and matte refinement, for Producer"
 
 [dependencies]
 media-core = { path = "../media-core" }

@@ -177,12 +177,12 @@ pub fn project(output: &Path, config: &Value) -> Result<Value> {
         title += &format!(" {n}");
     }
     let movie = json!({
-        "format": "logiccut.movie/1", "title": title, "width": width, "height": height,
+        "format": "producer.movie/1", "title": title, "width": width, "height": height,
         "rate": if d == 1 { n.to_string() } else { format!("{n}/{d}") },
         "assets": ids.iter().map(|(p, id)| json!({"id": id, "name": tracks::name(Path::new(p), &all)})).collect::<Vec<_>>(),
         "tracks": tracks.iter().map(|t| json!({"id": t, "hidden": false, "mute": false, "gain": 0})).collect::<Vec<_>>(), "clips": out,
     });
-    let file = save(&output.join("project.json"), json!({"format": "logiccut.project/1", "movie": movie, "paths": paths, "files": []}).to_string())?;
+    let file = save(&output.join("project.json"), json!({"format": "producer.project/1", "movie": movie, "paths": paths, "files": []}).to_string())?;
 
     // Words by recording, then by time, so each clip looks only at its own part.
     let (mut said, mut language) = (HashMap::<String, Vec<Value>>::new(), Value::Null);

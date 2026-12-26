@@ -119,7 +119,7 @@ impl Login{
         }
         let result=self.accept(std::str::from_utf8(&b[..n]).ok()?);
         let (status,body)=if result.is_some(){
-            ("200 OK","Return to LogicCut Studio to finish connecting. You can close this tab.")
+            ("200 OK","Return to Producer to finish connecting. You can close this tab.")
         }else{("400 Bad Request","This is not an active Studio sign-in.")};
         let _=write!(s,"HTTP/1.1 {status}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: default-src 'none'\r\n\r\n{body}",body.len());
         result

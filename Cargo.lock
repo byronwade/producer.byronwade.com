@@ -2174,18 +2174,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
-name = "logiccut-mcp"
-version = "1.1.0-preview.2"
-dependencies = [
- "jsonschema",
- "obs-bridge",
- "schemars 1.2.3",
- "serde",
- "serde_json",
- "tempfile",
-]
-
-[[package]]
 name = "markup5ever"
 version = "0.39.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3045,6 +3033,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "producer-mcp"
+version = "1.1.0-preview.2"
+dependencies = [
+ "jsonschema",
+ "obs-bridge",
+ "schemars 1.2.3",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "quick-xml"
 version = "0.42.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3843,8 +3843,8 @@ dependencies = [
  "flate2",
  "jsonschema",
  "libobs-sys",
- "logiccut-mcp",
  "obs-bridge",
+ "producer-mcp",
  "reqwest",
  "ring",
  "semver",

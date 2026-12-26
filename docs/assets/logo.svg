@@ -15,7 +15,7 @@
   <rect x="45" y="24" width="4.5" height="13.5" rx="1.5" fill="#475569"/>
   <rect x="52.5" y="29" width="4.5" height="8.5" rx="1.5" fill="#64748B"/>
   <circle cx="69" cy="66" r="4.2" fill="url(#sig2)"/>
-  <text x="112" y="54" fill="#F8FAFC" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="34" font-weight="700" letter-spacing="-0.03em">LogicCut</text>
+  <text x="112" y="54" fill="#F8FAFC" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="34" font-weight="700" letter-spacing="-0.03em">Producer</text>
   <rect x="270" y="27" width="96" height="32" rx="8" fill="#181B22" stroke="#F97316" stroke-opacity="0.45" stroke-width="1.5"/>
   <text x="318" y="48" text-anchor="middle" fill="#FB923C" font-family="'Geist Mono', ui-monospace, SFMono-Regular, monospace" font-size="14" font-weight="700" letter-spacing="0.16em">STUDIO</text>
 </svg>

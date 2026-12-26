@@ -73,8 +73,8 @@ pub fn age(p: &Path) {
 /// A project that shows a second of each file in turn.
 pub fn listing(title: &str, files: &[&Path]) -> Value {
     let each = |f: &dyn Fn(usize, &Path) -> Value| files.iter().enumerate().map(|(i, p)| f(i, p)).collect::<Vec<_>>();
-    json!({"format": "logiccut.project/1", "paths": files.iter().enumerate().map(|(i, f)| (format!("a{i}"), json!(f))).collect::<serde_json::Map<_, _>>(),
-        "movie": {"format": "logiccut.movie/1", "title": title, "rate": "25", "width": 320, "height": 180, "tracks": [{"id": "t"}],
+    json!({"format": "producer.project/1", "paths": files.iter().enumerate().map(|(i, f)| (format!("a{i}"), json!(f))).collect::<serde_json::Map<_, _>>(),
+        "movie": {"format": "producer.movie/1", "title": title, "rate": "25", "width": 320, "height": 180, "tracks": [{"id": "t"}],
             "assets": each(&|i, p| json!({"id": format!("a{i}"), "name": p.file_name().unwrap().to_string_lossy()})),
             "clips": each(&|i, _| json!({"id": format!("c{i}"), "track": "t", "kind": "video", "asset": format!("a{i}"), "at": i * 25, "n": 25, "src": 1.0}))}})
 }

@@ -882,7 +882,7 @@ fn look_twice(j: &Value, accepted: bool, largest: u64) -> Result<()> {
 fn check_request(r: &Value) -> Result<()> {
     only_keys(r, &["format", "story", "shot", "revision", "makes", "target", "parts", "avoid", "seconds", "aspect", "first_frame", "last_frame", "extends",
         "references", "realistic", "people", "inputs", "waiting"], "A request")?;
-    if r["format"] != "logiccut.request/1" || !r["shot"].as_str().is_some_and(is_id) || !r["story"].as_str().is_some_and(is_id) || !r["inputs"].is_object() {
+    if r["format"] != "producer.request/1" || !r["shot"].as_str().is_some_and(is_id) || !r["story"].as_str().is_some_and(is_id) || !r["inputs"].is_object() {
         return bad("This request cannot be read. Prepare the shot again.");
     }
     only_keys(&r["target"], &["connection", "model", "mode", "size", "sound", "seed", "options"], "A target")?;

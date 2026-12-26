@@ -21,7 +21,7 @@ pub fn artifact_dir(root: &Path) -> PathBuf {
         .and_then(|source| source.canonicalize().ok())
         .zip(root.canonicalize().ok())
         .is_some_and(|(source, root)| source == root);
-    match std::env::var_os("LOGICCUT_ARTIFACT_DIR") {
+    match std::env::var_os("PRODUCER_ARTIFACT_DIR") {
         Some(directory) if development => directory.into(),
         _ => root.join("target"),
     }
@@ -86,7 +86,7 @@ mod tests {
         let runtime = root.join("obs-runtime/bin/64bit");
         std::fs::create_dir_all(&runtime).unwrap();
         std::fs::write(runtime.join("obs.dll"), []).unwrap();
-        root.join("logiccut-studio.exe")
+        root.join("producer.exe")
     }
 
     #[test]
@@ -102,7 +102,7 @@ mod tests {
     #[test]
     fn a_program_without_its_engine_never_falls_back_to_the_build_folder() {
         let folder = tempfile::tempdir().unwrap();
-        let alone = folder.path().join("logiccut-studio.exe");
+        let alone = folder.path().join("producer.exe");
         assert_eq!(root_for(&alone, None).unwrap(), folder.path());
         assert_eq!(checkout_around(&alone), None);
     }
@@ -113,7 +113,7 @@ mod tests {
         std::fs::create_dir_all(folder.path().join("studio-ui")).unwrap();
         std::fs::create_dir_all(folder.path().join("crates/studio-app")).unwrap();
         std::fs::write(folder.path().join("crates/studio-app/Cargo.toml"), []).unwrap();
-        let program = folder.path().join("target/release/logiccut-studio.exe");
+        let program = folder.path().join("target/release/producer.exe");
         let found = checkout_around(&program).unwrap();
         assert_eq!(found, folder.path());
         let root = root_for(&program, Some(found)).unwrap();

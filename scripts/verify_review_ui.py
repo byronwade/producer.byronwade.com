@@ -1,8 +1,8 @@
 """Keyboard targets, the assistant notice and small-window layout in the real pages.
 
 Runs the Rust gateway with simulated capture. Assistant replies are answered in
-the browser, so nothing leaves this PC. LOGICCUT_ARTIFACT_DIR must point to a
-test folder. Set LOGICCUT_UI_DIR to read the pages from a folder instead of the
+the browser, so nothing leaves this PC. PRODUCER_ARTIFACT_DIR must point to a
+test folder. Set PRODUCER_UI_DIR to read the pages from a folder instead of the
 built program.
 """
 import contextlib
@@ -18,7 +18,7 @@ from playwright.sync_api import sync_playwright
 
 from verify_comfort_ui import NOTICE, REPLY, ROOT, wait_for
 
-ARTIFACTS = Path(os.environ['LOGICCUT_ARTIFACT_DIR'])
+ARTIFACTS = Path(os.environ['PRODUCER_ARTIFACT_DIR'])
 OUT = ARTIFACTS/'review-ui'
 checks = []
 
@@ -30,7 +30,7 @@ def check(value, label):
 
 @contextlib.contextmanager
 def server():
-    exe = Path(os.environ.get('LOGICCUT_VERIFY_EXE', ROOT/'target/release/logiccut-studio.exe'))
+    exe = Path(os.environ.get('PRODUCER_VERIFY_EXE', ROOT/'target/release/producer.exe'))
     OUT.mkdir(parents=True, exist_ok=True)
     meta = ARTIFACTS/'phase6-server.json'
     keep = {name: (ARTIFACTS/name).read_bytes() if (ARTIFACTS/name).exists() else None
@@ -38,7 +38,7 @@ def server():
     for name in (meta.name, *keep):
         (ARTIFACTS/name).unlink(missing_ok=True)
     log = (OUT/'server.log').open('wb')
-    child = subprocess.Popen([str(exe), '--serve-ui'], cwd=ROOT, env=dict(os.environ, LOGICCUT_MOCK_OBS='1'),
+    child = subprocess.Popen([str(exe), '--serve-ui'], cwd=ROOT, env=dict(os.environ, PRODUCER_MOCK_OBS='1'),
                              stdout=log, stderr=log, creationflags=subprocess.CREATE_NO_WINDOW)
     try:
         end = time.monotonic()+90
@@ -46,7 +46,7 @@ def server():
             assert child.poll() is None and time.monotonic() < end, 'The test server did not start'
             time.sleep(.05)
         with sync_playwright() as pw:
-            browser = pw.chromium.launch(headless=True, channel=os.environ.get('LOGICCUT_BROWSER_CHANNEL', 'msedge'))
+            browser = pw.chromium.launch(headless=True, channel=os.environ.get('PRODUCER_BROWSER_CHANNEL', 'msedge'))
             try:
                 yield browser, json.loads(meta.read_text())['url']
             finally:
@@ -66,7 +66,7 @@ def studio(browser, url, size, **options):
     page.set_default_timeout(8000)
     errors = []
     page.on('pageerror', lambda e: errors.append(str(e)))
-    pages = os.environ.get('LOGICCUT_UI_DIR')
+    pages = os.environ.get('PRODUCER_UI_DIR')
 
     def local(route):
         name = urllib.parse.urlsplit(route.request.url).path.strip('/') or 'prototype.html'
@@ -385,7 +385,7 @@ def details(browser, url):
 
 def main():
     tests = dict(keys=list_keys, notice=notice, private=private, small=small_window, details=details)
-    wanted = os.environ.get('LOGICCUT_ONLY', '').split()
+    wanted = os.environ.get('PRODUCER_ONLY', '').split()
     with server() as (browser, url):
         for name, run in tests.items():
             if wanted and name not in wanted:

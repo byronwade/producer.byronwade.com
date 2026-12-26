@@ -36,7 +36,7 @@ def inputs(out):
                 "visible": visible, "x": x, "y": 245, "w": 168, "h": 94, "order": 1}
 
     return {
-        "id": "12345678-abcd-abcd-abcd-123456789012", "format": "logiccut.isolated/1",
+        "id": "12345678-abcd-abcd-abcd-123456789012", "format": "producer.isolated/1",
         "name": "Studio session", "fpsNum": 30, "fpsDen": 1, "width": 640, "height": 360, "duration": 4,
         "program": {"path": str(file), "start": 0, "duration": 4, "frames": 120, "audioTracks": [1, 6]},
         "clean": {"path": camera, "start": 0, "duration": 4, "audioTracks": []},

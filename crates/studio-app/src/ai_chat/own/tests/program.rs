@@ -6,7 +6,7 @@ use super::super::program::{
 use super::*;
 use std::io::BufRead;
 
-const ROLE: &str = "LOGICCUT_TEST_CLAUDE";
+const ROLE: &str = "PRODUCER_TEST_CLAUDE";
 const PLAN: &str = "Claude Max";
 const MAIL: &str = "somebody@example.com";
 
@@ -342,7 +342,7 @@ fn only_the_sign_in_and_the_way_to_the_service_come_from_outside() {
     for name in ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SSE_PORT", "CLAUDE_CODE_SIMPLE", "claude_code_simple",
         "CLAUDE_CODE_SYNC_SKILLS", "CLAUDE_CODE_RETRY_WATCHDOG", "CLAUDE_CODE_EFFORT_LEVEL", "CLAUDE_CODE_PLUGIN_DIRS",
         "CLAUDE_CODE_PLUGIN_SEED_DIR", "CLAUDE_CODE_ENABLE_TELEMETRY", "OTEL_LOG_RAW_API_BODIES", "OTEL_LOG_USER_PROMPTS",
-        "OTEL_LOG_ASSISTANT_RESPONSES", "ENABLE_BETA_TRACING_DETAILED", "BETA_TRACING_ENDPOINT", "DEBUG", "LOGICCUT_CONTROL_TOKEN",
+        "OTEL_LOG_ASSISTANT_RESPONSES", "ENABLE_BETA_TRACING_DETAILED", "BETA_TRACING_ENDPOINT", "DEBUG", "PRODUCER_CONTROL_TOKEN",
         "CLAUDE_CODE_EXTRA_BODY", "CLAUDE_CODE_SOMETHING_NEW"] {
         assert!(!stays(name), "{name}");
     }
@@ -893,13 +893,13 @@ fn its_models_get_names_that_people_know() {
 }
 
 /// By hand, whenever Claude Code has a new version:
-/// `LOGICCUT_REAL_CLAUDE=<its file> cargo test -p studio-app the_real_program -- --ignored`
+/// `PRODUCER_REAL_CLAUDE=<its file> cargo test -p studio-app the_real_program -- --ignored`
 /// It gets an empty folder of its own, a made-up key and a service on this PC, so no
 /// account and no real model has a part in it.
 #[test]
 #[ignore = "needs Claude Code"]
 fn the_real_program_answers_a_stand_in() {
-    let path = PathBuf::from(std::env::var_os("LOGICCUT_REAL_CLAUDE").expect("LOGICCUT_REAL_CLAUDE"));
+    let path = PathBuf::from(std::env::var_os("PRODUCER_REAL_CLAUDE").expect("PRODUCER_REAL_CLAUDE"));
     // Everything here must stay unseen.
     let home = tempfile::tempdir().unwrap();
     let put = |name: &str, text: &str| {
@@ -974,7 +974,7 @@ fn the_real_program_answers_a_stand_in() {
     let body: Value = serde_json::from_str(body).unwrap();
     let tools: Vec<_> = body["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
     assert_eq!(tools, ["StructuredOutput"]);
-    assert!(body["system"].to_string().contains("You operate LogicCut Studio"));
+    assert!(body["system"].to_string().contains("You operate Producer"));
     assert!(body["messages"].to_string().contains("secret.txt"));
     assert_eq!(run(429, "").0, Err(Cause::Limit(None)));
     assert_eq!(run(401, "").0, Err(Cause::SignedOut));

@@ -135,7 +135,7 @@ fn encoder(
 ) -> Result<Output> {
     let lib = &backend.lib;
     let settings = Data::new(lib, &json!({"path":path,"allow_overwrite":false}))?;
-    let name = c(&format!("LogicCut isolated {number}"))?;
+    let name = c(&format!("Producer isolated {number}"))?;
     let raw = unsafe {
         (lib.obs_output_create)(
             c"ffmpeg_muxer".as_ptr(),

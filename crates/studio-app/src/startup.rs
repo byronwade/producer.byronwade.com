@@ -19,10 +19,10 @@ pub const LIMIT: Duration = Duration::from_secs(120);
 
 const NETWORK: &str = "Studio can't run from a network folder.
 
-Copy the whole LogicCut Studio folder to this PC, then open Studio from there.";
+Copy the whole Producer folder to this PC, then open Studio from there.";
 const ENGINE_MISSING: &str = "Studio can't find its recording engine.
 
-The obs-runtime folder must be next to logiccut-studio.exe. If you opened Studio from inside the zip file, choose Extract All first. Then open it from the new folder.";
+The obs-runtime folder must be next to producer.exe. If you opened Studio from inside the zip file, choose Extract All first. Then open it from the new folder.";
 const ENGINE_BROKEN: &str = "Studio's recording engine could not load.
 
 A file is missing, or a security program blocked it. Extract the whole zip file again into a new folder, then open Studio from there.";
@@ -38,7 +38,7 @@ const NEEDED: [&str; 8] = [
     "obs-runtime/core/obs-ffmpeg/obs-ffmpeg.dll",
     "obs-runtime/core/obs-x264/obs-x264.dll",
     "obs-runtime/data/libobs/default.effect",
-    "scripts/logiccut_worker.py",
+    "scripts/producer_worker.py",
     "vcruntime140_1.dll",
 ];
 const ENGINE_SILENT: &str = "Studio's recording engine is not answering.
@@ -52,7 +52,7 @@ const GRAPHICS: &str = "Studio could not start this PC's graphics.
 It needs a graphics card with DirectX 11. Install the newest driver for your graphics card and restart the PC, then open Studio again.";
 const PREVIEW: &str = "Studio could not start its live picture.
 
-A security program may be blocking it. Allow logiccut-studio.exe in that program, then open Studio again.";
+A security program may be blocking it. Allow producer.exe in that program, then open Studio again.";
 const WEB_VIEW: &str =
     "Studio needs Microsoft Edge WebView2 to draw its window, and this PC doesn't have it.
 
@@ -93,7 +93,7 @@ fn check_folder(root: &Path, engine_elsewhere: bool) -> Result<(), String> {
         .and_then(|()| std::fs::remove_file(&probe))
         .map_err(|error| {
             format!(
-                "Studio can't save files in its own folder.\n\nFolder: {}\n\nMove the whole LogicCut Studio folder to a place where you can save files, such as a new folder on drive C. Then open Studio from there.\n\nWindows says: {error}",
+                "Studio can't save files in its own folder.\n\nFolder: {}\n\nMove the whole Producer folder to a place where you can save files, such as a new folder on drive C. Then open Studio from there.\n\nWindows says: {error}",
                 root.display()
             )
         })
@@ -168,7 +168,7 @@ pub fn engine(error: &Error) -> String {
 }
 pub fn unexpected(details: &str) -> String {
     format!(
-        "Studio had a problem it did not expect and has to close.\n\nOpen it again. If it happens again, report it at https://github.com/byronwade/logiccut-studio/issues with these details:\n\n{}",
+        "Studio had a problem it did not expect and has to close.\n\nOpen it again. If it happens again, report it at https://github.com/byronwade/producer.byronwade.com/issues with these details:\n\n{}",
         details.trim()
     )
 }
@@ -258,7 +258,7 @@ fn show(text: &str) {
         WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK, MB_SETFOREGROUND},
     };
     let wide = |text: &str| text.encode_utf16().chain(Some(0)).collect::<Vec<_>>();
-    let (text, title) = (wide(text), wide("LogicCut Studio"));
+    let (text, title) = (wide(text), wide("Producer"));
     let (started, waiting) = mpsc::channel();
     // The box runs a message loop. On its own thread it cannot hand messages to
     // a window that has just failed.
@@ -405,7 +405,7 @@ mod tests {
             RaiseException, SetErrorMode, SEM_NOGPFAULTERRORBOX,
         };
         watch(true);
-        match std::env::var("LOGICCUT_TEST_CRASH").as_deref() {
+        match std::env::var("PRODUCER_TEST_CRASH").as_deref() {
             Ok("while leaving") => leaving(),
             Ok("in the message") => MESSAGE_THREAD.store(
                 unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() },
@@ -431,7 +431,7 @@ mod tests {
                     "--ignored",
                     "--nocapture",
                 ])
-                .env("LOGICCUT_TEST_CRASH", moment)
+                .env("PRODUCER_TEST_CRASH", moment)
                 .output()
                 .unwrap();
             (
@@ -508,7 +508,7 @@ mod tests {
         }
         let other = engine(&Error::Native("audio initialization failed".into()));
         plain(&other);
-        assert!(other.contains("/logiccut-studio/issues") && other.contains("audio"));
+        assert!(other.contains("/producer/issues") && other.contains("audio"));
     }
 
     #[test]

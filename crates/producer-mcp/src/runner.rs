@@ -11,13 +11,13 @@ use std::{
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
-pub enum LogicCutCommand {
+pub enum ProducerCommand {
     Intake,
     Greenscreen,
     EditingCraft,
     Render,
 }
-impl LogicCutCommand {
+impl ProducerCommand {
     pub fn as_str(&self) -> &str {
         match self {
             Self::Intake => "intake",
@@ -30,7 +30,7 @@ impl LogicCutCommand {
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DispatchRequest {
-    pub command: LogicCutCommand,
+    pub command: ProducerCommand,
     #[serde(default)]
     pub recording: Option<PathBuf>,
     #[serde(default)]
@@ -38,26 +38,26 @@ pub struct DispatchRequest {
     #[serde(default)]
     pub args: Vec<String>,
 }
-pub trait LogicCutRunner {
+pub trait ProducerRunner {
     fn run(&mut self, request: DispatchRequest) -> Result<Value, String>;
 }
 #[derive(Default, Debug)]
-pub struct MockLogicCutRunner {
+pub struct MockProducerRunner {
     pub calls: Vec<DispatchRequest>,
 }
-impl LogicCutRunner for MockLogicCutRunner {
+impl ProducerRunner for MockProducerRunner {
     fn run(&mut self, request: DispatchRequest) -> Result<Value, String> {
         self.calls.push(request.clone());
         Ok(json!({"backend":"mock","accepted":true,"request":request}))
     }
 }
 /// Explicitly configured process runner. No shell interpolation or implicit checkout discovery.
-pub struct ProcessLogicCutRunner {
+pub struct ProcessProducerRunner {
     pub python: PathBuf,
     pub script: PathBuf,
     pub timeout: Duration,
 }
-impl ProcessLogicCutRunner {
+impl ProcessProducerRunner {
     pub fn new(python: impl Into<PathBuf>, script: impl Into<PathBuf>) -> Self {
         Self {
             python: python.into(),
@@ -66,10 +66,10 @@ impl ProcessLogicCutRunner {
         }
     }
     pub fn from_env() -> Result<Self, String> {
-        let script = std::env::var_os("LOGICCUT_SCRIPT")
-            .ok_or("set LOGICCUT_SCRIPT to an explicitly authorized lc.py")?;
+        let script = std::env::var_os("PRODUCER_SCRIPT")
+            .ok_or("set PRODUCER_SCRIPT to an explicitly authorized lc.py")?;
         Ok(Self::new(
-            std::env::var_os("LOGICCUT_PYTHON").unwrap_or_else(|| "python".into()),
+            std::env::var_os("PRODUCER_PYTHON").unwrap_or_else(|| "python".into()),
             script,
         ))
     }
@@ -83,10 +83,10 @@ fn drain(mut pipe: impl Read) -> std::io::Result<(String, bool)> {
     retained.truncate(1024 * 1024);
     Ok((String::from_utf8_lossy(&retained).into_owned(), truncated))
 }
-impl LogicCutRunner for ProcessLogicCutRunner {
+impl ProducerRunner for ProcessProducerRunner {
     fn run(&mut self, request: DispatchRequest) -> Result<Value, String> {
         if !self.script.is_absolute() || !self.script.is_file() {
-            return Err("LOGICCUT_SCRIPT must name an existing absolute Python script".into());
+            return Err("PRODUCER_SCRIPT must name an existing absolute Python script".into());
         }
         let mut command = Command::new(&self.python);
         command.arg(&self.script).arg(request.command.as_str());
@@ -138,10 +138,10 @@ impl LogicCutRunner for ProcessLogicCutRunner {
         let (stderr, err_truncated) =
             drain(stderr_file.reopen().map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
         if timed_out {
-            return Err(format!("LogicCut timed out after {:?}", self.timeout));
+            return Err(format!("Producer timed out after {:?}", self.timeout));
         }
         if !status.success() {
-            return Err(format!("LogicCut exited with {}: {stderr}", status));
+            return Err(format!("Producer exited with {}: {stderr}", status));
         }
         Ok(
             json!({"backend":"process","exit_code":status.code(),"stdout":stdout,"stderr":stderr,"truncated":out_truncated || err_truncated}),

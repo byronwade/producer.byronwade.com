@@ -77,16 +77,16 @@ fn percent(text: &str) -> String {
 /// What is no key is not taken for one, now or later, and nothing breaks.
 #[test]
 fn a_wrong_text_in_the_key_box_does_no_harm() {
-    for wrong in ["sk-\u{2026}4Nc6-tail", "\u{65e5}\u{672c}\u{8a9e}\u{30ad}\u{30fc}", "https://kling.ai/dev/api-key", "LogicCut", "Kling key 1", "short"] {
+    for wrong in ["sk-\u{2026}4Nc6-tail", "\u{65e5}\u{672c}\u{8a9e}\u{30ad}\u{30fc}", "https://kling.ai/dev/api-key", "Producer", "Kling key 1", "short"] {
         let (s, now) = service();
         let mut rig = Rig::new();
         let id = rig.ready(&kling(&s.host, &[]));
         let (code, words) = rig.no("key-save", json!({"plugin": id, "key": wrong}));
         assert!(code == "bad_key" && !words.contains("Make a new key"), "{wrong}: {code} {words}");
         rig.new_key(&id, OLD);
-        say(&now, task(json!({"status": "failed", "message": "No such style as LogicCut"})));
+        say(&now, task(json!({"status": "failed", "message": "No such style as Producer"})));
         let j = rig.ended(&rig.go(&shot(&id)));
-        let said = rig.said(&j["id"]) == ["No such style as LogicCut"];
+        let said = rig.said(&j["id"]) == ["No such style as Producer"];
         assert!(j["state"] == "failed" && said && s.count("POST", "/") == 1, "{wrong}: {j}");
         assert_eq!(rig.quote(&shot(&id))["refused"], Value::Null, "{wrong}");
     }

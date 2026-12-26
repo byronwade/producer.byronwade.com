@@ -1,10 +1,10 @@
-# Research agenda: AI-assisted filmmaking with LogicCut Studio
+# Research agenda: AI-assisted filmmaking with Producer
 
-This document describes the research questions LogicCut Studio is built to study, how results would be evaluated, and the practices the project follows. It is a plan and a description of the open-source system. It does not report benchmark results, user studies, or outside evaluations, because none have been published for this project.
+This document describes the research questions Producer is built to study, how results would be evaluated, and the practices the project follows. It is a plan and a description of the open-source system. It does not report benchmark results, user studies, or outside evaluations, because none have been published for this project.
 
 ## Why this system
 
-Film and video production is long, multi-step work that depends on judgment: choosing takes, cutting to rhythm and story, matching color and sound, and delivering several versions. An AI assistant that helps with this work has to act over many steps, use tools that change real media, and leave a result a person can check. LogicCut Studio puts live production, recording, and editing in one open-source program with a tool interface (a local MCP server and an AI command bar), so these questions can be studied on a system whose code anyone can read, run, and change.
+Film and video production is long, multi-step work that depends on judgment: choosing takes, cutting to rhythm and story, matching color and sound, and delivering several versions. An AI assistant that helps with this work has to act over many steps, use tools that change real media, and leave a result a person can check. Producer puts live production, recording, and editing in one open-source program with a tool interface (a local MCP server and an AI command bar), so these questions can be studied on a system whose code anyone can read, run, and change.
 
 ## Research questions
 
@@ -16,7 +16,7 @@ Film and video production is long, multi-step work that depends on judgment: cho
 
 ## Where the code relates to these questions
 
-- The desktop app and its assistant: `crates/studio-app`, `studio-ui`, and the local MCP server in `crates/logiccut-mcp`.
+- The desktop app and its assistant: `crates/studio-app`, `studio-ui`, and the local MCP server in `crates/producer-mcp`.
 - Word-based editing of recordings: `crates/media-textedit`.
 - Captions and transcripts: `crates/media-captions`, `crates/media-transcript`.
 - Offline checks: `crates/media-tools` (verified copy, loudness, quality checks, shot detection).
@@ -45,7 +45,7 @@ No results from this methodology are published yet. Any future result should lin
 
 ## Open source
 
-LogicCut Studio is licensed under the GNU General Public License v2.0 (see `LICENSE`). The source, build scripts, and tests are in this repository so that others can reproduce, inspect, and extend the work.
+Producer is licensed under the GNU General Public License v2.0 (see `LICENSE`). The source, build scripts, and tests are in this repository so that others can reproduce, inspect, and extend the work.
 
 ## Funding and affiliation
 

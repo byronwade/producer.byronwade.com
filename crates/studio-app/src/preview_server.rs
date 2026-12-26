@@ -1312,8 +1312,8 @@ impl ScenePreview {
         register_view_output(preview.lib.clone())?;
         preview.activation = unsafe {
             (preview.lib.obs_output_create)(
-                c"logiccut_preview_raw".as_ptr(),
-                c"LogicCut preview activation".as_ptr(),
+                c"producer_preview_raw".as_ptr(),
+                c"Producer preview activation".as_ptr(),
                 std::ptr::null_mut(),
                 std::ptr::null_mut(),
             )
@@ -1370,7 +1370,7 @@ impl ScenePreview {
             .optional
             .obs_sceneitem_set_alignment
             .ok_or("Camera layout unavailable")?;
-        self.scaled_scene = unsafe { create(c"LogicCut camera grid".as_ptr()) };
+        self.scaled_scene = unsafe { create(c"Producer camera grid".as_ptr()) };
         if self.scaled_scene.is_null() {
             return Err("Could not open multiview".into());
         }
@@ -1391,7 +1391,7 @@ impl ScenePreview {
                 let source = unsafe {
                     new(
                         c"dshow_input".as_ptr(),
-                        c"LogicCut camera preview".as_ptr(),
+                        c"Producer camera preview".as_ptr(),
                         data,
                     )
                 };
@@ -1502,7 +1502,7 @@ impl ScenePreview {
             raw: unsafe {
                 new(
                     c"cut_transition".as_ptr(),
-                    c"LogicCut monitor".as_ptr(),
+                    c"Producer monitor".as_ptr(),
                     std::ptr::null_mut(),
                 )
             },
@@ -1542,7 +1542,7 @@ impl ScenePreview {
         // Build the replacement off screen. If either allocation fails, the
         // old, complete picture remains visible and a retry is still possible.
         unsafe {
-            let next = create(c"LogicCut monitor canvas".as_ptr());
+            let next = create(c"Producer monitor canvas".as_ptr());
             if next.is_null() {
                 return Err("Monitor canvas allocation failed".into());
             }
@@ -1616,7 +1616,7 @@ struct ViewOutput {
     output: *mut ffi::obs_output_t,
 }
 unsafe extern "C" fn view_name(_: *mut c_void) -> *const std::ffi::c_char {
-    c"LogicCut private raw preview".as_ptr()
+    c"Producer private raw preview".as_ptr()
 }
 unsafe extern "C" fn view_create(
     _: *mut ffi::obs_data_t,
@@ -1661,14 +1661,14 @@ fn register_view_output(lib: Arc<ffi::ObsLibrary>) -> Result<(), String> {
             break;
         }
         if !id.is_null()
-            && unsafe { std::ffi::CStr::from_ptr(id) }.to_bytes() == b"logiccut_preview_raw"
+            && unsafe { std::ffi::CStr::from_ptr(id) }.to_bytes() == b"producer_preview_raw"
         {
             return Ok(());
         }
         index += 1;
     }
     let mut info: ffi::obs_output_info = unsafe { std::mem::zeroed() };
-    info.id = c"logiccut_preview_raw".as_ptr();
+    info.id = c"producer_preview_raw".as_ptr();
     info.flags = ffi::OBS_OUTPUT_VIDEO;
     info.get_name = Some(view_name);
     info.create = Some(view_create);

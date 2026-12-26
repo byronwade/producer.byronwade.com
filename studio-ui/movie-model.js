@@ -3,7 +3,7 @@
 // Movie decisions live on integer record frames. Source time is kept in seconds
 // so a cut never changes the underlying file when the project rate changes.
 const movieModel=(()=>{
- const FORM='logiccut.movie/1',LIMIT=86400;
+ const FORM='producer.movie/1',LIMIT=86400;
  const rates=['24000/1001','24','25','30000/1001','30','48','50','60000/1001','60','100','120'];
  const roles={picture:'Picture',title:'Graphics',dialogue:'Dialogue',music:'Music',sound:'Sound'};
  const kinds=['image','video','audio','title','caption','solid'];
@@ -967,7 +967,7 @@ const movieModel=(()=>{
  }
  // Only the native capture-session reader supplies media paths. Linking still
  // goes through the editor's regular grant and artifact checks.
- const ISO='logiccut.isolated/1';
+ const ISO='producer.isolated/1';
  const isoID=id=>typeof id==='string'&&/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(id);
  const isoKey=value=>{
   if(typeof value!=='string'||value.length>32767||/[\u0000-\u001f<>*?"|]/.test(value))return '';

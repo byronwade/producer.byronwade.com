@@ -88,7 +88,7 @@ fn two_saves_from_one_revision_and_fields_from_a_newer_studio() {
     }).collect();
     assert_eq!(eight.into_iter().map(|h| h.join().unwrap()).filter(|ok| *ok).count(), 1);
 
-    fs::write(root.join("story.json"), disk.to_string().replace("logiccut.story/1", "logiccut.story/2")).unwrap();
+    fs::write(root.join("story.json"), disk.to_string().replace("producer.story/1", "producer.story/2")).unwrap();
     assert_eq!(code(call("story-open", &root, json!({}))), "newer_format");
     fs::write(root.join("story.json"), "{\"format\":").unwrap();
     assert_eq!(code(call("story-open", &root, json!({}))), "damaged");
@@ -369,11 +369,11 @@ fn the_animatic_uses_only_settings_its_job_knows() {
     assert_eq!(code(call("animatic-settings", &root, json!({"scenes": ["s9"]}))), "no_scene");
 }
 
-/// Runs only when LOGICCUT_MOVIE_MODEL names studio-ui/movie-model.js, which is not on this branch yet.
+/// Runs only when PRODUCER_MOVIE_MODEL names studio-ui/movie-model.js, which is not on this branch yet.
 #[test]
 fn the_edit_list_fits_movie_model() {
-    let Some(model) = std::env::var_os("LOGICCUT_MOVIE_MODEL") else {
-        println!("SKIPPED: set LOGICCUT_MOVIE_MODEL to the path of movie-model.js");
+    let Some(model) = std::env::var_os("PRODUCER_MOVIE_MODEL") else {
+        println!("SKIPPED: set PRODUCER_MOVIE_MODEL to the path of movie-model.js");
         return;
     };
     let t = tempfile::tempdir().unwrap();

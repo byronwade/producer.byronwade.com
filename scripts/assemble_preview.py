@@ -169,19 +169,19 @@ def build(binaries, dest):
         or not (dest / "obs-runtime/bin/64bit/obs.dll").is_file()
     ):
         fail("Prepare the runtime before adding application files.")
-    for key in ["logiccut-studio.exe", "logiccut-mcp.exe"]:
+    for key in ["producer.exe", "producer-mcp.exe"]:
         stage(binaries / key, dest / key)
     for key in TOOLS:
         stage(binaries / key, dest / "bin" / key)
     for key in [
         "LICENSE",
         "THIRD_PARTY_NOTICES.md",
-        "scripts/logiccut_worker.py",
+        "scripts/producer_worker.py",
         "scripts/studio_movie.py",
         "scripts/studio_movie_exchange.py",
     ]:
         stage(ROOT / key, dest / key)
-    stage(ROOT / "crates/studio-app/icons/icon.ico", dest / "logiccut.ico")
+    stage(ROOT / "crates/studio-app/icons/icon.ico", dest / "producer.ico")
     stage(ROOT / "docs/Windows-preview.md", dest / "README.md")
     stage(ROOT / "docs/Feature-tracker.md", dest / "Feature-tracker.md")
     write_manifest(dest)
@@ -231,13 +231,13 @@ def check(dest):
         "scripts/studio_movie.py",
         "scripts/studio_movie_exchange.py",
         "obs-ffmpeg-mux.exe",
-        "logiccut-studio.exe",
-        "logiccut-mcp.exe",
+        "producer.exe",
+        "producer-mcp.exe",
         "README.md",
     ]:
         if not (dest / key).is_file():
             fail(f"Package incomplete: {key}")
-    print("Verified", len(paths), "files", paths["logiccut-studio.exe"], flush=True)
+    print("Verified", len(paths), "files", paths["producer.exe"], flush=True)
 
 
 def archive(dest, output):
@@ -245,7 +245,7 @@ def archive(dest, output):
     version = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8-sig"))[
         "workspace"
     ]["package"]["version"]
-    prefix = f"LogicCut-Studio-v{version}-win64"
+    prefix = f"Producer-v{version}-win64"
     if output.resolve().is_relative_to(dest.resolve()):
         fail("Choose a folder outside the application for the ZIP.")
     final = output / (prefix + ".zip")

@@ -148,7 +148,7 @@ After you change the file, raise `version` and add the folder again. If you chan
 - Studio takes a task number of up to 128 letters, digits and `. _ : -`, and an error code of the same kind. Anything else is left out.
 - Studio cannot protect anyone from a service that already has your key and misuses it on purpose.
 - `*.example.com` is fine for file hosts. `*.amazonaws.com` and `*.cloudfront.net` are not, because anyone can put files there. Name the exact host.
-- A plugin that claims to be made by LogicCut Studio, or whose name looks like another plugin's, gets a warning.
+- A plugin that claims to be made by Producer, or whose name looks like another plugin's, gets a warning.
 - List what you could not confirm in `unconfirmed`. People see it before they pay.
 - Do not copy facts from blogs or from memory. Put the pages you read, and the day, in `README.md`.
 

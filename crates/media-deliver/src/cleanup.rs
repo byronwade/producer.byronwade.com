@@ -17,7 +17,7 @@ use std::{
 };
 
 const JOURNAL: &str = "moves.jsonl";
-const HOLDING: &str = "LogicCut holding";
+const HOLDING: &str = "Producer holding";
 const NOTE: &str = "Studio moved these files here during a cleanup. Nothing was deleted.\r\n\
 To put them back, open the cleanup in Studio and choose Restore. moves.jsonl lists where each file came from.\r\n";
 /// Cameras expect these folders to stay as they are.
@@ -322,7 +322,7 @@ pub fn plan(output: &Path, config: &Value) -> Result<Value> {
         if moves.contains_key(&f.key) || stay.contains(&f.key) || f.guard.is_some() || need.by(f).is_some() || !old(f, age) {
             continue;
         }
-        if name.contains(".logiccut-part") {
+        if name.contains(".producer-part") {
             moves.insert(f.key.clone(), Move { file: f, kind: "stale cache", reason: "A copy or export that never finished".into(), twin: None, hash: None });
         } else if cached(f) && old(f, days * 1440.) && !listed(&extension(&f.path), PROJECTS) {
             moves.insert(f.key.clone(), Move { file: f, kind: "stale cache", reason: format!("Not changed for {days:.0} days in a folder you named as a cache"), twin: None, hash: None });
@@ -589,7 +589,7 @@ pub fn apply(output: &Path, config: &Value) -> Result<Value> {
     }).ok_or("Too many holding folders")?.map_err(fail)?;
     // The whole list is safely on the disk before the first file moves. Where each file is now can then
     // always be told by looking, however this job ends.
-    let mut lines = seal(&json!({"format": "logiccut.cleanup/2", "files": moving.len()}));
+    let mut lines = seal(&json!({"format": "producer.cleanup/2", "files": moving.len()}));
     let mut targets = Vec::new();
     for (i, (id, from, stamp)) in moving.iter().enumerate() {
         // A folder for each hundred keeps folders small, and a number keeps equal names apart.
@@ -661,7 +661,7 @@ pub fn restore(output: &Path, config: &Value) -> Result<Value> {
         let line = line.strip_suffix(b"\r").unwrap_or(line);
         if checked { unseal(line) } else { serde_json::from_slice(line).ok() }
     });
-    let format = if checked { "logiccut.cleanup/2" } else { "logiccut.cleanup/1" };
+    let format = if checked { "producer.cleanup/2" } else { "producer.cleanup/1" };
     let head: Option<Value> = lines.next().flatten().filter(|v: &Value| v["format"] == format);
     let mut damaged: Vec<usize> = if head.is_none() { vec![1] } else { vec![] };
     let mut rows = Vec::new();
@@ -748,7 +748,7 @@ mod tests {
         fs::write(&home, "x").unwrap();
         let row = json!({"n": 1, "id": 1, "from": home, "to": "0001/000001-a.mov", "bytes": 1, "modified": 0}).to_string();
         let mut f = File::create(hold.join(JOURNAL)).unwrap();
-        write!(f, "{}\n{row}\n{}", json!({"format": "logiccut.cleanup/1"}), &row[..20]).unwrap();
+        write!(f, "{}\n{row}\n{}", json!({"format": "producer.cleanup/1"}), &row[..20]).unwrap();
         let r = restore(d.path(), &json!({"holding": hold})).unwrap();
         assert_eq!((&r["complete"], &r["already_in_place"]), (&json!(true), &json!(1)), "{r}");
         assert_eq!(fs::read(&home).unwrap(), b"x");

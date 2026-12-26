@@ -141,7 +141,7 @@ fn another_engine_can_take_over_and_can_fail_safely() {
     let try_with = |name: &str, answer: &str| {
         let program = d.path().join(format!("{name}.cmd"));
         std::fs::write(&program, answer).unwrap();
-        job_with("diarize", &d.path().join(name), json!({"file": wav, "project": "p", "engine": "program"}), &[("LOGICCUT_SPEAKER_ENGINE", text(&program)), ("TMP", text(&temp)), ("TEMP", text(&temp))])
+        job_with("diarize", &d.path().join(name), json!({"file": wav, "project": "p", "engine": "program"}), &[("PRODUCER_SPEAKER_ENGINE", text(&program)), ("TMP", text(&temp)), ("TEMP", text(&temp))])
     };
     let good = try_with("good", "@echo {\"name\": \"stand-in\", \"turns\": [{\"speaker\": \"x\", \"start\": 1, \"end\": 9}, {\"speaker\": 7, \"start\": 8, \"end\": 12.5, \"uncertainty\": 0.4}]}\r\n");
     assert_eq!(good["engine"], json!({"name": "stand-in", "trained_model": true}), "{good}");

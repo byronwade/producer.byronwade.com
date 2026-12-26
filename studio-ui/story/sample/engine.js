@@ -35,7 +35,7 @@ const keyLine = p => p.sign_in?.type === 'header' ? { [p.sign_in.name]: '(your k
 const written = c => ({ ...c, rows: { query: rows(c.query), headers: Object.entries(c.headers).map(([k, v]) => [[k], v.endsWith('(your key)') ? { blank: 'your key', before: v.slice(0, -10) } : JSON.stringify(v)]), body: c.body ? rows(c.body) : null } });
 const LOCAL = 'http://127.0.0.1:8188', JSON_TYPE = { 'Content-Type': 'application/json' }, FLOW = { 1: { class_type: 'LoadModel', inputs: { file: 'example-video-model.safetensors' } }, 6: { class_type: 'Text', inputs: { text: { $: 'prompt' }, steps: 41 } }, 9: { class_type: 'LoadImage', inputs: { image: { $: 'first_frame' } } } };
 const local = () => [
-  { does: 'Make a clip: Local workflow, Picture to video', method: 'POST', address: LOCAL + '/prompt', query: {}, headers: JSON_TYPE, body: { prompt: FLOW, client_id: 'logiccut', prompt_id: { $: 'job number' } } },
+  { does: 'Make a clip: Local workflow, Picture to video', method: 'POST', address: LOCAL + '/prompt', query: {}, headers: JSON_TYPE, body: { prompt: FLOW, client_id: 'producer', prompt_id: { $: 'job number' } } },
   { does: 'Hand over a picture', method: 'POST', address: LOCAL + '/upload/image', query: {}, headers: { 'Content-Type': 'multipart/form-data' }, body: { overwrite: 'true', image: { $: 'picture' } } },
   { does: 'Check on a clip', method: 'GET', address: LOCAL + '/history/{job number}', query: {}, headers: {}, body: null },
 ];
@@ -109,7 +109,7 @@ export class SampleEngine {
     const names = [...new Set((shots?.shots || []).flatMap(s => s.subject))], id = n => n.toLowerCase().replace(/[^a-z0-9]+/g, '-');
     this.folder = folder; this.versions = new Map();
     this.story = {
-      format: 'logiccut.story/1', id: id(title).slice(0, 60) || 'story', revision: 1, title, logline: '', rate, width, height, script: null,
+      format: 'producer.story/1', id: id(title).slice(0, 60) || 'story', revision: 1, title, logline: '', rate, width, height, script: null,
       style: { id: 'style', name: 'Style', realistic: false, description: '', traits: [], references: [] },
       bible: names.map(n => ({ id: id(n), kind: 'character', name: n, description: '', person: { real: false, subject: null }, traits: [], wears: [], references: [] })),
       scenes: (shots?.scenes || [{ scene: 's1', number: '1', heading: 'Scene 1' }]).map(s => ({ id: s.scene, number: s.number, heading: s.heading, summary: '', place: null, time: '', shots: (shots?.shots || []).filter(x => x.scene === s.scene).map(x => {
@@ -179,7 +179,7 @@ export class SampleEngine {
     const picked = shot.use_references ? shot.use_references.map(id => refs.find(r => r.id === id)).filter(Boolean) : refs;
     const g = (a, b) => b ? g(b, a % b) : a, d = g(story.width, story.height);
     return {
-      format: 'logiccut.request/1', story: story.id, shot: shot.id, revision: story.revision, makes: 'video', target: shot.target && { ...shot.target, ...(mode !== undefined ? { mode } : {}) }, parts, avoid: shot.avoid, seconds: shot.seconds, aspect: `${story.width / d}:${story.height / d}`,
+      format: 'producer.request/1', story: story.id, shot: shot.id, revision: story.revision, makes: 'video', target: shot.target && { ...shot.target, ...(mode !== undefined ? { mode } : {}) }, parts, avoid: shot.avoid, seconds: shot.seconds, aspect: `${story.width / d}:${story.height / d}`,
       first_frame: first.frame, last_frame: last.frame, extends: null, references: picked.map(({ main, ...r }) => r), realistic: story.style.realistic, people, inputs, waiting: first.waiting || last.waiting || null,
     };
   }
@@ -221,7 +221,7 @@ export class SampleEngine {
     const number = Math.max(0, ...[...this.versions.values()].filter(v => v.shot === shot).map(v => v.number)) + 1, id = `${shot}-v${number}`, kind = { connection: 'generated', animation: 'animated', file: 'filmed', still: 'still' }[made.by];
     const still = /\.(png|jpe?g|webp)$/i.test(file), seconds = still ? null : made.settings?.seconds || entry.shot.source?.out - entry.shot.source?.in || entry.shot.seconds, from = base && this.versions.get(base);
     const version = {
-      format: 'logiccut.version/1', id, story: this.story.id, shot, number, created: new Date(this.now()).toISOString(), kind, file: kind === 'filmed' ? null : still ? 'picture.png' : 'clip.mp4', path: kind === 'filmed' ? file : null, sha256: hash([id, file]),
+      format: 'producer.version/1', id, story: this.story.id, shot, number, created: new Date(this.now()).toISOString(), kind, file: kind === 'filmed' ? null : still ? 'picture.png' : 'clip.mp4', path: kind === 'filmed' ? file : null, sha256: hash([id, file]),
       media: { type: still ? 'picture' : 'video', seconds: still ? null : (from ? from.media.seconds : 0) + seconds, rate: still ? null : '24', width: 1920, height: 1080, sound: made.sound !== false }, people, subjects, extends: base || null,
       segments: still ? [] : [...(from ? from.segments : []), { version: id, in: 0, out: seconds }], made: { ...Object.fromEntries('connection plugin_version plugin_digest model mode seed settings prompt parts references first_frame last_frame permissions task_id seconds_taken cost'.split(' ').map(k => [k, null])), stand_in: true, ...made, job: job || null }, inputs: from ? from.inputs : inputs,
     };
@@ -240,7 +240,7 @@ export class SampleEngine {
       if (left > 0) problems.push({ shot: shot.id, message: `Shot ${shot.number} is ${(left / rate).toFixed(1)} seconds shorter than planned.` });
       record.push({ shot: shot.id, version: v.id, kind: v.kind, model: v.made.model || null, cost: v.made.cost ? `${v.made.cost.estimate} ${v.made.cost.currency} (estimate)` : null, stand_in: v.made.stand_in });
     }
-    return { format: 'logiccut.cut/1', story: this.story.id, revision: this.story.revision, title: this.story.title, rate: this.story.rate, width: this.story.width, height: this.story.height, clips, gaps, record, problems };
+    return { format: 'producer.cut/1', story: this.story.id, revision: this.story.revision, title: this.story.title, rate: this.story.rate, width: this.story.width, height: this.story.height, clips, gaps, record, problems };
   }
 
   // Models
@@ -379,9 +379,9 @@ export class SampleEngine {
     if (base.online) { const { text, settings } = q.leaves, body = { prompt: text, settings, ...(q.leaves.pictures.length && { pictures: q.leaves.pictures.map(x => ({ type: x.role, url: `(${x.name})` })) }) }; q.leaves.request = written({ method: 'POST', address: `https://${p.api_hosts[0]}/sample/${model.id}`, query: {}, headers: { Host: p.api_hosts[0], ...p.calls?.headers, 'Content-Type': 'application/json', 'Content-Length': String(JSON.stringify(body).length), ...keyLine(p) }, body }); }
     q.leaves.before = [];
     if (p.type === 'comfyui') {
-      const post = (path, type, body, long) => written({ method: 'POST', address: LOCAL + path, query: {}, headers: { Host: '127.0.0.1:8188', 'User-Agent': 'LogicCut-Studio', 'Content-Type': type, 'Content-Length': String(long || JSON.stringify(body).length) }, body }), named = q.leaves.pictures.map(x => `logiccut-${hash(x.path)}.png`);
-      q.leaves.before = q.leaves.pictures.map((x, i) => { const r = post('/upload/image', 'multipart/form-data; boundary=logiccut-7f3a1c5e9b2d4860', { overwrite: 'true', image: '' }, x.bytes + 312); r.rows.body[1][1] = { blank: `${x.name}, ${x.bytes} bytes, named ${named[i]}` }; return r; });
-      const flow = structuredClone(FLOW); flow[6].inputs.text = prompt; flow[9].inputs.image = named[0] || ''; q.leaves.request = post('/prompt', 'application/json', { prompt: flow, client_id: 'logiccut', prompt_id: id });
+      const post = (path, type, body, long) => written({ method: 'POST', address: LOCAL + path, query: {}, headers: { Host: '127.0.0.1:8188', 'User-Agent': 'Producer', 'Content-Type': type, 'Content-Length': String(long || JSON.stringify(body).length) }, body }), named = q.leaves.pictures.map(x => `producer-${hash(x.path)}.png`);
+      q.leaves.before = q.leaves.pictures.map((x, i) => { const r = post('/upload/image', 'multipart/form-data; boundary=producer-7f3a1c5e9b2d4860', { overwrite: 'true', image: '' }, x.bytes + 312); r.rows.body[1][1] = { blank: `${x.name}, ${x.bytes} bytes, named ${named[i]}` }; return r; });
+      const flow = structuredClone(FLOW); flow[6].inputs.text = prompt; flow[9].inputs.image = named[0] || ''; q.leaves.request = post('/prompt', 'application/json', { prompt: flow, client_id: 'producer', prompt_id: id });
     }
     if (q.aspect !== r.aspect) q.warnings.push(`${model.name} cannot make ${r.aspect}. It will make ${q.aspect}, and Edit will fit it to the frame.`);
     const refuse = (code, message) => { q.refused = { code, message }; return q; };

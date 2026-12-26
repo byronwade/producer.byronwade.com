@@ -123,7 +123,7 @@ pub fn everything(folder: &Path) -> Vec<(PathBuf, Vec<u8>)> {
 }
 
 pub fn recipe_of(inputs: Value, steps: Value, results: Value) -> Value {
-    json!({"format": "logiccut.recipe/1", "id": "review", "name": "Review", "about": "For tests", "inputs": inputs, "steps": steps, "results": results})
+    json!({"format": "producer.recipe/1", "id": "review", "name": "Review", "about": "For tests", "inputs": inputs, "steps": steps, "results": results})
 }
 
 /// Transcribe one recording, look at another one, then render the first.

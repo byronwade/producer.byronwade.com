@@ -1,10 +1,10 @@
 {
-  "format": "logiccut.plugin/1",
+  "format": "producer.plugin/1",
   "id": "comfyui",
   "version": "1.0.0",
   "type": "comfyui",
   "name": "ComfyUI on this computer",
-  "maker": "LogicCut Studio",
+  "maker": "Producer",
   "about": "Makes clips and pictures with ComfyUI and open models that you install yourself. Nothing leaves this computer.",
   "links": {
     "docs": "https://docs.comfy.org/tutorials/video/wan/wan-video"

@@ -3,7 +3,7 @@ name = "media-sync"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-2.0-or-later"
-description = "Offline audio jobs for LogicCut Studio: camera and recorder sync, and music beat detection"
+description = "Offline audio jobs for Producer: camera and recorder sync, and music beat detection"
 
 [dependencies]
 media-core = { path = "../media-core" }

@@ -63,7 +63,7 @@ impl LibObsBackend {
             unsafe {
                 (optional!(self.lib, obs_source_create_private))(
                     c"wasapi_input_capture".as_ptr(),
-                    c"LogicCut microphone test".as_ptr(),
+                    c"Producer microphone test".as_ptr(),
                     data.raw,
                 )
             },

@@ -7,9 +7,9 @@ pub fn run(output: &Path, config: &Value) -> Result<Value> {
     only_keys(config, &["manifest"])?;
     let file = media_file(&config["manifest"])?;
     let text = std::fs::read_to_string(&file).map_err(|e| format!("Cannot read the manifest. {}", why(&e)))?;
-    let manifest: Value = serde_json::from_str(&text).map_err(|_| "This is not a manifest from LogicCut Studio")?;
+    let manifest: Value = serde_json::from_str(&text).map_err(|_| "This is not a manifest from Producer")?;
     let (Some(files), Some(1), Some(folder)) = (manifest["files"].as_array(), manifest["manifest"].as_u64(), file.parent()) else {
-        return Err("This is not a manifest from LogicCut Studio".into());
+        return Err("This is not a manifest from Producer".into());
     };
     let (mut missing, mut changed, mut known, mut bytes) = (Vec::new(), Vec::new(), HashSet::new(), 0);
     let mut progress = Progress::new(output)?;

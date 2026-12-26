@@ -9,7 +9,7 @@ use std::fs;
 fn delivery_renders_again_when_the_projects_media_changed() {
     let b = Bench::new(&["media-deliver", "media-tools"]);
     let film = b.file("media/film.mov", "first version");
-    let project = b.file("project.json", &json!({"format": "logiccut.project/1", "movie": {}, "paths": {"m1": film}, "files": []}).to_string());
+    let project = b.file("project.json", &json!({"format": "producer.project/1", "movie": {}, "paths": {"m1": film}, "files": []}).to_string());
     let inputs = json!({"project": project, "destination": b.home.path().join("finished")});
     let mut now = b.go(&json!("delivery"), &inputs);
     while now["status"] == "waiting" { now = b.decide(&now, json!({})) }
@@ -27,7 +27,7 @@ fn delivery_renders_again_when_the_projects_media_changed() {
 fn delivery_receipt_names_the_media_in_the_project() {
     let b = Bench::new(&["media-deliver", "media-tools"]);
     let film = b.file("media/film.mov", "first version");
-    let project = b.file("project.json", &json!({"format": "logiccut.project/1", "movie": {}, "paths": {"m1": film}, "files": []}).to_string());
+    let project = b.file("project.json", &json!({"format": "producer.project/1", "movie": {}, "paths": {"m1": film}, "files": []}).to_string());
     let now = b.go(&json!("delivery"), &json!({"project": project, "destination": b.home.path().join("finished")}));
     assert!(now["sources"].to_string().contains("film.mov"), "{}", now["sources"]);
 }
@@ -37,8 +37,8 @@ fn delivery_receipt_names_the_media_in_the_project() {
 fn media_in_a_nested_project_counts_and_exports_are_not_originals() {
     let b = Bench::new(&["media-deliver", "media-tools"]);
     let film = b.file("job/media/film.mov", "first");
-    b.file("job/inner.json", &json!({"format": "logiccut.project/1", "movie": {}, "paths": {"m1": "media/film.mov", "gone": "media/gone.mov", "loop": "outer.json"}}).to_string());
-    let outer = b.file("job/outer.json", &json!({"format": "logiccut.project/1", "movie": {}, "paths": {"p": "inner.json"}}).to_string());
+    b.file("job/inner.json", &json!({"format": "producer.project/1", "movie": {}, "paths": {"m1": "media/film.mov", "gone": "media/gone.mov", "loop": "outer.json"}}).to_string());
+    let outer = b.file("job/outer.json", &json!({"format": "producer.project/1", "movie": {}, "paths": {"p": "inner.json"}}).to_string());
     let to = b.home.path().join("finished");
     let finish = |mut now: Value| {
         while now["status"] == "waiting" { now = b.decide(&now, json!({})) }
@@ -130,7 +130,7 @@ fn a_changed_original_is_told_apart_from_another_with_its_name() {
 fn delivery_renders_again_when_a_color_table_changed() {
     let b = Bench::new(&["media-deliver", "media-tools"]);
     let lut = b.file("job/looks/warm.cube", "warm");
-    let project = b.file("job/p.json", &json!({"format": "logiccut.project/1", "movie": {}, "files": [{"id": "l1", "role": "lut", "path": "looks/warm.cube"}]}).to_string());
+    let project = b.file("job/p.json", &json!({"format": "producer.project/1", "movie": {}, "files": [{"id": "l1", "role": "lut", "path": "looks/warm.cube"}]}).to_string());
     let first = b.go(&json!("delivery"), &json!({"project": project, "destination": b.home.path().join("finished")}));
     assert!(first["sources"].to_string().contains("warm.cube"), "{}", first["sources"]);
     b.calls();

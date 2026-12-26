@@ -44,7 +44,7 @@ pub struct Keys {
 
 fn entropy(key_digest: &str) -> Vec<u8> {
     use sha2::Digest;
-    sha2::Sha256::digest(format!("logiccut-key/1\n{key_digest}")).to_vec()
+    sha2::Sha256::digest(format!("producer-key/1\n{key_digest}")).to_vec()
 }
 
 /// Open one saved entry with the plugin contact it was saved for.

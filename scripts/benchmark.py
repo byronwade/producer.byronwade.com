@@ -2,7 +2,7 @@ import os, sys, json, time, subprocess, hashlib, urllib.request, urllib.parse, s
 from pathlib import Path
 from datetime import datetime, timezone
 ROOT=Path(__file__).resolve().parents[1]
-EXE=ROOT/'target/release/logiccut-studio.exe'
+EXE=ROOT/'target/release/producer.exe'
 HTTP=urllib.request.build_opener(urllib.request.ProxyHandler({}))
 FLAGS=subprocess.CREATE_NO_WINDOW
 

@@ -18,7 +18,7 @@ bpy.ops.wm.open_mainfile(filepath=str(source),load_ui=False,use_scripts=False)
 scene=bpy.context.scene
 assert scene.camera and scene.frame_start==1 and scene.frame_end==report["frames"]
 assert scene.render.resolution_x==report["dimensions"][0]
-assert json.loads(scene["LogicCut"])==job["recipe"]
+assert json.loads(scene["Producer"])==job["recipe"]
 assert len(bpy.data.armatures)==1
 rigs=[ob for ob in scene.objects if ob.type=="ARMATURE"]
 assert len(rigs)==1
@@ -28,10 +28,10 @@ assert not any(c.name.startswith("Reference · temporary") for c in bpy.data.col
 detail={"armature":rig.name,"action":rig.animation_data.action.name,"bones":len(rig.data.bones),"frames":scene.frame_end}
 if "retarget" in report:
     mapping=report["retarget"]
-    assert mapping["armature"]==rig.name and mapping["bones"]==json.loads(rig["LogicCut joints"])
+    assert mapping["armature"]==rig.name and mapping["bones"]==json.loads(rig["Producer joints"])
     assert all(name in rig.data.bones for name in mapping["bones"].values())
     assert (folder/"artist.blend").is_file()
-    assert all(x in rig for x in ["LogicCut base","LogicCut start"])
+    assert all(x in rig for x in ["Producer base","Producer start"])
 else:
     mapping={"bones":{b.name:b.name for b in rig.data.bones}}
 names=mapping["bones"]

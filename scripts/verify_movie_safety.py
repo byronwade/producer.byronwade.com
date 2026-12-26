@@ -37,7 +37,7 @@ const t=code($,node,state,native,projectDesk,button,clipTime,setText,clipPositio
 const open=(path,duration=20)=>{
  t.detach();
  state.clipPath=path;
- $('logiccutFile').value=path;
+ $('producerFile').value=path;
  Object.assign($('clipPlayer'),{duration,currentTime:0,videoWidth:0,videoHeight:0});
  t.load();
 };
@@ -84,10 +84,10 @@ assert.equal(t.description().markers.length,0);assert.equal(t.description().end,
 open(sample);
 assert.equal(t.description().end,15.375);assert.equal(t.description().markers[1].name,'Interview');
 t.drain();
-const bad={format:'logiccut.clip-decisions/1',items:[{path:'https://example.test/private'}],grades:[{path:'//share/out.mp4',grade}]};
+const bad={format:'producer.clip-decisions/1',items:[{path:'https://example.test/private'}],grades:[{path:'//share/out.mp4',grade}]};
 restored.clear();t.restore(bad);assert.equal(restored.size,0);assert.equal(t.serialize().items.length,0);
 assert.equal(t.serialize().preserved.items.length,1);
-const future={format:'logiccut.clip-decisions/2',extra:true};
+const future={format:'producer.clip-decisions/2',extra:true};
 t.restore(future);assert(t.serialize().preserved.extra);
 return {persisted:saved.items.length,markers:first.items[0].markers.length,grade:first.grades[0].grade.look,projectBoundary:true,cancelledMarker:true};
 

@@ -340,8 +340,8 @@ const captionDesk=(()=>{
    list.append(step(engine,'Speech engine',
      ...(s.python?[ui.el('p','','Studio found Python, but not faster-whisper. Run this in a terminal to add it:'),code('"'+s.python+'" -m pip install faster-whisper','the command')]
       :[ui.el('p','','Studio did not find Python. Install Python 3.10 or newer, then come back for the next step.')]),
-     ui.el('p','','If you already have LogicCut, choose its folder. It includes the engine.'),
-     ui.row(ui.btn('Choose LogicCut folder','media',async()=>{if(await studioSafety.chooseProcessing())await begin(setting);},'Choose LogicCut folder'))),
+     ui.el('p','','If you already have Producer, choose its folder. It includes the engine.'),
+     ui.row(ui.btn('Choose Producer folder','media',async()=>{if(await studioSafety.chooseProcessing())await begin(setting);},'Choose Producer folder'))),
     step(model,'Speech model',
      ui.el('p','','Get the model “faster-whisper-small” by Systran from huggingface.co, about 480 MB. Put its files in a folder named small, here:'),
      code((s.folder||'')+'\\small','the folder'),ui.el('p','muted','It needs model.bin, config.json and tokenizer.json. A larger model, such as medium, also works in a folder with its own name.')));

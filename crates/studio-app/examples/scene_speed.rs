@@ -4,7 +4,7 @@
 //!
 //! With both flags it draws plain color scenes with the real engine. It opens
 //! no camera, microphone or phone and records and streams nothing. Without
-//! them set LOGICCUT_MOCK_OBS=1. It writes only to LOGICCUT_ARTIFACT_DIR.
+//! them set PRODUCER_MOCK_OBS=1. It writes only to PRODUCER_ARTIFACT_DIR.
 use serde_json::{json, Value};
 use std::{
     collections::{hash_map::DefaultHasher, HashMap},
@@ -174,11 +174,11 @@ impl Show {
 
 fn main() -> Result<(), Failure> {
     let wanted = ["--verify-ui", "--verify-compositor"];
-    let mock = std::env::var("LOGICCUT_MOCK_OBS").as_deref() == Ok("1");
+    let mock = std::env::var("PRODUCER_MOCK_OBS").as_deref() == Ok("1");
     if !mock && !wanted.iter().all(|w| std::env::args().any(|a| a == *w)) {
-        return Err("Add --verify-ui --verify-compositor, or set LOGICCUT_MOCK_OBS=1. Nothing was started.".into());
+        return Err("Add --verify-ui --verify-compositor, or set PRODUCER_MOCK_OBS=1. Nothing was started.".into());
     }
-    let folder = std::env::var_os("LOGICCUT_ARTIFACT_DIR").ok_or("Set LOGICCUT_ARTIFACT_DIR to a folder for this test.")?;
+    let folder = std::env::var_os("PRODUCER_ARTIFACT_DIR").ok_or("Set PRODUCER_ARTIFACT_DIR to a folder for this test.")?;
     let studio = StudioState::production()?;
     let app = Phase6::new(studio.clone(), std::path::PathBuf::from(folder));
     let begin = Instant::now();

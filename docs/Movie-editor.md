@@ -1,4 +1,4 @@
-# Edit a movie in LogicCut Studio
+# Edit a movie in Producer
 
 The movie timeline is independent of Program. You can arrange shots, create a title, change a recorded camera cut or listen to a new mix while leaving the live show untouched. A project can contain several movies. A clip remembers its file, start, length, position and effects. Removing a clip leaves its original on disk.
 
@@ -92,7 +92,7 @@ The first time, Studio may ask you to set up speech recognition. It needs Python
 | High quality | ProRes 422 HQ or 4444, DNxHR HQX, FFV1 with PCM | ProRes Proxy, LT, 422 or 4444 XQ, DNxHR LB, SQ, HQ or 444, CineForm, CineForm with alpha, Ut Video, uncompressed v210, QuickTime Animation, PNG in MOV, lossless H.264 RGB, Motion JPEG in AVI |
 | Audio | 24-bit WAV, MP3, M4A, FLAC | 16-bit or 32-bit float WAV, AIFF, Apple Lossless, CAF, Opus, Ogg Vorbis, ADTS AAC, MP2, AC-3 |
 | Still | PNG, JPEG, TIFF | OpenEXR, DPX, TGA, BMP, lossless WebP, AVIF |
-| Project | Final Cut XML, FCPXML, SRT, WebVTT, portable LogicCut movie | |
+| Project | Final Cut XML, FCPXML, SRT, WebVTT, portable Producer movie | |
 
 The renderer uses local encoders and requires no cloud render credits. Availability depends on the encoder list. Turn on **Professional formats** in the export panel to add the last column to the list. Each format shows what it is for.
 
@@ -104,7 +104,7 @@ HDR footage in PQ or HLG is converted to standard BT.709 color in previews and e
 
 ## Open an edit after upgrading
 
-On Windows, Studio keeps projects and local media under `%LOCALAPPDATA%\LogicCut Studio\Library`. On first launch with an empty library, it can copy work from a previous installation's `target` folder. If Studio finds several eligible versions, choose the one containing your most recent work. An existing library takes priority.
+On Windows, Studio keeps projects and local media under `%LOCALAPPDATA%\Producer\Library`. On first launch with an empty library, it can copy work from a previous installation's `target` folder. If Studio finds several eligible versions, choose the one containing your most recent work. An existing library takes priority.
 
 Studio checks the copied bytes before using the new library. It leaves the original files and protected project versions intact. When you reopen a production, clips from the old installation can use their verified copies. Footage outside that installation stays linked to its existing location. If a file is still missing, use **Find missing files**. Inspect the edit, save a version and check a rendered frame before retiring an old installation.
 

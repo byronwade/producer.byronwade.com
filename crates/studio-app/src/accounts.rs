@@ -215,7 +215,7 @@ pub(crate) fn calm_folder() -> Option<PathBuf> {
 fn private(name: &str) -> bool {
     let name = name.to_uppercase();
     ["_KEY", "_TOKEN", "_SECRET", "_PASSWORD", "_BASE_URL"].iter().any(|end| name.ends_with(end))
-        || name.starts_with("LOGICCUT_")
+        || name.starts_with("PRODUCER_")
 }
 
 /// What a program said about its version, until its file changes.

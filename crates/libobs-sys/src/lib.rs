@@ -30,7 +30,7 @@ mod tests {
     #[test]
     fn missing_explicit_library_is_a_reported_error() {
         let path = std::env::temp_dir()
-            .join("logiccut-phase1-deliberately-missing-runtime")
+            .join("producer-phase1-deliberately-missing-runtime")
             .join("obs.dll");
         assert!(ObsLibrary::load(&path).is_err());
         assert!(ObsRuntimePaths::from_dll(&path).is_err());

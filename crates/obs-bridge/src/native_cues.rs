@@ -43,7 +43,7 @@ impl Voices{
         for v in left.iter_mut().chain(right){*v=v.clamp(-1.,1.);}
     }
 }
-unsafe extern "C" fn name(_: *mut c_void)->*const c_char{c"LogicCut sound cues".as_ptr()}
+unsafe extern "C" fn name(_: *mut c_void)->*const c_char{c"Producer sound cues".as_ptr()}
 unsafe extern "C" fn create(_: *mut ffi::obs_data_t,_:*mut ffi::obs_source_t)->*mut c_void{
     Box::into_raw(Box::<Cue>::default()).cast()
 }
@@ -77,7 +77,7 @@ impl LibObsBackend{
         // have static lifetime. Unused optional callbacks are null.
         unsafe{
             let mut info:ffi::obs_source_info=std::mem::zeroed();
-            info.id=c"logiccut_cues".as_ptr();
+            info.id=c"producer_cues".as_ptr();
             info.type_=ffi::OBS_SOURCE_TYPE_INPUT;
             info.output_flags=ffi::OBS_SOURCE_AUDIO;
             info.get_name=Some(name);info.create=Some(create);info.destroy=Some(destroy);
@@ -93,7 +93,7 @@ impl LibObsBackend{
         // SAFETY: this field holds the only native owner handle we create
         // for the registered private input. It never points to a user layer.
         if self.cue_input.is_null(){
-            let source=unsafe{create(c"logiccut_cues".as_ptr(),c"Studio sound cues".as_ptr(),ptr::null_mut())};
+            let source=unsafe{create(c"producer_cues".as_ptr(),c"Studio sound cues".as_ptr(),ptr::null_mut())};
             if source.is_null(){return Err(Error::Native("Unable to start the soundboard.".into()));}
             unsafe{
                 (self.lib.obs_source_set_audio_mixers)(source,1|(1<<5));

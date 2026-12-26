@@ -52,7 +52,7 @@ use tokio_rustls::TlsAcceptor;
 
 const JSON_BYTES: usize = 512 << 10;
 const MESSAGE_BYTES: usize = 64 << 10;
-const COOKIE: &str = "__Host-logiccut";
+const COOKIE: &str = "__Host-producer";
 
 pub struct Config {
     /// Holds the certificate, the paired devices and the results.
@@ -533,9 +533,9 @@ fn setup_routes(site: Arc<Site>) -> Router {
         }))
         .route("/setup.js", file!(JS, "../web/setup.js"))
         .route("/page.css", file!(CSS, "../web/page.css"))
-        .route("/logiccut-cameras.crt", get(|State(s): State<Arc<Site>>| async move {
+        .route("/producer-cameras.crt", get(|State(s): State<Arc<Site>>| async move {
             let root = s.link.root().unwrap_or_default();
-            ([(header::CONTENT_TYPE, "application/x-x509-ca-cert"), (header::CONTENT_DISPOSITION, "attachment; filename=\"logiccut-cameras.crt\"")], root)
+            ([(header::CONTENT_TYPE, "application/x-x509-ca-cert"), (header::CONTENT_DISPOSITION, "attachment; filename=\"producer-cameras.crt\"")], root)
         }))
         .layer(middleware::from_fn_with_state(site.clone(), |State(s): State<Arc<Site>>, r: Request, next: Next| async move {
             if !s.hosts(s.http).iter().any(|h| h == header_text(r.headers(), "host")) {

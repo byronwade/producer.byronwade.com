@@ -72,7 +72,7 @@ impl Comfy<'_> {
 
     /// Give ComfyUI a picture under a name made from its contents. No original name is sent.
     pub fn upload(&self, name: &str, bytes: &[u8]) -> std::result::Result<bool, Fault> {
-        let edge = "logiccut-7f0b5b1f6a1d4c0c";
+        let edge = "producer-7f0b5b1f6a1d4c0c";
         let mut body = Vec::with_capacity(bytes.len() + 512);
         body.extend_from_slice(format!("--{edge}\r\nContent-Disposition: form-data; name=\"image\"; filename=\"{name}\"\r\nContent-Type: image/png\r\n\r\n").as_bytes());
         body.extend_from_slice(bytes);

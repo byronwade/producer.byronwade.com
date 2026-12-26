@@ -1,4 +1,4 @@
-//! Stands in for LogicCut Studio in the tests. `behaves.txt` beside it says what this version does,
+//! Stands in for Producer in the tests. `behaves.txt` beside it says what this version does,
 //! and each start is noted in started.log, so a test can see what really ran.
 use media_update::{start::Running, store::Work};
 use std::{fs, io::Write, time::Duration};

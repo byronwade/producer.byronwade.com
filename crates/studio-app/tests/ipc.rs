@@ -1,4 +1,4 @@
-use logiccut_mcp::{DispatchRequest, LogicCutRunner};
+use producer_mcp::{DispatchRequest, ProducerRunner};
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
 use studio_app::*;
@@ -167,7 +167,7 @@ fn recording_sidecar_and_exact_mock_handoff() {
 }
 #[derive(Clone)]
 struct Capture(Arc<Mutex<Vec<DispatchRequest>>>);
-impl LogicCutRunner for Capture {
+impl ProducerRunner for Capture {
     fn run(&mut self, r: DispatchRequest) -> Result<Value, String> {
         self.0.lock().unwrap().push(r.clone());
         Ok(json!({"request":r}))
@@ -180,7 +180,7 @@ fn runner_receives_exact_typed_dispatch_json() {
     for command in ["intake", "greenscreen", "editing_craft", "render"] {
         let payload = json!({"recording":"C:\\Temp\\take.mkv","manifest":"C:\\Temp\\take.studio.json","args":["--preset","studio"]});
         let r = s
-            .handoff_to_logiccut(command.into(), payload.clone())
+            .handoff_to_producer(command.into(), payload.clone())
             .unwrap();
         assert_eq!(r["request"]["args"], payload["args"]);
     }
@@ -188,9 +188,9 @@ fn runner_receives_exact_typed_dispatch_json() {
     assert_eq!(calls.len(), 4);
     assert_eq!(calls[2].command.as_str(), "editing_craft");
     assert_eq!(calls[0].args, vec!["--preset", "studio"]);
-    assert!(s.handoff_to_logiccut("publish".into(), json!({})).is_err());
+    assert!(s.handoff_to_producer("publish".into(), json!({})).is_err());
     assert!(s
-        .handoff_to_logiccut("render".into(), json!({"unknown":true}))
+        .handoff_to_producer("render".into(), json!({"unknown":true}))
         .is_err());
 }
 #[test]
@@ -231,9 +231,9 @@ fn prompts_execute_real_mcp_and_stream_exact_cards() {
     let r = s.run_ai_prompt("Start Multi-Track Rec".into()).unwrap();
     let path = r.state.recording.as_ref().unwrap().config.manifest_path();
     assert!(r.state.recording.unwrap().active);
-    let r = s.run_ai_prompt("Send to LogicCut".into()).unwrap();
+    let r = s.run_ai_prompt("Send to Producer".into()).unwrap();
     assert_eq!(r.tool_calls[0].name, "obs_stop_recording");
-    assert_eq!(r.tool_calls[1].name, "logiccut_dispatch");
+    assert_eq!(r.tool_calls[1].name, "producer_dispatch");
     assert!(path.is_file());
     std::fs::remove_file(path).unwrap();
     let r = s
@@ -313,11 +313,11 @@ fn tool_jobs_cannot_be_started_by_an_ai_tool_or_the_local_api() {
         assert!(gateway.tool(name, args.clone()).is_err(), "{name}");
         assert!(handle_ipc(&state, name, args.clone()).is_err(), "{name}");
     }
-    let listed = serde_json::to_string(&logiccut_mcp::tools()).unwrap();
+    let listed = serde_json::to_string(&producer_mcp::tools()).unwrap();
     assert!(!listed.contains("studio_tool") && !listed.contains("media-tools"));
     fn folders(at: &std::path::Path) -> bool {
         std::fs::read_dir(at).unwrap().flatten().any(|f| {
-            f.file_name() == "logiccut-jobs" || f.path().is_dir() && folders(&f.path())
+            f.file_name() == "producer-jobs" || f.path().is_dir() && folders(&f.path())
         })
     }
     assert!(!folders(dir.path()), "A refused request made a job");

@@ -3,7 +3,7 @@ name = "media-script"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-2.0-or-later"
-description = "Offline preproduction for LogicCut Studio: read a script, break it down, compare versions and draft shots"
+description = "Offline preproduction for Producer: read a script, break it down, compare versions and draft shots"
 
 [dependencies]
 media-core = { path = "../media-core" }

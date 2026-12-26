@@ -74,7 +74,7 @@ pub mod camera_link {
         let about = &report["about"];
         match report["version"].as_u64() {
             Some(1) => {}
-            Some(n) if n > 1 => return plain("This camera test was made by a newer LogicCut."),
+            Some(n) if n > 1 => return plain("This camera test was made by a newer Producer."),
             _ => return plain("That is not a camera test."),
         }
         let device = about["device"].as_str().unwrap_or("");
@@ -116,7 +116,7 @@ pub mod camera_link {
             (!list.is_empty()).then(|| self.row(What::Word(what), answer, Some(Shape::Tried { list }), by))
         }
 
-        /// What LogicCut found when it opened the recorded file.
+        /// What Producer found when it opened the recorded file.
         fn file(&self, report: &Json) -> Vec<Ability> {
             let file = &report["measured_in_file"];
             if !file.is_object() {

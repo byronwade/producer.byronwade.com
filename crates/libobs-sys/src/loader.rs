@@ -358,10 +358,10 @@ impl ObsSession {
             (library.base_get_log_handler)(&mut previous_log_handler, &mut previous_log_param);
             let locale = CString::new("en-US").unwrap();
             // Isolate plugin persistence from the user's running OBS profile.
-            let config = std::env::var_os("LOGICCUT_MODULE_DIR")
+            let config = std::env::var_os("PRODUCER_MODULE_DIR")
                 .map(PathBuf::from).filter(|p|p.is_absolute())
-                .or_else(||std::env::var_os("LOGICCUT_ARTIFACT_DIR").map(PathBuf::from).filter(|p|p.is_absolute()).map(|p|p.join("obs-module-config")))
-                .unwrap_or_else(||std::env::temp_dir().join("logiccut-obs").join(std::process::id().to_string()));
+                .or_else(||std::env::var_os("PRODUCER_ARTIFACT_DIR").map(PathBuf::from).filter(|p|p.is_absolute()).map(|p|p.join("obs-module-config")))
+                .unwrap_or_else(||std::env::temp_dir().join("producer-obs").join(std::process::id().to_string()));
             std::fs::create_dir_all(&config).map_err(|e| LoadError::Path(e.to_string()))?;
             let config = CString::new(config.to_string_lossy().replace('\\', "/")).unwrap();
             (library.base_set_log_handler)(Some(stderr_log), std::ptr::null_mut());
@@ -385,7 +385,7 @@ impl ObsSession {
 }
 impl Drop for ObsSession {
     fn drop(&mut self) {
-        let trace = std::env::var_os("LOGICCUT_CLEANUP_TRACE").is_some();
+        let trace = std::env::var_os("PRODUCER_CLEANUP_TRACE").is_some();
         if trace {
             eprintln!("cleanup: obs shutdown begin");
         }
@@ -657,7 +657,7 @@ mod discovery_tests {
         std::fs::create_dir_all(dll.parent().unwrap()).unwrap();
         std::fs::write(&dll, []).unwrap();
         let resolved =
-            ObsRuntimePaths::resolve_dll(None, None, Some(&dir.path().join("logiccut-studio.exe")));
+            ObsRuntimePaths::resolve_dll(None, None, Some(&dir.path().join("producer.exe")));
         assert_eq!(resolved, dll);
         let paths = ObsRuntimePaths::from_dll(resolved).unwrap();
         let root = root.canonicalize().unwrap();

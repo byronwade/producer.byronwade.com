@@ -19,7 +19,7 @@ const studioHeader=(()=>{
   studioSidebar.paint();studioTabs.sync();
   const animating=animationDesk.active();
   const name=animating?animationDesk.draftTitle():r==='deliver'?'Outputs':r==='plugins'?'Plugins':
-   ['audio','edit','color'].includes(r)?(typeof editorDesk!=='undefined'&&editorDesk.name?.()||baseName($('logiccutFile').value)||'Untitled edit'):s?.name||'Choose a scene';
+   ['audio','edit','color'].includes(r)?(typeof editorDesk!=='undefined'&&editorDesk.name?.()||baseName($('producerFile').value)||'Untitled edit'):s?.name||'Choose a scene';
   const tag=r==='design'?(s?.id===current()?.id?(state.streaming?'Live':state.studio.recording?.active?'Recording':''):'Draft'):'';
   const key=[name,tag,r,animating].join('|');
   if(label===key)return;
@@ -51,7 +51,7 @@ const studioHeader=(()=>{
    {text:'Versions',run:()=>projectDesk.library(true)},
    {text:'Save a copy',run:()=>projectDesk.namePrompt('copy')},
    {text:'Rename',run:()=>projectDesk.namePrompt('rename')},null]:[];
-  items.push({text:'Open media',run:()=>chooseMedia('logiccutFile','edit')},
+  items.push({text:'Open media',run:()=>chooseMedia('producerFile','edit')},
    {text:'Collaborate on this network',run:()=>crewDesk.open()},null,{heading:'More places'},
    {text:'Inputs',key:keys.room_inputs,run:()=>showRoom('inputs')},{text:'Color',key:keys.room_color,run:()=>showRoom('color')},
    {text:'Audio',key:keys.room_audio,run:()=>showRoom('audio')},{text:'Outputs',key:keys.room_deliver,run:()=>showRoom('deliver')});

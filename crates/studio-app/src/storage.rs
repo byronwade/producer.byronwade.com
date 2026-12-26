@@ -26,7 +26,7 @@ use uuid::Uuid;
 type Result<T> = std::result::Result<T, String>;
 const RECEIPT: &str = ".studio-library-v1.json";
 const RECEIPT_COPY: &str = ".studio-library-v1.backup.json";
-const STAGE: &str = ".logiccut-library-";
+const STAGE: &str = ".producer-library-";
 const LIMIT: u64 = 64 * 1024 * 1024;
 const SOURCE_CHANGED: &str =
     "Studio files changed during verification. Close the old app and open Studio again. Your originals are untouched.";
@@ -40,7 +40,7 @@ const DIRECTORIES: &[&str] = &[
     "scans",
     "movies",
     "looks",
-    "logiccut-jobs",
+    "producer-jobs",
     "takes",
     "sessions",
     "capture",
@@ -69,7 +69,7 @@ pub struct Candidate {
     pub changed: Option<SystemTime>,
 }
 impl Candidate {
-    /// The installation folder, for example LogicCut-Studio-v1.0.0-win64.
+    /// The installation folder, for example Producer-v1.0.0-win64.
     pub fn name(&self) -> String {
         installation(&self.path)
     }
@@ -748,7 +748,7 @@ fn warnings(labels: &[&str]) -> Vec<String> {
             "shots" => "Animation project metadata",
             "models" | "scans" => "3D model metadata",
             "movies" | "post" => "Movie metadata",
-            "logiccut-jobs" => "Editing job metadata",
+            "producer-jobs" => "Editing job metadata",
             "assistant" => "What the assistant remembers",
             _ => "Recording metadata",
         };
@@ -1193,7 +1193,7 @@ pub fn open(
         }
     }
     ensure(parent)?;
-    let lockfile = parent.join(".logiccut-library.lock");
+    let lockfile = parent.join(".producer-library.lock");
     if metadata(&lockfile)?.is_some_and(|m| !m.is_file()) {
         return Err(UNSAFE.into());
     }
@@ -1736,7 +1736,7 @@ mod tests {
         let parent = dest.parent().unwrap();
         let killed = parent.join(format!("{STAGE}{}", Uuid::new_v4()));
         put(&killed, "recordings/half.mkv", b"half");
-        let mine = put(parent, ".logiccut-library-notes/keep.txt", b"keep");
+        let mine = put(parent, ".producer-library-notes/keep.txt", b"keep");
         let seen = std::cell::Cell::new((0, 0));
         let report = open(&dest, &[old], None, &|a, b| seen.set((a, b)), |_, _| panic!()).unwrap();
         assert!(!killed.exists() && mine.exists());

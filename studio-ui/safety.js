@@ -59,7 +59,7 @@ const studioSafety=(()=>{
  }
  // Notes describe files that stayed in an earlier version. Once read, they
  // wait under Local files instead of asking for attention again.
- const notesKey='logiccut.library.notes';
+ const notesKey='producer.library.notes';
  const seen=notes=>{try{return localStorage.getItem(notesKey)===JSON.stringify(notes);}catch{return false;}};
  function storage(value,announce=false){
   if(!value)return;
@@ -160,7 +160,7 @@ const studioSafety=(()=>{
  async function chooseProcessing(){
   const v=await native('studio_choose_processing');
   if(!v)return null;
-  state.settings.processingFolder=v.path;logiccutHealth(v);
+  state.settings.processingFolder=v.path;producerHealth(v);
   toast(v.available?'Processing tools ready':'Folder saved. Studio can’t start its tools yet.');
   return v;
  }

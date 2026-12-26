@@ -232,7 +232,7 @@ fn main() -> Result<(), Failure> {
         let (w, h) = a.split_once('x')?;
         Some((w.parse::<u32>().ok()?, h.parse::<u32>().ok()?))
     });
-    std::env::set_var("LOGICCUT_ARTIFACT_DIR", folder.join("data"));
+    std::env::set_var("PRODUCER_ARTIFACT_DIR", folder.join("data"));
     std::fs::create_dir_all(folder.join("data"))?;
     let studio = StudioState::production()?;
     let app = Phase6::new(studio.clone(), folder.join("data"));
@@ -352,7 +352,7 @@ fn check(
             "Screen".into(),
             "Nothing".into(),
             "window".into(),
-            Some(json!({"window":"none:none:logiccut-picture-check-none.exe","cursor":false,"method":2})),
+            Some(json!({"window":"none:none:producer-picture-check-none.exe","cursor":false,"method":2})),
         )?;
         studio.select_scene("Picture".into())?;
         out["recording_auto"] = record(app, &folder.join("recording"))?;

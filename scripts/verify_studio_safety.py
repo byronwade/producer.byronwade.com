@@ -38,7 +38,7 @@ def run_case(case,folder,exe,reopen=None):
  with socket.socket() as sock:
   sock.bind(('127.0.0.1',0))
   port=sock.getsockname()[1]
- env=dict(os.environ,LOGICCUT_MOCK_OBS='1' if fixture else '0',LOGICCUT_ARTIFACT_DIR=str(out),LOGICCUT_AUTH_HOME=str(out/'isolatedAuth'),
+ env=dict(os.environ,PRODUCER_MOCK_OBS='1' if fixture else '0',PRODUCER_ARTIFACT_DIR=str(out),PRODUCER_AUTH_HOME=str(out/'isolatedAuth'),
   WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=f'--remote-debugging-port={port} --disable-background-networking --no-first-run',
   WEBVIEW2_USER_DATA_FOLDER=str(out/'webview'))
  if case=='first_launch':
@@ -47,14 +47,14 @@ def run_case(case,folder,exe,reopen=None):
   local=user/'AppData'/'Local'
   local.mkdir(parents=True)
   shared.mkdir(parents=True)
-  env.pop('LOGICCUT_AUTH_HOME',None)
+  env.pop('PRODUCER_AUTH_HOME',None)
   env.update(USERPROFILE=str(user), HOME=str(user),LOCALAPPDATA=str(local),CODEX_HOME=str(shared),APPDATA=str(user/'AppData/Roaming'))
   for key in ('CODEX_ACCESS_TOKEN','OPENAI_API_KEY','CODEX_API_KEY','OPENAI_BASE_URL'):
    env.pop(key,None)
   original=auth/'auth.json'
   data=original.read_bytes()
   original.replace(shared/'auth.json')
-  auth=local/'LogicCut Studio'/'Codex'
+  auth=local/'Producer'/'Codex'
   assert not auth.exists()
   assert str(user)!=os.getenv('USERPROFILE') and str(local)!=os.getenv('LOCALAPPDATA')
   # Preflight upgrades only existing Studio copies, even if Codex is signed in.
@@ -64,11 +64,11 @@ def run_case(case,folder,exe,reopen=None):
   # Launch the normal account path against this sealed disposable profile.
   # --verify-ui deliberately hides any available Codex profile. A nonempty
   # disposable Library also prevents discovery of neighboring installations.
-  user_library=local/'LogicCut Studio'/'Library'
+  user_library=local/'Producer'/'Library'
   user_library.mkdir(exist_ok=True)
   (user_library/'fixture.marker').write_bytes(b'isolated')
-  assert env['LOGICCUT_MOCK_OBS']=='1' and user_library.is_relative_to(out)
-  env.pop('LOGICCUT_ARTIFACT_DIR',None)
+  assert env['PRODUCER_MOCK_OBS']=='1' and user_library.is_relative_to(out)
+  env.pop('PRODUCER_ARTIFACT_DIR',None)
  flags=[] if case=='first_launch' else ['--verify-ui']
  startup=subprocess.STARTUPINFO()
  startup.dwFlags|=subprocess.STARTF_USESHOWWINDOW
@@ -242,7 +242,7 @@ def run_case(case,folder,exe,reopen=None):
       p.evaluate("""file=>{
        if(editorDesk.active())editorDesk.source();
        if(state.room!=='edit')showRoom('edit');
-       setMediaField('logiccutFile',file);
+       setMediaField('producerFile',file);
       }""",str(path))
       wait("timeline.description()?.duration===4")
      def digest(id):
@@ -685,7 +685,7 @@ def run_case(case,folder,exe,reopen=None):
       await tool('obs_create_scene',{name:'Second'});await tool('obs_create_scene',{name:'Third'});await fullRefresh();
       window.sent=[];api=async(op,args,owner)=>{
        const name=op==='tool'?args.tool:op;
-       if(!/^(preview|bootstrap|destinations|recordings|logiccut_jobs|design_view|device_inventory|subscription|output_stats|settings)$|list|status|get_/.test(name))sent.push(name);
+       if(!/^(preview|bootstrap|destinations|recordings|producer_jobs|design_view|device_inventory|subscription|output_stats|settings)$|list|status|get_/.test(name))sent.push(name);
        return realApi(op,args,owner);};
       // Space must press the focused control. Swallow the press here so that
       // every control can be tried without starting its own action.
@@ -1116,7 +1116,7 @@ def run_case(case,folder,exe,reopen=None):
      shot('slow');p.evaluate("()=>{api=realApi;release()}");p.wait_for_timeout(1200)
      check('taking a long time' not in listed() and p.locator('#refreshRecordings').get_attribute('aria-busy') is None,'The slow notice stayed')
      # A queue that cannot be read must not hide the recordings.
-     p.evaluate("""async()=>{api=async(op,...rest)=>{if(op==='logiccut_jobs')throw Error('Queue unavailable');return realApi(op,...rest)};$('recordingsList').replaceChildren();await refreshDelivery().catch(()=>{});api=realApi}""")
+     p.evaluate("""async()=>{api=async(op,...rest)=>{if(op==='producer_jobs')throw Error('Queue unavailable');return realApi(op,...rest)};$('recordingsList').replaceChildren();await refreshDelivery().catch(()=>{});api=realApi}""")
      check('First.mkv' in listed(),'A failed queue hid the recordings')
      room('edit');p.evaluate("()=>{api=async(op,...rest)=>{if(op==='recordings')throw Error('Folder unavailable');return realApi(op,...rest)};editorDesk.library()}")
      p.wait_for_timeout(700);shot('movie-library')
@@ -1294,8 +1294,8 @@ def run_case(case,folder,exe,reopen=None):
 if __name__=='__main__':
  parser=argparse.ArgumentParser(description=__doc__)
  parser.add_argument('--case',choices=CASES,action='append')
- parser.add_argument('--exe',type=Path,default=Path(os.environ.get('LOGICCUT_VERIFY_EXE',ROOT/'target/debug/logiccut-studio.exe')))
- parser.add_argument('--out',type=Path,default=Path(os.environ.get('LOGICCUT_ARTIFACT_DIR',ROOT/'target'))/'ui-verification')
+ parser.add_argument('--exe',type=Path,default=Path(os.environ.get('PRODUCER_VERIFY_EXE',ROOT/'target/debug/producer.exe')))
+ parser.add_argument('--out',type=Path,default=Path(os.environ.get('PRODUCER_ARTIFACT_DIR',ROOT/'target'))/'ui-verification')
  args=parser.parse_args()
  if os.name!='nt' or not args.exe.is_file() or not __debug__:
   raise RuntimeError('Use normal Python on Windows and point --exe at a current Studio build.')

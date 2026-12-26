@@ -42,7 +42,7 @@ fn user_directory() -> StudioResult<PathBuf> {
                 .map(PathBuf::from)
                 .map(|p| p.join(".local/share"))
         });
-    base.filter(|p|p.is_absolute()).map(|p|plain(&p).join("LogicCut Studio/Library"))
+    base.filter(|p|p.is_absolute()).map(|p|plain(&p).join("Producer/Library"))
         .ok_or_else(||"The current user’s local application data folder is unavailable. Sign in again before opening Studio.".into())
 }
 fn same(a: &Path, b: &Path) -> bool {
@@ -64,7 +64,7 @@ pub(crate) fn source_folder() -> Option<PathBuf> {
         env::current_exe().ok().and_then(|exe| enclosing(&exe))
     }
 }
-/// `target/release/logiccut-studio.exe` and `target/<triple>/release/...` fit.
+/// `target/release/producer.exe` and `target/<triple>/release/...` fit.
 #[cfg(any(test, not(debug_assertions)))]
 fn enclosing(exe: &Path) -> Option<PathBuf> {
     exe.ancestors()
@@ -81,14 +81,14 @@ fn checkout(root: &Path) -> bool {
 fn test_directory(root: &Path) -> Option<PathBuf> {
     let review = env::args().any(|v| v == "--verify-ui");
     if review || checkout(root) {
-        if let Some(dir) = env::var_os("LOGICCUT_ARTIFACT_DIR")
+        if let Some(dir) = env::var_os("PRODUCER_ARTIFACT_DIR")
             .map(PathBuf::from)
             .filter(|p| p.is_absolute())
         {
             return Some(plain(&dir));
         }
         if review {
-            return Some(env::temp_dir().join(format!("logiccut-verify-{}", std::process::id())));
+            return Some(env::temp_dir().join(format!("producer-verify-{}", std::process::id())));
         }
     }
     None
@@ -110,7 +110,7 @@ pub fn directory(root: &Path) -> PathBuf {
     // the Tauri runtime exists. Desktop startup validates this value first.
     user_directory().unwrap_or_else(|_| {
         env::temp_dir()
-            .join("logiccut-unavailable")
+            .join("producer-unavailable")
             .join("no-session")
     })
 }
@@ -122,7 +122,7 @@ pub fn report() -> Value {
 }
 
 fn installation_name(name: &str) -> bool {
-    name.starts_with("LogicCut-Studio-v")
+    name.starts_with("Producer-v")
         && name.ends_with("-win64")
         && name.len() <= 104
         && name
@@ -151,7 +151,7 @@ fn candidates(root: &Path, prior: Option<&str>) -> StudioResult<Vec<PathBuf>> {
                 .and_then(|n| n.to_str())
                 .is_some_and(installation_name)
             && fs::symlink_metadata(folder).is_ok_and(|m| m.is_dir() && !m.is_symlink())
-            && folder.join("logiccut-studio.exe").is_file()
+            && folder.join("producer.exe").is_file()
             && folder.join("obs-runtime/bin/64bit/obs.dll").is_file()
     };
     if let Some(prior) = prior {
@@ -232,18 +232,18 @@ mod tests {
         let make = |name: &str| {
             let path = d.path().join(name);
             fs::create_dir_all(path.join("obs-runtime/bin/64bit")).unwrap();
-            fs::write(path.join("logiccut-studio.exe"), []).unwrap();
+            fs::write(path.join("producer.exe"), []).unwrap();
             fs::write(path.join("obs-runtime/bin/64bit/obs.dll"), []).unwrap();
             path
         };
-        let current = make("LogicCut-Studio-v1.2.0-win64");
-        let old = make("LogicCut-Studio-v1.1.0-preview.1-win64");
+        let current = make("Producer-v1.2.0-win64");
+        let old = make("Producer-v1.1.0-preview.1-win64");
         make("other application");
         assert_eq!(
             candidates(&current, None).unwrap(),
             vec![current.join("target"), old.join("target")]
         );
-        let newest = make("LogicCut-Studio-v1.10.0-win64");
+        let newest = make("Producer-v1.10.0-win64");
         assert_eq!(
             candidates(&current, None).unwrap()[1..],
             [newest.join("target"), old.join("target")]
@@ -251,19 +251,19 @@ mod tests {
         for name in [
             "C:\\other",
             "..",
-            "../LogicCut-Studio-v1.2-win64",
-            "LogicCut-Studio-v0/../fake-win64",
-            "LogicCut-Studio-v9-win64",
+            "../Producer-v1.2-win64",
+            "Producer-v0/../fake-win64",
+            "Producer-v9-win64",
         ] {
             assert!(candidates(&current, Some(name)).is_err());
         }
         // A download is never mistaken for a checkout.
-        assert_eq!(enclosing(&current.join("logiccut-studio.exe")), None);
+        assert_eq!(enclosing(&current.join("producer.exe")), None);
         assert!(!checkout(&current));
         let source = d.path().join("source");
         fs::create_dir_all(source.join("crates/studio-app")).unwrap();
         fs::create_dir_all(source.join("studio-ui")).unwrap();
-        let exe = source.join("target/release/logiccut-studio.exe");
+        let exe = source.join("target/release/producer.exe");
         assert_eq!(enclosing(&exe), None);
         fs::write(source.join("crates/studio-app/Cargo.toml"), []).unwrap();
         assert_eq!(enclosing(&exe), Some(source));

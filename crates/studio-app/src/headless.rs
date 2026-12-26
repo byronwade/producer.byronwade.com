@@ -65,8 +65,8 @@ pub fn handle_ipc(state: &StudioState, command: &str, args: Value) -> StudioResu
             optional(&args, "tracks")?,
         ),
         "studio_stop_recording" => state.stop_recording(optional(&args, "autoHandoff")?),
-        "studio_handoff_to_logiccut" => {
-            state.handoff_to_logiccut(required(&args, "command")?, required(&args, "payload")?)
+        "studio_handoff_to_producer" => {
+            state.handoff_to_producer(required(&args, "command")?, required(&args, "payload")?)
         }
         "studio_run_ai_prompt" => state
             .run_ai_prompt(required(&args, "prompt")?)

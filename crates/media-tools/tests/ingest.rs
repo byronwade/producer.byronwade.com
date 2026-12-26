@@ -25,7 +25,7 @@ fn killed_copy_resumes_and_matches() {
     fs::write(&src, noise(700 << 20, 7)).unwrap();
     let (hash, time) = (certutil(&src), fs::metadata(&src).unwrap().modified().unwrap());
     let config = json!({"sources": [src], "destination": dst});
-    let part = dst.join("big.mov.logiccut-part");
+    let part = dst.join("big.mov.producer-part");
     let mut child = start("ingest", &d.path().join("a"), &config);
     let begin = Instant::now();
     while fs::metadata(&part).map_or(0, |m| m.len()) < 60 << 20 {
@@ -98,12 +98,12 @@ fn ingest_never_replaces_a_file_that_only_looks_like_a_partial_copy() {
     let (src, safe) = (d.path().join("a.mov"), d.path().join("safe"));
     fs::create_dir(&safe).unwrap();
     // Copied here earlier, complete and verified, from a folder that held an interrupted copy.
-    let held = d.path().join("a.mov.logiccut-part");
+    let held = d.path().join("a.mov.producer-part");
     fs::write(&held, b"the only surviving half of a clip").unwrap();
     assert_eq!(job("ingest", &d.path().join("1"), json!({"sources": [held], "destination": safe}))["complete"], true);
     fs::write(&src, b"another clip").unwrap();
     job("ingest", &d.path().join("2"), json!({"sources": [src], "destination": safe}));
-    assert!(safe.join("a.mov.logiccut-part").exists(), "a verified copy was overwritten and renamed");
+    assert!(safe.join("a.mov.producer-part").exists(), "a verified copy was overwritten and renamed");
 }
 
 #[test]

@@ -432,7 +432,7 @@ fn a_saved_design_keeps_every_digit() {
     assert!(slants.contains(&(1280. * 0.09)));
     for some in slants.chunks(20) {
         let list: Vec<Value> = some.iter().enumerate().map(|(i, s)| json!({"id": format!("s{i}"), "type": "shape", "fill": "#102030", "x": 1.27, "y": 3.09, "width": 700.13, "height": 300.41, "slant": s})).collect();
-        let first = json!({"kind": "logiccut_thumbnail", "version": 1, "name": "a", "format": "youtube", "width": 1280, "height": 720, "background": "#000000", "layers": list});
+        let first = json!({"kind": "producer_thumbnail", "version": 1, "name": "a", "format": "youtube", "width": 1280, "height": 720, "background": "#000000", "layers": list});
         let saved = layers::Design::read(&first).unwrap().write();
         let folder = tempfile::tempdir().unwrap();
         let file = folder.path().join("a.json");

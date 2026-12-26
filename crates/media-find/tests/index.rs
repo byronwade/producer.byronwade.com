@@ -144,7 +144,7 @@ fn problems_are_explained_and_nothing_is_overwritten() {
     let kept = fs::read(&mine).unwrap();
     let env = |c: Value, vars: &[(&str, &str)]| {
         let mut p = Command::new(env!("CARGO_BIN_EXE_media-find"));
-        p.env_remove("LOGICCUT_VISION_MODEL").env_remove("LOGICCUT_ONNXRUNTIME").env_remove("LOGICCUT_PYTHON").envs(vars.iter().copied());
+        p.env_remove("PRODUCER_VISION_MODEL").env_remove("PRODUCER_ONNXRUNTIME").env_remove("PRODUCER_PYTHON").envs(vars.iter().copied());
         command(p, "find-search", &b.out(), &c)["error"].as_str().unwrap().to_owned()
     };
     assert!(env(json!({"index": mine, "query": "red"}), &[]).contains("not a visual search index"));
@@ -157,7 +157,7 @@ fn problems_are_explained_and_nothing_is_overwritten() {
     assert!(env(json!({"index": b.index, "query": "red", "model_folder": model}), &[]).contains("ONNX Runtime, which is not installed"));
     let fake = b.dir.path().join("onnxruntime.dll");
     fs::write(&fake, "x").unwrap();
-    assert!(env(json!({"index": b.index, "query": "red", "model_folder": model}), &[("LOGICCUT_ONNXRUNTIME", fake.to_str().unwrap())]).contains("could not be started"));
+    assert!(env(json!({"index": b.index, "query": "red", "model_folder": model}), &[("PRODUCER_ONNXRUNTIME", fake.to_str().unwrap())]).contains("could not be started"));
     assert!(env(json!({"index": b.dir.path().join("none"), "query": "red"}), &[]).contains("no visual search index here yet"));
     assert!(env(json!({"index": "//server/share/x", "query": "red"}), &[]).contains("Choose where"));
     assert!(env(json!({"index": b.index, "query": "  "}), &[]).contains("Describe what"));

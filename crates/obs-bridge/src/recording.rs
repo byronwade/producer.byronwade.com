@@ -200,12 +200,12 @@ pub(crate) fn default_recording_directory() -> Option<PathBuf> {
     std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
         .filter(|base| base.is_absolute())
-        .map(|base| base.join("LogicCut Studio").join("Recordings"))
+        .map(|base| base.join("Producer").join("Recordings"))
         .or_else(|| {
             std::env::var_os("USERPROFILE")
                 .map(PathBuf::from)
                 .filter(|base| base.is_absolute())
-                .map(|base| base.join("Videos").join("LogicCut Studio"))
+                .map(|base| base.join("Videos").join("Producer"))
         })
 }
 

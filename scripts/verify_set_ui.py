@@ -336,8 +336,8 @@ def check(exe, out):
     data, info = build()
     (out / "set-fixture").mkdir()
     (out / "set-fixture/Source.glb").write_bytes(data)
-    (out / ".verify-set").write_bytes(b"logiccut/set-check/1")
-    os.environ["LOGICCUT_VERIFY_SET"] = "1"
+    (out / ".verify-set").write_bytes(b"producer/set-check/1")
+    os.environ["PRODUCER_VERIFY_SET"] = "1"
     print("Set test", out, flush=True)
     project, scene, keep, framing = first_session(exe, out, info)
     second_session(exe, out, project, scene, keep, info)
@@ -351,7 +351,7 @@ def check(exe, out):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--exe", type=Path, default=Path(
-        os.environ.get("LOGICCUT_VERIFY_EXE", ROOT / "target/debug/logiccut-studio.exe")))
+        os.environ.get("PRODUCER_VERIFY_EXE", ROOT / "target/debug/producer.exe")))
     ap.add_argument("--out", type=Path, default=ROOT / "target/ui-verification")
     args = ap.parse_args()
     if os.name != "nt" or not args.exe.is_file() or not __debug__:

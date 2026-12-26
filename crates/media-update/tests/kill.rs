@@ -58,7 +58,7 @@ fn killed_at_every_step_of_a_download() {
         assert!(!w.root.join("versions/1.1.0").exists());
         // A new number, so the list has to be remembered again.
         w.publish();
-        let mut child = w.spawn("update_download", json!({}), &[("LOGICCUT_UPDATE_STOP_AT", step), ("LOGICCUT_UPDATE_STOPPED", note.to_str().unwrap())]);
+        let mut child = w.spawn("update_download", json!({}), &[("PRODUCER_UPDATE_STOP_AT", step), ("PRODUCER_UPDATE_STOPPED", note.to_str().unwrap())]);
         assert!(stop_at(&mut child, &note), "{step} was never reached");
         assert!(!complete_versions(&w).is_empty(), "{step}");
         let s = w.job("update_status", json!({}));
@@ -81,7 +81,7 @@ fn started_right_after_a_kill_during_download() {
         let mut w = World::new();
         w.release("1.1.0", "stable", "well");
         let note = w.dir.path().join("stopped");
-        let mut child = w.spawn("update_download", json!({}), &[("LOGICCUT_UPDATE_STOP_AT", step), ("LOGICCUT_UPDATE_STOPPED", note.to_str().unwrap())]);
+        let mut child = w.spawn("update_download", json!({}), &[("PRODUCER_UPDATE_STOP_AT", step), ("PRODUCER_UPDATE_STOPPED", note.to_str().unwrap())]);
         assert!(stop_at(&mut child, &note), "{step}");
         check_after(&w, step, if matches!(step, "save-one-copy#3" | "save-written#4" | "ready") { &["1.1.0"] } else { &["1.0.0"] });
     }
@@ -101,7 +101,7 @@ fn killed_at_every_step_of_a_start() {
             assert_eq!(w.job("update_download", json!({}))["state"], "ready");
             let precious = w.precious();
             let note = w.dir.path().join("stopped");
-            let mut child = w.launcher().env("LOGICCUT_UPDATE_STOP_AT", step).env("LOGICCUT_UPDATE_STOPPED", &note).spawn().unwrap();
+            let mut child = w.launcher().env("PRODUCER_UPDATE_STOP_AT", step).env("PRODUCER_UPDATE_STOPPED", &note).spawn().unwrap();
             assert!(stop_at(&mut child, &note), "{behaves}/{step} was never reached");
             assert!(complete_versions(&w).contains(&"1.0.0".to_owned()));
             w.wait_closed();
@@ -130,7 +130,7 @@ fn killed_while_removing_an_old_version() {
         w.job("update_download", json!({"version": "1.2.5"}));
         // 1.3.0 is now unused and is removed by this.
         let note = w.dir.path().join("stopped");
-        let mut child = w.spawn("update_cancel", json!({}), &[("LOGICCUT_UPDATE_STOP_AT", step), ("LOGICCUT_UPDATE_STOPPED", note.to_str().unwrap())]);
+        let mut child = w.spawn("update_cancel", json!({}), &[("PRODUCER_UPDATE_STOP_AT", step), ("PRODUCER_UPDATE_STOPPED", note.to_str().unwrap())]);
         assert!(stop_at(&mut child, &note), "{step}");
         let whole = complete_versions(&w);
         assert!(whole.contains(&"1.2.0".to_owned()) && whole.contains(&"1.1.0".to_owned()), "{step}: {whole:?}");

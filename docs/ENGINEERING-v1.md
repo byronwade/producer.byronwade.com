@@ -1,4 +1,4 @@
-# LogicCut Studio 1.0 engineering notes
+# Producer 1.0 engineering notes
 
 The Windows app uses the checked-in 33.0.3 header dependency in `vendor/libobs`. Build with the MSVC toolchain and LLVM/libclang installed; runtime libraries are loaded dynamically.
 
@@ -20,7 +20,7 @@ Appearance & workspace contains Minimal Canvas, Director, Live Switcher, Audio &
 
 ## Verification artifacts
 
-Set `LOGICCUT_ARTIFACT_DIR` to isolate runtime state, recordings, generated looks, processing outputs and verification reports. `LOGICCUT_VERIFY_EXE` selects the tested executable. Set TEMP and TMP before running checks to keep subprocess caches in the same approved location. These overrides leave source and the embedded frontend in the repository. Existing test assertions are retained; customization checks are additive. Real native checks require the connected camera/microphone fixtures and an available Studio subscription. Local RTMP receivers are test-only destinations.
+Set `PRODUCER_ARTIFACT_DIR` to isolate runtime state, recordings, generated looks, processing outputs and verification reports. `PRODUCER_VERIFY_EXE` selects the tested executable. Set TEMP and TMP before running checks to keep subprocess caches in the same approved location. These overrides leave source and the embedded frontend in the repository. Existing test assertions are retained; customization checks are additive. Real native checks require the connected camera/microphone fixtures and an available Studio subscription. Local RTMP receivers are test-only destinations.
 
 ## AI lifecycle
 

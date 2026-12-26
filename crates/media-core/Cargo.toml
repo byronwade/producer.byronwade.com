@@ -3,7 +3,7 @@ name = "media-core"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-2.0-or-later"
-description = "Shared rules for LogicCut Studio's offline media jobs"
+description = "Shared rules for Producer's offline media jobs"
 
 [dependencies]
 serde_json = "1"

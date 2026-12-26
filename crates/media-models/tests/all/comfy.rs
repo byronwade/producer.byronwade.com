@@ -2,7 +2,7 @@ use crate::rig::*;
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
 
-const OURS: &str = "logiccut-";
+const OURS: &str = "producer-";
 
 #[derive(Default)]
 struct Comfy {
@@ -84,7 +84,7 @@ fn start(state: &'static str) -> (Rig, Stand, Arc<Mutex<Comfy>>, Value) {
     let stand = server(c.clone());
     let rig = Rig::new();
     let plugin = json!({
-        "format": "logiccut.plugin/1", "id": "my-comfy", "version": "1.0.0", "type": "comfyui", "name": "My ComfyUI", "maker": "Test", "about": "A workflow for tests.",
+        "format": "producer.plugin/1", "id": "my-comfy", "version": "1.0.0", "type": "comfyui", "name": "My ComfyUI", "maker": "Test", "about": "A workflow for tests.",
         "links": {"docs": null, "get_key": null, "terms": null, "privacy": null}, "unconfirmed": [],
         "models": [{"id": "example", "name": "Example model", "license": {"name": "Example", "url": "https://example.com/license", "commercial": "check"}, "prices": [], "modes": [{
             "id": "video", "name": "Picture to video", "makes": "video", "accepts": {"first_frame": "required", "last_frame": "no", "references": 0},

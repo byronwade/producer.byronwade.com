@@ -34,7 +34,7 @@ fn a_killed_job_continues_without_redoing_finished_parts() {
     let engine = beep_engine();
     let config = json!({ "source": source, "part_seconds": 10 });
     let pid_file = dir.path().join("pid");
-    let env = [("LOGICCUT_SPEECH_ENGINE", text(&engine)), ("BEEP_DELAY_MS", "400"), ("BEEP_PID_FILE", text(&pid_file))];
+    let env = [("PRODUCER_SPEECH_ENGINE", text(&engine)), ("BEEP_DELAY_MS", "400"), ("BEEP_PID_FILE", text(&pid_file))];
 
     let whole = run("transcribe", &dir.path().join("whole"), &config, &env).unwrap();
     assert_eq!(whole["resumed_parts"], 0);
@@ -80,7 +80,7 @@ fn damaged_or_foreign_parts_are_never_used() {
     let source = dir.path().join("a.wav");
     beeps(&source, 40);
     let engine = beep_engine();
-    let env = [("LOGICCUT_SPEECH_ENGINE", text(&engine))];
+    let env = [("PRODUCER_SPEECH_ENGINE", text(&engine))];
     let config = json!({ "source": source, "part_seconds": 10 });
     let first = run("transcribe", &dir.path().join("one"), &config, &env).unwrap();
     let job = dir.path().join("one");
@@ -107,11 +107,11 @@ fn problems_are_explained_plainly() {
     let empty = folder("empty");
     std::fs::create_dir(&empty).unwrap();
     let config = json!({ "source": source });
-    let no_model = [("HF_HUB_CACHE", text(&empty)), ("LOGICCUT_SPEECH_MODEL", "small")];
+    let no_model = [("HF_HUB_CACHE", text(&empty)), ("PRODUCER_SPEECH_MODEL", "small")];
     assert_eq!(run("transcribe", &folder("1"), &config, &no_model).unwrap_err(), "The speech model \"small\" is not installed");
 
     let mut c = std::process::Command::new(BIN);
-    c.arg("transcribe").arg(folder("0")).env("HF_HUB_CACHE", &empty).env_remove("LOGICCUT_SPEECH_MODEL");
+    c.arg("transcribe").arg(folder("0")).env("HF_HUB_CACHE", &empty).env_remove("PRODUCER_SPEECH_MODEL");
     let mut child = c.stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn().unwrap();
     serde_json::to_writer(child.stdin.take().unwrap(), &config).unwrap();
     let said = String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap();
@@ -123,10 +123,10 @@ fn problems_are_explained_plainly() {
         std::fs::write(model.join(f), "{}").unwrap();
     }
     let missing = folder("no-python.exe");
-    let env = [("LOGICCUT_SPEECH_MODEL", text(&model)), ("LOGICCUT_PYTHON", text(&missing))];
+    let env = [("PRODUCER_SPEECH_MODEL", text(&model)), ("PRODUCER_PYTHON", text(&missing))];
     assert!(run("transcribe", &folder("2"), &config, &env).unwrap_err().starts_with("No speech engine is installed"));
     // A program that starts and says nothing useful, as the Windows Store's Python stub does.
-    let env = [("LOGICCUT_SPEECH_MODEL", text(&model)), ("LOGICCUT_PYTHON", "where.exe")];
+    let env = [("PRODUCER_SPEECH_MODEL", text(&model)), ("PRODUCER_PYTHON", "where.exe")];
     assert!(run("transcribe", &folder("3"), &config, &env).unwrap_err().starts_with("No speech engine is installed"));
 
     let silent = folder("silent.mp4");

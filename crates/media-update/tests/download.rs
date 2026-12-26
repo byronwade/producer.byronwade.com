@@ -213,7 +213,7 @@ fn a_tiny_speed_limit_is_answered() {
 fn a_web_page_does_not_delete_the_partial_download() {
     let mut w = World::new();
     w.release("1.1.0", "stable", "well");
-    let name = "LogicCut-Studio-v1.1.0-win64.zip";
+    let name = "Producer-v1.1.0-win64.zip";
     w.fault("1.1.0", Fault { drop_after: 2_500_000, drops: usize::MAX, ..Default::default() });
     let _ = w.job("update_download", json!({"retries": 0}));
     let size = || parts(&w).iter().map(|p| fs::metadata(p).unwrap().len()).sum::<u64>();

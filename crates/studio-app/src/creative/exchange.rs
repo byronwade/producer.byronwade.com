@@ -16,7 +16,7 @@ use std::{
 use uuid::Uuid;
 
 const SCRIPT: &str = include_str!("../../../../scripts/studio_blender_exchange.py");
-const VERSION: &str = "logiccut/generated/1";
+const VERSION: &str = "producer/generated/1";
 const LARGE: u64 = 1024 * 1024 * 1024;
 const AUDIO: u64 = 2 * 1024 * 1024;
 const CHOOSE:&str="Select a finished Studio-generated render. Quick Takes and imported Blender files cannot be exchanged.";

@@ -3,7 +3,7 @@
   "6": {"class_type": "CLIPTextEncode", "inputs": {"text": "", "clip": ["38", 0]}},
   "7": {"class_type": "CLIPTextEncode", "inputs": {"text": "blurry, low quality, distorted, extra limbs, subtitles, watermark, still picture", "clip": ["38", 0]}},
   "8": {"class_type": "VAEDecode", "inputs": {"samples": ["3", 0], "vae": ["39", 0]}},
-  "9": {"class_type": "SaveWEBM", "inputs": {"images": ["8", 0], "filename_prefix": "logiccut/clip", "codec": "vp9", "fps": 16, "crf": 12}},
+  "9": {"class_type": "SaveWEBM", "inputs": {"images": ["8", 0], "filename_prefix": "producer/clip", "codec": "vp9", "fps": 16, "crf": 12}},
   "37": {"class_type": "UNETLoader", "inputs": {"unet_name": "wan2.1_i2v_480p_14B_fp16.safetensors", "weight_dtype": "default"}},
   "38": {"class_type": "CLIPLoader", "inputs": {"clip_name": "umt5_xxl_fp8_e4m3fn_scaled.safetensors", "type": "wan", "device": "default"}},
   "39": {"class_type": "VAELoader", "inputs": {"vae_name": "wan_2.1_vae.safetensors"}},

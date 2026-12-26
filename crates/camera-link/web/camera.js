@@ -81,7 +81,7 @@ async function held() {
     const { url, size } = copies.get(t.id), sent = !t.pieces.length ? 'cannot be sent' : !t.sent ? 'not sent yet' : t.pieces.length < made(t) ? 'partly sent' : 'sent'
     const line = document.createElement('p'), copy = document.createElement('a')
     copy.href = url; copy.textContent = 'Save a copy'
-    copy.download = `LogicCut ${from.toLocaleString('sv').replaceAll(':', '-')}.${type.includes('mp4') ? 'mp4' : 'webm'}`
+    copy.download = `Producer ${from.toLocaleString('sv').replaceAll(':', '-')}.${type.includes('mp4') ? 'mp4' : 'webm'}`
     line.append(`Recording from ${from.toLocaleTimeString([], { timeStyle: 'short' })}, ${(size / 1e6).toFixed(1)} MB, ${sent}${unread(t) ? `, ${unread(t)} of ${t.files} pieces cannot be read now` : ''}`)
     if (size) line.append(copy)
     lines.push(line)

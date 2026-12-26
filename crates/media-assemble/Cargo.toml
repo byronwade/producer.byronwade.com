@@ -3,7 +3,7 @@ name = "media-assemble"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-2.0-or-later"
-description = "Rough assemblies for LogicCut Studio: script to timeline, selects, speaker switching, highlights and short versions"
+description = "Rough assemblies for Producer: script to timeline, selects, speaker switching, highlights and short versions"
 
 [dependencies]
 media-core = { path = "../media-core" }

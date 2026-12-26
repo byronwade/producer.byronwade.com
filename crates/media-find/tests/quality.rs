@@ -61,7 +61,7 @@ fn subject<'a>(truth: &'a [Shot], m: &Value) -> &'a Shot {
 }
 
 #[test]
-#[ignore = "needs LOGICCUT_VISION_MODEL and LOGICCUT_ONNXRUNTIME"]
+#[ignore = "needs PRODUCER_VISION_MODEL and PRODUCER_ONNXRUNTIME"]
 fn finds_what_is_there_and_not_what_is_absent() {
     let b = Bench::new();
     let truth = footage(&b);
@@ -116,7 +116,7 @@ fn finds_what_is_there_and_not_what_is_absent() {
 }
 
 #[test]
-#[ignore = "needs LOGICCUT_VISION_MODEL and LOGICCUT_ONNXRUNTIME"]
+#[ignore = "needs PRODUCER_VISION_MODEL and PRODUCER_ONNXRUNTIME"]
 fn suggests_fitting_shots_for_a_talk() {
     let b = Bench::new();
     let truth = footage(&b);

@@ -203,7 +203,7 @@ pub(super) fn isolated(home: &Path, original: Option<&Path>) -> Result<(), Strin
     Ok(())
 }
 pub(super) fn source() -> Option<PathBuf> {
-    if cfg!(test) || std::env::var_os("LOGICCUT_AUTH_HOME").is_some() {
+    if cfg!(test) || std::env::var_os("PRODUCER_AUTH_HOME").is_some() {
         return None;
     }
     #[cfg(not(windows))]

@@ -31,8 +31,8 @@ def inputs(out):
     data, info = build()
     INFO.update(info)
     (out/"set-fixture"/"Source.glb").write_bytes(data)
-    (out/".verify-set").write_bytes(b"logiccut/set-check/1")
-    os.environ["LOGICCUT_VERIFY_SET"] = "1"
+    (out/".verify-set").write_bytes(b"producer/set-check/1")
+    os.environ["PRODUCER_VERIFY_SET"] = "1"
     return {}
 
 
@@ -147,7 +147,7 @@ def verify(p, out, *_):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--out", type=Path, required=True)
-    ap.add_argument("--exe", type=Path, default=Path(os.environ.get("LOGICCUT_VERIFY_EXE", ROOT/"target/debug/logiccut-studio.exe")))
+    ap.add_argument("--exe", type=Path, default=Path(os.environ.get("PRODUCER_VERIFY_EXE", ROOT/"target/debug/producer.exe")))
     options = ap.parse_args()
     ui.inputs, ui.verify = inputs, verify
     # The set fixture needs this flag. ui.run still selects the simulated engine.

@@ -119,6 +119,6 @@ pub fn edit_list(args: &Value) -> Result<Value> {
         record.push(json!({"shot": id, "version": v["id"], "kind": v["kind"], "model": v["made"]["model"],
             "cost": if known { money("counted").or_else(|| money("charged")) } else { money("estimate").map(|m| m + " (estimate)") }, "stand_in": v["made"]["stand_in"] == true}));
     }
-    Ok(json!({"format": "logiccut.cut/1", "story": open.story["id"], "revision": open.revision(), "title": open.story["title"], "rate": open.story["rate"],
+    Ok(json!({"format": "producer.cut/1", "story": open.story["id"], "revision": open.revision(), "title": open.story["title"], "rate": open.story["rate"],
         "width": open.story["width"], "height": open.story["height"], "clips": clips, "gaps": gaps, "record": record, "problems": problems}))
 }

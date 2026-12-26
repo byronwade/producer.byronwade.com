@@ -12,7 +12,7 @@ use uuid::Uuid;
 mod window_edits;
 
 const LIMIT: usize = 48 * 1024 * 1024;
-const FORMAT: &str = "logiccut-production/1";
+const FORMAT: &str = "producer-production/1";
 /// The projects a copy comes from, the nearest first, and when it was made. A copy has the
 /// same recordings, so what the person corrected in their words belongs to it too.
 pub(crate) type Copied = Vec<(String, String)>;

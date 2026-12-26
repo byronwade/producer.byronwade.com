@@ -499,7 +499,7 @@ impl Core {
                 warnings.push(format!("This replaces the {} plugin included with Studio. Studio has not checked it.", old.plugin.name));
             }
         }
-        if names::near("LogicCut", &new.plugin.maker) && !self.included.iter().any(|p| p.digest == new.digest) {
+        if names::near("Producer", &new.plugin.maker) && !self.included.iter().any(|p| p.digest == new.digest) {
             warnings.push(format!("It says it was made by {}, but it did not come with Studio. Studio cannot tell who made it.", new.plugin.maker));
         }
         if new.plugin.stand_in {

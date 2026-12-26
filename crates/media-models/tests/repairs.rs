@@ -952,7 +952,7 @@ fn a_comfyui_request_is_shown_as_it_is_sent() {
         _ => ok(json!({})),
     });
     let mut plugin = json!({
-        "format": "logiccut.plugin/1", "id": "my-comfy", "version": "1.0.0", "type": "comfyui", "name": "My ComfyUI", "maker": "Test", "about": "A workflow for tests.",
+        "format": "producer.plugin/1", "id": "my-comfy", "version": "1.0.0", "type": "comfyui", "name": "My ComfyUI", "maker": "Test", "about": "A workflow for tests.",
         "links": {"docs": null, "get_key": null, "terms": null, "privacy": null}, "unconfirmed": [],
         "models": [{"id": "example", "name": "Example model", "license": {"name": "Example", "url": "", "commercial": "check"}, "prices": [], "modes": []}]
     });
@@ -1053,7 +1053,7 @@ fn the_contract_shows_the_real_kling_plugin() {
         }
     }
     let text = std::fs::read_to_string(crate_dir().join("../media-generate/CONTRACT.md")).unwrap();
-    let shown = text.split("```json").find(|t| t.contains("logiccut.plugin/1")).unwrap().split("```").next().unwrap();
+    let shown = text.split("```json").find(|t| t.contains("producer.plugin/1")).unwrap().split("```").next().unwrap();
     assert!(part_of(&serde_json::from_str(shown).unwrap(), &manifest("kling")));
 }
 

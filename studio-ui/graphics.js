@@ -8,7 +8,7 @@ const webGraphics=(()=>{
   for(let n=0;n<600&&updating.size;n++)await new Promise(resolve=>setTimeout(resolve,10));
   if(updating.size)throw Error('A graphic is still saving. Try again in a moment.');
  }
- const is=s=>s?.kind?.custom==='logiccut_graphic'||s?.kind==='graphic';
+ const is=s=>s?.kind?.custom==='producer_graphic'||s?.kind==='graphic';
  const presets=[
   ['plain','Text','Edit directly on canvas','M4 8V5h16v3M12 5v14M8 19h8'],
   ['shape','Shape','Fill, stroke and corners','M4 4h16v16H4z'],

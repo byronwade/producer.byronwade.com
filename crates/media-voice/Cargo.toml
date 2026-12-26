@@ -3,7 +3,7 @@ name = "media-voice"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-2.0-or-later"
-description = "Offline voice jobs for LogicCut Studio: noise, hum and echo cleanup, and a mix assistant"
+description = "Offline voice jobs for Producer: noise, hum and echo cleanup, and a mix assistant"
 
 [dependencies]
 media-core = { path = "../media-core" }

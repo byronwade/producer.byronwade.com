@@ -22,8 +22,8 @@ fn studio(dir: &Path) -> Value {
     fs::write(dir.join("look.cube"), LUT).unwrap();
     fs::write(dir.join("frames/0001.txt"), "one").unwrap();
     fs::write(dir.join("frames/part/0002.txt"), "two").unwrap();
-    let nested = json!({"format": "logiccut.project/1", "paths": {"n1": dir.join("cards/B/clip.mov")}, "files": [{"id": "look", "role": "lut", "path": dir.join("look.cube")}],
-        "movie": {"format": "logiccut.movie/1", "title": "Intro", "rate": "25", "width": 640, "height": 360, "assets": [{"id": "n1", "name": "clip.mov", "kind": "video", "duration": 30.0}],
+    let nested = json!({"format": "producer.project/1", "paths": {"n1": dir.join("cards/B/clip.mov")}, "files": [{"id": "look", "role": "lut", "path": dir.join("look.cube")}],
+        "movie": {"format": "producer.movie/1", "title": "Intro", "rate": "25", "width": 640, "height": 360, "assets": [{"id": "n1", "name": "clip.mov", "kind": "video", "duration": 30.0}],
             "tracks": [{"id": "v"}], "clips": [{"id": "c", "track": "v", "kind": "video", "asset": "n1", "at": 0, "n": 60, "src": 14.2, "fit": "fill", "lut": "look"}]}});
     fs::write(dir.join("intro.json"), nested.to_string()).unwrap();
     let asset = |id: &str, name: &str, kind: &str, d: f64| json!({"id": id, "name": name, "kind": kind, "duration": d, "path": dir.join(name), "timecode": ""});
@@ -35,8 +35,8 @@ fn studio(dir: &Path) -> Value {
     back["reverse"] = json!(true);
     let mut quiet = clip("c4", "a1", "audio", "song", 10, 200, 61.234);
     quiet["gain"] = json!(-8.0);
-    json!({"format": "logiccut.project/1",
-        "movie": {"format": "logiccut.movie/1", "title": "Trip: day 1", "rate": "30000/1001", "width": 1280, "height": 720,
+    json!({"format": "producer.project/1",
+        "movie": {"format": "producer.movie/1", "title": "Trip: day 1", "rate": "30000/1001", "width": 1280, "height": 720,
             "assets": [asset("cam", "cards/A/clip.mov", "video", 60.0), asset("phone", "phone é.mp4", "video", 20.0), asset("song", "music.wav", "audio", 120.0),
                 asset("still", "title.png", "image", 5.0), asset("intro", "intro.json", "video", 2.4)],
             "tracks": [{"id": "v1"}, {"id": "v2"}, {"id": "a1"}],
@@ -125,7 +125,7 @@ fn pieces_describe_themselves_and_matroska_stays_whole() {
         "-c:v", "libx264", "-preset", "veryfast", "-g", "60", "-bf", "2", "-c:a", "aac"], &file);
     let time = file.metadata().unwrap().modified().unwrap().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos().to_string();
     let clip = |id: &str, kind: &str, at: u64, src: f64| json!({"id": id, "track": kind, "kind": kind, "asset": "a", "at": at, "n": 60, "src": src});
-    let project = json!({"format": "logiccut.project/1", "paths": {"a": file}, "movie": {"format": "logiccut.movie/1", "title": "OBS", "rate": "30000/1001", "width": 320, "height": 180,
+    let project = json!({"format": "producer.project/1", "paths": {"a": file}, "movie": {"format": "producer.movie/1", "title": "OBS", "rate": "30000/1001", "width": 320, "height": 180,
         "assets": [{"id": "a", "name": "obs.mkv", "kind": "video", "duration": 60.0, "size": file.metadata().unwrap().len(), "modified": time, "audio": [{"codec": "aac", "rate": 48000, "start": 0.0, "duration": 60.0}]}],
         "tracks": [{"id": "video"}, {"id": "audio"}], "clips": [clip("1", "video", 0, 20.25), clip("2", "video", 60, 40.0), clip("3", "audio", 30, 21.111)]}});
     let make = |name: &str, project: &Value| {
@@ -167,7 +167,7 @@ fn renderer_shows_the_right_frame_and_sample() {
     ffmpeg(&["-f", "lavfi", "-i", "color=black:s=64x64:r=30000/1001:d=8,format=gray,geq=lum=N", "-f", "lavfi", "-i", "aevalsrc=mod(n\\,20000)/40000:s=48000:d=8",
         "-c:v", "png", "-c:a", "pcm_s16le"], &file);
     let clip = |id: &str, kind: &str, at: u64, n: u64, src: f64| json!({"id": id, "track": kind, "kind": kind, "asset": "a", "at": at, "n": n, "src": src, "mute": kind == "video"});
-    let project = json!({"format": "logiccut.project/1", "paths": {"a": file}, "movie": {"format": "logiccut.movie/1", "rate": "30000/1001", "width": 64, "height": 64,
+    let project = json!({"format": "producer.project/1", "paths": {"a": file}, "movie": {"format": "producer.movie/1", "rate": "30000/1001", "width": 64, "height": 64,
         "assets": [{"id": "a"}], "tracks": [{"id": "video"}, {"id": "audio"}],
         "clips": [clip("1", "video", 0, 10, 100. * 1.001 / 30.), clip("2", "video", 10, 5, 7. * 1.001 / 30. + 0.01), clip("3", "audio", 5, 10, 1.5)]}});
     let r = job("project-render", &d.path().join("r"), json!({"project": project, "threads": 2}));
@@ -256,7 +256,7 @@ fn long_reversed_clips_are_turned_round_in_parts() {
     let file = d.path().join("count.mov");
     ffmpeg(&["-f", "lavfi", "-i", "color=black:s=64x64:r=25:d=8,format=gray,geq=lum=N", "-c:v", "libx264", "-qp", "0", "-g", "40", "-bf", "2"], &file);
     let clip = |at: u64, n: u64, src: f64, speed: f64| json!({"id": format!("c{at}"), "track": "v", "kind": "video", "asset": "a", "at": at, "n": n, "src": src, "speed": speed, "reverse": true});
-    let project = json!({"format": "logiccut.project/1", "paths": {"a": file}, "movie": {"format": "logiccut.movie/1", "rate": "25", "width": 64, "height": 64,
+    let project = json!({"format": "producer.project/1", "paths": {"a": file}, "movie": {"format": "producer.movie/1", "rate": "25", "width": 64, "height": 64,
         "assets": [{"id": "a"}], "tracks": [{"id": "v"}], "clips": [clip(0, 100, 0.4, 1.), clip(100, 60, 1., 2.), clip(160, 70, 7., 1.), clip(230, 30, 2., 0.)]}});
     let r = job("project-render", &d.path().join("r"), json!({"project": project, "height": 1080, "threads": 2}));
     assert!(r["error"].is_null(), "{r}");
@@ -296,7 +296,7 @@ fn long_reversed_sound_uses_little_memory() {
     let d = tempfile::tempdir().unwrap();
     let file = d.path().join("long.wav");
     ffmpeg(&["-f", "lavfi", "-i", "sine=r=48000:d=1800", "-ac", "2"], &file);
-    let project = json!({"format": "logiccut.project/1", "paths": {"a": file}, "movie": {"format": "logiccut.movie/1", "rate": "25", "width": 64, "height": 64, "assets": [{"id": "a"}],
+    let project = json!({"format": "producer.project/1", "paths": {"a": file}, "movie": {"format": "producer.movie/1", "rate": "25", "width": 64, "height": 64, "assets": [{"id": "a"}],
         "tracks": [{"id": "t"}], "clips": [{"id": "c", "track": "t", "kind": "audio", "asset": "a", "at": 0, "n": 45000, "src": 0.0, "reverse": true}]}});
     let mut job = Command::new(env!("CARGO_BIN_EXE_media-deliver")).arg("project-render").arg(d.path().join("r")).arg("--json-result")
         .stdin(Stdio::piped()).stdout(Stdio::null()).spawn().unwrap();

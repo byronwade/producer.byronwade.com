@@ -348,7 +348,7 @@ def long(count):
             path = f"file:///D:/Footage/Day%201/A{n:04}.mov"
             media = {"OTIO_SCHEMA": "ExternalReference.1", "name": f"A{n:04}.mov", "target_url": path, "available_range": span(START + n * 9000, 9000)}
             mark = [{"OTIO_SCHEMA": "Marker.2", "name": f"m{i}", "color": "RED", "marked_range": span(first + 3, 0)}] if i % 20 == 0 else []
-            link = {"logiccut": {"link": i * 2 + int(name[1])}}
+            link = {"producer": {"link": i * 2 + int(name[1])}}
             items.append({"OTIO_SCHEMA": "Clip.2", "name": f"{name} {i}", "source_range": span(first, length), "markers": mark, "metadata": link, "media_references": {"DEFAULT_MEDIA": media}, "active_media_reference_key": "DEFAULT_MEDIA"})
             table.append((f"{name} {i}", (name, at, length, first, 1)))
             at += length

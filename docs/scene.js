@@ -1,4 +1,4 @@
-// The dusk landscape LogicCut Studio draws behind an empty picture, rebuilt as a live scene.
+// The dusk landscape Producer draws behind an empty picture, rebuilt as a live scene.
 // Geometry, colours, and seed match drawLandscape() in studio-ui/studio.js, on a 1440 by 810 picture.
 const ART = { w: 1440, h: 810 };
 

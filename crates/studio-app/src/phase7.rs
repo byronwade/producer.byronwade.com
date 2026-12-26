@@ -273,7 +273,7 @@ impl Phase6 {
         {
             return Err("Unknown LUT preset".into());
         }
-        let settings = json!({"logiccut_temperature":temperature,"logiccut_tint":tint,"brightness":exposure * 0.15,"contrast":contrast,"saturation":saturation,"color_multiply":color,"color_add":0,"opacity":1.0});
+        let settings = json!({"producer_temperature":temperature,"producer_tint":tint,"brightness":exposure * 0.15,"contrast":contrast,"saturation":saturation,"color_multiply":color,"color_add":0,"opacity":1.0});
         let boot = self.studio.bootstrap()?;
         let item = boot
             .scenes
@@ -340,7 +340,7 @@ fn current_grade(source: &obs_bridge::SourceInfo) -> Value {
             if p.contains("warm-17") { "warm" } else if p.contains("cool-17") { "cool" } else { "neutral" }
         });
     json!({"exposure":number("brightness")/0.15,"contrast":number("contrast"),"saturation":number("saturation"),
-        "temperature":number("logiccut_temperature"),"tint":number("logiccut_tint"),"look":look})
+        "temperature":number("producer_temperature"),"tint":number("producer_tint"),"look":look})
 }
 fn unchanged(
     name: &str,

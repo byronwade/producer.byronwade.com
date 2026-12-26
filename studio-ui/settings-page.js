@@ -403,8 +403,8 @@ const settingsPage=(()=>{
  const problem=which=>store?.[which];
  const folder=placeName=>()=>native('studio_show_storage',{place:placeName});
  async function readFiles(){
-  [store,tools]=await Promise.all([api('storage_status'),api('logiccut_inspect').catch(()=>null)]);
-  if(tools)logiccutHealth(tools);
+  [store,tools]=await Promise.all([api('storage_status'),api('producer_inspect').catch(()=>null)]);
+  if(tools)producerHealth(tools);
   if(shown&&now?.id==='files'){sync();studioSafety.noted(store);}
  }
  function privacy(hostBox){
@@ -533,7 +533,7 @@ const settingsPage=(()=>{
  }
  function about(hostBox){
   const card=node('div','set-card'),row=node('div','set-row person'),logo=node('img'),text=node('div','set-text');
-  logo.src='logo-mark.svg';logo.alt='';const version=node('small','','Free and open source');text.append(node('b','','LogicCut Studio'),version);
+  logo.src='logo-mark.svg';logo.alt='';const version=node('small','','Free and open source');text.append(node('b','','Producer'),version);
   window.__TAURI__?.app?.getVersion?.().then(v=>{version.textContent='Version '+v;}).catch(()=>{});
   row.append(logo,text);card.append(row);hostBox.append(card);
   if(native){const inside=node('section','set-group set-features');inside.append(node('h3','','Everything in this build'));hostBox.append(inside);guarded(()=>featureList.mount(inside))();}

@@ -17,7 +17,7 @@ use std::{
 };
 use uuid::Uuid;
 
-const FORMAT: &str = "logiccut/scene-gate/1";
+const FORMAT: &str = "producer/scene-gate/1";
 const UNAVAILABLE: &str =
     "This set could not be validated. Use a self-contained, uncompressed GLB 2.0.";
 const STALE: &str = "This set changed. Open its current version before editing.";
@@ -251,7 +251,7 @@ fn python(root: &Path) -> Result<PathBuf> {
     // Release builds only ever run the bundled Python. A debug build from a
     // checkout has none, so it uses the developer's own.
     if cfg!(debug_assertions) && root.join("crates/studio-app/Cargo.toml").is_file() {
-        return Ok(crate::logiccut_bridge::python());
+        return Ok(crate::producer_bridge::python());
     }
     Err(UNAVAILABLE.into())
 }
@@ -261,9 +261,9 @@ fn python(root: &Path) -> Result<PathBuf> {
 pub(super) fn fixture_enabled(storage: &Path) -> bool {
     super::super::rig::fixture_for(
         storage,
-        "LOGICCUT_VERIFY_SET",
+        "PRODUCER_VERIFY_SET",
         ".verify-set",
-        b"logiccut/set-check/1",
+        b"producer/set-check/1",
     )
 }
 pub(super) fn fixture_pick(storage: &Path) -> Result<Value> {
@@ -1187,7 +1187,7 @@ mod tests {
             for source in [
                 include_str!("../../control_server.rs"),
                 include_str!("../../ai_chat.rs"),
-                include_str!("../../../../logiccut-mcp/src/lib.rs"),
+                include_str!("../../../../producer-mcp/src/lib.rs"),
             ] {
                 assert!(!source.contains(action), "{action}");
             }

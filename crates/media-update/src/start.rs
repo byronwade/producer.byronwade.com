@@ -1,4 +1,4 @@
-//! What happens when someone starts LogicCut Studio: finish a waiting update, watch its first start,
+//! What happens when someone starts Producer: finish a waiting update, watch its first start,
 //! and return to the previous version if it does not come up well.
 use crate::{
     feed::PROGRAM,
@@ -14,8 +14,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub const ROOT: &str = "LOGICCUT_UPDATE_ROOT";
-pub const TOKEN: &str = "LOGICCUT_UPDATE_TOKEN";
+pub const ROOT: &str = "PRODUCER_UPDATE_ROOT";
+pub const TOKEN: &str = "PRODUCER_UPDATE_TOKEN";
 /// Starts allowed without an answer. Two, so a power cut during the first one does not condemn a good version.
 const STARTS: u32 = 2;
 /// How long to wait for another program that has ours open.
@@ -175,18 +175,18 @@ pub fn start(root: &Root, args: &[std::ffi::OsString], busy: &dyn Fn() -> Vec<Wo
                 let next = unrecorded(root, &tried);
                 report.reason.get_or_insert_with(|| why.clone());
                 let missing = next.is_none() && tried.is_empty();
-                problem.get_or_insert(if missing { "LogicCut Studio was not found. Keep this launcher in the LogicCut Studio folder.".into() } else { why });
+                problem.get_or_insert(if missing { "Producer was not found. Keep this launcher in the Producer folder.".into() } else { why });
                 next
             }
         };
         let Some(Next { version, installed, token, hold, wait }) = next else {
-            return Err(problem.unwrap_or_else(|| "LogicCut Studio could not start".into()));
+            return Err(problem.unwrap_or_else(|| "Producer could not start".into()));
         };
         stage("switched");
         report.started = version.clone();
         // `lost`: a proven version needs repair. `blame`: a new version, not another program, is the problem.
         let (why, lost, blame) = match spawn(root, &installed, token.as_deref(), args) {
-            Err(e) => (say("LogicCut Studio could not start")(&e), win::is_broken(&e), !matches!(e.raw_os_error(), Some(32 | 33))),
+            Err(e) => (say("Producer could not start")(&e), win::is_broken(&e), !matches!(e.raw_os_error(), Some(32 | 33))),
             Ok(child) => {
                 stage("started");
                 let Some(token) = &token else { return Ok(report) };

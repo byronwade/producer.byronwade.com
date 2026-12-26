@@ -25,5 +25,5 @@ You should receive an acknowledgement when the report is read. Please give the m
 
 ## Scope notes
 
-- LogicCut Studio runs a local MCP server and, in experimental crates, local network services for pairing cameras. Reports about access to these from other programs or devices are in scope.
+- Producer runs a local MCP server and, in experimental crates, local network services for pairing cameras. Reports about access to these from other programs or devices are in scope.
 - Never include real API keys, passwords, or private recordings in a report. Use placeholders.

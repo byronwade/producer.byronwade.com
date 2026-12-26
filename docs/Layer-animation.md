@@ -1,4 +1,4 @@
-# Animate a scene in LogicCut Studio
+# Animate a scene in Producer
 
 Right-click a visual layer in **Scenes** and choose **Animate layer**. The timeline opens beneath the picture. Choose **Preset → Enter left**, then press Play. Use Stop to restore the layer’s original position. Your keys stay in the production.
 
@@ -50,7 +50,7 @@ Run verification serially with a development executable on Windows, Python, Play
 
 ```
 cargo test --locked -p obs-bridge layer_motion:: -- --test-threads=1
-python -B scripts/verify_layer_motion_ui.py --exe target/debug/logiccut-studio.exe
+python -B scripts/verify_layer_motion_ui.py --exe target/debug/producer.exe
 ```
 
 The graphics-only proof creates a fresh project, moves a shape and title, edits and retimes keys, checks undo and reopen, and records an approved local take. FFmpeg measures the moving shape in the encoded frames while the test blocks JavaScript for 720 ms. The proof does not use cameras, microphones, stream accounts or a live destination. See the run’s `motion.json` for timing and measured positions.

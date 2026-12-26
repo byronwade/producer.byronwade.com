@@ -43,7 +43,7 @@ def verify(p, out, incoming, graphics=False, *_):
         p.evaluate("""path=>{
             if(editorDesk.active())editorDesk.source();
             else showRoom('edit');
-            setMediaField('logiccutFile',path);
+            setMediaField('producerFile',path);
         }""", str(path))
         wait("()=>timeline.description()?.duration>3")
 
@@ -98,7 +98,7 @@ def verify(p, out, incoming, graphics=False, *_):
         check(p.evaluate("!timeline.description().marked&&!timeline.description().markers.length"),
               "No Clip data leaked into another project")
         p.evaluate("id=>projectDesk.open(id)", saved)
-        check(p.evaluate("!document.querySelector('#logiccutFile').value&&!studio.state.clipPath"),
+        check(p.evaluate("!document.querySelector('#producerFile').value&&!studio.state.clipPath"),
               "Saved decisions do not grant preview or reopen a path")
         source(record)
         recovered = p.evaluate("timeline.description()")

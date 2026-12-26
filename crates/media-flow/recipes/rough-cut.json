@@ -1,5 +1,5 @@
 {
-  "format": "logiccut.recipe/1",
+  "format": "producer.recipe/1",
   "id": "rough-cut",
   "version": 1,
   "name": "Rough cut",

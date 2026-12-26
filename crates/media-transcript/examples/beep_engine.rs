@@ -1,5 +1,5 @@
 //! A stand-in speech engine for tests: it "hears" one word per beep. It also shows how
-//! small a replacement engine can be. Set LOGICCUT_SPEECH_ENGINE to a program like this.
+//! small a replacement engine can be. Set PRODUCER_SPEECH_ENGINE to a program like this.
 //! With BEEP_LOSES_AFTER it goes deaf after that many seconds of each recording, but still says
 //! where it noticed beeps. BEEP_SURE is how sure it is of words in recordings under 30 seconds.
 //! With BEEP_GUESSES it tries the deaf stretch again, and is that sure of those words.

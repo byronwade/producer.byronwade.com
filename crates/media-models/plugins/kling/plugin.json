@@ -1,10 +1,10 @@
 {
-  "format": "logiccut.plugin/1",
+  "format": "producer.plugin/1",
   "id": "kling",
   "version": "1.1.0",
   "type": "online",
   "name": "Kling",
-  "maker": "LogicCut Studio",
+  "maker": "Producer",
   "about": "Makes video from text and pictures with your own Kling API key.",
   "links": {
     "docs": "https://kling.ai/document-api/api/get-started/authentication",
@@ -753,7 +753,7 @@
     "headers": {},
     "good": [{"at": "/code", "is": [0]}],
     "submitted": {"task_id": "/data/id"},
-    "test": {"method": "GET", "path": "/tasks", "query": {"external_task_ids": "logiccut-connection-test"}},
+    "test": {"method": "GET", "path": "/tasks", "query": {"external_task_ids": "producer-connection-test"}},
     "find": {"method": "GET", "path": "/tasks", "query": {"external_task_ids": {"$": "client_id"}}, "task_id": "/data/0/id"},
     "check": {
       "method": "GET",

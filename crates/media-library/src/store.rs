@@ -82,7 +82,7 @@ fn recognise(path: &Path) -> Result<()> {
         return Err("This library file is empty, so it was damaged or cut short. Put a backup copy in its place, or delete the empty file to start a new library.".into());
     }
     if head.len() < 100 || !head.starts_with(b"SQLite format 3\0") || head[68..72] != APP.to_be_bytes() {
-        return Err("This file is not a LogicCut media library. Nothing was changed.".into());
+        return Err("This file is not a Producer media library. Nothing was changed.".into());
     }
     match i32::from_be_bytes(head[60..64].try_into().unwrap()) {
         VERSION => Ok(()),

@@ -118,8 +118,8 @@ fn history(m: &Value, id: &str) -> Value {
             json!({"action": a["action"], "description": a["description"], "when": a["when"],
                 "tool": agent["name"].as_str().or(agent.as_str()), "tool_version": agent["version"],
                 "source_type": a["digitalSourceType"].as_str().map(|t| t.rsplit('/').next().unwrap_or(t)),
-                "provider": a["parameters"]["org.logiccut.provider"], "model": a["parameters"]["org.logiccut.model"],
-                "kind": a["parameters"]["org.logiccut.kind"]})
+                "provider": a["parameters"]["org.producer.provider"], "model": a["parameters"]["org.producer.model"],
+                "kind": a["parameters"]["org.producer.kind"]})
         }).collect();
     let made = m["claim_generator_info"][0]["name"].as_str().or(m["claim_generator"].as_str());
     json!({"id": id, "title": m["title"], "made_with": made, "signed_by": m["signature_info"]["common_name"],
@@ -367,7 +367,7 @@ fn time_range(item: &Value) -> Result<Option<Value>> {
 }
 
 fn studio() -> Value {
-    json!({"name": "LogicCut Studio", "version": env!("CARGO_PKG_VERSION")})
+    json!({"name": "Producer", "version": env!("CARGO_PKG_VERSION")})
 }
 
 /// A source whose credentials are in their own file. The library offers this only as an async function
@@ -515,10 +515,10 @@ pub fn sign(output: &Path, config: &Value) -> Result<Value> {
         let mut a = json!({"action": "c2pa.edited", "softwareAgent": {"name": provider},
             "digitalSourceType": if whole { AI } else { PART_AI },
             "description": text(g, "description")?.unwrap_or_else(|| format!("Generated {kind} added")),
-            "parameters": {"org.logiccut.kind": kind, "org.logiccut.provider": provider}});
+            "parameters": {"org.producer.kind": kind, "org.producer.provider": provider}});
         if let Some(model) = model {
             a["softwareAgent"]["version"] = model.clone().into();
-            a["parameters"]["org.logiccut.model"] = model.into();
+            a["parameters"]["org.producer.model"] = model.into();
         }
         if let Some(range) = time_range(g)? {
             a["changes"] = range;

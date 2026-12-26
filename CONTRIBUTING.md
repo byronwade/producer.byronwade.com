@@ -1,6 +1,6 @@
-# Contributing to LogicCut Studio
+# Contributing to Producer
 
-Thank you for considering a contribution. LogicCut Studio is open source under the GNU General Public License v2.0.
+Thank you for considering a contribution. Producer is open source under the GNU General Public License v2.0.
 
 ## Before you start
 

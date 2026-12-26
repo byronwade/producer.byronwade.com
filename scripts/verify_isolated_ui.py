@@ -15,16 +15,16 @@ import subprocess
 import sys
 import uuid
 
-ROOT = Path(os.environ.get("LOGICCUT_TEST_REPO", Path.cwd())).resolve()
+ROOT = Path(os.environ.get("PRODUCER_TEST_REPO", Path.cwd())).resolve()
 if not (ROOT / "scripts/verify_studio_mcp_ui.py").is_file():
     ROOT = Path(__file__).resolve().parents[1]
 
 
 def local_tool(name):
-    exe = os.environ.get(f"LOGICCUT_TEST_{name.upper()}") or shutil.which(name)
+    exe = os.environ.get(f"PRODUCER_TEST_{name.upper()}") or shutil.which(name)
     if not exe or not Path(exe).is_file():
         raise RuntimeError(
-            f"Set LOGICCUT_TEST_{name.upper()} to a local {name} executable"
+            f"Set PRODUCER_TEST_{name.upper()} to a local {name} executable"
         )
     return str(Path(exe).resolve(strict=True))
 
@@ -254,7 +254,7 @@ def capture(p, wait_for, out, editor):
     path = Path(recording["config"]["output_path"])
     assert path.stem == info["id"]
     doc = p.evaluate("path=>isolatedDesk.session({path})", str(path))
-    assert doc and doc["format"] == "logiccut.isolated/1" and doc["id"] == info["id"]
+    assert doc and doc["format"] == "producer.isolated/1" and doc["id"] == info["id"]
     assert (
         p.evaluate("path=>isolatedDesk.session({path})", str(out / "takes" / path.name))
         is None

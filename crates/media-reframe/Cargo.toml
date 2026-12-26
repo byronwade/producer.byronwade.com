@@ -3,7 +3,7 @@ name = "media-reframe"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-2.0-or-later"
-description = "Object tracking and automatic reframing for LogicCut Studio"
+description = "Object tracking and automatic reframing for Producer"
 
 [dependencies]
 media-core = { path = "../media-core" }

@@ -19,8 +19,8 @@ fn put(p: PathBuf, data: &[u8]) -> PathBuf {
     p
 }
 fn project(title: &str, files: &[&Path]) -> Value {
-    json!({"format": "logiccut.project/1", "paths": files.iter().enumerate().map(|(i, f)| (format!("a{i}"), json!(f))).collect::<serde_json::Map<_, _>>(),
-        "movie": {"format": "logiccut.movie/1", "title": title, "rate": "25", "width": 1920, "height": 1080, "tracks": [{"id": format!("{title}-t")}],
+    json!({"format": "producer.project/1", "paths": files.iter().enumerate().map(|(i, f)| (format!("a{i}"), json!(f))).collect::<serde_json::Map<_, _>>(),
+        "movie": {"format": "producer.movie/1", "title": title, "rate": "25", "width": 1920, "height": 1080, "tracks": [{"id": format!("{title}-t")}],
             "assets": (0..files.len()).map(|i| json!({"id": format!("a{i}"), "name": "x"})).collect::<Vec<_>>(),
             "clips": (0..files.len()).map(|i| json!({"id": format!("{title}-{i}"), "track": format!("{title}-t"), "kind": "video", "asset": format!("a{i}"), "at": i * 25, "n": 25, "src": 1.0})).collect::<Vec<_>>()}})
 }
@@ -69,7 +69,7 @@ fn lab() -> Lab {
     }
     put(at("empty.mp4"), b"");
     fs::hard_link(&used, at("used/link.mp4")).unwrap();
-    put(at("card copy.mov.logiccut-part"), &bytes(70_000, 6));
+    put(at("card copy.mov.producer-part"), &bytes(70_000, 6));
     let source = put(at("cam/big.mov"), &bytes(120_000, 7));
     let proxy = |folder: &str, source: &Path, stamp: (u64, i64)| {
         put(at(&format!("{folder}/proxy.mov")), &bytes(20_000, folder.len() as u64));
@@ -101,7 +101,7 @@ fn the_preview_is_exact_and_everything_comes_back() {
     let (p, file) = lab.plan("plan");
     assert_eq!(snapshot(&lab.root), before, "a plan moves nothing");
     let want: BTreeMap<String, String> = [("interview (1).mp4", "duplicate"), ("C0001.MP4", "duplicate"), ("almost.mp4", "unused"), ("unused.mov", "unused"), ("empty.mp4", "unused"),
-        ("card copy.mov.logiccut-part", "stale cache"), ("proxy.mov", "stale cache")].map(|(a, b)| (a.to_owned(), b.to_owned())).into();
+        ("card copy.mov.producer-part", "stale cache"), ("proxy.mov", "stale cache")].map(|(a, b)| (a.to_owned(), b.to_owned())).into();
     let mut got = moves(&p);
     // The eight frames of the sequence nobody uses go together, as unused media and not as copies of each other.
     let frames: Vec<_> = got.iter().filter(|(n, _)| n.starts_with("f_")).map(|(n, k)| (n.clone(), k.clone())).collect();
@@ -171,8 +171,8 @@ fn changed_locked_and_unknown_things_stay_put() {
     assert_eq!(why.len(), 3, "{why:?}");
     assert!(why["C0001.MP4"].contains("changed") && why["almost.mp4"].contains("changed") && why["unused.mov"].contains("Another program"), "{why:?}");
     // The default holding folder is inside the searched folder, and is not searched again.
-    assert!(a["holding"].as_str().unwrap().contains("LogicCut holding"));
-    assert!(lab.plan("next").0["moves"].as_array().unwrap().iter().all(|m| !m["path"].as_str().unwrap().contains("LogicCut holding")));
+    assert!(a["holding"].as_str().unwrap().contains("Producer holding"));
+    assert!(lab.plan("next").0["moves"].as_array().unwrap().iter().all(|m| !m["path"].as_str().unwrap().contains("Producer holding")));
     // A project saved after the plan was made may use anything.
     fs::write(&lab.projects[0], fs::read_to_string(&lab.projects[0]).unwrap() + " ").unwrap();
     let r = job("cleanup-apply", &lab.dir.path().join("late"), json!({"plan": file}));

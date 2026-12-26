@@ -298,7 +298,7 @@ pub fn build(about: &About, file: &Measured, cut: &Cut, phone: &Value, preview: 
 
 pub fn plain(report: &Value) -> String {
     let a = &report["about"];
-    let mut out = format!("LogicCut camera test\r\n{} ({})\r\n{}\r\n", text(&a["name"]), text(&a["role"]), text(&a["date"]));
+    let mut out = format!("Producer camera test\r\n{} ({})\r\n{}\r\n", text(&a["name"]), text(&a["role"]), text(&a["date"]));
     let mut group = "";
     for r in report["rows"].as_array().into_iter().flatten() {
         let g = r["group"].as_str().unwrap_or("");

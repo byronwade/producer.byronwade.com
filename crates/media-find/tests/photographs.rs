@@ -1,4 +1,4 @@
-//! AI-12 on real pictures or video, which this repository does not hold. Set LOGICCUT_TEST_PHOTOS
+//! AI-12 on real pictures or video, which this repository does not hold. Set PRODUCER_TEST_PHOTOS
 //! to a folder with the files and a queries.json such as {"beach.jpg": ["people running", "the sea"]}.
 mod common;
 use common::*;
@@ -8,9 +8,9 @@ use std::path::{Path, PathBuf};
 /// Measured on 9 photographs and 19 descriptions: 8 found with the usual limit, 4 more only
 /// possible, 15 ranked first. No limit was set on these.
 #[test]
-#[ignore = "a known limit; needs LOGICCUT_TEST_PHOTOS, LOGICCUT_VISION_MODEL and LOGICCUT_ONNXRUNTIME"]
+#[ignore = "a known limit; needs PRODUCER_TEST_PHOTOS, PRODUCER_VISION_MODEL and PRODUCER_ONNXRUNTIME"]
 fn finds_what_real_pictures_show() {
-    let folder = PathBuf::from(std::env::var_os("LOGICCUT_TEST_PHOTOS").expect("LOGICCUT_TEST_PHOTOS"));
+    let folder = PathBuf::from(std::env::var_os("PRODUCER_TEST_PHOTOS").expect("PRODUCER_TEST_PHOTOS"));
     let wanted: Value = serde_json::from_slice(&std::fs::read(folder.join("queries.json")).unwrap()).unwrap();
     let b = Bench::new();
     b.real("find-index", json!({"paths": [folder]}));

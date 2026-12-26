@@ -180,7 +180,7 @@ fn ollama_is_asked_only_for_its_models() {
 }
 #[test]
 fn keys_from_the_surroundings_stay_out() {
-    for name in ["ANTHROPIC_API_KEY", "anthropic_auth_token", "CLAUDE_CODE_OAUTH_TOKEN", "OPENAI_BASE_URL", "LOGICCUT_AUTH_HOME"] {
+    for name in ["ANTHROPIC_API_KEY", "anthropic_auth_token", "CLAUDE_CODE_OAUTH_TOKEN", "OPENAI_BASE_URL", "PRODUCER_AUTH_HOME"] {
         assert!(private(name), "{name}");
     }
     for name in ["PATH", "SystemRoot", "USERPROFILE", "APPDATA", "HTTPS_PROXY"] {

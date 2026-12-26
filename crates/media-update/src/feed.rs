@@ -10,10 +10,10 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
-pub const APP: &str = "logiccut-studio";
+pub const APP: &str = "producer";
 pub const PLATFORM: &str = if cfg!(windows) { "windows-x86_64" } else { "linux-x86_64" };
 /// The app's program, unless setup or a release names another.
-pub const PROGRAM: &str = if cfg!(windows) { "logiccut-studio.exe" } else { "logiccut-studio" };
+pub const PROGRAM: &str = if cfg!(windows) { "producer.exe" } else { "producer" };
 
 #[derive(Debug, Deserialize)]
 pub struct Feed {
@@ -87,7 +87,7 @@ pub fn accept(data: &[u8], state: &mut State, now: u64) -> Result<Feed> {
     // Looked at first, so a future format gets a helpful answer rather than a parsing error.
     let raw: serde_json::Value = serde_json::from_slice(data).map_err(|e| format!("The release list is damaged: {e}"))?;
     if raw["schema"] != 1 {
-        return Err("The release list needs a newer updater. Download LogicCut Studio from its website once.".into());
+        return Err("The release list needs a newer updater. Download Producer from its website once.".into());
     }
     let feed: Feed = serde_json::from_value(raw).map_err(|e| format!("The release list is damaged: {e}"))?;
     if feed.app != APP {

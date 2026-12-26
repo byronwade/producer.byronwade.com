@@ -9,16 +9,16 @@ import urllib.parse
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
-ARTIFACTS = Path(os.environ.get('LOGICCUT_ARTIFACT_DIR', ROOT/'target'))
+ARTIFACTS = Path(os.environ.get('PRODUCER_ARTIFACT_DIR', ROOT/'target'))
 ARTIFACTS.mkdir(parents=True, exist_ok=True)
 
 
 
 def main():
-    executable = Path(os.environ.get('LOGICCUT_VERIFY_EXE', ROOT/'target/release/logiccut-studio.exe'))
+    executable = Path(os.environ.get('PRODUCER_VERIFY_EXE', ROOT/'target/release/producer.exe'))
     metadata = ARTIFACTS/'phase6-server.json'
     metadata.unlink(missing_ok=True)
-    env = dict(os.environ, LOGICCUT_MOCK_OBS='1')
+    env = dict(os.environ, PRODUCER_MOCK_OBS='1')
     report = dict(passed=False, capture='mock; real local subscription', executable_sha256=hashlib.sha256(executable.read_bytes()).hexdigest())
     http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     child = subprocess.Popen([str(executable),'--serve-ui'],cwd=ROOT,env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=subprocess.CREATE_NO_WINDOW)
@@ -59,8 +59,8 @@ def main():
                 report.setdefault('model_attempts',[]).append(dict(model=model,passed=False,result=str(exc),wall_ms=round((time.monotonic()-started)*1000,2)))
         after = api('subscription')
         report['subscription_after'] = {k:after[k] for k in ['connected','auth_mode','needs_refresh']}
-        report['logiccut'] = api('logiccut_inspect')
-        assert report['logiccut']['repo_health']=='ready' and report['logiccut']['module_ready']
+        report['producer'] = api('producer_inspect')
+        assert report['producer']['repo_health']=='ready' and report['producer']['module_ready']
         report['account_probe']=api('subscription_probe')
         assert report['account_probe']['plan'] and report['account_probe']['models']
         assert report.get('live_model',{}).get('passed'), 'No real subscription turn completed'

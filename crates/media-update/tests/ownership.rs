@@ -144,7 +144,7 @@ fn a_copy_with_a_numbered_name_is_not_emptied() {
 
 #[test]
 fn a_file_with_a_name_the_updater_wants_is_never_replaced() {
-    for name in ["updates/state.json", "updates/state.copy.json", ".logiccut-version.json", "updates/state.lock", "updates/download.lock", "updates/starts.log"] {
+    for name in ["updates/state.json", "updates/state.copy.json", ".producer-version.json", "updates/state.lock", "updates/download.lock", "updates/starts.log"] {
         // Before updates are set up.
         let mut w = World::new();
         let root = w.dir.path().join("fresh");
@@ -152,7 +152,7 @@ fn a_file_with_a_name_the_updater_wants_is_never_replaced() {
         fs::copy(w.root.join("app.exe"), root.join("app.exe")).unwrap();
         personal(&root.join(name));
         let r = w.job("update_setup", json!({"root": root, "version": "1.0.0", "start": "app.exe"}));
-        assert_eq!(r["error"].is_string(), name == ".logiccut-version.json", "{name}: {r}");
+        assert_eq!(r["error"].is_string(), name == ".producer-version.json", "{name}: {r}");
         assert!(walk(&root).iter().any(|f| f.1 == b"precious"), "{name}: {r}");
         // And afterwards, over the updater's own.
         w.release("1.1.0", "stable", "well");
@@ -169,7 +169,7 @@ fn a_file_with_a_name_the_updater_wants_is_never_replaced() {
 fn a_killed_save_leaves_no_working_copy() {
     let w = World::new();
     let note = w.dir.path().join("stopped");
-    let mut child = w.spawn("update_cancel", json!({}), &[("LOGICCUT_UPDATE_STOP_AT", "save-written"), ("LOGICCUT_UPDATE_STOPPED", note.to_str().unwrap())]);
+    let mut child = w.spawn("update_cancel", json!({}), &[("PRODUCER_UPDATE_STOP_AT", "save-written"), ("PRODUCER_UPDATE_STOPPED", note.to_str().unwrap())]);
     while !note.exists() { assert!(child.try_wait().unwrap().is_none()); }
     child.kill().unwrap();
     child.wait().unwrap();

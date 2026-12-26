@@ -33,8 +33,8 @@ pub trait Model: Sync {
 
 const VISION: &str = "vision_model_quantized.onnx";
 const TEXT: &str = "text_model_quantized.onnx";
-const NO_MODEL: &str = "Visual search needs its picture model, which is not installed. Choose the folder that holds it, or set LOGICCUT_VISION_MODEL.";
-const NO_RUNTIME: &str = "Visual search needs ONNX Runtime, which is not installed. Put onnxruntime.dll beside Studio, or set LOGICCUT_ONNXRUNTIME to it.";
+const NO_MODEL: &str = "Visual search needs its picture model, which is not installed. Choose the folder that holds it, or set PRODUCER_VISION_MODEL.";
+const NO_RUNTIME: &str = "Visual search needs ONNX Runtime, which is not installed. Put onnxruntime.dll beside Studio, or set PRODUCER_ONNXRUNTIME to it.";
 
 pub struct Clip {
     folder: PathBuf,
@@ -46,7 +46,7 @@ impl Clip {
     pub fn new(config: &Value) -> Result<Self> {
         let beside = env::current_exe().ok().and_then(|p| Some(p.parent()?.to_path_buf()));
         let folder = match &config["model_folder"] {
-            Value::Null => env::var("LOGICCUT_VISION_MODEL").ok().map(|f| local_path(&json!(f))).transpose()?,
+            Value::Null => env::var("PRODUCER_VISION_MODEL").ok().map(|f| local_path(&json!(f))).transpose()?,
             chosen => Some(local_path(chosen)?),
         };
         let folder = folder.or_else(|| Some(beside.as_ref()?.join("models").join("vision"))).ok_or(NO_MODEL)?;
@@ -80,11 +80,11 @@ impl Clip {
 /// system folder, so it is never looked up by name.
 fn runtime(beside: Option<&Path>) -> Option<PathBuf> {
     let name = format!("{}onnxruntime{}", env::consts::DLL_PREFIX, env::consts::DLL_SUFFIX);
-    if let Some(chosen) = env::var_os("LOGICCUT_ONNXRUNTIME") {
+    if let Some(chosen) = env::var_os("PRODUCER_ONNXRUNTIME") {
         return Some(PathBuf::from(chosen)).filter(|p| p.is_absolute() && p.is_file());
     }
     // The Python that Studio already uses may have it installed.
-    let python = env::var_os("LOGICCUT_PYTHON").map(PathBuf::from).filter(|p| p.is_absolute());
+    let python = env::var_os("PRODUCER_PYTHON").map(PathBuf::from).filter(|p| p.is_absolute());
     let packages = python.iter().flat_map(|p| p.ancestors().skip(1).take(2)).map(|p| p.join("Lib/site-packages/onnxruntime/capi").join(&name));
     beside.map(|b| b.join(&name)).into_iter().chain(packages).find(|p| p.is_file())
 }

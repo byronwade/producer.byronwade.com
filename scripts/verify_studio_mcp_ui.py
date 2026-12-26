@@ -41,7 +41,7 @@ class Mcp:
         cmd = [str(exe), "--studio" if forward else "--studio-mcp"]
         self.child = subprocess.Popen(
             cmd,
-            env=dict(env, LOGICCUT_MOCK_OBS="1"),
+            env=dict(env, PRODUCER_MOCK_OBS="1"),
             cwd=exe.parent,
             creationflags=subprocess.CREATE_NO_WINDOW,
             stdin=subprocess.PIPE,
@@ -170,8 +170,8 @@ def desktop(exe, out, scene="Stage"):
         port = sock.getsockname()[1]
     env = dict(
         os.environ,
-        LOGICCUT_MOCK_OBS="0",
-        LOGICCUT_ARTIFACT_DIR=str(out),
+        PRODUCER_MOCK_OBS="0",
+        PRODUCER_ARTIFACT_DIR=str(out),
         WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=f"--remote-debugging-port={port} --disable-background-networking --no-first-run",
         WEBVIEW2_USER_DATA_FOLDER=str(out / "webview"),
     )
@@ -1454,14 +1454,14 @@ if __name__ == "__main__":
         type=Path,
         default=Path(
             os.environ.get(
-                "LOGICCUT_VERIFY_EXE", ROOT / "target/debug/logiccut-studio.exe"
+                "PRODUCER_VERIFY_EXE", ROOT / "target/debug/producer.exe"
             )
         ),
     )
     parser.add_argument(
         "--cli",
         type=Path,
-        help="Also exercise the sibling logiccut-mcp --studio launcher",
+        help="Also exercise the sibling producer-mcp --studio launcher",
     )
     parser.add_argument("--out", type=Path, default=ROOT / "target/ui-verification")
     parser.add_argument(
@@ -1529,7 +1529,7 @@ if __name__ == "__main__":
     if args.cli and (
         not args.cli.is_file() or args.cli.resolve().parent != args.exe.resolve().parent
     ):
-        raise ValueError("Use the logiccut-mcp from the same build.")
+        raise ValueError("Use the producer-mcp from the same build.")
     run(
         args.exe.resolve(),
         args.out.resolve() / ("mcp-" + uuid.uuid4().hex),

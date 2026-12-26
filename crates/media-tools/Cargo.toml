@@ -3,7 +3,7 @@ name = "media-tools"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-2.0-or-later"
-description = "Offline media jobs for LogicCut Studio: verified copy, loudness, quality checks and shot detection"
+description = "Offline media jobs for Producer: verified copy, loudness, quality checks and shot detection"
 
 [dependencies]
 media-core = { path = "../media-core" }

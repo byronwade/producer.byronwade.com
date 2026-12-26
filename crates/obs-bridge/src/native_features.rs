@@ -293,7 +293,7 @@ impl LibObsBackend {
         let data = Data::new(&self.lib, &settings)?;
         let rtmp = id == "rtmp_output";
         let id = c(id)?;
-        let name = c("LogicCut Output")?;
+        let name = c("Producer Output")?;
         let raw = unsafe {
             (self.lib.obs_output_create)(id.as_ptr(), name.as_ptr(), data.raw, ptr::null_mut())
         };
@@ -849,7 +849,7 @@ impl LibObsBackend {
                     return Ok(json!({}));
                 }
                 let id = c(kind)?;
-                let name = c("LogicCut Transition")?;
+                let name = c("Producer Transition")?;
                 let settings = Data::new(&self.lib, &args["settings"])?;
                 let set = optional!(self.lib, obs_transition_set);
                 let transition = unsafe {
@@ -917,7 +917,7 @@ impl LibObsBackend {
                     _ => "rtmp_custom",
                 };
                 let id = c(service)?;
-                let name = c("LogicCut Service")?;
+                let name = c("Producer Service")?;
                 let settings = Data::new(
                     &self.lib,
                     &json!({"service":args["service"],"server":args["server_url"],"key":args["stream_key"],"bearer_token":args["stream_key"],"use_auth":true,"password":args["stream_key"]}),
@@ -1060,7 +1060,7 @@ impl LibObsBackend {
                         unregister(old.id);
                     }
                 }
-                let name = c(&format!("logiccut.{action}"))?;
+                let name = c(&format!("producer.{action}"))?;
                 let mut data = Box::new(HotkeyData {
                     action: action.into(),
                     keys: self.features.keys.clone(),
@@ -1378,7 +1378,7 @@ impl LibObsBackend {
         Ok(())
     }
     pub(super) fn drop_features(&mut self) {
-        let trace = std::env::var_os("LOGICCUT_CLEANUP_TRACE").is_some();
+        let trace = std::env::var_os("PRODUCER_CLEANUP_TRACE").is_some();
         for (_, binding) in std::mem::take(&mut self.features.hotkeys) {
             if let Some(f) = self.lib.optional.obs_hotkey_unregister {
                 unsafe {

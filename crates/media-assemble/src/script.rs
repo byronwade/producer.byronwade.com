@@ -427,7 +427,7 @@ fn beats(config: &Value) -> Result<Vec<Beat>> {
     let mut all = Vec::new();
     let script = open(&config["script"], "script")?;
     if !script.is_null() {
-        for (n, scene) in script["scenes"].as_array().ok_or("This is not a LogicCut script")?.iter().enumerate() {
+        for (n, scene) in script["scenes"].as_array().ok_or("This is not a Producer script")?.iter().enumerate() {
             let name = label(&scene["number"], "A scene's number")?.unwrap_or_else(|| (n + 1).to_string());
             for e in scene["elements"].as_array().into_iter().flatten() {
                 let spoken = match e["kind"].as_str().unwrap_or("") {

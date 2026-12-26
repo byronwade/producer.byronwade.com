@@ -7,7 +7,7 @@ use std::{collections::HashMap, fs, path::{Path, PathBuf}, time::{Duration, Inst
 
 /// The same listening always has the same name in the same project, so it is never made twice.
 fn named(first: &str, project: &str) -> String {
-    let hash = Sha256::digest(format!("logiccut.tool-job.copy/1\n{first}\n{project}"));
+    let hash = Sha256::digest(format!("producer.tool-job.copy/1\n{first}\n{project}"));
     let bytes: [u8; 16] = std::array::from_fn(|i| hash[i]);
     uuid::Builder::from_random_bytes(bytes).into_uuid().to_string()
 }

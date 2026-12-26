@@ -10,7 +10,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const PART: &str = ".logiccut-part";
+const PART: &str = ".producer-part";
 const BLOCK: usize = 1 << 20;
 #[cfg(windows)]
 const HIDDEN: u32 = 2;

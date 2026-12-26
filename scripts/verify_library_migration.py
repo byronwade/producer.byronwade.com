@@ -29,15 +29,15 @@ import wave
 from playwright.sync_api import sync_playwright
 
 
-APP = "logiccut-studio.exe"
+APP = "producer.exe"
 OBS = "obs-runtime/bin/64bit/obs.dll"
 SETTINGS = "phase6-settings.json"
 VAULT = "phase6-destinations.json"
 MARKER = ".studio-library-v1.json"
 CREATE = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-NOW = "LogicCut-Studio-v9.0.0-win64"
-OLD = "LogicCut-Studio-v0.1.0-preview.9-win64"
-LOCKED = "LogicCut-Studio-v0.1.0-preview.8-win64"
+NOW = "Producer-v9.0.0-win64"
+OLD = "Producer-v0.1.0-preview.9-win64"
+LOCKED = "Producer-v0.1.0-preview.8-win64"
 
 
 def require(test, reason):
@@ -142,7 +142,7 @@ def environment(test: Path, name: str):
     values = {
         "USERPROFILE":home, "HOME":home, "LOCALAPPDATA":local, "APPDATA":home/"AppData"/"Roaming",
         "TEMP":home/"Temp", "TMP":home/"Temp", "CODEX_HOME":home/".codex",
-        "LOGICCUT_AUTH_HOME":home/"isolated-signin",
+        "PRODUCER_AUTH_HOME":home/"isolated-signin",
     }
     for directory in values.values():
         directory.mkdir(parents=True, exist_ok=True)
@@ -154,9 +154,9 @@ def environment(test: Path, name: str):
     }}
     system = Path(os.environ["SystemRoot"])
     env.update({key:str(folder) for key,folder in values.items()})
-    env.update(PATH=os.pathsep.join(map(str,(system/"System32", system))), LOGICCUT_MOCK_OBS="1",
+    env.update(PATH=os.pathsep.join(map(str,(system/"System32", system))), PRODUCER_MOCK_OBS="1",
                HOMEDRIVE=home.drive, HOMEPATH=str(home)[len(home.drive):], NO_PROXY="127.0.0.1,localhost")
-    library = local/"LogicCut Studio"/"Library"
+    library = local/"Producer"/"Library"
     require(library.is_relative_to(test) and str(local) != os.getenv("LOCALAPPDATA"), "Profile isolation failed.")
     return env, library
 
@@ -207,7 +207,7 @@ def ui(exe: Path, env, data_root: Path, stage: str, test_fn):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
-    launch = dict(env, LOGICCUT_ARTIFACT_DIR=str(data_root),
+    launch = dict(env, PRODUCER_ARTIFACT_DIR=str(data_root),
                   WEBVIEW2_USER_DATA_FOLDER=str(Path(env["USERPROFILE"])/("web-"+stage)),
                   WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=(
                       f"--remote-debugging-port={port} --remote-debugging-address=127.0.0.1 "
@@ -315,7 +315,7 @@ def inspect_reopened(p, saved, expected, proof):
 
 def prepare(exe: Path, env, name, expected):
     require(Path(name).name == name, "A previous installation name is required.")
-    require("LOGICCUT_ARTIFACT_DIR" not in env, "The library preflight cannot use a test override.")
+    require("PRODUCER_ARTIFACT_DIR" not in env, "The library preflight cannot use a test override.")
     result=subprocess.run([str(exe),"--prepare-library",name], cwd=exe.parent, env=env, timeout=100,
                           creationflags=CREATE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     require(result.returncode==expected, f"Library preflight returned {result.returncode}, expected {expected}.")
@@ -330,7 +330,7 @@ def check_ciphertext(folder, saved, media_paths, key):
         encrypted=f.read_bytes()
         require(b"Synthetic migration master" not in encrypted, "Unprotected project.")
         decoded=json.loads(decrypt_fixture(encrypted))
-        require(decoded["format"]=="logiccut-production/1", "Unexpected production format.")
+        require(decoded["format"]=="producer-production/1", "Unexpected production format.")
         movie=decoded["edit"]["movie"]
         data=next(i["data"] for i in movie["items"] if i["id"]==movie["current"])
         require({Path(a["path"]) for a in data["assets"]} == set(media_paths), "Unexpected saved locations.")
@@ -452,7 +452,7 @@ if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     source=parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--package",type=Path,help="Root of the new Windows desktop package")
-    source.add_argument("--exe",type=Path,help="logiccut-studio.exe inside the new package")
+    source.add_argument("--exe",type=Path,help="producer.exe inside the new package")
     parser.add_argument("--out",type=Path,required=True,help="Disposable verification directory outside the app")
     args=parser.parse_args()
     if args.exe:

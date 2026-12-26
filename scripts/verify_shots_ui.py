@@ -132,8 +132,8 @@ def character_workflow(p, out, wait, call, shot):
 def check(exe, out, render, character=False, geometry=False):
     out.mkdir(parents=True)
     if character:
-        os.environ["LOGICCUT_VERIFY_CHARACTER"] = "1"
-        (out / ".verify-character").write_bytes(b"logiccut/character-check/1")
+        os.environ["PRODUCER_VERIFY_CHARACTER"] = "1"
+        (out / ".verify-character").write_bytes(b"producer/character-check/1")
     print("Animation test", out, flush=True)
     with desktop(exe, out) as (p, _):
 
@@ -368,7 +368,7 @@ if __name__ == "__main__":
         type=Path,
         default=Path(
             os.environ.get(
-                "LOGICCUT_VERIFY_EXE", ROOT / "target/debug/logiccut-studio.exe"
+                "PRODUCER_VERIFY_EXE", ROOT / "target/debug/producer.exe"
             )
         ),
     )

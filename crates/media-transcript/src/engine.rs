@@ -15,7 +15,7 @@ use std::{
 
 const HELPER: &str = include_str!("helper.py");
 const NOT_INSTALLED: &str =
-    "No speech engine is installed. Install faster-whisper for Python, or set LOGICCUT_PYTHON to the Python that has it.";
+    "No speech engine is installed. Install faster-whisper for Python, or set PRODUCER_PYTHON to the Python that has it.";
 
 #[derive(Debug, Deserialize)]
 pub struct Phrase {
@@ -57,9 +57,9 @@ pub struct Choice {
 impl Choice {
     /// Programs come only from the environment, so a job's settings can never start one.
     pub fn new(config: &Value) -> Result<Self> {
-        let program = env::var_os("LOGICCUT_SPEECH_ENGINE").map(PathBuf::from);
+        let program = env::var_os("PRODUCER_SPEECH_ENGINE").map(PathBuf::from);
         if program.as_ref().is_some_and(|p| !p.is_file()) {
-            return Err("The speech engine set in LOGICCUT_SPEECH_ENGINE was not found".into());
+            return Err("The speech engine set in PRODUCER_SPEECH_ENGINE was not found".into());
         }
         let device = match config["device"].as_str() {
             Some(d @ ("cpu" | "cuda")) => d,
@@ -69,7 +69,7 @@ impl Choice {
         Ok(Self {
             model: if program.is_some() { None } else { Some(find_model(&config["model"])?) },
             program,
-            python: env::var_os("LOGICCUT_PYTHON").unwrap_or_else(|| "python".into()).into(),
+            python: env::var_os("PRODUCER_PYTHON").unwrap_or_else(|| "python".into()).into(),
             device: device.into(),
             threads: number(config, "threads", 4., 1., 64.)? as u32,
         })
@@ -128,7 +128,7 @@ impl Helper {
         let said = std::fs::read(log).map(|d| String::from_utf8_lossy(&d).into_owned()).unwrap_or_default();
         // A stand-in such as the Windows Store's Python also ends at once, but without these.
         if said.contains("Fatal Python error") || said.contains("Traceback (most recent call last)") {
-            "Python is installed but cannot start, so speech cannot be recognized. Repair Python, or set LOGICCUT_PYTHON to one that works. Details are in engine.log.".into()
+            "Python is installed but cannot start, so speech cannot be recognized. Repair Python, or set PRODUCER_PYTHON to one that works. Details are in engine.log.".into()
         } else {
             NOT_INSTALLED.into()
         }
@@ -172,7 +172,7 @@ fn is_model(folder: &Path) -> bool {
 /// A folder, or a name such as "small" looked up beside Studio and in the Hugging Face cache.
 fn find_model(setting: &Value) -> Result<PathBuf> {
     let wanted = match setting {
-        Value::Null => env::var("LOGICCUT_SPEECH_MODEL").ok(),
+        Value::Null => env::var("PRODUCER_SPEECH_MODEL").ok(),
         Value::String(s) => Some(s.clone()),
         _ => return Err("model must be a name or a folder".into()),
     };
@@ -199,6 +199,6 @@ fn find_model(setting: &Value) -> Result<PathBuf> {
         Some(name) => find(&name).ok_or_else(|| format!("The speech model \"{name}\" is not installed")),
         None => ["small", "base", "large-v3-turbo", "medium", "large-v3", "tiny", "small.en", "base.en", "tiny.en"]
             .iter().find_map(|n| find(n))
-            .ok_or_else(|| "No speech model is installed. Add one, or set LOGICCUT_SPEECH_MODEL to its folder.".into()),
+            .ok_or_else(|| "No speech model is installed. Add one, or set PRODUCER_SPEECH_MODEL to its folder.".into()),
     }
 }

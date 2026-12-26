@@ -133,7 +133,7 @@ pub fn transcript(data: &[u8]) -> Result<Transcript> {
         #[serde(default)]
         noisy: Vec<[f64; 2]>,
     }
-    let raw: Raw = serde_json::from_slice(data).map_err(|_| "This file is not a LogicCut transcript")?;
+    let raw: Raw = serde_json::from_slice(data).map_err(|_| "This file is not a Producer transcript")?;
     let mut words = words(raw.words)?;
     for i in raw.uncertain_times {
         if let Some(w) = words.get_mut(i) { w.doubt = true }
@@ -182,7 +182,7 @@ pub struct Speakers {
 pub fn speakers(data: &[u8]) -> Result<Speakers> {
     let bad = || "This is not a speakers file this version can read".to_string();
     let mut v: Value = serde_json::from_slice(data).map_err(|_| bad())?;
-    if v["format"] != "logiccut-speakers-1" { return Err(bad()) }
+    if v["format"] != "producer-speakers-1" { return Err(bad()) }
     let own = |v: &Value| v.as_str().map(str::to_string).ok_or_else(bad);
     let names: Vec<(String, Option<String>)> = v["speakers"].as_array().ok_or_else(bad)?.iter()
         .map(|s| Ok((own(&s["id"])?, s["name"].as_str().map(str::trim).filter(|n| !n.is_empty()).map(str::to_string)))).collect::<Result<_>>()?;
@@ -337,11 +337,11 @@ pub struct Edit<'a> {
 pub fn edits<'a>(v: &'a Value, doc: &str) -> Result<Vec<Edit<'a>>> {
     let bad = "Studio's index cannot read this edit";
     match v["format"].as_str() {
-        Some("logiccut.movie/1") => Ok(vec![Edit { id: format!("{doc}.main"), data: v }]),
-        Some("logiccut.edits/1") => v["items"].as_array().ok_or(bad)?.iter()
+        Some("producer.movie/1") => Ok(vec![Edit { id: format!("{doc}.main"), data: v }]),
+        Some("producer.edits/1") => v["items"].as_array().ok_or(bad)?.iter()
             .map(|i| Ok(Edit { id: format!("{doc}.{}", i["id"].as_str().filter(|i| plain_id(i)).ok_or(bad)?), data: &i["data"] })).collect(),
         // Only the movie. The scenes, devices and other rooms of a production are not about its story.
-        Some("logiccut-production/1") => if v["edit"]["movie"].is_object() { edits(&v["edit"]["movie"], doc) } else { Ok(vec![]) },
+        Some("producer-production/1") => if v["edit"]["movie"].is_object() { edits(&v["edit"]["movie"], doc) } else { Ok(vec![]) },
         None if v["fps"].is_array() && v["clips"].is_array() => Ok(vec![Edit { id: format!("{doc}.main"), data: v }]),
         _ => Err(bad.into()),
     }
@@ -409,7 +409,7 @@ fn silent(clip: &Value, track: &Value, edit: &Value) -> bool {
 pub fn edit(e: &Edit, mut source: impl FnMut(&Value) -> Result<i64>) -> Result<Vec<Row>> {
     let bad = "Studio's index cannot read this edit";
     let d = e.data;
-    let own = d["format"] == "logiccut.movie/1";
+    let own = d["format"] == "producer.movie/1";
     let fps = rate(if own { &d["rate"] } else { &d["fps"] }).ok_or("This edit has no frame rate")?;
     let rate = f64::from(fps[0]) / f64::from(fps[1]);
     let clips = d["clips"].as_array().ok_or(bad)?;

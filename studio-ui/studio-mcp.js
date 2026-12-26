@@ -1219,8 +1219,8 @@ const studioMcp=(()=>{
    box.ontoggle=()=>{if(box.isConnected)setupOpen=box.open;};
    box.append(node('p','mcp-note','Add Studio to your client’s MCP settings and reload the client. Start a session here, then ask the client to connect to Studio.'));
    const row=node('div','mcp-copy');
-   const configText=k=>k==='codex'?'[mcp_servers.logiccut_studio]\ncommand = '+JSON.stringify(config.command)+'\nargs = ["--studio-mcp"]\ntool_timeout_sec = 75':
-    JSON.stringify({mcpServers:{logiccut_studio:{command:config.command,args:config.args}}},null,2);
+   const configText=k=>k==='codex'?'[mcp_servers.producer]\ncommand = '+JSON.stringify(config.command)+'\nargs = ["--studio-mcp"]\ntool_timeout_sec = 75':
+    JSON.stringify({mcpServers:{producer:{command:config.command,args:config.args}}},null,2);
    async function copy(type){
      const content=configText(type);
      try{await navigator.clipboard.writeText(content);toast(type==='codex'?'Copied Codex settings.':'Copied MCP settings.');}

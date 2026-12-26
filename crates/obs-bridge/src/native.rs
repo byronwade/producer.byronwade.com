@@ -49,7 +49,7 @@ pub use native_graphics::{check_frame,GRAPHIC_ID};
 /// The program draws on the first card. The engine tests may name another one, the software renderer.
 fn adapter() -> u32 {
     #[cfg(test)]
-    if let Some(n) = std::env::var("LOGICCUT_TEST_ADAPTER").ok().and_then(|n| n.parse().ok()) {
+    if let Some(n) = std::env::var("PRODUCER_TEST_ADAPTER").ok().and_then(|n| n.parse().ok()) {
         return n;
     }
     0
@@ -927,7 +927,7 @@ impl StudioBackend for LibObsBackend {
                 "ffmpeg_muxer"
             }
         })?;
-        let name = c("LogicCut Recording")?;
+        let name = c("Producer Recording")?;
         let encoder = if self.features.encoder_configured {
             self.features.encoder.encoder_id.as_str()
         } else {
@@ -1069,7 +1069,7 @@ impl Drop for LibObsBackend {
     fn drop(&mut self) {
         self.awake.clear();
         self.request_isolated_stop();
-        let trace = std::env::var_os("LOGICCUT_CLEANUP_TRACE").is_some();
+        let trace = std::env::var_os("PRODUCER_CLEANUP_TRACE").is_some();
         if trace {
             eprintln!("cleanup: features begin");
         }

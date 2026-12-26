@@ -73,7 +73,7 @@ def render(source):
     totals = f'{len(rows)-counts["Checked"]} open · {counts["Checked"]} checked · {len(rows)} total'
     return """<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>LogicCut Studio · Production checklist</title>
+<title>Producer · Production checklist</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#181818;color:#f1f1ef;font:15px/1.48 "Segoe UI",system-ui,sans-serif;color-scheme:dark}
 main{margin:auto;width:min(1060px,94%);padding:38px 0 80px}header,footer{display:flex;gap:10px;font-weight:600;align-items:center;flex-wrap:wrap}
@@ -95,7 +95,7 @@ summary{grid-template-columns:10px 1fr 36px auto;gap:6px 10px;padding:12px 5px}s
 main{padding-top:16px}output{min-width:auto;font-size:12px}select,input,button{padding:9px 7px;font-size:13px}#priority{max-width:25%}#state{max-width:29%}}
 @media print{.filters,button{display:none}body,p,td,details,code,b,small,span{background:white!important;color:black!important}tr{break-inside:avoid}}
 </style><main>
-<header><svg viewBox="0 0 24 24" width="25" height="25" aria-hidden="true"><path d="M5 4v15h14" fill="none" stroke="white" stroke-width="3"/><path d="m10 13 9-9" stroke="currentColor" stroke-width="3"/></svg>LogicCut Studio<div>""" + totals + """</div></header>
+<header><svg viewBox="0 0 24 24" width="25" height="25" aria-hidden="true"><path d="M5 4v15h14" fill="none" stroke="white" stroke-width="3"/><path d="m10 13 9-9" stroke="currentColor" stroke-width="3"/></svg>Producer<div>""" + totals + """</div></header>
 <h1>Production checklist</h1>
 <p>Open a row to see its test and evidence. Checked items passed the test listed. Partial items still need work or verification. P0 covers everyday work and release blockers.</p>
 <p>""" + escape(builds) + """</p>

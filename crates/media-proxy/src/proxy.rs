@@ -12,7 +12,7 @@ use std::{
 pub const FILE: &str = "proxy.mp4";
 const UNFINISHED: &str = "proxy.unfinished.mp4";
 /// Written into every proxy, followed by its id.
-pub const MARK: &str = "LogicCut Studio proxy ";
+pub const MARK: &str = "Producer proxy ";
 
 fn new_id(output: &Path) -> String {
     let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_nanos());

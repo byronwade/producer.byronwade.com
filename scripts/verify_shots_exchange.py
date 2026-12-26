@@ -31,9 +31,9 @@ bpy.ops.wm.open_mainfile(filepath=str(file), load_ui=False, use_scripts=False)
 s = bpy.context.scene
 r = job["recipe"]
 channels = {
-    obj["LogicCut ID"]: obj
+    obj["Producer ID"]: obj
     for obj in s.objects
-    if obj.type == "EMPTY" and obj.get("LogicCut ID")
+    if obj.type == "EMPTY" and obj.get("Producer ID")
 }
 assert not bpy.data.libraries and not bpy.data.texts
 assert len(bpy.data.sounds) == job["info"]["packedAudio"]

@@ -10,7 +10,7 @@ fn run() -> Result<(), String> {
     if args.first().is_some_and(|a| a == AFTER_CLOSE) {
         args.remove(0);
         if !start::wait_until_closed(&root, Duration::from_secs(60)) {
-            return Err("LogicCut Studio is still open or busy, so the update waits for the next start.".into());
+            return Err("Producer is still open or busy, so the update waits for the next start.".into());
         }
     }
     let report = start::start(&root, &args, &Vec::new)?;
@@ -28,8 +28,8 @@ fn run() -> Result<(), String> {
 
 fn main() {
     if let Err(error) = run() {
-        if std::env::var_os("LOGICCUT_QUIET").is_none() {
-            win::message("LogicCut Studio", &error);
+        if std::env::var_os("PRODUCER_QUIET").is_none() {
+            win::message("Producer", &error);
         }
         eprintln!("{error}");
         std::process::exit(1);

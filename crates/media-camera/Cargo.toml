@@ -3,7 +3,7 @@ name = "media-camera"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-2.0-or-later"
-description = "Offline camera tracking for LogicCut Studio: camera path, lens and 3D points from a moving shot"
+description = "Offline camera tracking for Producer: camera path, lens and 3D points from a moving shot"
 
 [dependencies]
 media-core = { path = "../media-core" }

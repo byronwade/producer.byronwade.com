@@ -50,7 +50,7 @@ fn recording(dir: &Path, i: usize, d: &mut Dice, extra: &str) -> [(&'static str,
     let save = |name: String, v: Value| { let p = dir.join(name); fs::write(&p, v.to_string()).unwrap(); p.to_string_lossy().into_owned() };
     [
         ("transcript", save(format!("t-{i}.json"), json!({"source": source, "duration": 3700., "language": "en", "video": {"rate": [25, 1], "first": 0}, "segments": segments, "words": words, "uncertain_times": []}))),
-        ("speakers", save(format!("s-{i}.json"), json!({"format": "logiccut-speakers-1", "project": "p", "analysis": "a", "revision": 1, "source": source, "reliability": {"level": "clear"}, "speakers": names, "turns": turns, "words": words}))),
+        ("speakers", save(format!("s-{i}.json"), json!({"format": "producer-speakers-1", "project": "p", "analysis": "a", "revision": 1, "source": source, "reliability": {"level": "clear"}, "speakers": names, "turns": turns, "words": words}))),
         ("shots", save(format!("c-{i}.json"), json!({"preset": "shots", "source": source, "duration": 3700., "boundaries": [], "shots": shots}))),
     ]
 }
@@ -82,7 +82,7 @@ fn two_hundred_hours() {
     let cut: Vec<Value> = (0..4000).map(|k| json!({"id": format!("c{k}"), "kind": "video", "track": "V1", "asset": format!("m{}", k * 37 % hours), "at": k * 100, "n": 100, "src": (k * 53 % 3500) as f64, "speed": 1})).collect();
     let assets: Vec<Value> = (0..hours).map(|i| json!({"id": format!("m{i}"), "kind": "video", "path": tape(i), "duration": 3700., "audio": [{}]})).collect();
     for (kind, name, v) in [("library", "lib.json", json!({"library": dir.join("l.lcml"), "query": {}, "total": hours, "offset": 0, "clips": clips})),
-        ("edit", "cut.json", json!({"format": "logiccut.movie/1", "title": "Show", "rate": "25", "assets": assets, "tracks": [{"id": "V1", "name": "V1"}], "clips": cut, "markers": []}))] {
+        ("edit", "cut.json", json!({"format": "producer.movie/1", "title": "Show", "rate": "25", "assets": assets, "tracks": [{"id": "V1", "name": "V1"}], "clips": cut, "markers": []}))] {
         fs::write(dir.join(name), v.to_string()).unwrap();
         inputs.push((kind, dir.join(name).to_string_lossy().into_owned()));
     }

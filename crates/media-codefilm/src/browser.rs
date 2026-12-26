@@ -218,7 +218,7 @@ impl Browser {
     fn start(address: &str, card: bool) -> Result<Browser> {
         let program = find()?;
         // Its own empty profile, so the person's open browser, history and extensions are never involved.
-        let home = std::env::temp_dir().join(format!("logiccut-film-{}", random_key()));
+        let home = std::env::temp_dir().join(format!("producer-film-{}", random_key()));
         std::fs::create_dir(&home).map_err(|e| format!("Cannot make a temporary folder: {e}"))?;
         let mut c = Command::new(&program);
         c.args(["--headless=new", "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-sync", "--disable-background-networking",
@@ -310,7 +310,7 @@ impl Slot {
     /// None when another render still holds the card after `wait`.
     pub fn take(wait: Duration) -> Option<Slot> {
         let root = std::env::var_os("LOCALAPPDATA").map(|r| PathBuf::from(r).join("Temp")).unwrap_or_else(std::env::temp_dir);
-        let file = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(root.join("logiccut-render.lock")).ok()?;
+        let file = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(root.join("producer-render.lock")).ok()?;
         let began = Instant::now();
         loop {
             #[cfg(windows)]

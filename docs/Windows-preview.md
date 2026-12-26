@@ -1,11 +1,11 @@
-# LogicCut Studio · Windows Preview 2
+# Producer · Windows Preview 2
 
-Open **LogicCut Studio** from the desktop. For a separate installation, extract the entire ZIP into its own folder and run `logiccut-studio.exe` there. Keep your older folder for recovery.
+Open **Producer** from the desktop. For a separate installation, extract the entire ZIP into its own folder and run `producer.exe` there. Keep your older folder for recovery.
 
 ## Before you start
 
-- **Library**  Press **Win + R**, paste `%LOCALAPPDATA%\LogicCut Studio\Library` and press Enter. This folder holds Studio projects, recordings and settings for the current Windows account. Keep the original files you linked from other folders as well.
-- **Upgrade**  On the first run, Studio checks for an earlier library in the current installation or a neighboring LogicCut release. If several are available, select the one you last used. A copied library is verified before it opens. Originals stay in place. Later launches use the new library. An older build still uses its old files and can create a separate, outdated edit.
+- **Library**  Press **Win + R**, paste `%LOCALAPPDATA%\Producer\Library` and press Enter. This folder holds Studio projects, recordings and settings for the current Windows account. Keep the original files you linked from other folders as well.
+- **Upgrade**  On the first run, Studio checks for an earlier library in the current installation or a neighboring Producer release. If several are available, select the one you last used. A copied library is verified before it opens. Originals stay in place. Later launches use the new library. An older build still uses its old files and can create a separate, outdated edit.
 - **ChatGPT**  Open **Settings** and choose **Connect ChatGPT**. You can keep editing without signing in. If Studio finds your local Codex session, **Use my existing Codex sign-in** makes an encrypted copy only after you choose it. An earlier Studio sign-in is protected and left disconnected until you choose to reconnect. Browser sign-in is another option. Signing out of Studio leaves Codex alone.
 
 ## Try a new production
@@ -26,6 +26,6 @@ Open **LogicCut Studio** from the desktop. For a separate installation, extract 
 
 ## Scope
 
-This is a Windows preview. It includes an OBS runtime, a movie worker, FFmpeg and FFprobe. Some advanced processing uses a separate LogicCut environment. Captions from speech need Python with faster-whisper and a speech model, which you install yourself. The Captions panel shows what is missing. Online assistance needs a compatible local Codex installation and an authorized account. Platform connections require their own setup. Test devices, channel routing and storage on the computer you will use before a production.
+This is a Windows preview. It includes an OBS runtime, a movie worker, FFmpeg and FFprobe. Some advanced processing uses a separate Producer environment. Captions from speech need Python with faster-whisper and a speech model, which you install yourself. The Captions panel shows what is missing. Online assistance needs a compatible local Codex installation and an authorized account. Platform connections require their own setup. Test devices, channel routing and storage on the computer you will use before a production.
 
 An ordinary recording contains a finished picture. Keep scene versions and original isolated sources when you need separate layers later. The feature checklist in this folder distinguishes verified workflows from work still in progress.

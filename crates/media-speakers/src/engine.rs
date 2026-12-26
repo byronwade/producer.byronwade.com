@@ -96,10 +96,10 @@ pub struct Program {
 impl Program {
     /// Programs come only from the environment, so a job's settings can never start one.
     pub fn from_environment() -> Result<Self> {
-        let file = std::env::var_os("LOGICCUT_SPEAKER_ENGINE").map(PathBuf::from)
-            .ok_or("No other speaker engine is set up. Use the built-in one, or set LOGICCUT_SPEAKER_ENGINE to a program.")?;
+        let file = std::env::var_os("PRODUCER_SPEAKER_ENGINE").map(PathBuf::from)
+            .ok_or("No other speaker engine is set up. Use the built-in one, or set PRODUCER_SPEAKER_ENGINE to a program.")?;
         if !file.is_file() {
-            return Err("The speaker engine set in LOGICCUT_SPEAKER_ENGINE was not found".into());
+            return Err("The speaker engine set in PRODUCER_SPEAKER_ENGINE was not found".into());
         }
         Ok(Program { file, name: String::new() })
     }

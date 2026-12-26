@@ -3,7 +3,7 @@ name = "media-matte"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-2.0-or-later"
-description = "Tracked masks and object selection for LogicCut Studio"
+description = "Tracked masks and object selection for Producer"
 
 [dependencies]
 media-core = { path = "../media-core" }
