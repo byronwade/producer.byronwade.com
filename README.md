@@ -1,8 +1,10 @@
 # LogicCut Studio
 
-**An open-source, AI-native studio for live production, capture, and editing on Windows.**
+![LogicCut Studio](.github/assets/logiccut-readme-hero.png)
 
-LogicCut Studio brings scene-based live production (built on the OBS Studio engine, libobs), recording, and timeline editing into one desktop app, with an AI assistant that works through explicit tools. It is developed by Byron Wade and licensed under the GNU General Public License v2.0.
+**LogicCut Studio is an open-source, local-first studio for live production, recording, and editing on Windows, with an AI assistant that works through explicit, checkable actions instead of changing your project behind your back.**
+
+It brings scene-based live production (built on the OBS Studio engine, libobs), recording, and a movie timeline into one desktop app written in Rust. Your footage stays on your own PC, and every AI action goes through the editor, which checks it before anything changes. It is developed by Byron Wade and licensed under the GNU General Public License v2.0.
 
 - Website and download: https://byronwade.github.io/logiccut-studio/
 - Latest release: https://github.com/byronwade/logiccut-studio/releases/latest (v1.0.1)
@@ -10,6 +12,35 @@ LogicCut Studio brings scene-based live production (built on the OBS Studio engi
 - Contributing: [CONTRIBUTING.md](CONTRIBUTING.md)
 - Security reports: [SECURITY.md](SECURITY.md)
 - License: [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
+
+## What LogicCut Studio Is For
+
+Most video work is not one clever effect. It is hours of raw material: an A-camera and a B-camera on the same interview, a voice track, a screen recording, retakes, and long pauses. Turning that into a tight, watchable cut usually means scrubbing a timeline by hand, trimming silence, lining up cameras, writing captions, checking loudness, and exporting several versions. Cloud editors ask you to upload all of that footage first, and many AI video tools hand back a finished file without showing you what they changed or why.
+
+LogicCut Studio is built for the other way of working. You record and edit on your own machine, the AI assistant proposes changes as a typed plan of editor actions, and the editor applies only the actions that still match the current project. The offline media tools measure and suggest; the person decides, and the change lands as one step that can be undone.
+
+| The problem | How LogicCut Studio handles it |
+| --- | --- |
+| Hours of raw A-cam, B-cam, voice, and screen recordings to turn into a structured edit | One desktop app with live production, recording, and a movie timeline. Recordings can be edited through their words, and pauses can be tightened, with nothing changed until you press the button. |
+| Multi-gigabyte footage has to be uploaded before a cloud editor will touch it | Recording, editing, and the connected media tools run locally on your PC. Removing a clip from the timeline leaves its original file on disk. |
+| AI edits that are hard to inspect or undo | The model returns a typed plan. Only the editor dispatches it, in order, after checking that the project, Program output, and intended layer are still current. Word cuts and pause tightening are applied by the page as one undoable step. |
+| Finished files with no record of what was checked | Connected tools include a whole-file check, shot detection, captions, and versioned deliveries. The experimental `media-trust` crate covers permissions, consent, and content credentials (C2PA), and is not yet connected to the app. |
+| Live production and editing live in separate programs | Scene-based live production on libobs, recording, and timeline editing share one workspace, and the movie timeline is independent of the live Program output. |
+
+**Who it is built for**
+
+- **Independent filmmakers** who want live capture and editing in one local app, with source files kept on their own drives.
+- **Trade and technical educators** recording demonstrations, screen walkthroughs, and talking-head lessons who need captions, tighter pacing, and checked exports.
+- **Documentary, interview, and YouTube creators** working from long conversations across more than one camera and microphone.
+- **AI and media-systems researchers** studying how an agent can plan multi-step edits, how those edits can be checked deterministically, and how a person stays in control. See [RESEARCH.md](RESEARCH.md).
+
+## How It Works
+
+1. **Capture and bring in media.** Live production runs on libobs: scenes, sources, filters, and audio routes, with recording to files on your PC. The movie timeline accepts common video, audio, and image formats, plus project files such as Premiere Pro projects (`.prproj`), FCPXML, and XML.
+2. **Edit on the timeline.** The movie timeline is separate from the live Program output, so you can arrange shots, add titles, change a recorded camera cut, or try a new mix without touching the live show. A clip remembers its file, start, length, position, and effects.
+3. **Ask the assistant.** The AI command bar and the local MCP server (`crates/logiccut-mcp`) let you, or a connected AI tool, control scenes, sources, filters, and audio through named tools. For editor changes, the model returns a typed plan, and the editor checks and dispatches it.
+4. **Run offline media tools.** Studio runs bundled Rust tools in a private folder for each job: Find cuts, Check this file, Make versions, Make captions, Cut the movie by its words, and Tighten pauses. Each tool only reads its source and writes inside its own output folder.
+5. **Check and deliver locally.** Exports and review copies are made on your machine. Nothing in the editing workflow publishes a file for you.
 
 ## What works in the published 1.0.1 release
 
@@ -33,7 +64,36 @@ Known limits of 1.0.1, stated plainly:
 
 The `main` branch (workspace version 1.1.0-preview.2) holds development source that is newer than the 1.0.1 package. It includes the redesigned window, where inputs and layers are grouped under Scenes and Editing and Live share the header switcher, plus captions and word editing, accounts, working together, scene changes, and assistant changes. These changes have not been published as a release, and the published 1.0.1 package predates them.
 
-## Experimental crates from the private development backup
+## What's Inside the Repo
+
+The repository has three layers: the root Rust workspace that builds the desktop app, a small set of standalone media tool crates that Studio runs, and 34 standalone experimental crates that are not connected to the app yet.
+
+### Root workspace (the desktop app)
+
+| Path | Contents |
+| --- | --- |
+| `crates/studio-app` | The desktop app (Tauri and Rust), including the movie editor and the tool jobs that run the connected media tools. |
+| `crates/obs-bridge`, `crates/libobs-sys` | The bridge to libobs and its Rust bindings. |
+| `crates/logiccut-mcp` | The local MCP server that lets AI tools drive Studio. |
+| `studio-ui` | The desktop UI. |
+| `docs` | The website (GitHub Pages) and design notes, including [docs/Movie-editor.md](docs/Movie-editor.md). |
+| `scripts` | Build, packaging, and verification scripts. |
+| `vendor` | Vendored dependencies. |
+
+### Media tools connected to Studio
+
+These crates are standalone (each has its own `Cargo.toml`) but are the tools Studio runs. [crates/CONNECTED.md](crates/CONNECTED.md) records which copy of each one Studio uses.
+
+| Crate | Purpose |
+| --- | --- |
+| `crates/media-core` | Shared rules for the offline media jobs. |
+| `crates/media-tools` | Verified copy, loudness, quality checks, and shot detection. |
+| `crates/media-deliver` | Versioned deliveries, project archives, and safe cleanup. |
+| `crates/media-transcript` | Offline transcription and transcript search. |
+| `crates/media-captions` | Read, write, fit, attach, and burn in timed text. |
+| `crates/media-textedit` | Edit a recording through its words: cuts, moves, silence and filler suggestions, with exact previews. |
+
+### Experimental crates from the private development backup
 
 On December 26, 2026, source that existed only in the private safety copy `logiccut-backup` was brought into this repository. These parts are **experimental**. They are standalone crates with their own `Cargo.toml` and are not members of the root workspace, and they are not part of the 1.0.1 app unless a later change connects them. Their descriptions say what the code sets out to do, not what has been verified in the shipped app.
 
@@ -82,26 +142,9 @@ cargo test --manifest-path crates/media-assemble/Cargo.toml --locked
 
 Related experimental pages and scripts came with them: `studio-ui/media`, `studio-ui/story`, `studio-ui/codefilm`, `studio-ui/scopes`, the creature, look, portrait, and world scripts in `scripts/`, and the notes `docs/Building.md`, `docs/Camera-setup.md`, and `docs/Reality-engine-design.md`.
 
-## Repository layout
+## Getting Started
 
-| Path | Contents |
-| --- | --- |
-| `crates/studio-app` | The desktop app (Tauri and Rust). |
-| `crates/obs-bridge`, `crates/libobs-sys` | The bridge to libobs and its Rust bindings. |
-| `crates/logiccut-mcp` | The local MCP server that lets AI tools drive Studio. |
-| `crates/media-*` | Offline media engines. Some are used by the app; the experimental ones are listed above. |
-| `studio-ui` | The desktop UI. |
-| `docs` | The website (GitHub Pages) and design notes. |
-| `scripts` | Build, packaging, and verification scripts. |
-| `vendor` | Vendored dependencies. |
-
-## Building from source (Windows x64)
-
-```powershell
-python scripts/build_release.py
-```
-
-The release binary is built at `target/release/logiccut-studio.exe`. The script runs `cargo build --release`, keeps your user name and folders out of the program, and checks the result. A plain `cargo build --release` works for local use, but the packaging script refuses to ship it. At runtime, `logiccut-studio.exe` checks `OBS_DLL_PATH`, then `OBS_ROOT/bin/64bit/obs.dll`, then `./obs-runtime/bin/64bit/obs.dll` beside the executable, and finally the system runtime. Explicit overrides fail clearly if invalid.
+The app is built on Windows x64. [CONTRIBUTING.md](CONTRIBUTING.md) lists the toolchain: Rust, Visual Studio Build Tools with the Windows SDK, LLVM with `clang`, Python 3.12 or later, and Git.
 
 To check the workspace the way changes are checked:
 
@@ -109,14 +152,29 @@ To check the workspace the way changes are checked:
 cargo check --workspace --tests
 ```
 
-## Research
+To build the release binary:
 
-LogicCut Studio is also a testbed for research on AI-assisted filmmaking: how an AI agent can plan and carry out long editing and production tasks, how those edits can be checked deterministically against the timeline, how to keep multimodal work efficient, and how a person stays in control of automated edits. The questions, the evaluation approach, and the limits of what has been measured so far are in [RESEARCH.md](RESEARCH.md). No benchmark results are claimed there yet.
+```powershell
+python scripts/build_release.py
+```
 
-## Contributing
+The release binary is built at `target/release/logiccut-studio.exe`. The script runs `cargo build --release`, keeps your user name and folders out of the program, and checks the result. A plain `cargo build --release` works for local use, but the packaging script refuses to ship it. At runtime, `logiccut-studio.exe` checks `OBS_DLL_PATH`, then `OBS_ROOT/bin/64bit/obs.dll`, then `./obs-runtime/bin/64bit/obs.dll` beside the executable, and finally the system runtime. Explicit overrides fail clearly if invalid.
 
-Bug reports, fixes, and tests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md). Please report security problems privately as described in [SECURITY.md](SECURITY.md).
+The standalone media crates are not members of the root workspace, so building the app does not build them. Test one on its own with the `--manifest-path` command shown above.
 
-## License
+## Status
 
-LogicCut Studio is licensed under the GNU General Public License v2.0 (see `LICENSE` and `THIRD_PARTY_NOTICES.md`). The Rust crates declare `GPL-2.0-or-later`. It builds on libobs from OBS Studio, which is GPL-2.0-or-later.
+LogicCut Studio is in active development. The latest published release is 1.0.1 for Windows, with the limits listed above. `main` is newer development source, and the 34 experimental crates are research and development code that is not yet connected to the app. No benchmark results are claimed for this project.
+
+## Research, Governance & License
+
+LogicCut Studio is also a testbed for research on AI-assisted filmmaking: how an AI agent can plan and carry out long editing and production tasks, how those edits can be checked deterministically against the timeline, how to keep multimodal work efficient, and how a person stays in control of automated edits. The questions, the evaluation approach, and the limits of what has been measured so far are in [RESEARCH.md](RESEARCH.md).
+
+- Research agenda: [RESEARCH.md](RESEARCH.md)
+- Contributing: [CONTRIBUTING.md](CONTRIBUTING.md)
+- Code of conduct: [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
+- Security reports: [SECURITY.md](SECURITY.md)
+- Citation: [CITATION.cff](CITATION.cff)
+- Website: https://byronwade.github.io/logiccut-studio/
+
+LogicCut Studio is licensed under the GNU General Public License v2.0 (see [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)). The Rust crates declare `GPL-2.0-or-later`. It builds on libobs from OBS Studio, which is GPL-2.0-or-later.
