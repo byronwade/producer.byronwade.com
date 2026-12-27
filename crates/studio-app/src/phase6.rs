@@ -471,7 +471,7 @@ impl Phase6 {
         let id = uuid::Uuid::new_v4().to_string();
         let config = args.get("config").cloned().unwrap_or(json!({}));
         if !config["file"].is_string() && !config["mapping"].is_array() {
-            return Err("Select a local recording or ingest mapping first".into());
+            return Err("Choose a file, or the camera and mic files, first".into());
         }
         // Covers reviewed proposals, exports, direct files and every camera/mic pair.
         self.studio
@@ -503,7 +503,7 @@ impl Phase6 {
                 .count()
                 >= 2
             {
-                return Err("Two processing jobs are already running".into());
+                return Err("Two edits or exports are already running. Wait for one to finish.".into());
             }
             d.jobs[&id] = json!({"id":id,"preset":preset,"status":"queued"});
         }
@@ -552,13 +552,7 @@ impl Phase6 {
                     .as_str()
                     .or(args["scene_id"].as_str())
                     .ok_or("Scene name or identifier required")?;
-                let boot = self.studio.bootstrap()?;
-                let scene = boot
-                    .scenes
-                    .iter()
-                    .find(|s| s.name == name || s.id == name)
-                    .ok_or("Scene unavailable")?;
-                self.studio.select_scene(scene.name.clone())
+                self.studio.select_scene(name.into())
             }
             "obs_create_scene" => self
                 .studio
