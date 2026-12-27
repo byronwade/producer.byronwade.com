@@ -732,3 +732,60 @@ pub(super) fn route(storage: &Path, action: &str, args: &Value, owner: usize) ->
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod perf_bench {
+    use super::*;
+    use std::fmt::Write as _;
+    use std::time::Instant;
+
+    #[test]
+    #[ignore]
+    fn bench_geometry_pipeline() {
+        // Build a synthetic 100k-vertex, 100k-triangle OBJ string
+        let mut obj_text = String::with_capacity(6_000_000);
+        for i in 0..100_000 {
+            let x = (i % 317) as f32 * 0.01;
+            let y = (i / 317) as f32 * 0.01;
+            let _ = writeln!(obj_text, "v {x:.3} {y:.3} 0.000");
+        }
+        for i in 1..=100_000usize {
+            let a = (i % 99_990) + 1;
+            let _ = writeln!(obj_text, "f {a} {} {}", a + 1, a + 2);
+        }
+        let t0 = Instant::now();
+        let mesh = obj::parse(obj_text.as_bytes()).unwrap();
+        let obj_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+        let t0 = Instant::now();
+        let packed = mesh.pack();
+        let pack_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        std::hint::black_box(packed);
+
+        // Synthetic 150k-vertex mesh to trigger proxy()
+        let mut big = Mesh::default();
+        big.p.reserve(150_000);
+        big.n.reserve(150_000);
+        big.c.reserve(150_000);
+        big.t.reserve(150_000);
+        for i in 0..150_000u32 {
+            let x = (i % 387) as f32 * 0.01;
+            let y = (i / 387) as f32 * 0.01;
+            big.p.push([x, y, (i % 17) as f32 * 0.01]);
+            big.n.push([0.0, 0.0, 1.0]);
+            big.c.push([0.5, 0.5, 0.5]);
+        }
+        for i in 0..150_000u32 {
+            let a = i % 149_995;
+            big.t.push([a, a + 1, a + 2]);
+        }
+        let t0 = Instant::now();
+        let px = big.proxy();
+        let proxy_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        std::hint::black_box(px);
+
+        println!(
+            "PERF_BENCH_GEOM={{\"obj_parse_100k_ms\":{obj_ms:.2},\"mesh_pack_100k_ms\":{pack_ms:.2},\"mesh_proxy_150k_ms\":{proxy_ms:.2}}}"
+        );
+    }
+}

@@ -1249,3 +1249,100 @@ mod tests {
 #[cfg(test)]
 #[path = "../feature_snapshot.rs"]
 mod feature_snapshot;
+
+#[cfg(test)]
+mod perf_bench {
+    use super::*;
+    use std::time::Instant;
+
+    #[test]
+    #[ignore]
+    fn bench_studio_app_core() {
+        // 1. StudioState::mock() tool & preview dispatch
+        let state = StudioState::mock().unwrap();
+        let s1 = state.create_scene("Bench 1".into()).unwrap();
+        let s2 = state.create_scene("Bench 2".into()).unwrap();
+        let id1 = s1["id"].as_str().unwrap().to_string();
+        let id2 = s2["id"].as_str().unwrap().to_string();
+        let _ = state.feature("obs_get_stats".to_string(), json!({})).unwrap();
+        let _ = state.live_preview_frame().unwrap();
+
+        let t0 = Instant::now();
+        for i in 0..200 {
+            let target = if i % 2 == 0 { &id1 } else { &id2 };
+            std::hint::black_box(state.select_scene(target.clone()).unwrap());
+        }
+        let select_us = t0.elapsed().as_secs_f64() * 1e6 / 200.0;
+
+        let t0 = Instant::now();
+        for _ in 0..200 {
+            std::hint::black_box(state.feature("obs_get_stats".to_string(), json!({})).unwrap());
+        }
+        let feature_us = t0.elapsed().as_secs_f64() * 1e6 / 200.0;
+
+        let t0 = Instant::now();
+        for _ in 0..200 {
+            std::hint::black_box(state.live_preview_frame().unwrap());
+        }
+        let preview_us = t0.elapsed().as_secs_f64() * 1e6 / 200.0;
+        state.shutdown().unwrap();
+
+        // 2. scale::ChannelStore::bulk (2,000 channels x 1,000 IDs)
+        let mut store = scale::ChannelStore::default();
+        store.seed(1000);
+        let ids: Vec<String> = (1..=1000).map(|i| format!("microphone-{i:03}")).collect();
+        let patch = json!({"muted": true, "tracks": [1, 2]});
+        let t0 = Instant::now();
+        for _ in 0..10 {
+            std::hint::black_box(store.bulk(&ids, &patch).unwrap());
+        }
+        let scale_bulk_ms = t0.elapsed().as_secs_f64() * 1000.0 / 10.0;
+
+        // 3. security::private_path (10 temp dirs)
+        let tmp = tempfile::tempdir().unwrap();
+        let t0 = Instant::now();
+        for i in 0..10 {
+            let d = tmp.path().join(format!("p{i}"));
+            std::fs::create_dir(&d).unwrap();
+            security::private_path(&d, true).unwrap();
+        }
+        let acl_ms = t0.elapsed().as_secs_f64() * 1000.0 / 10.0;
+
+        // 4. storage receipt parse (simulated 8KB receipt)
+        let receipt_path = tmp.path().join(".studio-library-v1.json");
+        let mut entries = serde_json::Map::new();
+        for i in 0..120 {
+            entries.insert(format!("item-{i}"), json!({"hash": "0123456789abcdef0123456789abcdef", "bytes": 1024 * i}));
+        }
+        let receipt_bytes = serde_json::to_vec(&json!({"schema": 1, "status": "migrated", "entries": entries})).unwrap();
+        std::fs::write(&receipt_path, &receipt_bytes).unwrap();
+        let t0 = Instant::now();
+        for _ in 0..300 {
+            let f = std::fs::File::open(&receipt_path).unwrap();
+            let v: Value = serde_json::from_reader(std::io::Read::take(f, 2 * 1024 * 1024)).unwrap();
+            std::hint::black_box(v);
+        }
+        let receipt_unbuf_us = t0.elapsed().as_secs_f64() * 1e6 / 300.0;
+        let t0 = Instant::now();
+        for _ in 0..300 {
+            let bytes = std::fs::read(&receipt_path).unwrap();
+            let v: Value = serde_json::from_slice(&bytes).unwrap();
+            std::hint::black_box(v);
+        }
+        let receipt_slice_us = t0.elapsed().as_secs_f64() * 1e6 / 300.0;
+
+        // 5. ai_chat schema compile baseline
+        let schema_text = include_str!("../../../studio-ui/ai-response.schema.json");
+        let plan = json!({"message": "ok", "calls": []});
+        let t0 = Instant::now();
+        for _ in 0..100 {
+            let s: Value = serde_json::from_str(schema_text).unwrap();
+            std::hint::black_box(jsonschema::is_valid(&s, &plan));
+        }
+        let schema_us = t0.elapsed().as_secs_f64() * 1e6 / 100.0;
+
+        println!(
+            "PERF_BENCH_STUDIO={{\"select_scene_us\":{select_us:.2},\"feature_get_stats_us\":{feature_us:.2},\"preview_us\":{preview_us:.2},\"scale_bulk_1000_of_2000_ms\":{scale_bulk_ms:.2},\"private_path_dir_ms\":{acl_ms:.2},\"receipt_unbuf_us\":{receipt_unbuf_us:.2},\"receipt_slice_us\":{receipt_slice_us:.2},\"ai_schema_compile_us\":{schema_us:.2}}}"
+        );
+    }
+}

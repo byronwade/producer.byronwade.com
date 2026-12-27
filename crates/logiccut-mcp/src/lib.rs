@@ -402,3 +402,41 @@ mod recording_handoff_tests {
         assert_eq!(server.runner.calls.len(), 1);
     }
 }
+
+#[cfg(test)]
+mod perf_bench {
+    use super::*;
+    use std::time::Instant;
+
+    #[test]
+    #[ignore]
+    fn bench_mcp_dispatch() {
+        let mut server = McpServer::default();
+        server.controller.create_scene("Bench").unwrap();
+        let t0 = Instant::now();
+        for _ in 0..50 {
+            std::hint::black_box(tools());
+        }
+        let tools_us = t0.elapsed().as_secs_f64() * 1e6 / 50.0;
+
+        let stats_req = json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"obs_get_stats","arguments":{}}}).to_string();
+        let _ = server.handle_request(&stats_req);
+        let t0 = Instant::now();
+        for _ in 0..200 {
+            std::hint::black_box(server.handle_request(&stats_req));
+        }
+        let stats_us = t0.elapsed().as_secs_f64() * 1e6 / 200.0;
+
+        let tr_req = json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"obs_set_transition","arguments":{"name":"Fade","duration_ms":300}}}).to_string();
+        let _ = server.handle_request(&tr_req);
+        let t0 = Instant::now();
+        for _ in 0..200 {
+            std::hint::black_box(server.handle_request(&tr_req));
+        }
+        let tr_us = t0.elapsed().as_secs_f64() * 1e6 / 200.0;
+
+        println!(
+            "PERF_BENCH_MCP={{\"tools_list_build_us\":{tools_us:.2},\"obs_get_stats_rpc_us\":{stats_us:.2},\"obs_set_transition_rpc_us\":{tr_us:.2}}}"
+        );
+    }
+}

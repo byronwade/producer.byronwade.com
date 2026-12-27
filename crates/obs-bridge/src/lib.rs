@@ -462,3 +462,72 @@ fn sources_mut(items: &mut [SceneItem]) -> Box<dyn Iterator<Item = &mut SourceIn
             .flat_map(|i| std::iter::once(&mut i.source).chain(sources_mut(&mut i.children))),
     )
 }
+
+#[cfg(test)]
+mod perf_bench {
+    use super::*;
+    use std::time::Instant;
+
+    #[test]
+    #[ignore]
+    fn bench_obs_bridge() {
+        // 1. redact() on large JSON payload (bootstrap-like)
+        let mut items = Vec::new();
+        for i in 0..200 {
+            items.push(json!({
+                "id": format!("item-{i}"),
+                "name": format!("Layer {i}"),
+                "kind": "color",
+                "settings": {"width": 1920, "height": 1080, "color": 4280000000u64, "notes": "ordinary text value without secrets"},
+                "transform": {"x": 0.0, "y": 0.0, "scale_x": 1.0, "scale_y": 1.0, "rotation": 0.0}
+            }));
+        }
+        let payload = json!({"scenes": items, "status": "ok"});
+        let t0 = Instant::now();
+        for _ in 0..500 {
+            std::hint::black_box(redact(payload.clone()));
+        }
+        let redact_us = t0.elapsed().as_secs_f64() * 1e6 / 500.0;
+
+        // 2. feature_status() on 10 scenes x 15 items with imported collection JSON
+        let mut ctrl = ObsController::new(MockBackend::default());
+        for s in 0..10 {
+            let sname = format!("Scene {s}");
+            let sc = ctrl.create_scene(&sname).unwrap();
+            for i in 0..15 {
+                ctrl.add_source(&sc.id, &format!("Src {s}-{i}"), SourceKind::Color, json!({"color": 0xff000000u32})).unwrap();
+            }
+        }
+        let collection = ctrl.export_scene_collection();
+        ctrl.import_scene_collection(collection).unwrap();
+        let _ = ctrl.feature_status();
+        let t0 = Instant::now();
+        for _ in 0..200 {
+            std::hint::black_box(ctrl.feature_status());
+        }
+        let fstatus_us = t0.elapsed().as_secs_f64() * 1e6 / 200.0;
+
+        // 3. items_ref walking 150 items
+        let scenes = ctrl.list_scenes();
+        let t0 = Instant::now();
+        let mut total = 0usize;
+        for _ in 0..2000 {
+            for s in &scenes {
+                total += items_ref(&s.items).count();
+            }
+        }
+        std::hint::black_box(total);
+        let walk_us = t0.elapsed().as_secs_f64() * 1e6 / 2000.0;
+
+        // 4. feature_tools() build
+        let t0 = Instant::now();
+        for _ in 0..50 {
+            std::hint::black_box(feature_tools());
+        }
+        let ftools_us = t0.elapsed().as_secs_f64() * 1e6 / 50.0;
+
+        println!(
+            "PERF_BENCH_OBS={{\"redact_200_items_us\":{redact_us:.2},\"feature_status_150_items_us\":{fstatus_us:.2},\"items_ref_walk_150_us\":{walk_us:.2},\"feature_tools_build_us\":{ftools_us:.2}}}"
+        );
+    }
+}

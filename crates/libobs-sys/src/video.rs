@@ -679,3 +679,135 @@ mod preview_buffer_tests {
         assert!(output.is_empty());
     }
 }
+
+#[cfg(test)]
+mod perf_bench {
+    use super::*;
+    use std::time::Instant;
+
+    fn make_frame(fmt: video_format, w: usize, h: usize) -> (Vec<u8>, Vec<u8>, Vec<u8>, video_data) {
+        let mut f: video_data = unsafe { std::mem::zeroed() };
+        match fmt {
+            VIDEO_FORMAT_BGRA | VIDEO_FORMAT_RGBA => {
+                let mut p0 = vec![0u8; w * h * 4];
+                for y in 0..h {
+                    for x in 0..w {
+                        let i = (y * w + x) * 4;
+                        p0[i] = ((x * 3 + y) & 255) as u8;
+                        p0[i + 1] = ((x + y * 5) & 255) as u8;
+                        p0[i + 2] = ((x * 7 ^ y * 3) & 255) as u8;
+                        p0[i + 3] = 255;
+                    }
+                }
+                f.linesize[0] = (w * 4) as u32;
+                (p0, vec![], vec![], f)
+            }
+            VIDEO_FORMAT_NV12 => {
+                let mut p0 = vec![0u8; w * h];
+                let mut p1 = vec![128u8; w * (h / 2)];
+                for i in 0..p0.len() {
+                    p0[i] = (16 + (i * 13 % 219)) as u8;
+                }
+                for i in 0..p1.len() {
+                    p1[i] = (16 + (i * 7 % 224)) as u8;
+                }
+                f.linesize[0] = w as u32;
+                f.linesize[1] = w as u32;
+                (p0, p1, vec![], f)
+            }
+            _ => {
+                let mut p0 = vec![128u8; w * h * 2];
+                for i in 0..p0.len() {
+                    p0[i] = (16 + (i * 11 % 220)) as u8;
+                }
+                f.linesize[0] = (w * 2) as u32;
+                (p0, vec![], vec![], f)
+            }
+        }
+    }
+
+    #[test]
+    #[ignore]
+    fn bench_video_and_jpeg() {
+        let mut results = Vec::new();
+        for (label, fmt, w, h, dw, dh, iters) in [
+            ("bgra_1080p_1to1_bgr", VIDEO_FORMAT_BGRA, 1920, 1080, 1920, 1080, 120),
+            ("bgra_4k_to_1080p_bgr", VIDEO_FORMAT_BGRA, 3840, 2160, 1920, 1080, 60),
+            ("nv12_1080p_1to1_bgr", VIDEO_FORMAT_NV12, 1920, 1080, 1920, 1080, 40),
+            ("nv12_4k_to_1080p_bgr", VIDEO_FORMAT_NV12, 3840, 2160, 1920, 1080, 60),
+            ("yuy2_1080p_1to1_bgr", VIDEO_FORMAT_YUY2, 1920, 1080, 1920, 1080, 40),
+        ] {
+            let (mut p0, mut p1, mut p2, mut f) = make_frame(fmt, w, h);
+            f.data[0] = p0.as_mut_ptr();
+            if !p1.is_empty() {
+                f.data[1] = p1.as_mut_ptr();
+            }
+            if !p2.is_empty() {
+                f.data[2] = p2.as_mut_ptr();
+            }
+            let mut out = vec![0u8; dw * dh * 3];
+            assert!(unsafe { video_frame_to_bgr_into(&f, fmt, w, h, dw, dh, &mut out) });
+            let t0 = Instant::now();
+            for _ in 0..iters {
+                std::hint::black_box(unsafe {
+                    video_frame_to_bgr_into(&f, fmt, w, h, dw, dh, &mut out)
+                });
+            }
+            let us = t0.elapsed().as_secs_f64() * 1e6 / iters as f64;
+            results.push(format!("\"{label}_us\":{us:.2}"));
+        }
+
+        // downsample_preview 1080p -> 540p
+        let mut bgr = vec![0u8; 1920 * 1080 * 3];
+        for (i, b) in bgr.iter_mut().enumerate() {
+            *b = ((i * 37 ^ (i >> 5)) & 255) as u8;
+        }
+        let mut small = Vec::new();
+        assert!(downsample_preview(&bgr, 1920, 1080, &mut small));
+        let t0 = Instant::now();
+        for _ in 0..120 {
+            std::hint::black_box(downsample_preview(&bgr, 1920, 1080, &mut small));
+        }
+        results.push(format!(
+            "\"downsample_1080p_to_540p_us\":{:.2}",
+            t0.elapsed().as_secs_f64() * 1e6 / 120.0
+        ));
+
+        // non_black bright vs black
+        let (mut bp0, _, _, mut bf) = make_frame(VIDEO_FORMAT_BGRA, 1920, 1080);
+        bf.data[0] = bp0.as_mut_ptr();
+        let t0 = Instant::now();
+        for _ in 0..50000 {
+            std::hint::black_box(unsafe { video_frame_non_black(&bf, VIDEO_FORMAT_BGRA, 1920, 1080) });
+        }
+        results.push(format!(
+            "\"non_black_bright_bgra_ns\":{:.2}",
+            t0.elapsed().as_secs_f64() * 1e9 / 50000.0
+        ));
+        bp0.fill(0);
+        let t0 = Instant::now();
+        for _ in 0..10000 {
+            std::hint::black_box(unsafe { video_frame_non_black(&bf, VIDEO_FORMAT_BGRA, 1920, 1080) });
+        }
+        results.push(format!(
+            "\"non_black_black_bgra_ns\":{:.2}",
+            t0.elapsed().as_secs_f64() * 1e9 / 10000.0
+        ));
+
+        // JPEG encode 1080p textured frame
+        let mut jpg = Vec::with_capacity(512 * 1024);
+        encode_preview_bgr_jpeg_into(&bgr, 1920, 1080, &mut jpg).unwrap();
+        let t0 = Instant::now();
+        for _ in 0..60 {
+            encode_preview_bgr_jpeg_into(&bgr, 1920, 1080, &mut jpg).unwrap();
+            std::hint::black_box(&jpg);
+        }
+        results.push(format!(
+            "\"jpeg_encode_1080p_ms\":{:.3}",
+            t0.elapsed().as_secs_f64() * 1000.0 / 60.0
+        ));
+        results.push(format!("\"jpeg_encode_1080p_bytes\":{}", jpg.len()));
+
+        println!("PERF_BENCH_LIBOBS={{{}}}", results.join(","));
+    }
+}
