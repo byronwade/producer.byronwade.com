@@ -45,7 +45,7 @@ const stage3D=(()=>{
   const data={id,pos,color,normal,indices,size,vertices,triangles,uv,simplified:!!mesh.simplified,maps:appearance?.images,surfaces:appearance?.groups};
   // GPU owners keep independent references until actual disposal.
   while(cache.size&&(held+size>128000000||cache.size>=20)){
-   const [k,v]=cache.entries().next().value;held-=v.size;cache.delete(k);v.evicted=true;shut(v);v.evicted=true;shut(v);
+   const [k,v]=cache.entries().next().value;held-=v.size;cache.delete(k);v.evicted=true;shut(v);
   }
   cache.set(id,data);held+=size;return data;
  }
@@ -54,6 +54,8 @@ const stage3D=(()=>{
   if(!d.evicted||d.users>0||!d.images||d.closed)return;
   d.closed=true;for(const b of d.images)b.close();
  }
+ function pin(d){d.users=(d.users||0)+1;return d;}
+ function unpin(d){if(d.users>0)d.users--;shut(d);}
  async function decodeMaps(data){
   if(!data.maps)return data;
   const images=[];
@@ -78,9 +80,16 @@ const stage3D=(()=>{
    if(current!==generation)throw Error('The project changed while opening the asset.');
    return remember(value);
   });
+  const pinned=[];
+  const fetchPinned=async(src)=>{
+   const d=await src;
+   pin(d);pinned.push(d);
+   await decodeMaps(d);
+   return d;
+  };
   const source=cache.has(id)?Promise.resolve(cache.get(id)):load();
   // A model pushed out of the cache while it decoded has closed maps: fetch it again.
-  const request=source.then(decodeMaps).then(d=>d.closed?load().then(decodeMaps):d).finally(()=>{if(requests.get(id)===request)requests.delete(id);});
+  const request=fetchPinned(source).then(d=>d.closed?fetchPinned(load()):d).then(d=>{if(d.closed)throw Error('The model cache evicted this asset.');return d;}).finally(()=>{if(requests.get(id)===request)requests.delete(id);setTimeout(()=>{for(const d of pinned)unpin(d);},0);});
   requests.set(id,request);
   return request;
  }
@@ -179,6 +188,7 @@ const stage3D=(()=>{
     const slot={id:item.asset};loaded.set(slot.id,slot);
     const install=m=>{
      if(closed||loaded.get(slot.id)!==slot)return;
+     if(m.closed){loaded.delete(slot.id);if(!closed)interactive?.refresh();return;}
      const g=new T.BufferGeometry();slot.g=g;slot.points=!m.indices;
      g.setAttribute('position',new T.BufferAttribute(m.pos,3));
      if(m.color)g.setAttribute('color',new T.BufferAttribute(m.color,3));

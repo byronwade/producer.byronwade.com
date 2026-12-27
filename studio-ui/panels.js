@@ -92,12 +92,15 @@ const panels=(()=>{
  }
  // Fills the column for a choice that was made somewhere else. The keyboard stays where it is.
  function quietly(fn){quiet=true;try{fn();}finally{quiet=false;}}
+ function cancelMove(){if(moveFrame){cancelAnimationFrame(moveFrame);moveFrame=0;}moveAt=null;}
  function dock(on){
   if(docked===on)return;
+  cancelMove();
   docked=on;host.classList.toggle('in-column',on);
   if(state.settings)applyLayout();
  }
  function clear(){
+  cancelMove();
   release?.();release=null;content.replaceChildren();host.hidden=true;kind='';info={};
  }
  function hide(focus=true){
@@ -399,12 +402,13 @@ const panels=(()=>{
    moveAt={x:e.clientX,y:e.clientY};
    if(moveFrame)return;
    moveFrame=requestAnimationFrame(()=>{
-    moveFrame=0;if(!moveAt||!origin||!size)return;
+    moveFrame=0;if(!moveAt||!origin||!size||docked||host.hidden)return;
     const x=moveAt.x-origin.x,y=moveAt.y-origin.y;
     host.style.left=Math.max(6,Math.min(innerWidth-size.w-6,x))+'px';host.style.top=Math.max(6,Math.min(innerHeight-size.h-6,y))+'px';
    });
   };
-  drag.ondblclick=e=>{if(!mode&&!docked&&!e.target.closest('button')){host.removeAttribute('style');constrain();}};
+  drag.onpointerup=drag.onpointercancel=drag.onlostpointercapture=()=>{cancelMove();origin=size=null;};
+  drag.ondblclick=e=>{if(!mode&&!docked&&!e.target.closest('button')){cancelMove();origin=size=null;host.removeAttribute('style');constrain();}};
   addEventListener('resize',constrain);new ResizeObserver(constrain).observe(host);
   document.addEventListener('keydown',e=>{
    // A panel with steps of its own takes Escape itself.
