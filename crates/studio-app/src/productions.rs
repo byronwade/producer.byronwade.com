@@ -3,9 +3,12 @@
 //! chat history and active output state are not project fields.
 use super::*;
 use std::{
+    collections::HashMap,
     fs::{self, File, OpenOptions},
     io::{Read, Write},
     path::Path,
+    sync::{LazyLock, Mutex},
+    time::UNIX_EPOCH,
 };
 use uuid::Uuid;
 #[path = "window_edits.rs"]
@@ -13,12 +16,35 @@ mod window_edits;
 
 const LIMIT: usize = 48 * 1024 * 1024;
 const FORMAT: &str = "logiccut-production/1";
+const SUMMARY_FORMAT: &str = "logiccut-production-summary/1";
+type SummaryStamp = (u64, u128);
+static SUMMARY_CACHE: LazyLock<Mutex<HashMap<PathBuf, (SummaryStamp, Value)>>> =
+    LazyLock::new(Default::default);
+
 fn ident(value: &Value) -> StudioResult<String> {
     value
         .as_str()
         .and_then(|s| Uuid::parse_str(s).ok())
         .map(|id| id.to_string())
         .ok_or("Choose a project in this library.".into())
+}
+fn secure_child_canon(
+    base: &Path,
+    base_canon: &Path,
+    child: &str,
+) -> StudioResult<(PathBuf, Option<PathBuf>)> {
+    let p = base.join(child);
+    if fs::symlink_metadata(&p).is_ok_and(|m| m.is_symlink()) {
+        return Err("Use an ordinary folder in this project library.".into());
+    }
+    if p.exists() {
+        let p_canon = p.canonicalize().map_err(|e| e.to_string())?;
+        if !p_canon.starts_with(base_canon) {
+            return Err("Project location is outside this library.".into());
+        }
+        return Ok((p, Some(p_canon)));
+    }
+    Ok((p, None))
 }
 fn secure_child(base: &Path, child: &str) -> StudioResult<PathBuf> {
     let p = base.join(child);
@@ -83,7 +109,104 @@ pub(crate) fn atomic(path: &Path, bytes: &[u8]) -> StudioResult<()> {
     }
     Ok(())
 }
+fn summary_stamp(meta: &fs::Metadata) -> Option<SummaryStamp> {
+    let ns = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_nanos();
+    Some((meta.len(), ns))
+}
+fn sidecar_path(lcs: &Path) -> PathBuf {
+    let mut name = lcs.as_os_str().to_os_string();
+    name.push(".summary.json");
+    PathBuf::from(name)
+}
+fn valid_summary(v: &Value) -> bool {
+    v.is_object()
+        && v["id"].is_string()
+        && v["title"].is_string()
+        && v["revision"].is_string()
+        && v["updated"].is_string()
+        && v["scenes"].is_u64()
+        && v["native"].is_boolean()
+}
+fn cache_summary(lcs: &Path, stamp: SummaryStamp, summary: &Value) {
+    if let Ok(mut cache) = SUMMARY_CACHE.lock() {
+        if cache.len() >= 4096 {
+            cache.clear();
+        }
+        cache.insert(lcs.to_path_buf(), (stamp, summary.clone()));
+    }
+}
+fn write_summary_sidecar(lcs: &Path, summary: &Value) {
+    let Ok(meta) = fs::symlink_metadata(lcs) else {
+        return;
+    };
+    if !meta.is_file() || meta.is_symlink() {
+        return;
+    }
+    let Some(stamp @ (len, mtime_ns)) = summary_stamp(&meta) else {
+        return;
+    };
+    let sidecar = sidecar_path(lcs);
+    if fs::symlink_metadata(&sidecar).is_ok_and(|m| m.is_symlink()) {
+        return;
+    }
+    let payload = json!({
+        "format": SUMMARY_FORMAT,
+        "lcs_len": len,
+        "lcs_mtime_ns": mtime_ns.to_string(),
+        "summary": summary,
+    });
+    if let Ok(bytes) = serde_json::to_vec(&payload) {
+        let _ = atomic(&sidecar, &bytes);
+    }
+    cache_summary(lcs, stamp, summary);
+}
+fn read_project_summary(lcs: &Path) -> StudioResult<Value> {
+    if let Ok(meta) = fs::symlink_metadata(lcs) {
+        if meta.is_file() && !meta.is_symlink() {
+            if let Some(stamp @ (len, mtime_ns)) = summary_stamp(&meta) {
+                if let Ok(cache) = SUMMARY_CACHE.lock() {
+                    if let Some((cached_stamp, summary)) = cache.get(lcs) {
+                        if *cached_stamp == stamp {
+                            return Ok(summary.clone());
+                        }
+                    }
+                }
+                let sidecar = sidecar_path(lcs);
+                if let Ok(s_meta) = fs::symlink_metadata(&sidecar) {
+                    let not_older = match (s_meta.modified(), meta.modified()) {
+                        (Ok(sm), Ok(lm)) => sm >= lm,
+                        _ => false,
+                    };
+                    if s_meta.is_file() && !s_meta.is_symlink() && s_meta.len() <= 8192 && not_older
+                    {
+                        if let Ok(bytes) = fs::read(&sidecar) {
+                            if let Ok(parsed) = serde_json::from_slice::<Value>(&bytes) {
+                                let ns_str = mtime_ns.to_string();
+                                if parsed["format"] == SUMMARY_FORMAT
+                                    && parsed["lcs_len"].as_u64() == Some(len)
+                                    && parsed["lcs_mtime_ns"].as_str() == Some(ns_str.as_str())
+                                    && valid_summary(&parsed["summary"])
+                                {
+                                    let summary = parsed["summary"].clone();
+                                    cache_summary(lcs, stamp, &summary);
+                                    return Ok(summary);
+                                }
+                            }
+                        }
+                    }
+                }
+                let project = read_project(lcs)?;
+                let summary = project["summary"].clone();
+                cache_summary(lcs, stamp, &summary);
+                return Ok(summary);
+            }
+        }
+    }
+    read_project(lcs).map(|v| v["summary"].clone())
+}
+
 fn index(dir: &Path, versions: bool) -> StudioResult<Value> {
+    let dir_canon = dir.canonicalize().map_err(|e| e.to_string())?;
     let mut rows = Vec::new();
     let mut unreadable = 0usize;
     for entry in fs::read_dir(dir)
@@ -99,22 +222,25 @@ fn index(dir: &Path, versions: bool) -> StudioResult<Value> {
         } else if Uuid::parse_str(&name).is_err() {
             continue;
         }
-        let Ok(p) = secure_child(dir, &name) else {
+        let Ok((p, p_canon)) = secure_child_canon(dir, &dir_canon, &name) else {
             continue;
         };
         let source = if versions {
             p
         } else {
-            match secure_child(&p, "working.lcs") {
-                Ok(v) => v,
-                Err(_) => continue,
+            let Some(p_canon) = p_canon else {
+                continue;
+            };
+            match secure_child_canon(&p, &p_canon, "working.lcs") {
+                Ok((v, Some(_))) => v,
+                _ => continue,
             }
         };
         if !source.is_file() {
             continue;
         }
-        match read_project(&source) {
-            Ok(v) => rows.push(v["summary"].clone()),
+        match read_project_summary(&source) {
+            Ok(summary) => rows.push(summary),
             Err(_) => unreadable += 1,
         }
     }
@@ -208,6 +334,10 @@ fn write_files(base: &Path, id: &str, args: Value, graph: Value) -> StudioResult
         }
         return Err(e);
     }
+    if let Some(ref v_file) = version {
+        write_summary_sidecar(v_file, &summary);
+    }
+    write_summary_sidecar(&current, &summary);
     Ok(summary)
 }
 // One main window owns the editor. A collection can change before the
@@ -838,6 +968,22 @@ mod tests {
             request("list", json!({})).unwrap()["projects"][0]["title"],
             "Show 2"
         );
+        let working = folder.join("working.lcs");
+        let sidecar = sidecar_path(&working);
+        assert!(sidecar.is_file() && fs::metadata(&sidecar).unwrap().len() < 1024);
+        // Missing sidecar and cleared in-memory cache fall back cleanly to .lcs decryption.
+        fs::remove_file(&sidecar).unwrap();
+        SUMMARY_CACHE.lock().unwrap().clear();
+        assert_eq!(
+            request("list", json!({})).unwrap()["projects"][0]["title"],
+            "Show 2"
+        );
+        // Corrupted .lcs with stale sidecar is never masked by the sidecar.
+        write_summary_sidecar(&working, &json!({"id":id,"title":"Stale","revision":rev,"updated":"2026-12-27T00:00:00.000Z","scenes":1,"native":false}));
+        SUMMARY_CACHE.lock().unwrap().clear();
+        fs::write(&working, b"corrupt").unwrap();
+        let listed = request("list", json!({})).unwrap();
+        assert_eq!(listed["unreadable"], 1);
         studio.shutdown().unwrap();
     }
 }
