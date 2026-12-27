@@ -4,7 +4,10 @@
 use super::super::recipe;
 use super::*;
 use flate2::{bufread::GzDecoder, write::GzEncoder, Compression};
-use std::{collections::HashSet, io::BufReader};
+use std::{
+    collections::HashSet,
+    io::{BufReader, BufWriter},
+};
 
 const MAGIC: &[u8; 8] = b"LCSET001";
 const CAP: usize = SCENE_BYTES + 8 * 1024 * 1024;
@@ -49,10 +52,10 @@ fn model_ids(recipe: &Value) -> Result<Vec<Uuid>> {
     }
     Ok(list)
 }
-fn write_set(storage: &Path, recipe: &Value, mut file: impl Write) -> Result<usize> {
+fn write_set(storage: &Path, recipe: &Value, file: impl Write) -> Result<usize> {
     let keys = model_ids(recipe)?;
     let mut cost = SCENE_BYTES;
-    let mut descriptors = Vec::new();
+    let mut descriptors = Vec::with_capacity(keys.len());
     for &k in &keys {
         let (dir, m) =
             metadata(storage, k).map_err(|_| "Relink the missing model before saving the set.")?;
@@ -69,42 +72,66 @@ fn write_set(storage: &Path, recipe: &Value, mut file: impl Write) -> Result<usi
         ] {
             item[field] = m[field].clone();
         }
-        appearance::verify(&dir, &m)?;
-        descriptors.push((dir, item));
+        descriptors.push((dir, m["textured"] == true, m["bytes"].as_u64(), item));
     }
-    let list: Vec<_> = descriptors.iter().map(|(_, v)| v).collect();
+    let list: Vec<_> = descriptors.iter().map(|(_, _, _, v)| v).collect();
     let header =
         serde_json::to_vec(&json!({"recipe":recipe,"models":list})).map_err(|_| BAD_SET)?;
     if header.len() > HEADER {
         return Err(TOO_BIG.into());
     }
-    file.write_all(MAGIC).map_err(|_| CANNOT_WRITE)?;
-    let mut out = GzEncoder::new(file, Compression::fast());
+    let mut buf_file = BufWriter::with_capacity(64 * 1024, file);
+    buf_file.write_all(MAGIC).map_err(|_| CANNOT_WRITE)?;
+    let mut out = GzEncoder::new(buf_file, Compression::fast());
     chunk(&mut out, &header)?;
-    for (dir, info) in descriptors {
-        let mut copy = |name: &str, limit: usize, digest: &Value| -> Result<()> {
-            let data = bounded(&plain_file(&dir, name)?, limit)?;
-            cost = cost.checked_sub(data.len()).ok_or(TOO_BIG)?;
-            if *digest != sha(&data) {
+    for (dir, textured, expected_bytes, info) in descriptors {
+        let read_verified =
+            |name: &str, limit: usize, digest: &Value, cost: &mut usize| -> Result<Vec<u8>> {
+                let data = bounded(&plain_file(&dir, name)?, limit)?;
+                *cost = cost.checked_sub(data.len()).ok_or(TOO_BIG)?;
+                if *digest != sha(&data) {
+                    return Err(BAD_SET.into());
+                }
+                Ok(data)
+            };
+        let blob = read_verified(BLOB, LIMIT, &info["sha256"], &mut cost)?;
+        if expected_bytes != Some(blob.len() as u64) {
+            return Err(BAD_SET.into());
+        }
+        chunk(&mut out, &blob)?;
+        drop(blob);
+        let surface = &info["surface"];
+        if textured || !surface.is_null() {
+            let n = info["fullVertices"]
+                .as_u64()
+                .map(|v| v as usize)
+                .filter(|n| (3..=VERTICES).contains(n))
+                .ok_or(BAD_SET)?;
+            let uv = read_verified("coordinates.f32", n * 8, &surface["uvSha256"], &mut cost)?;
+            if uv.len() != n * 8 {
                 return Err(BAD_SET.into());
             }
-            chunk(&mut out, &data)
-        };
-        copy(BLOB, LIMIT, &info["sha256"])?;
-        let surface = &info["surface"];
-        if !surface.is_null() {
-            copy("coordinates.f32", VERTICES * 8, &surface["uvSha256"])?;
-            for (i, image) in surface["images"]
+            chunk(&mut out, &uv)?;
+            drop(uv);
+            let images = surface["images"]
                 .as_array()
-                .ok_or(BAD_SET)?
-                .iter()
-                .enumerate()
-            {
-                copy(&format!("base-{i}.data"), 8 * 1024 * 1024, &image["sha256"])?;
+                .filter(|items| !items.is_empty() && items.len() <= appearance::MAX_IMAGES)
+                .ok_or(BAD_SET)?;
+            let mut img_budget = appearance::Budget::default();
+            for (i, image) in images.iter().enumerate() {
+                let raw = read_verified(
+                    &format!("base-{i}.data"),
+                    appearance::MAX_IMAGE,
+                    &image["sha256"],
+                    &mut cost,
+                )?;
+                img_budget.verify_image(image, &raw)?;
+                chunk(&mut out, &raw)?;
             }
         }
     }
-    out.finish().map_err(|_| CANNOT_WRITE)?;
+    let mut buf_file = out.finish().map_err(|_| CANNOT_WRITE)?;
+    buf_file.flush().map_err(|_| CANNOT_WRITE)?;
     Ok(keys.len())
 }
 
@@ -126,7 +153,13 @@ fn unpack(raw: &[u8], meta: &Value) -> Result<Mesh> {
     let read = |i: usize| -> Point {
         std::array::from_fn(|axis| f32::from_bits(word(16 + i * 12 + axis * 4)))
     };
-    let mut mesh = Mesh::default();
+    let mut mesh = Mesh {
+        surface: Default::default(),
+        p: Vec::with_capacity(n),
+        n: Vec::with_capacity(n),
+        c: Vec::with_capacity(n),
+        t: Vec::with_capacity(count),
+    };
     for i in 0..n {
         let p = read(i);
         let normal = read(i + n);

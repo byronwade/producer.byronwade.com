@@ -52,6 +52,8 @@ pub(crate) struct Made {
     /// Seconds on the timeline where the export begins.
     pub start: f64,
     pub silent: bool,
+    #[serde(skip)]
+    cached_file: Option<(std::time::SystemTime, u64, String, String)>,
 }
 impl Made {
     /// `about` is what the page knows and the encoder does not need.
@@ -106,6 +108,43 @@ fn shelf<T>(root: &Path, work: impl FnOnce(&Path, &mut Vec<Made>) -> T) -> Studi
     Ok(work(&base, list))
 }
 
+fn inspect_cached_file(
+    folder: &Path,
+    parent_canon: Option<&Path>,
+    made: &mut Made,
+    need_path: bool,
+) -> Option<(u64, String, String)> {
+    if made.name.is_empty() || own_folder(folder).is_err() {
+        made.cached_file = None;
+        return None;
+    }
+    let file = folder.join(&made.name);
+    let meta = fs::symlink_metadata(&file)
+        .ok()
+        .filter(|m| m.is_file() && !m.is_symlink())?;
+    let mtime = meta.modified().ok()?;
+    let size = meta.len();
+    if let Some((c_mtime, c_size, ref c_mod, ref c_path)) = made.cached_file {
+        if c_mtime == mtime && c_size == size && (!need_path || !c_path.is_empty()) {
+            return Some((size, c_mod.clone(), c_path.clone()));
+        }
+    }
+    let path = if need_path {
+        super::job_file_in(folder, parent_canon, &made.name)
+            .and_then(|f| display_path(&f))
+            .ok()?
+    } else {
+        String::new()
+    };
+    let modified = mtime
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_nanos()
+        .to_string();
+    made.cached_file = Some((mtime, size, modified.clone(), path.clone()));
+    Some((size, modified, path))
+}
+
 /// Remember an export that has just finished.
 pub(super) fn keep(folder: &Path, made: &mut Made, result: &Value) {
     let Some(name) = result["name"].as_str() else { return };
@@ -114,6 +153,7 @@ pub(super) fn keep(folder: &Path, made: &mut Made, result: &Value) {
     (made.name, made.size, made.modified) = (name.into(), size, modified);
     (made.width, made.height) = (number("width"), number("height"));
     made.duration = result["duration"].as_f64().unwrap_or(0.);
+    made.cached_file = None;
     write(folder, made);
     if let Ok(mut all) = SHELF.lock() {
         // A list that was not read yet will find the file just written.
@@ -143,8 +183,7 @@ pub(crate) fn find(root: &Path, id: &str, origin: &Origin) -> StudioResult<(Path
 pub(super) fn list(root: &Path, origin: &Origin) -> StudioResult<Value> {
     let mut rows = Vec::new();
     let mut known = HashSet::new();
-    let row = |mut state: Value, made: &Made, folder: &Path| {
-        let file = own_folder(folder).ok().and_then(|()| stamp(&folder.join(&made.name)));
+    let build_row = |mut state: Value, made: &Made, file: Option<(u64, String)>| {
         state["made"] = json!({"movie":made.movie,"edit":made.edit,"start":made.start,"silent":made.silent,"width":made.width,
             "height":made.height,"duration":made.duration,"created":made.created,"size":made.size,"modified":made.modified,
             "file":file.map(|(size, modified)| json!({"size":size,"modified":modified}))});
@@ -158,21 +197,33 @@ pub(super) fn list(root: &Path, origin: &Origin) -> StudioResult<Value> {
             let own = job.made.of(origin);
             // Opening a portable movie is shown while it runs, as before.
             if job.action == "restore" || !own && !IN_PROGRESS.contains(&job.status) { continue; }
-            let mut state = row(job.state(), &job.made, &job.folder);
+            let state_val = job.state();
+            let file = inspect_cached_file(&job.folder, None, &mut job.made, false)
+                .map(|(size, modified, _)| (size, modified));
+            let mut state = build_row(state_val, &job.made, file);
             state["elsewhere"] = json!(!own);
             rows.push(state);
         }
     }
     let problem = shelf(root, |base, list| {
+        let base_canon = base.canonicalize().ok();
         for made in list.iter_mut().rev() {
             if known.contains(&made.id) { continue; }
             let folder = base.join(&made.id);
             adopt(&folder, made, origin);
             if rows.len() >= 60 { break; }
             if !made.of(origin) { continue; }
-            let Ok(path) = job_file(&folder, &made.name).and_then(|f| display_path(&f)) else { continue };
-            rows.push(row(json!({"id":made.id,"action":made.action,"status":"done","progress":1.0,"title":made.title,"profile":made.profile,
-                "result":{"name":made.name,"path":path,"duration":made.duration,"bytes":made.size,"width":made.width,"height":made.height}}), made, &folder));
+            let Some((size, modified, path)) =
+                inspect_cached_file(&folder, base_canon.as_deref(), made, true)
+            else {
+                continue;
+            };
+            rows.push(build_row(
+                json!({"id":made.id,"action":made.action,"status":"done","progress":1.0,"title":made.title,"profile":made.profile,
+                    "result":{"name":made.name,"path":path,"duration":made.duration,"bytes":made.size,"width":made.width,"height":made.height}}),
+                made,
+                Some((size, modified)),
+            ));
         }
     }).err();
     Ok(json!({"jobs":rows,"problem":problem}))

@@ -3,6 +3,7 @@
 use super::{store::Row, Arc, AtomicBool, Duration, Instant, Ordering, Value};
 use reqwest::{header::HeaderValue, redirect::Policy, Client, Method};
 use std::future::Future;
+use std::sync::{Mutex, OnceLock};
 
 /// Why a request gave no answer. Each has one fixed sentence.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -82,8 +83,11 @@ async fn wait<F: Future>(work: F, call: &Call<'_>) -> Result<F::Output, Cause> {
         }
     }
 }
-fn client(address: &str) -> Result<Client, Cause> {
-    let local = address.starts_with("http://");
+static SHARED: OnceLock<(tokio::runtime::Runtime, Client)> = OnceLock::new();
+static LOCAL_CLIENT: OnceLock<Client> = OnceLock::new();
+static INIT: Mutex<()> = Mutex::new(());
+
+fn build_client(local: bool) -> Result<Client, Cause> {
     let mut builder = Client::builder()
         .redirect(Policy::none())
         .connect_timeout(Duration::from_secs(10))
@@ -94,17 +98,62 @@ fn client(address: &str) -> Result<Client, Cause> {
     }
     builder.build().map_err(|_| Cause::Offline)
 }
-pub(super) fn send(call: &Call, each: &mut Sink) -> Result<Answer, Cause> {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|_| Cause::Offline)?;
-    let result = runtime.block_on(exchange(call, each));
-    // A slow name lookup must not hold up Stop.
-    runtime.shutdown_background();
-    result
+fn shared(address: &str) -> Result<(&'static tokio::runtime::Runtime, &'static Client), Cause> {
+    let (runtime, https_client) = if let Some(pair) = SHARED.get() {
+        pair
+    } else {
+        let _guard = INIT.lock().map_err(|_| Cause::Offline)?;
+        if SHARED.get().is_none() {
+            let rt = tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(1)
+                .enable_all()
+                .build()
+                .map_err(|_| Cause::Offline)?;
+            let client = {
+                let _enter = rt.enter();
+                build_client(false)
+            };
+            let client = match client {
+                Ok(c) => c,
+                Err(e) => {
+                    rt.shutdown_background();
+                    return Err(e);
+                }
+            };
+            if let Err((rt, _)) = SHARED.set((rt, client)) {
+                rt.shutdown_background();
+            }
+        }
+        SHARED.get().ok_or(Cause::Offline)?
+    };
+    if address.starts_with("http://") {
+        let local_client = if let Some(c) = LOCAL_CLIENT.get() {
+            c
+        } else {
+            let _guard = INIT.lock().map_err(|_| Cause::Offline)?;
+            if LOCAL_CLIENT.get().is_none() {
+                let c = {
+                    let _enter = runtime.enter();
+                    build_client(true)?
+                };
+                let _ = LOCAL_CLIENT.set(c);
+            }
+            LOCAL_CLIENT.get().ok_or(Cause::Offline)?
+        };
+        Ok((runtime, local_client))
+    } else {
+        Ok((runtime, https_client))
+    }
 }
-async fn exchange(call: &Call<'_>, each: &mut Sink<'_>) -> Result<Answer, Cause> {
+pub(super) fn send(call: &Call, each: &mut Sink) -> Result<Answer, Cause> {
+    let (runtime, client) = shared(&call.row.address)?;
+    runtime.block_on(exchange(client, call, each))
+}
+async fn exchange(
+    client: &Client,
+    call: &Call<'_>,
+    each: &mut Sink<'_>,
+) -> Result<Answer, Cause> {
     let row = call.row;
     let mut url =
         url::Url::parse(&format!("{}{}", row.address, call.path)).map_err(|_| Cause::Offline)?;
@@ -116,7 +165,7 @@ async fn exchange(call: &Call<'_>, each: &mut Sink<'_>) -> Result<Answer, Cause>
     } else {
         Method::GET
     };
-    let mut request = client(&row.address)?.request(method, url);
+    let mut request = client.request(method, url);
     for (name, value) in row.company.headers() {
         request = request.header(*name, *value);
     }

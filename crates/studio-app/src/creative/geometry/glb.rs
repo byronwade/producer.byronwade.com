@@ -154,6 +154,15 @@ impl<'a> Access<'a> {
             f
         }
     }
+    fn index(&self, i: usize) -> usize {
+        let data = &self.src[i * self.stride..];
+        match self.kind {
+            5121 => data[0] as usize,
+            5123 => u16::from_le_bytes([data[0], data[1]]) as usize,
+            5125 => u32::from_le_bytes([data[0], data[1], data[2], data[3]]) as usize,
+            _ => self.value(i, 0) as usize,
+        }
+    }
     fn point(&self, i: usize) -> Point {
         std::array::from_fn(|j| self.value(i, j))
     }
@@ -193,6 +202,7 @@ impl Scene<'_> {
         if !det.is_finite() || det.abs() < 1.0e-18 {
             return Err(BAD.into());
         }
+        let inv_det = 1.0 / det;
         for part in obj["primitives"].as_array().ok_or(BAD)? {
             if !part["extensions"]["KHR_draco_mesh_compression"].is_null() {
                 return Err(UNSUPPORTED.into());
@@ -223,12 +233,15 @@ impl Scene<'_> {
             }
             let base = self.model.p.len() as u32;
             let start_face = self.model.t.len() * 3;
+            self.model.p.reserve(pos.n);
+            self.model.n.reserve(pos.n);
+            self.model.c.reserve(pos.n);
             for i in 0..pos.n {
                 let [x, y, z] = pos.point(i);
                 let p = std::array::from_fn(|k| a[k] * x + b[k] * y + c[k] * z + m[12 + k]);
                 let n = normal.as_ref().map_or(EMPTY, |reader| {
                     let [x, y, z] = reader.point(i);
-                    std::array::from_fn(|k| (u[k] * x + v[k] * y + w[k] * z) / det)
+                    std::array::from_fn(|k| (u[k] * x + v[k] * y + w[k] * z) * inv_det)
                 });
                 let raw = color.as_ref().map_or(WHITE, |a| a.point(i));
                 self.model
@@ -248,12 +261,19 @@ impl Scene<'_> {
             // Count all supplied indices, even those forming zero-area faces.
             self.remaining_indices = self.remaining_indices.checked_sub(n).ok_or(LARGE)?;
             let index = |i: usize| -> Result<u32> {
-                let id = ids.as_ref().map_or(i, |a| a.value(i, 0) as usize);
+                let id = ids.as_ref().map_or(i, |a| a.index(i));
                 if id >= pos.n {
                     return Err(BAD.into());
                 }
                 Ok(base + id as u32)
             };
+            let mode = optional(&part["mode"], 4)?;
+            match mode {
+                0 => {}
+                4 if n % 3 == 0 => self.model.t.reserve(n / 3),
+                5 | 6 => self.model.t.reserve(n.saturating_sub(2)),
+                _ => return Err(UNSUPPORTED.into()),
+            }
             let mut tri = |i, j, k| {
                 if det < 0. {
                     self.model.tri(index(i)?, index(k)?, index(j)?)
@@ -261,9 +281,9 @@ impl Scene<'_> {
                     self.model.tri(index(i)?, index(j)?, index(k)?)
                 }
             };
-            match optional(&part["mode"], 4)? {
+            match mode {
                 0 => (),
-                4 if n % 3 == 0 => {
+                4 => {
                     for i in (0..n).step_by(3) {
                         tri(i, i + 1, i + 2)?
                     }
@@ -348,6 +368,7 @@ impl Scene<'_> {
             let [ox, oy] = vec(&transform["offset"], [0., 0.])?;
             let (s, c) = (transform["rotation"].as_f64().unwrap_or(0.) as f32).sin_cos();
             surface.coords.resize(base, [0., 0.]);
+            surface.coords.reserve(n);
             for i in 0..n {
                 let u = reader.value(i, 0) * sx;
                 let v = reader.value(i, 1) * sy;
