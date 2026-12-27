@@ -5,7 +5,7 @@ const panels=(()=>{
  const mode=new URLSearchParams(location.search).get('panel')||'';
  const detached=new Map(),bus=mode||window.__TAURI_INTERNALS__?new BroadcastChannel('logiccut-panel-v1'):null;
  const popPath='M14 4h6v6m0-6L10 14M11 5H4v15h15v-7';
- let host,content,title,release,kind,info,back,origin,restoring=false,started=false,docked=false,quiet=false;
+ let host,content,title,release,kind,info,back,origin,size,moveAt=null,moveFrame=0,chatTimer=0,restoring=false,started=false,docked=false,quiet=false;
  // These two stay in front of the work. The rest open in the right column.
  const loose=['mcp','devices'];
  let chatStamp='',lastPreferences='',lastKeys='',payload={},reopen,chatWait=false;
@@ -138,7 +138,7 @@ const panels=(()=>{
   if(!native||mode)return;
   if(held||projectDesk.switching())throw Error('Wait for Studio to finish saving.');
   const already=detached.has(name);
-  detached.set(name,data);
+  detached.set(name,data);chatWake();
   try{
    await native('studio_panel',{panel:name,action:'open'});
    if(kind===name)hide(false);
@@ -377,6 +377,9 @@ const panels=(()=>{
   }
   setTimeout(()=>{for(const fn of back)fn();});
  }
+ // The chat window mirrors this page, so it polls only while that window exists and keeps going when this one is hidden.
+ function chatLoop(){chatTimer=0;if(mode||!detached.has('chat'))return;syncChat();chatTimer=setTimeout(chatLoop,160);}
+ function chatWake(){if(!mode&&!chatTimer&&detached.has('chat'))chatTimer=setTimeout(chatLoop,160);}
  function install(){
   host=$('utility');content=$('panelContent');title=$('panelTitle');
   $('panelClose').replaceChildren(deskGlyph('M6 6l12 12M18 6L6 18'));$('panelClose').onclick=dismiss;
@@ -388,11 +391,18 @@ const panels=(()=>{
   drag.onpointerdown=e=>{
    if(e.button||e.target.closest('button')||mode||docked)return;
    drag.setPointerCapture(e.pointerId);const r=host.getBoundingClientRect();
-   origin={x:e.clientX-r.left,y:e.clientY-r.top};
+   origin={x:e.clientX-r.left,y:e.clientY-r.top};size={w:r.width,h:r.height};
   };
   drag.onpointermove=e=>{
    if(!drag.hasPointerCapture(e.pointerId))return;
-   host.style.left=e.clientX-origin.x+'px';host.style.top=e.clientY-origin.y+'px';constrain();
+   // One layout write per frame. The size was read when the drag began.
+   moveAt={x:e.clientX,y:e.clientY};
+   if(moveFrame)return;
+   moveFrame=requestAnimationFrame(()=>{
+    moveFrame=0;if(!moveAt||!origin||!size)return;
+    const x=moveAt.x-origin.x,y=moveAt.y-origin.y;
+    host.style.left=Math.max(6,Math.min(innerWidth-size.w-6,x))+'px';host.style.top=Math.max(6,Math.min(innerHeight-size.h-6,y))+'px';
+   });
   };
   drag.ondblclick=e=>{if(!mode&&!docked&&!e.target.closest('button')){host.removeAttribute('style');constrain();}};
   addEventListener('resize',constrain);new ResizeObserver(constrain).observe(host);
@@ -426,7 +436,7 @@ const panels=(()=>{
   };
   if(!mode){
    window.__TAURI__.event.listen('studio-panel-closed',e=>returned(e.payload)).catch(toast);
-   setInterval(()=>{if(detached.has('chat'))syncChat();},160);
+   chatWake();
   }
  }
  function ready(){

@@ -73,6 +73,7 @@ class VirtualList{
  reset(){this.el.scrollTop=0;return this.draw(true);}
  destroy(){this.observer.disconnect();}
 }
+function settleTyping(run,ms=120){let timer=0;return()=>{clearTimeout(timer);timer=setTimeout(run,ms);};}
 function current(){return state.studio?.scenes.find(s=>s.name===state.studio.active_scene)||state.studio?.scenes[0];}
 function sourceType(s){if(s.kind?.custom==='wasapi_process_output_capture')return 'audio';if(typeof s.kind==='object')return s.kind?.custom==='logiccut_graphic'?'graphic':s.kind?.custom||'layer';return s.kind==='camera_dshow'||s.kind==='droid_cam'||s.kind==='droidcam'||s.kind==='camera'?'camera':s.kind?.includes('audio')||s.kind==='microphone'?'audio':s.kind||'source';}
 function liveSources(){return(current()?.items||[]).map(i=>({...i.source,visible:i.transform.visible,locked:state.studio?.studio?.status?.scene_items?.[i.id]?.locked||false,item:i}));}
@@ -210,7 +211,7 @@ function applyPreview(p){
  $('monitorHint').hidden=live&&!hint;
  $('monitorStatusText').title=live?status:'';
  const secondary=state.room==='live'?p.scene_preview:null,image2=$('scenePreviewImg');if(secondary?.preview_url&&!document.hidden){if(image2.dataset.url!==secondary.preview_url||!image2.getAttribute('src')){image2.dataset.url=secondary.preview_url;image2.src=secondary.preview_url;}}else{image2.removeAttribute('src');delete image2.dataset.url;}const secondaryLive=secondary?.has_non_black_frame&&image2.naturalWidth>0;image2.hidden=!secondaryLive;$('previewSceneInfo').hidden=!!secondaryLive;updateMeters(p.source_levels_db||[]);
- renderScenes();setText('activeSceneName',state.clipPath?baseName(state.clipPath):p.scene||'No scene');}
+ if(!state.sceneTick)renderScenes();setText('activeSceneName',state.clipPath?baseName(state.clipPath):p.scene||'No scene');}
 $('livePreviewImg').onload=()=>{pendingFrame=false;lastDecoded=performance.now();};$('livePreviewImg').onerror=()=>{pendingFrame=false;previewMode='jpeg';};
 function renderDestinations(v){liveDesk.destinations(v);}
 function logiccutHealth(v){
@@ -822,7 +823,7 @@ async function switchScene(name){
  return director.go(name);
 }
 function renderStudio(){if(!state.studio)return;studioHeader.title();renderScenes();setText('activeSceneName',state.clipPath?baseName(state.clipPath):state.studio.active_scene);setText('inputTitle',state.studio.active_scene||'Inputs');$('inputTitle').title=state.studio.active_scene||'Inputs';setText('sourceCount',state.scale?'240':liveSources().length);setText('micCount',state.scale?'120 test microphones':liveMics().length?liveMics().length+(liveMics().length===1?' input':' inputs')+' · 6 tracks':'No inputs');sources.draw();mixer.draw();roomTools.follow();const dual=state.room==='live'&&state.studio.studio.transitions.studio_mode===true;$('studioMode').setAttribute('aria-pressed',String(state.studio.studio.transitions.studio_mode===true));$('previewStage').hidden=!dual;$('programStageLabel').hidden=!dual;setText('monitorKind',state.clipPath?'CLIP':state.room==='color'?'COMPARE':state.room==='live'?'STUDIO':'MONITOR');setText('previewSceneInfo',state.studio.studio.transitions.preview?'Waiting for the picture…':'Choose the next scene');}
-function updateMeters(levels){const readings=new Map(levels.map(s=>[s.id,s])),measured=new Map(levels.filter(s=>s.available).map(s=>[s.id,s.db]));const muted=new Set(liveMics().filter(m=>m.muted).map(m=>m.id));sceneBoard.meters(readings);for(const meter of $('mixerList').querySelectorAll('[data-meter]')){const id=meter.dataset.meter,value=muted.has(id)?-96:measured.get(id);const reading=readings.get(id),smooth=muted.has(id)?-96:reading?.smooth_db??value;meter.style.width=smooth===undefined?'0%':Math.max(0,Math.min(100,(smooth+60)/60*100))+'%';const well=meter.parentElement;well.classList.toggle('clipping',reading?.clipping===true&&!muted.has(id));well.title=(reading?.device_state||'Unavailable')+' · A/V compensation '+(reading?.av_sync_offset_ms??0)+' ms';const hold=well.querySelector('[data-hold]');if(hold)hold.style.left=Math.max(0,Math.min(99,((muted.has(id)?-96:reading?.peak_hold_db??-96)+60)/60*100))+'%';const peak=meter.closest('.mixer-row').querySelector('[data-peak]');const text=value===undefined?'— dBFS':value.toFixed(1)+' dBFS';if(peak.textContent!==text)peak.textContent=text;}if(state.room==='audio'){const mic=audioTarget(),value=mic?measured.get(mic.id):undefined;
+function updateMeters(levels){const readings=new Map(levels.map(s=>[s.id,s])),measured=new Map(levels.filter(s=>s.available).map(s=>[s.id,s.db]));const muted=new Set(liveMics().filter(m=>m.muted).map(m=>m.id));sceneBoard.meters(readings);for(const meter of $('mixerList').querySelectorAll('[data-meter]')){const id=meter.dataset.meter,value=muted.has(id)?-96:measured.get(id);const reading=readings.get(id),smooth=muted.has(id)?-96:reading?.smooth_db??value;{const pct=smooth===undefined?0:Math.max(0,Math.min(100,(smooth+60)/60*100)),clip='inset(0 '+(100-pct)+'% 0 0)';if(meter.style.clipPath!==clip&&meter.dataset.clip!==clip){meter.dataset.clip=clip;meter.style.clipPath=clip;}meter.toggleAttribute('data-quiet',pct===0);}const well=meter.parentElement;well.classList.toggle('clipping',reading?.clipping===true&&!muted.has(id));well.title=(reading?.device_state||'Unavailable')+' · A/V compensation '+(reading?.av_sync_offset_ms??0)+' ms';const hold=well.querySelector('[data-hold]');if(hold){const slide='translateX('+Math.max(0,Math.min(99,((muted.has(id)?-96:reading?.peak_hold_db??-96)+60)/60*100))+'cqw)';if(hold.dataset.slide!==slide){hold.dataset.slide=slide;hold.style.transform=slide;}}const peak=meter.closest('.mixer-row').querySelector('[data-peak]');const text=value===undefined?'— dBFS':value.toFixed(1)+' dBFS';if(peak.textContent!==text)peak.textContent=text;}if(state.room==='audio'){const mic=audioTarget(),value=mic?measured.get(mic.id):undefined;
  if(state.historyTarget!==mic?.id){state.history=[];state.historyTarget=mic?.id;setHistoryPaused(false);}
  $('historyControls').hidden=!mic;
  setText('audioPeak',value===undefined?'—':value.toFixed(1));setText('audioSource',mic?.name||(liveMics().length?'Select a microphone':'No microphone'));$('audioHistory').closest('.loudness-view').classList.toggle('no-mic',!liveMics().length);if(!state.historyPaused){state.history.push(value??null);if(state.history.length>180)state.history.shift();}drawHistory();}}
@@ -834,7 +835,10 @@ function setHistoryPaused(paused){
  control.setAttribute('aria-label',control.title);
  control.replaceChildren(deskGlyph(paused?'M6 4v16l13-8z':'M9 5v14M15 5v14'));
 }
-function drawHistory(){const canvas=$('audioHistory'),b=canvas.getBoundingClientRect(),scale=devicePixelRatio||1;if(!b.width||!b.height)return;const w=Math.round(b.width*scale),h=Math.round(b.height*scale);if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}const ctx=canvas.getContext('2d'),style=getComputedStyle(document.documentElement);ctx.clearRect(0,0,w,h);
+const histBox={w:0,h:0,watching:false},histColors={key:'',values:new Map()};
+// The size of the graph comes from a resize observer, and the colours from the theme. Neither is asked for again at each reading.
+function histStyle(){const root=document.documentElement,key=root.dataset.theme+'|'+root.dataset.accent;if(histColors.key!==key){histColors.key=key;histColors.values.clear();}return{getPropertyValue(name){if(!histColors.values.has(name))histColors.values.set(name,getComputedStyle(root).getPropertyValue(name));return histColors.values.get(name);}};}
+function drawHistory(){const canvas=$('audioHistory'),scale=devicePixelRatio||1;if(!histBox.watching){histBox.watching=true;const first=canvas.getBoundingClientRect();histBox.w=first.width;histBox.h=first.height;new ResizeObserver(entries=>{const box=entries[0].borderBoxSize?.[0],width=box?box.inlineSize:entries[0].contentRect.width,height=box?box.blockSize:entries[0].contentRect.height;if(width===histBox.w&&height===histBox.h)return;histBox.w=width;histBox.h=height;if(width&&height&&state.room==='audio')drawHistory();}).observe(canvas);}const b={width:histBox.w,height:histBox.h};if(!b.width||!b.height)return;const w=Math.round(b.width*scale),h=Math.round(b.height*scale);if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}const ctx=canvas.getContext('2d'),style=histStyle();ctx.clearRect(0,0,w,h);
  const pad=16*scale,graph=h-2*pad,right=w-38*scale;
  if(graph<=0||right<=0)return;
  ctx.font=(12*scale)+'px "Geist Mono", monospace';ctx.textBaseline='middle';
@@ -1281,7 +1285,7 @@ function droidcam(){return deviceDesk.phone();}
 bind('deckToggle',()=>toggleDock('left'));bind('drawerOpen',()=>toggleDock('left'));bind('aiToggle',()=>toggleAI());bind('aiClose',()=>toggleAI(false));bind('themeToggle',toggleTheme);bind('askSend',ask);bind('closeModal',closeModal);bind('helpButton',actions.help);bind('cameraPicker',cameraPicker);bind('addInputMain',sourcePicker);bind('microphonePicker',microphones);bind('droidcamPicker',droidcam);bind('monitorAsk',()=>roomTools.ask({kind:'monitor',name:$('videoWell').dataset.ai}));
 document.querySelectorAll('[data-room]').forEach(b=>b.onclick=()=>showRoom(b.dataset.room));document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>showTab(b.dataset.tab));
 bind('studioMode',toggleStudio);bind('recordButton',pressRecord);bind('streamButton',toggleStream);$('previewScene').onchange=guarded(()=>director.go($('previewScene').value,{action:'cue'}));bind('liveDestinations',()=>liveDesk.outputs());bind('publishNow',toggleStream);
-bind('muteAll',()=>bulkMic({muted:true}));bind('soloAll',()=>bulkMic({solo:true}));$('bulkTrack').onchange=guarded(async()=>{if($('bulkTrack').value)await bulkMic({tracks:[Number($('bulkTrack').value)]});$('bulkTrack').value='';});$('sourceSearch').oninput=()=>sources.reset();$('mixerSearch').oninput=()=>mixer.reset();document.querySelectorAll('[data-kind]').forEach(b=>b.onclick=()=>{state.kind=b.dataset.kind;document.querySelectorAll('[data-kind]').forEach(n=>n.setAttribute('aria-pressed',String(n===b)));sources.reset();});
+bind('muteAll',()=>bulkMic({muted:true}));bind('soloAll',()=>bulkMic({solo:true}));$('bulkTrack').onchange=guarded(async()=>{if($('bulkTrack').value)await bulkMic({tracks:[Number($('bulkTrack').value)]});$('bulkTrack').value='';});$('sourceSearch').oninput=settleTyping(()=>sources.reset());$('mixerSearch').oninput=settleTyping(()=>mixer.reset());document.querySelectorAll('[data-kind]').forEach(b=>b.onclick=()=>{state.kind=b.dataset.kind;document.querySelectorAll('[data-kind]').forEach(n=>n.setAttribute('aria-pressed',String(n===b)));sources.reset();});
 bind('chooseCapture',e=>deviceDesk.monitorHeld(state.preview)?deviceDesk.connectNext(e):cameraPicker());bind('useC922Quick',async()=>{const v=await api('tool',{tool:'obs_list_cameras'});const c=v.connected_cameras.find(c=>/c922/i.test(c.name));if(!c)throw Error('C922 Webcam is not connected');await tool('obs_select_camera',{device_id:c.device_id,name:c.name});await fullRefresh();});bind('displayQuick',async()=>{await tool('obs_select_camera',{device_id:'monitor_capture',name:'Display Capture'});await fullRefresh();});
 bind('addScene',roomTools.createScene);bind('addSource',sourcePicker);
 bind('chooseProcessing',studioSafety.chooseProcessing);bind('refreshLogiccut',async()=>logiccutHealth(await api('logiccut_inspect')));bind('runLogiccut',async()=>{
@@ -1296,7 +1300,7 @@ bind('refreshSubscription',async()=>subscription(await api('subscription_probe')
 bind('replayButton',async()=>{if(!state.replay){await layerMotion.stop();await tool('obs_configure_replay_buffer',settingsPage.replay());await tool('obs_start_replay_buffer');state.replay=true;}else{await tool('obs_stop_replay_buffer');state.replay=false;}$('saveReplay').hidden=!state.replay;$('replayButton').hidden=!!state.replay;
  const s=settingsPage.replay().max_seconds;toast(state.replay?'Instant replay is on. Save replay keeps the last '+(s%60?s+' seconds':s===60?'minute':s/60+' minutes')+'.':'Instant replay is off');});bind('saveReplay',saveReplay);
 for(const action of ['minimize','toggle_maximize','close'])bind({minimize:'windowMinimize',toggle_maximize:'windowMaximize',close:'windowClose'}[action],async()=>{if(native&&action==='close'&&!panels.mode)return projectDesk.close();if(native)await native('studio_window_'+action);else if(action==='close')await api('shutdown');});for(const bar of [$('titlebar'),$('side').firstElementChild]){bar.onpointerdown=e=>{if(native&&e.button===0&&!e.target.closest('button,input,select,#ask'))native('studio_window_start_dragging').catch(toast);};bar.ondblclick=e=>{if(native&&!e.target.closest('button,input,select,#ask'))native('studio_window_toggle_maximize').catch(toast);};}$('modalBackdrop').onclick=e=>{if(e.target===$('modalBackdrop'))closeModal();};
-window.addEventListener('resize',()=>{if(!openAt.held($('contextPop')))closeContext();applyLayout();});document.addEventListener('visibilitychange',()=>{if(document.hidden){$('livePreviewImg').removeAttribute('src');$('scenePreviewImg').removeAttribute('src');}else refreshStudio().catch(toast);});window.addEventListener('pagehide',()=>{state.closed=true;$('livePreviewImg').removeAttribute('src');$('scenePreviewImg').removeAttribute('src');sources.destroy();mixer.destroy();});
+let resizeFrame=0;window.addEventListener('resize',()=>{if(resizeFrame)return;resizeFrame=requestAnimationFrame(()=>{resizeFrame=0;if(!openAt.held($('contextPop')))closeContext();applyLayout();});});document.addEventListener('visibilitychange',()=>{if(document.hidden){$('livePreviewImg').removeAttribute('src');$('scenePreviewImg').removeAttribute('src');}else if(pollReady&&!panels.mode)schedulePoll(0);else refreshStudio().catch(toast);});window.addEventListener('pagehide',()=>{state.closed=true;$('livePreviewImg').removeAttribute('src');$('scenePreviewImg').removeAttribute('src');sources.destroy();mixer.destroy();});
 // A connected app or a key can change what is on air, too. Show it now and not at the next regular check.
 if(native&&window.__TAURI__?.event)window.__TAURI__.event.listen('studio-on-air',e=>setTimeout(async()=>{
  const shown=state.studio?.studio.transitions,now=e.payload;
@@ -1304,13 +1308,18 @@ if(native&&window.__TAURI__?.event)window.__TAURI__.event.listen('studio-on-air'
  if(!shown||state.closed||document.hidden||panels.mode==='chat'||projectDesk.loading()||['program','preview','studio_mode'].every(k=>shown[k]===now[k]))return;
  try{await refreshStudio();if(!panels.mode)renderStudio();}catch{/* The regular check says what is wrong. */}
 },30)).catch(toast);
-let pollCount=0;async function poll(){if(state.closed)return;try{if(!projectDesk.loading()&&(!document.hidden||state.streaming||state.replay||state.studio?.recording?.active)&&state.studio){
+let pollCount=0,pollTimer=0,polling=false,pollReady=false;
+// Only a stream, a replay or a recording needs the picture while the window is hidden. Nothing else needs the check often.
+function awake(){return !document.hidden||state.streaming||state.replay||state.studio?.recording?.active;}
+function pollDelay(){return !awake()?2000:['inputs','live','audio'].includes(state.room)?250:500;}
+function schedulePoll(ms){clearTimeout(pollTimer);if(!state.closed)pollTimer=setTimeout(poll,ms);}
+async function poll(){if(state.closed||polling)return;polling=true;try{if(!projectDesk.loading()&&(!document.hidden||state.streaming||state.replay||state.studio?.recording?.active)&&state.studio){
  if(panels.mode){
   if(panels.mode!=='chat')await refreshStudio();
   if(['live','outputs'].includes(panels.mode)&&++pollCount%4===0)renderDestinations(await api('destinations'));
   return;
  }
- await refreshStudio();renderStudio();if(++pollCount%4===0){const stats=await api('tool',{tool:'obs_get_stats',arguments:{}});setText('telemetry',`FPS ${Number(stats.active_fps||stats.fps||0).toFixed(1)} · CPU ${Number(stats.cpu_percent||0).toFixed(1)}%`);$('telemetry').title=`Slowest frames ${Number(state.preview?.frame_time_p99_ms||0).toFixed(1)} ms (P99)\nMemory ${Number(stats.memory_mb||0).toFixed(0)} MB`;liveDesk.stats(stats);if(state.streaming||state.room==="deliver"||panels.has("outputs"))renderDestinations(await api("destinations"));const outputs=Object.entries(stats.outputs||{});setText('streamTelemetry',outputs.length?outputs.map(([id,v])=>`${state.destinations?.find(d=>id.endsWith(d.id))?.name||id} · ${v.active?'active':'stopped'} · ${Number(v.bitrate_kbps||0).toFixed(0)} kbps · dropped ${v.dropped_frames??'—'} · ${v.reconnecting?'reconnecting':v.backpressure?'backpressure':v.active?'healthy':'idle'}`).join('\n'):'No active outputs');await refreshJobs();if(pollCount%40===0)subscription(await api('subscription'));}}}catch(e){toast(e.message||e);}finally{if(!state.closed)setTimeout(poll,['inputs','live','audio'].includes(state.room)?250:500);}}
+ state.sceneTick=true;try{await refreshStudio();}finally{state.sceneTick=false;}renderStudio();if(++pollCount%4===0){const stats=await api('tool',{tool:'obs_get_stats',arguments:{}});setText('telemetry',`FPS ${Number(stats.active_fps||stats.fps||0).toFixed(1)} · CPU ${Number(stats.cpu_percent||0).toFixed(1)}%`);$('telemetry').title=`Slowest frames ${Number(state.preview?.frame_time_p99_ms||0).toFixed(1)} ms (P99)\nMemory ${Number(stats.memory_mb||0).toFixed(0)} MB`;liveDesk.stats(stats);if(state.streaming||state.room==="deliver"||panels.has("outputs"))renderDestinations(await api("destinations"));const outputs=Object.entries(stats.outputs||{});setText('streamTelemetry',outputs.length?outputs.map(([id,v])=>`${state.destinations?.find(d=>id.endsWith(d.id))?.name||id} · ${v.active?'active':'stopped'} · ${Number(v.bitrate_kbps||0).toFixed(0)} kbps · dropped ${v.dropped_frames??'—'} · ${v.reconnecting?'reconnecting':v.backpressure?'backpressure':v.active?'healthy':'idle'}`).join('\n'):'No active outputs');if(['edit','deliver'].includes(state.room)||!state.jobsKey||Object.values(state.jobData||{}).some(j=>j.status==='running'||j.status==='queued'))await refreshJobs();if(pollCount%40===0)subscription(await api('subscription'));}}}catch(e){toast(e.message||e);}finally{polling=false;if(!state.closed)schedulePoll(pollDelay());}}
 const presets={
  'Minimal Canvas':{left:264,right:360,mixer:140,left_open:false,right_open:false,bottom_open:false},
  'Director':{left:264,right:360,mixer:180,left_open:true,right_open:false,bottom_open:true},
@@ -1321,6 +1330,13 @@ const presets={
 function toggleCinema(force){const a=state.settings.appearance;if(!['inputs','design','edit','live','color'].includes(state.room)&&force!==false)showRoom('inputs');a.cinema=force??!a.cinema;applyLayout();saveSettings();}
 function applyPreset(name){state.settings.layout={...presets[name],frame:1,side_open:state.settings.layout.side_open!==false};state.settings.appearance.preset=name;state.settings.appearance.cinema=false;if(name==='Live Switcher')showRoom('live');else if(name==='Audio & Color')showRoom('color');applyLayout();saveSettings();}
 function appearanceSettings(){settingsPage.open();}
+// Selectors that ask the whole page with :has() are checked again after every change anywhere. These classes say the same, once, when it changes.
+function watchAmbient(){
+ const root=document.documentElement,sync=()=>{const live=$('goLive').classList.contains('on'),recording=$('recordQuick').classList.contains('on');root.classList.toggle('go-live-on',live);root.classList.toggle('air-on',live||recording);root.classList.toggle('ask-open',!$('askMenu').hidden);document.body.classList.toggle('counting-down',!$('countdown').hidden);},seen=new MutationObserver(sync);
+ for(const id of ['goLive','recordQuick'])seen.observe($(id),{attributes:true,attributeFilter:['class']});
+ for(const id of ['askMenu','countdown'])seen.observe($(id),{attributes:true,attributeFilter:['hidden']});
+ sync();
+}
 function installResizers(){
  state.resizers={};
  // Start from the width on screen. It can be less than the one asked for.
@@ -1329,10 +1345,10 @@ function installResizers(){
  for(const [side,key,name,least,most,way] of [['left','left','list',220,()=>360,1],['right','panel','settings',320,()=>480,-1],['chat','right','chat',320,studioSidebar.widest,1]]){const handle=node('div','pane-resizer '+side);handle.role='separator';handle.tabIndex=0;handle.setAttribute('aria-label','Resize '+name);handle.setAttribute('aria-orientation','vertical');$(side==='chat'?'aiPanel':'workspace').append(handle);state.resizers[side]=handle;
  const set=value=>{state.settings.layout[key]=Math.round(Math.max(least,Math.min(most(),value)));applyLayout();};
  handle.onkeydown=e=>{if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();set(shown(side)+(e.key==='ArrowRight'?10:-10)*way);saveSettings();}};
- handle.onpointerdown=e=>{if(e.button!==0)return;e.preventDefault();handle.setPointerCapture(e.pointerId);const x=e.clientX,start=shown(side);handle.classList.add('dragging');handle.onpointermove=event=>set(start+(event.clientX-x)*way);handle.onpointerup=handle.onpointercancel=()=>{handle.onpointermove=null;handle.classList.remove('dragging');saveSettings();};};}
+ handle.onpointerdown=e=>{if(e.button!==0)return;e.preventDefault();handle.setPointerCapture(e.pointerId);const x=e.clientX,start=shown(side);let x2=x,queued=0;handle.classList.add('dragging');handle.onpointermove=event=>{x2=event.clientX;if(!queued)queued=requestAnimationFrame(()=>{queued=0;set(start+(x2-x)*way);});};handle.onpointerup=handle.onpointercancel=()=>{if(queued){cancelAnimationFrame(queued);queued=0;set(start+(x2-x)*way);}handle.onpointermove=null;handle.classList.remove('dragging');saveSettings();};};}
  const handle=node('div','mixer-resizer');handle.role='separator';handle.tabIndex=0;handle.setAttribute('aria-label','Resize audio mixer');handle.setAttribute('aria-orientation','horizontal');$('mixer').prepend(handle);state.resizers.mixer=handle;
  handle.onkeydown=e=>{if(['ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();state.settings.layout.mixer=Math.max(120,Math.min(innerHeight*.32,(state.settings.layout.mixer||180)+(e.key==='ArrowUp'?10:-10)));applyLayout();saveSettings();}};
- handle.onpointerdown=e=>{if(e.button!==0)return;e.preventDefault();handle.setPointerCapture(e.pointerId);const y=e.clientY,start=state.settings.layout.mixer||180;handle.onpointermove=event=>{state.settings.layout.mixer=Math.max(120,Math.min(innerHeight*.32,start+y-event.clientY));applyLayout();};handle.onpointerup=handle.onpointercancel=()=>{handle.onpointermove=null;saveSettings();};};
+ handle.onpointerdown=e=>{if(e.button!==0)return;e.preventDefault();handle.setPointerCapture(e.pointerId);const y=e.clientY,start=state.settings.layout.mixer||180;let y2=y,queued=0;const move=()=>{queued=0;state.settings.layout.mixer=Math.max(120,Math.min(innerHeight*.32,start+y-y2));applyLayout();};handle.onpointermove=event=>{y2=event.clientY;if(!queued)queued=requestAnimationFrame(move);};handle.onpointerup=handle.onpointercancel=()=>{if(queued){cancelAnimationFrame(queued);move();}handle.onpointermove=null;saveSettings();};};
 }
 bind('outputBack',()=>showRoom(state.backRoom||'design'));bind('appearanceSettings',appearanceSettings);bind('cinemaToggle',()=>toggleCinema());bind('cinemaExit',()=>toggleCinema(false));bind('cinemaCommand',()=>{toggleCinema(false);openPalette();});bind('cinemaAI',()=>{toggleCinema(false);toggleAI(true);});
 // What the window draws at the start, see sidebar.css. The sizes are settled
@@ -1353,7 +1369,7 @@ async function init(){
  const keys=state.settings.shortcuts;
  for(const [id,key] of [['sidebar','Ctrl+\\'],['new_chat','Ctrl+N']])
   if(!keys[id]&&!Object.values(keys).some(v=>v.toLowerCase()===key.toLowerCase()))keys[id]=key;
- installResizers();applyLayout();subscription(state.boot.subscription);logiccutHealth(state.boot.logiccut);renderDestinations(state.boot.destinations);
+ installResizers();watchAmbient();applyLayout();subscription(state.boot.subscription);logiccutHealth(state.boot.logiccut);renderDestinations(state.boot.destinations);
  renderStudio();
  if(!panels.mode){
   const last=settingsPage.startRoom(),requested=roomNames.includes(last)?last:'design';
@@ -1361,8 +1377,8 @@ async function init(){
   await projectDesk.boot();
   showRoom(requested,false);startStep();
   // A camera can take seconds to answer. The work is on screen by then.
-  await projectDesk.reconnectCamera();
-  renderProposal(await api('proposal'));
+  const [,proposal]=await Promise.all([projectDesk.reconnectCamera(),api('proposal')]);
+  renderProposal(proposal);
   await settingsPage.restore();
  }else{
   startStep();
@@ -1372,7 +1388,8 @@ async function init(){
  await refreshStudio();
  window.studio={state,api,tool,loadScale,sources,mixer,sendChat,showTab,showRoom,toggleAI,cameraPicker,selectSource,selectContext,fullRefresh};
  panels.ready();
- poll();
+ // The picture was just read. The next check is one interval away, not now.
+ pollReady=true;schedulePoll(pollDelay());
  if(!panels.mode||panels.mode==='devices'||panels.mode==='source')deviceDesk.refresh(true);
  if(!panels.mode&&state.subscription.connected)api('subscription_probe').then(subscription).catch(()=>{});
 }
@@ -1381,7 +1398,7 @@ init().catch(e=>{startStep();setText('monitorStatusText','Studio could not conne
 
 // Local artwork for the idle state only. Never enters a capture or export.
 function paintDusk(){
- const canvas=$('landscape'),ctx=canvas.getContext('2d'),{width:w,height:h}=canvas;
+ const canvas=$('landscape'),w=1440,h=810;canvas.width=720;canvas.height=405;const ctx=canvas.getContext('2d');if(ctx)ctx.scale(.5,.5);
  if(!ctx)return;
  let seed=730;
  const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
@@ -1408,10 +1425,10 @@ function paintDusk(){
   ridge(0,low-165,x,low);ridge(x,low,w,low-130);
   ctx.lineTo(w,h);ctx.closePath();ctx.fillStyle=color;ctx.fill();
  });
- const frame=ctx.getImageData(0,0,w,h);
- for(let i=0;i<frame.data.length;i+=4){
+ const frame=ctx.getImageData(0,0,canvas.width,canvas.height);
+ const px=frame.data;for(let i=0;i<px.length;i+=4){
   const grain=(random()-.5)*12;
-  for(let k=0;k<3;k++)frame.data[i+k]+=grain;
+  px[i]+=grain;px[i+1]+=grain;px[i+2]+=grain;
  }
  ctx.putImageData(frame,0,0);
 }
@@ -1488,7 +1505,9 @@ function installWorkspace(){
  };
  new ResizeObserver(updateGuides).observe($('videoWell'));
  $('livePreviewImg').addEventListener('load',updateGuides);
- paintDusk();
+ // The idle picture is drawn the first time it is on screen, so that it does not hold up the start.
+ {const land=$('landscape');let painted=false,seen=null;const once=()=>{if(painted)return;painted=true;seen?.disconnect();paintDusk();};const later=()=>window.requestIdleCallback?window.requestIdleCallback(once,{timeout:800}):requestAnimationFrame(once);
+  if('IntersectionObserver' in window){seen=new IntersectionObserver(entries=>{if(entries.some(e=>e.isIntersecting))later();});seen.observe(land);}else later();}
 }
 
 

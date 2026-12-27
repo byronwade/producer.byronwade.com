@@ -97,8 +97,8 @@ input:focus-visible,textarea:focus-visible,select:focus-visible{border-color:var
 .mixer .dock-heading{padding:9px 0;min-height:42px}
 .mixer-row{padding-inline:0;gap:10px}
 .meter-well{height:7px;background:var(--field);border:0;border-radius:1px;position:relative;overflow:visible}
-.meter-fill{border-radius:1px;background:linear-gradient(90deg,var(--green) 75%,var(--accent) 95%,var(--red));transition:width 140ms linear}
-.meter-hold{position:absolute;top:-2px;bottom:-2px;width:2px;background:var(--fg);transition:left 120ms linear}
+.meter-fill{border-radius:1px;background:linear-gradient(90deg,var(--green) 75%,var(--accent) 95%,var(--red));width:100%;clip-path:inset(0 100% 0 0);transition:clip-path 140ms linear;will-change:clip-path}
+.meter-hold{position:absolute;top:-2px;bottom:-2px;left:0;width:2px;background:var(--fg);transform:translateX(0);transition:transform 120ms linear;will-change:transform}
 .meter-well.clipping:after{content:'';position:absolute;right:-5px;top:-2px;width:3px;height:11px;background:var(--red);border-radius:1px}
 #liveMixer{height:min(var(--mixer),155px)}
 .transition-row{background:transparent;border:0;border-bottom:1px solid var(--border);border-radius:0;padding:2px 0 10px;gap:6px}
@@ -591,7 +591,7 @@ html[data-navigation=full] #rooms button .glyph {display:block}
 #main .mixer-row .mixer-name span {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 #main .mixer-row .mixer-name:focus-visible {border-radius:5px}
 #main .mixer-row .meter-hold {opacity:.9}
-#main .mixer-row .meter-fill[style*="width: 0%"] + .meter-hold {opacity:.25}
+#main .mixer-row .meter-fill[data-quiet] + .meter-hold {opacity:.25}
 #main .mixer-row .route-tracks button {font-weight:500}
 #main .mixer-row .route-tracks button:hover {background:var(--hover)}
 #main .mixer-row .route-tracks button[aria-pressed=true] {box-shadow:inset 0 0 0 1px var(--tint)}
@@ -938,3 +938,7 @@ html[data-theme=light] .source-glyph[data-type=text] {color:#993568}
 .interrupted-row button{grid-column:2;grid-row:1/3}
 /* The empty room above already offers this. */
 [data-view=audio]:has(.no-mic) #connectAudio,body:has([data-view=audio]:not([hidden]) .no-mic) #microphonePicker{display:none!important}
+
+/* Long lists and rows lay out on their own, and messages away from the screen are drawn when they come near. */
+#chatThread,#recordingsList,#renderQueue,#pluginList,.source-row,.mixer-row{contain:layout style}
+.chat-message{content-visibility:auto;contain-intrinsic-size:auto 76px}

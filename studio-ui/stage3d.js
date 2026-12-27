@@ -45,9 +45,14 @@ const stage3D=(()=>{
   const data={id,pos,color,normal,indices,size,vertices,triangles,uv,simplified:!!mesh.simplified,maps:appearance?.images,surfaces:appearance?.groups};
   // GPU owners keep independent references until actual disposal.
   while(cache.size&&(held+size>128000000||cache.size>=20)){
-   const [k,v]=cache.entries().next().value;held-=v.size;cache.delete(k);
+   const [k,v]=cache.entries().next().value;held-=v.size;cache.delete(k);v.evicted=true;shut(v);v.evicted=true;shut(v);
   }
   cache.set(id,data);held+=size;return data;
+ }
+ // An evicted model closes its bitmaps once no slot still draws from them.
+ function shut(d){
+  if(!d.evicted||d.users>0||!d.images||d.closed)return;
+  d.closed=true;for(const b of d.images)b.close();
  }
  async function decodeMaps(data){
   if(!data.maps)return data;
@@ -62,23 +67,24 @@ const stage3D=(()=>{
    }
    images.push(item);
   }
-  data.maps=null;data.images=images;
+  data.maps=null;data.images=images;shut(data);
   return data;
  }
  let generation=0;
  function model(id){
   if(requests.has(id))return requests.get(id);
   const current=generation;
-  const source=cache.has(id)?Promise.resolve(cache.get(id)):
-    native('studio_shot',{action:'model',args:{id}}).then(value=>{
-     if(current!==generation)throw Error('The project changed while opening the asset.');
-     return remember(value);
-    });
-  const request=source.then(decodeMaps).finally(()=>{if(requests.get(id)===request)requests.delete(id);});
+  const load=()=>native('studio_shot',{action:'model',args:{id}}).then(value=>{
+   if(current!==generation)throw Error('The project changed while opening the asset.');
+   return remember(value);
+  });
+  const source=cache.has(id)?Promise.resolve(cache.get(id)):load();
+  // A model pushed out of the cache while it decoded has closed maps: fetch it again.
+  const request=source.then(decodeMaps).then(d=>d.closed?load().then(decodeMaps):d).finally(()=>{if(requests.get(id)===request)requests.delete(id);});
   requests.set(id,request);
   return request;
  }
- function release(){generation++;cache.clear();requests.clear();held=0;}
+ function release(){generation++;for(const v of cache.values()){v.evicted=true;shut(v);}cache.clear();requests.clear();held=0;}
  function attach(canvas,overlay,gl,interactive){
   const T=kit(),scene=new T.Scene(),ray=new T.Raycaster();
   const eye=new T.PerspectiveCamera(40,16/9,.02,1500),flat=new T.OrthographicCamera(-2.9,2.9,2.9*9/16,-2.9*9/16,.01,1500);
@@ -106,7 +112,7 @@ const stage3D=(()=>{
   let camera=eye,mode='translate',inspectMode=false,grid=null,orbit=null,tool=null,guide=null,closed=false;
   let current=null,actor=null,owner=scene,used=0,selected=null,changed=null;
   let dirty=false,live=true,rev=0,drawId=0,ready=true;
-  const tmp=new T.Vector3();
+  const tmp=new T.Vector3(),spin=new T.Quaternion();
   const rendered=()=>{if(live&&!closed&&!gl.isContextLost()){renderer.render(scene,camera);}};
   function redraw(){
    if(drawId||closed)return;
@@ -132,10 +138,16 @@ const stage3D=(()=>{
   }
   function freeModel(slot){
    slot.g?.dispose();slot.textures?.forEach(t=>t.dispose());
+   const d=slot.data;slot.data=null;
+   if(d){d.users=Math.max(0,(d.users||0)-1);shut(d);}
   }
   const wrap=k=>k===10497?T.RepeatWrapping:k===33648?T.MirroredRepeatWrapping:T.ClampToEdgeWrapping;
   function surfaces(slot,m,g){
    slot.surfaces=m.surfaces;slot.textures=new Map();
+   if(slot.data!==m){
+    if(slot.data)slot.data.users=Math.max(0,(slot.data.users||0)-1);
+    slot.data=m;m.users=(m.users||0)+1;
+   }
    g.setAttribute('uv',new T.BufferAttribute(m.uv,2));
    m.surfaces.forEach((group,i)=>{
     g.addGroup(group.start,group.count,i);
@@ -245,7 +257,7 @@ const stage3D=(()=>{
   function part(shape,pos,size,tint,rot,metal,rough,twist){
    const el=add(getShape(shape,.085),material(tint,metal,rough),owner,actor);
    el.position.fromArray(pos);el.scale.fromArray(size);el.rotation.set(rot[0],rot[1],rot[2],'ZYX');
-   if(twist)el.quaternion.premultiply(new T.Quaternion().setFromAxisAngle(tmp.set(0,1,0),twist));
+   if(twist)el.quaternion.premultiply(spin.setFromAxisAngle(tmp.set(0,1,0),twist));
   }
 
   function typeShape(i,item){

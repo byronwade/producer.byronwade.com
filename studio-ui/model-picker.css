@@ -21,9 +21,9 @@
 .mp-title svg {width:14px;height:14px;color:var(--muted);flex:none}
 
 .mp-track {--h:36px;position:relative;height:46px;padding:5px;box-sizing:border-box;border-radius:23px;background:color-mix(in srgb,var(--fg) 8%,transparent);cursor:pointer;touch-action:none;user-select:none}
-.mp-rail {position:relative;height:var(--h)}
+.mp-rail {position:relative;height:var(--h);overflow:hidden;border-radius:18px}
 .mp-dot {position:absolute;top:50%;left:calc(var(--h)/2 + (100% - var(--h))*var(--i));width:6px;height:6px;margin:-3px;border-radius:50%;background:color-mix(in srgb,var(--fg) 48%,transparent)}
-.mp-fill {position:absolute;inset:0 auto 0 0;width:calc(var(--h) + (100% - var(--h))*var(--p));border-radius:18px;background:var(--mp-fill,var(--fg));transition:width .22s cubic-bezier(.23,1,.32,1)}
+.mp-fill {position:absolute;inset:0;border-radius:18px;background:var(--mp-fill,var(--fg));transform:translateX(calc((1 - var(--p))*(var(--h) - 100%)));transition:transform .22s cubic-bezier(.23,1,.32,1)}
 .mp-thumb {position:absolute;right:4px;top:4px;width:28px;height:28px;border-radius:50%;background:var(--mp-thumb,var(--bg));box-shadow:0 1px 3px rgb(0 0 0/28%);transition:transform .16s cubic-bezier(.23,1,.32,1)}
 .mp-track.dragging {cursor:grabbing}
 .mp-track.dragging .mp-fill {transition:none}

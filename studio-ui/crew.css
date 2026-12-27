@@ -36,7 +36,7 @@
 .crew-desk .crew-wire .crew-box:is(.chosen,.dragging,:hover){border-color:#90befb;z-index:2}
 .crew-wire i{width:11px;height:11px;background:white;position:absolute;bottom:0;right:0;box-shadow:0 0 0 1px #5080ff;cursor:nwse-resize;display:none}
 .crew-box:is(.chosen,:hover) i{display:block}
-.crew-pointer{position:absolute;font-size:11px;font-weight:550;line-height:1.4;background:var(--person);color:#101216;box-shadow:0 2px 6px #0003;z-index:15;pointer-events:none;padding:3px 6px;border-radius:2px 6px 6px 6px;transition:top 70ms linear,left 70ms linear}
+.crew-pointer{position:absolute;left:0;top:0;font-size:11px;font-weight:550;line-height:1.4;background:var(--person);color:#101216;box-shadow:0 2px 6px #0003;z-index:15;pointer-events:none;padding:3px 6px;border-radius:2px 6px 6px 6px;transition:transform 70ms linear}
 .crew-pointer:before{content:"";border:solid transparent;border-left-color:var(--person);position:absolute;border-width:10px 0 0 12px;top:-9px;left:0}
 @media(max-width:800px){:root #crewOpen:not(.linked){display:none}}
 

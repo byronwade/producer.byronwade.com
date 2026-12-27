@@ -435,7 +435,7 @@ const streamer=(()=>{
   $('liveMore').textContent='More';$('liveMore').setAttribute('aria-haspopup','menu');
   line.append($('studioMode'),$('liveMore'));
   // As many words as fit: the small tools lose theirs first.
-  const fit=()=>{if(line.clientWidth)for(let n=0;n<5;n++){line.dataset.tight=n;if(line.scrollWidth<=line.clientWidth)break;}};
+  const fit=()=>{const room=line.clientWidth;if(room)for(let n=0;n<5;n++){line.dataset.tight=n;if(line.scrollWidth<=room)break;}};
   new ResizeObserver(fit).observe(line);
   new MutationObserver(fit).observe(line,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['hidden']});
   head.hidden=true;
