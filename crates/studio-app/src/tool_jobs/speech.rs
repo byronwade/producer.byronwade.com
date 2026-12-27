@@ -20,7 +20,7 @@ const MOST: usize = 200_000;
 
 /// The engine and model a job will use. The same answer is shown to the person,
 /// so what Studio says and what the program does cannot differ.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Setup {
     /// A program that speaks the helper's protocol. It brings its own model.
     program: Option<PathBuf>,
@@ -114,9 +114,71 @@ fn tool(root: &Path, name: &str) -> StudioResult<PathBuf> {
     run::program(name, root, exe.parent().ok_or("Reinstall Studio.")?)
 }
 
+const SETUP_TTL: Duration = Duration::from_secs(60);
+
+#[derive(Clone, PartialEq, Eq)]
+struct SetupKey {
+    root: PathBuf,
+    engine: Option<std::ffi::OsString>,
+    python: Option<std::ffi::OsString>,
+    model: Option<std::ffi::OsString>,
+    path: Option<std::ffi::OsString>,
+    hf_hub_cache: Option<std::ffi::OsString>,
+    hf_home: Option<std::ffi::OsString>,
+    userprofile: Option<std::ffi::OsString>,
+    bridge_python: PathBuf,
+    configured_python: PathBuf,
+    shelf_children: usize,
+}
+impl SetupKey {
+    fn capture(root: &Path) -> Self {
+        let shelf_dir = shelf(root);
+        let shelf_children = std::fs::read_dir(&shelf_dir)
+            .ok()
+            .map_or(0, |entries| entries.take(64).count());
+        Self {
+            root: root.to_path_buf(),
+            engine: std::env::var_os("LOGICCUT_SPEECH_ENGINE"),
+            python: std::env::var_os("LOGICCUT_PYTHON"),
+            model: std::env::var_os("LOGICCUT_SPEECH_MODEL"),
+            path: std::env::var_os("PATH"),
+            hf_hub_cache: std::env::var_os("HF_HUB_CACHE"),
+            hf_home: std::env::var_os("HF_HOME"),
+            userprofile: std::env::var_os("USERPROFILE"),
+            bridge_python: logiccut_bridge::python(),
+            configured_python: programs::find("python"),
+            shelf_children,
+        }
+    }
+}
+
+static SETUP_CACHE: Mutex<Option<(SetupKey, Instant, Setup)>> = Mutex::new(None);
+
+pub(crate) fn invalidate_setup_cache() {
+    if let Ok(mut guard) = SETUP_CACHE.lock() {
+        *guard = None;
+    }
+}
+
+fn cached_setup(root: &Path) -> Setup {
+    let key = SetupKey::capture(root);
+    if let Ok(guard) = SETUP_CACHE.lock() {
+        if let Some((cached_key, at, cached)) = guard.as_ref() {
+            if *cached_key == key && at.elapsed() < SETUP_TTL {
+                return cached.clone();
+            }
+        }
+    }
+    let resolved = setup(root, has_engine);
+    if let Ok(mut guard) = SETUP_CACHE.lock() {
+        *guard = Some((key, Instant::now(), resolved.clone()));
+    }
+    resolved
+}
+
 /// What the page shows. `paces` are the length and time of earlier jobs, for an estimate.
 pub(crate) fn describe(root: &Path, paces: Vec<[f64; 2]>) -> Value {
-    let s = setup(root, has_engine);
+    let s = cached_setup(root);
     let folder = shelf(root);
     // It must exist before a person can open it and put a model there.
     if !s.ready() { let _ = std::fs::create_dir_all(&folder); }
@@ -126,8 +188,11 @@ pub(crate) fn describe(root: &Path, paces: Vec<[f64; 2]>) -> Value {
 }
 /// Give the program exactly what `describe` found. It runs with no PATH of its own.
 pub(crate) fn prepare(root: &Path, cmd: &mut Command) -> StudioResult<()> {
-    let s = setup(root, has_engine);
-    if !s.ready() { return Err(NOT_READY.into()); }
+    let s = cached_setup(root);
+    if !s.ready() {
+        invalidate_setup_cache();
+        return Err(NOT_READY.into());
+    }
     if let Some(python) = s.python { cmd.env("LOGICCUT_PYTHON", python); }
     if let Some((_, model)) = s.model { cmd.env("LOGICCUT_SPEECH_MODEL", model); }
     Ok(())
@@ -347,5 +412,25 @@ mod tests {
             json!({"fix":{},"add":[[4.0,50.0,"x"]]}), json!({"fix":{},"add":[[4.0,5.0," "]]}), json!({"fix":{}}), json!(null)] {
             assert!(edits(&bad, &r).is_err(), "{bad}");
         }
+    }
+    #[test]
+    fn setup_cache_reuses_within_ttl_and_invalidates_on_model_drop() {
+        let d = tempfile::tempdir().unwrap();
+        invalidate_setup_cache();
+        let key = SetupKey::capture(d.path());
+        *SETUP_CACHE.lock().unwrap() = Some((
+            key,
+            Instant::now(),
+            Setup {
+                program: Some(PathBuf::from("C:/cached-speech-helper.exe")),
+                ..Setup::default()
+            },
+        ));
+        assert!(cached_setup(d.path()).program.is_some());
+        // Adding a model directory inside speech-models changes shelf_children and invalidates.
+        std::fs::create_dir_all(shelf(d.path()).join("small")).unwrap();
+        assert!(SetupKey::capture(d.path()).shelf_children == 1);
+        invalidate_setup_cache();
+        assert!(SETUP_CACHE.lock().unwrap().is_none());
     }
 }
