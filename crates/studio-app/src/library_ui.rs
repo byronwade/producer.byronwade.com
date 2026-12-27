@@ -225,31 +225,36 @@ fn choose(items: &[storage::Candidate], filled: bool) -> StudioResult<storage::C
 }
 
 pub fn prepare() {
-    let mut args = env::args().skip(1);
-    let migrate = args.next().is_some_and(|a| a == "--prepare-library");
-    let previous = migrate.then(|| args.next()).flatten();
+    let cli: Vec<String> = env::args().skip(1).collect();
+    let migrate = cli.first().is_some_and(|a| a == "--prepare-library");
+    let previous = migrate.then(|| cli.get(1).cloned()).flatten();
+    let verify_ui = cli.iter().any(|s| s == "--verify-ui");
     // Scripts and tests must never wait for a window nobody sees.
-    let quiet = migrate || env::args().any(|s| matches!(s.as_str(), "--serve-ui" | "--verify-ui"));
-    let result = application_root().and_then(|root| {
-        #[cfg(windows)]
-        let visible = std::cell::RefCell::new(None);
-        let progress = |_done: u64, _total: u64| {
+    let quiet = migrate || verify_ui || cli.iter().any(|s| s == "--serve-ui");
+    let app_root = application_root();
+    let result = match &app_root {
+        Ok(root) => {
             #[cfg(windows)]
-            if !quiet {
-                dialog::Progress::set(_done, _total);
-                visible.borrow_mut().get_or_insert_with(dialog::Progress::start);
-            }
-        };
-        library::prepare(&root, previous.as_deref(), &progress, |options, filled| {
-            if !quiet {
-                choose(options, filled)
-            } else if filled || !migrate {
-                Ok(storage::Choice::Later)
-            } else {
-                Err("Several libraries found. Open Studio to choose the library.".into())
-            }
-        })
-    });
+            let visible = std::cell::RefCell::new(None);
+            let progress = |_done: u64, _total: u64| {
+                #[cfg(windows)]
+                if !quiet {
+                    dialog::Progress::set(_done, _total);
+                    visible.borrow_mut().get_or_insert_with(dialog::Progress::start);
+                }
+            };
+            library::prepare(root, previous.as_deref(), &progress, |options, filled| {
+                if !quiet {
+                    choose(options, filled)
+                } else if filled || !migrate {
+                    Ok(storage::Choice::Later)
+                } else {
+                    Err("Several libraries found. Open Studio to choose the library.".into())
+                }
+            })
+        }
+        Err(e) => Err(e.clone()),
+    };
     if let Err(reason) = result {
         eprintln!("Could not open the Studio library. {reason}");
         #[cfg(windows)]
@@ -273,18 +278,13 @@ pub fn prepare() {
         }
         std::process::exit(0);
     }
-    if env::args().any(|a| a == "--verify-ui") && env::var_os("LOGICCUT_AUTH_HOME").is_none() {
-        env::set_var(
-            "LOGICCUT_AUTH_HOME",
-            artifact_dir(&application_root().expect("application directory")).join("review-auth"),
-        );
-    }
-    // Also route the isolated OBS module configuration away from the app.
-    if let Ok(root) = application_root() {
-        env::set_var(
-            "LOGICCUT_MODULE_DIR",
-            artifact_dir(&root).join("obs-module-config"),
-        );
+    if let Ok(root) = &app_root {
+        let lib_dir = artifact_dir(root);
+        if verify_ui && env::var_os("LOGICCUT_AUTH_HOME").is_none() {
+            env::set_var("LOGICCUT_AUTH_HOME", lib_dir.join("review-auth"));
+        }
+        // Also route the isolated OBS module configuration away from the app.
+        env::set_var("LOGICCUT_MODULE_DIR", lib_dir.join("obs-module-config"));
     }
 }
 
