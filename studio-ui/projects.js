@@ -188,10 +188,12 @@ const projectDesk=(()=>{
    }
   }
  }
- function snapshot(){
+ // Works on this project with other people. A copy or an older version of it is one person's own again.
+ const alone=(movie,yes=true)=>{if(yes&&movie?.live){movie={...movie};delete movie.live;}return movie;};
+ function snapshot(copy=false){
   const {aliases,groups,expanded}=sceneDesk.meta(),layers={};
   placements((id,key)=>{if(aliases[id]||groups[id])layers[key]=[aliases[id],groups[id]];});
-  return {layers,expanded,pins:sourceLibrary.serialize(),scene:sceneDesk.scene()?.name,clipEdits:timeline.serialize(),movie:typeof editorDesk==='undefined'?null:editorDesk.serialize(),
+  return {layers,expanded,pins:sourceLibrary.serialize(),scene:sceneDesk.scene()?.name,clipEdits:timeline.serialize(),movie:alone(typeof editorDesk==='undefined'?null:editorDesk.serialize(),copy),
    lighting:typeof lightsDesk==='undefined'?null:lightsDesk.serialize(),
    editableSet:recallSet(),
    performances:motionSequence.serialize(),motion:layerMotion.serialize(),
@@ -203,9 +205,10 @@ const projectDesk=(()=>{
   const old=doc,rev=copy?{}:{id:old?.id,revision:old?.revision};
   dirty=false;
   try{
-   const result=await call('save',{...rev,open:ticket,copy,title:name||title,edit:snapshot(),checkpoint});
+   const result=await call('save',{...rev,open:ticket,copy,title:name||title,edit:snapshot(copy),checkpoint});
    if(doc!==old)throw Error('Project changed while saving.');
    doc=result;error='';failures=0;title=result.title;
+   if(copy)togetherDesk.copied();
    if(last().lastProduction!==doc.id){last().lastProduction=doc.id;saveSettings();}
   }catch(e){
    dirty=true;error=String(e.message||e);
@@ -252,7 +255,7 @@ const projectDesk=(()=>{
  async function checkpoint(silent=false){
   if(!available())return;
   if(loading||recovery||preparing)throw Error('Wait for the project to open.');
-  await flush();await save(true);if(silent!==true)toast('Saved a version of '+title);
+  await flush();await save(true);togetherDesk.checkpoint();if(silent!==true)toast('Saved a version of '+title);
  }
  function showError(e){error=String(e.message||e);paint();toast(error);}
  async function display(data){
@@ -340,6 +343,7 @@ const projectDesk=(()=>{
   preparing=true;
   try{
    if(!startup&&!recovery){
+    togetherDesk.hold(true);
     if(!$('countdown').hidden)throw Error('Finish or cancel the countdown first.');
     if(typeof crewDesk!=='undefined'&&crewDesk.connected())throw Error('End the shared session before changing projects.');
     await holdWindows();
@@ -350,6 +354,7 @@ const projectDesk=(()=>{
    if(live())throw Error('Stop active outputs before opening another project.');
    loading=true;clearTimeout(timer);paint();
   }catch(e){
+   togetherDesk.hold(false);
    await resumeWindows();if(e.unsaved){unsavedEdits.review();return;}throw e;
   }finally{preparing=false;}
   let success=false;
@@ -362,6 +367,7 @@ const projectDesk=(()=>{
    if(!data.open||id&&data.summary?.id!==id)throw Error('Project information was incomplete.');
    animationDesk.dispose();sceneDesk.clear();chatOverlay.reset();studioCopilot.projectChanged();
    await fullRefresh();
+   if(version&&data.edit)data.edit.movie=alone(data.edit.movie);
    await display(data.edit||{});
    await call('activate',{open:data.open,id:next?.id||null});
    // These assignments form a single commit. Never yield between the
@@ -540,7 +546,7 @@ const projectDesk=(()=>{
    note.append(node('p','','Keep Studio open to continue the current output.'),roomTools.action('Stop outputs and quit','Stop outputs and quit',null,()=>close(true),'commit'));
    modal('Outputs are active',note);return;
   }
-  closing=true;
+  closing=true;togetherDesk.hold(true);
   // Until every pending edit has landed, nobody can say the project is saved.
   let outputs=[],settled=!!recovery;
   const focused=document.activeElement,wasInert=document.body.inert;
@@ -565,7 +571,7 @@ const projectDesk=(()=>{
    clearTimeout(timer);finalizing=true;
    await native('studio_window_close');
   }catch(e){
-   closing=finalizing=false;document.body.inert=wasInert;
+   closing=finalizing=false;document.body.inert=wasInert;togetherDesk.hold(false);
    if(!recovery)await resumeWindows();
    if(focused?.isConnected)focused.focus({preventScroll:true});
    if(dirty)autosave(2000);

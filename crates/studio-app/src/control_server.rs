@@ -299,6 +299,7 @@ fn connection(
             "/rig-setup.js" => ("rig-setup.js", "text/javascript; charset=utf-8"),
             "/clip-crowd.js" => ("clip-crowd.js", "text/javascript; charset=utf-8"),
             "/movie-model.js" => ("movie-model.js", "text/javascript; charset=utf-8"),
+            "/live-edit.js" => ("live-edit.js", "text/javascript; charset=utf-8"),
             "/movie.js" => ("movie.js", "text/javascript; charset=utf-8"),
             "/tool-jobs.js" => ("tool-jobs.js", "text/javascript; charset=utf-8"),
             "/captions.js" => ("captions.js", "text/javascript; charset=utf-8"),
@@ -325,6 +326,8 @@ fn connection(
             "/streamer.js" => ("streamer.js", "text/javascript; charset=utf-8"),
             "/app-audio.js" => ("app-audio.js", "text/javascript; charset=utf-8"),
             "/crew.js" => ("crew.js", "text/javascript; charset=utf-8"),
+            "/shared-files.js" => ("shared-files.js", "text/javascript; charset=utf-8"),
+            "/together.js" => ("together.js", "text/javascript; charset=utf-8"),
             "/director.js" => ("director.js", "text/javascript; charset=utf-8"),
             "/projects.js" => ("projects.js", "text/javascript; charset=utf-8"),
             "/overlays.js" => ("overlays.js", "text/javascript; charset=utf-8"),
@@ -361,6 +364,7 @@ fn connection(
             "/streamer.css" => ("streamer.css", "text/css; charset=utf-8"),
             "/app-audio.css" => ("app-audio.css", "text/css; charset=utf-8"),
             "/crew.css" => ("crew.css", "text/css; charset=utf-8"),
+            "/together.css" => ("together.css", "text/css; charset=utf-8"),
             "/director.css" => ("director.css", "text/css; charset=utf-8"),
             "/projects.css" => ("projects.css", "text/css; charset=utf-8"),
             "/designer.css" => ("designer.css", "text/css; charset=utf-8"),
@@ -402,6 +406,7 @@ fn connection(
             "rig-setup.js" => include_bytes!("../../../studio-ui/rig-setup.js"),
             "clip-crowd.js" => include_bytes!("../../../studio-ui/clip-crowd.js"),
             "movie-model.js" => include_bytes!("../../../studio-ui/movie-model.js"),
+            "live-edit.js" => include_bytes!("../../../studio-ui/live-edit.js"),
             "movie.js" => include_bytes!("../../../studio-ui/movie.js"),
             "tool-jobs.js" => include_bytes!("../../../studio-ui/tool-jobs.js"),
             "captions.js" => include_bytes!("../../../studio-ui/captions.js"),
@@ -428,6 +433,8 @@ fn connection(
             "streamer.js" => include_bytes!("../../../studio-ui/streamer.js"),
             "app-audio.js" => include_bytes!("../../../studio-ui/app-audio.js"),
             "crew.js" => include_bytes!("../../../studio-ui/crew.js"),
+            "shared-files.js" => include_bytes!("../../../studio-ui/shared-files.js"),
+            "together.js" => include_bytes!("../../../studio-ui/together.js"),
             "director.js" => include_bytes!("../../../studio-ui/director.js"),
             "projects.js" => include_bytes!("../../../studio-ui/projects.js"),
             "overlays.js" => include_bytes!("../../../studio-ui/overlays.js"),
@@ -464,6 +471,7 @@ fn connection(
             "streamer.css" => include_bytes!("../../../studio-ui/streamer.css"),
             "app-audio.css" => include_bytes!("../../../studio-ui/app-audio.css"),
             "crew.css" => include_bytes!("../../../studio-ui/crew.css"),
+            "together.css" => include_bytes!("../../../studio-ui/together.css"),
             "director.css" => include_bytes!("../../../studio-ui/director.css"),
             "projects.css" => include_bytes!("../../../studio-ui/projects.css"),
             "designer.css" => include_bytes!("../../../studio-ui/designer.css"),
@@ -655,6 +663,10 @@ mod tests {
                 include_bytes!("../../../studio-ui/movie-model.js"),
             ),
             (
+                "/live-edit.js",
+                include_bytes!("../../../studio-ui/live-edit.js"),
+            ),
+            (
                 "/movie.js",
                 include_bytes!("../../../studio-ui/movie.js"),
             ),
@@ -757,6 +769,14 @@ mod tests {
             (
                 "/crew.js",
                 include_bytes!("../../../studio-ui/crew.js"),
+            ),
+            (
+                "/shared-files.js",
+                include_bytes!("../../../studio-ui/shared-files.js"),
+            ),
+            (
+                "/together.js",
+                include_bytes!("../../../studio-ui/together.js"),
             ),
             (
                 "/director.js",
@@ -901,6 +921,10 @@ mod tests {
             (
                 "/crew.css",
                 include_bytes!("../../../studio-ui/crew.css"),
+            ),
+            (
+                "/together.css",
+                include_bytes!("../../../studio-ui/together.css"),
             ),
             (
                 "/director.css",
