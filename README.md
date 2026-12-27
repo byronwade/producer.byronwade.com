@@ -172,6 +172,20 @@ cargo test-edit --locked -j 2 -p studio-app --lib scale::tests::
 
 `test-edit` passes your arguments to `cargo test` and enables incremental compilation for the test profile on that invocation. The first run writes a local compiler cache. Reuse the same checkout and target directory for later edits. Use ordinary `cargo test` for a one-off check or when disk space is tight. The focused example runs the two synthetic channel tests. Keep the full suite for final verification.
 
+### Running several focused tests
+
+When the dependencies are already cached, run related tests from the same library in one Cargo invocation. This example uses two offline tests and one test thread.
+
+```powershell
+$cases = @(
+    'scale::tests::invalid_routing_does_not_mutate_channels'
+    'feature_prompts::tests::a_full_path_is_found_on_any_drive'
+)
+cargo test --locked --offline -j 2 -p studio-app --lib -- --exact --test-threads=1 @cases
+```
+
+Check that both names appear and both pass. A stale filter can match nothing and still exit successfully. Keep tests that need separate processes in separate runs, and run the full suite before release.
+
 ## Status
 
 Producer is in active development. The latest published release is 1.0.1 for Windows, with the limits listed above. `main` is newer development source, and the 34 experimental crates are research and development code that is not yet connected to the app. No benchmark results are claimed for this project.
