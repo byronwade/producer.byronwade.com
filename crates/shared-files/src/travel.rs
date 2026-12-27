@@ -66,6 +66,7 @@ fn client() -> Result<Client> {
 enum Trouble {
     /// Trying again helps: the connection broke or the server was busy.
     Again { slow: bool },
+    Held,
     Final(Fail),
 }
 
@@ -91,13 +92,14 @@ fn answer(sent: reqwest::Result<Response>) -> std::result::Result<Response, Trou
 fn ask(job: &Job, make: impl Fn() -> RequestBuilder) -> Result<Value> {
     let mut tries = 0;
     loop {
-        job.check()?;
+        job.pass()?;
         match answer(make().timeout(Duration::from_secs(60)).send()).and_then(|r| r.json::<Value>().map_err(|_| Trouble::Again { slow: false })) {
             Ok(value) => {
                 job.wait(false);
                 return Ok(value);
             }
             Err(Trouble::Final(why)) => return Err(why),
+            Err(Trouble::Held) => job.pass()?,
             Err(Trouble::Again { .. }) => pause(job, &mut tries)?,
         }
     }
@@ -158,6 +160,10 @@ fn lanes(job: &Job, pieces: Vec<usize>, one: impl Fn(usize, Duration) -> std::re
                                 }
                                 pause(job, &mut tries).err()
                             }
+                            Err(Trouble::Held) => {
+                                left.lock().unwrap_or_else(|e| e.into_inner()).push_front(n);
+                                job.pass().err()
+                            }
                             Err(Trouble::Final(why)) => Some(why),
                         };
                         if let Some(why) = why {
@@ -189,6 +195,9 @@ impl Read for Leaving {
     fn read(&mut self, into: &mut [u8]) -> io::Result<usize> {
         if self.job.stopped() {
             return Err(io::Error::other("stopped"));
+        }
+        if self.job.held() {
+            return Err(io::Error::other("held"));
         }
         let n = into.len().min(self.bytes.len() - self.at).min(64 << 10);
         into[..n].copy_from_slice(&self.bytes[self.at..self.at + n]);
@@ -250,7 +259,13 @@ pub fn send(place: &Place, path: &Path, job: &Arc<Job>) -> Result<()> {
                 }
                 Err(why) => {
                     job.less(sent.load(Relaxed));
-                    Err(if job.stopped() { Trouble::Final(Fail { code: "stopped", text: "Stopped.".into() }) } else { why })
+                    Err(if job.stopped() {
+                        Trouble::Final(Fail { code: "stopped", text: "Stopped.".into() })
+                    } else if job.held() {
+                        Trouble::Held
+                    } else {
+                        why
+                    })
                 }
             }
         });
@@ -318,6 +333,10 @@ pub fn fetch(place: &Place, folder: &Path, job: &Arc<Job>) -> Result<PathBuf> {
                 let whole = loop {
                     if job.stopped() {
                         return Err(Trouble::Final(Fail { code: "stopped", text: "Stopped.".into() }));
+                    }
+                    if job.held() {
+                        job.less(came);
+                        return Err(Trouble::Held);
                     }
                     match response.read(&mut some) {
                         Ok(0) => break true,

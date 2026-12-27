@@ -2446,6 +2446,14 @@ const editorDesk=(()=>{
   M.require(origin,'Go back to the project where you copied these clips.');
   const commit=source=>{
    const ids=edit(duplicate?'Duplicate clips':'Paste clips',d=>M.pasteClips(d,snapshot,at,source||d));
+   if(origin!==target&&typeof sharedFiles!=='undefined'){
+    const seen=new Set();
+    for(let i=0;i<ids.length;i++){
+     const fromAsset=snapshot.clips[i]?.asset,toAsset=seq.data.clips.find(c=>c.id===ids[i])?.asset;
+     const pair=fromAsset+'|'+toAsset;
+     if(fromAsset&&toAsset&&fromAsset!==toAsset&&!seen.has(pair)){seen.add(pair);sharedFiles.inherit(fromAsset,toAsset);}
+    }
+   }
    selection.clear();for(const id of ids)selection.add(id);
    seq.selected=ids[snapshot.clips.findIndex(c=>c.id===primary)]||ids[0];
    refresh(false);showAt(seq.clip?.at??at,true);

@@ -9,6 +9,7 @@ const sharedFiles=(()=>{
  let host=null,timer=0,quick=0,ticking=false,known=false,closed=true,off=false,held=null,space=null,full=0;
  let order=null,orderKey=[],news=false;
  const marks=new Map(),rows=new Map(),names=new Map();     // What the server says: which content an asset has, and what is known about that content.
+ const inherited=new Map(),waitingAlias=new Map();           // Content identity carried over when copying unavailable media across movies.
  const seen=new Map(),bad=new Map();                       // The content of the files on this PC, by place, size and time.
  const jobs=new Map(),claims=new Map(),later=new Map();    // What is on its way, what this PC offered to do, and what has to wait.
  const told=new Set(),other=new Set();
@@ -19,7 +20,7 @@ const sharedFiles=(()=>{
  const whole=a=>has(a)&&!a.small;
  const stamp=a=>a.path+'|'+a.size+'|'+a.modified;
  const entry=a=>({id:a.id,path:a.path,grant:a.grant||null});
- const content=a=>marks.get(a.id)||a.small?.mark||null;
+ const content=a=>marks.get(a.id)||a.small?.mark||inherited.get(a.id)||null;
  const pick=(a,keys)=>Object.fromEntries(keys.filter(k=>a[k]!==undefined).map(k=>[k,a[k]]));
  const busyLive=()=>!!(state.streaming||state.studio?.recording?.active);
  const working=()=>!!host&&known&&!closed&&!off&&typeof native==='function';
@@ -82,7 +83,7 @@ const sharedFiles=(()=>{
   }
   const pairs=[],have=new Set(),mine=new Set(),gone=new Set();
   for(const a of all){
-   const mark=a.small?.mark||(whole(a)?seen.get(stamp(a)):null),given=marks.get(a.id);
+   const mark=a.small?.mark||(whole(a)?seen.get(stamp(a)):inherited.get(a.id)||null),given=marks.get(a.id);
    if(!mark){if(given&&(a.away||a.offline&&!a.held))gone.add(given);continue;}
    if(given&&given!==mark){if(!other.has(a.id)){other.add(a.id);news=true;}continue;}
    if(other.delete(a.id))news=true;
@@ -198,7 +199,11 @@ const sharedFiles=(()=>{
  function take(m){
   if(!host)return;
   if(m.all){marks.clear();rows.clear();names.clear();told.clear();other.clear();claims.clear();known=true;closed=!!m.closed;for(const j of jobs.values())j.said='';}
-  for(const [asset,mark] of m.marks||[])marks.set(asset,mark);
+  for(const [asset,mark] of m.marks||[]){
+   marks.set(asset,mark);inherited.delete(asset);
+   const list=waitingAlias.get(asset);
+   if(list){waitingAlias.delete(asset);for(const toId of list)if(!marks.has(toId))inherited.set(toId,mark);}
+  }
   for(const [id,text] of Object.entries(m.names||{}))names.set(id,text);
   if(m.space){if(space&&m.space.used<space.used)full=0;space=m.space;}
   for(const row of m.list||[]){
@@ -212,6 +217,12 @@ const sharedFiles=(()=>{
   }
   news=true;soon();
  }
+ function inherit(fromId,toId){
+  if(!host||!fromId||!toId||fromId===toId||marks.has(toId))return;
+  const mark=marks.get(fromId)||inherited.get(fromId)||list().find(a=>a.id===fromId)?.small?.mark||null;
+  if(mark){inherited.set(toId,mark);soon();}
+  else{const pending=waitingAlias.get(fromId)||[];if(!pending.includes(toId))pending.push(toId);waitingAlias.set(fromId,pending);}
+ }
  function open(h,old=[]){
   close();host=h;held=null;known=false;closed=true;off=typeof native!=='function';
   for(const r of Array.isArray(old)?old.slice(0,8192):[])if(Array.isArray(r)&&typeof r[0]==='string'&&/^[0-9a-f]{64}$/.test(r[1]))seen.set(r[0],r[1]);
@@ -221,7 +232,7 @@ const sharedFiles=(()=>{
   if(!host)return;
   clearInterval(timer);clearTimeout(quick);quick=0;host=null;order=null;orderKey=[];space=null;full=0;news=false;known=false;closed=true;
   if(jobs.size)run('stop').catch(()=>{});
-  for(const m of [marks,rows,names,seen,bad,jobs,claims,later,told,other])m.clear();
+  for(const m of [marks,rows,names,inherited,waitingAlias,seen,bad,jobs,claims,later,told,other])m.clear();
  }
  // The files looked at already are not read again next time.
  const save=()=>host&&seen.size?{seen:list().filter(a=>whole(a)&&seen.has(stamp(a))).map(a=>[stamp(a),seen.get(stamp(a))])}:{};
@@ -296,5 +307,5 @@ const sharedFiles=(()=>{
    [...later.values()].filter(w=>w.why&&w.why.code!=='space').map(w=>label(w.why)+(w.why.way==='send'?' could not be sent. ':' could not be fetched. ')+w.why.text)[0]||'';
   return {lines,trouble};
  }
- return {open,close,take,save,tick,again,about,want,wantable,wanted,summary,bytes,get working(){return working();}};
+ return {open,close,take,save,tick,again,about,want,wantable,wanted,summary,bytes,inherit,get working(){return working();}};
 })();

@@ -78,9 +78,10 @@ const liveEdit=(M=>{
   }
   return [...list];
  }
+ const ASSET_META=new Set(['name','bin','tags','credit','rightsNote']);
  const HOW={
   clips:{groups:GROUPS,deep:['grade','crop','keys']},
-  assets:{skip:k=>k!=='name'},
+  assets:{skip:k=>!ASSET_META.has(k)},
   movie:{deep:['angles'],skip:k=>k==='format'||LISTS.includes(k)}
  };
  function change(t,a,b,guard,id){
@@ -254,7 +255,7 @@ const liveEdit=(M=>{
   }
   const rows=(set,from)=>[...set].map(id=>from.get(id)).filter(Boolean);
   const out={g:frame(before),ops},over=[...clashes(r.data,near(r,ops)).keys()];
-  if(need.tracks.size)out.need={tracks:rows(need.tracks,tracks),assets:rows(need.assets,files)};
+  if(need.tracks.size||need.assets.size)out.need={tracks:rows(need.tracks,tracks),assets:rows(need.assets,files)};
   if(over.length)out.over=over;
   if(locked.size)out.held=[...locked];
   return out;
@@ -609,7 +610,12 @@ const liveEdit=(M=>{
    put(id,own){return [...movies].filter(([,m])=>m.view.assets.some(a=>a.id===id)).map(([key,m])=>{m.local.set(id,own);return key;});},
    // Everything as the server has it. `done` are waiting changes it already took, `shifts` what others moved meanwhile.
    load({seq:at,movies:list,done=[],shifts=[]}){
-    for(const id of done)settled(id);
+    const confirmed=[];
+    for(const entry of done){
+     const cid=typeof entry==='string'?entry:entry?.id;
+     const item=cid?settled(cid):null;
+     if(item&&item.ops[0]?.o!=='open')confirmed.push({item,ops:typeof entry==='object'?entry.ops:null});
+    }
     flying=0;seq=at;sure=true;
     const all=new Set(list.map(m=>m.id)),fresh=[];
     for(const {id:key,data} of list){
@@ -617,7 +623,55 @@ const liveEdit=(M=>{
      if(m)m.base=data;else{movies.set(key,blank(data));fresh.push(key);}
     }
     for(const key of [...movies.keys()])if(!all.has(key)&&!queue.some(i=>i.movie===key&&i.ops[0]?.o==='open'))movies.delete(key);
-    for(const [key,m] of movies){follow(m,key,shifts.filter(s=>s.movie===key));replay(m,key);}
+    for(const [key,m] of movies)follow(m,key,shifts.filter(s=>s.movie===key));
+    for(const {item,ops} of confirmed){
+     const m=movies.get(item.movie);
+     if(!m)continue;
+     if(Array.isArray(ops)&&!ops.length){forget(m,item.id);continue;}
+     const entry=[...m.undo,...m.redo].find(e=>e.parts.some(p=>p.id===item.id));
+     const p=entry?.parts.find(p=>p.id===item.id);
+     if(!p)continue;
+     const roles=new Map();
+     for(const t of item.need?.tracks||[])roles.set(t.id,t.role);
+     for(const t of m.base.tracks)roles.set(t.id,t.role);
+     const nextOps=[];
+     for(const op of p.ops){
+      if(op.o==='add'&&(op.t==='tracks'||op.t==='assets')&&m.base[op.t].some(r=>r.id===op.r.id))continue;
+      if(op.o==='set'&&op.t==='clips'&&op.w){
+       const row=m.base.clips.find(c=>c.id===op.i);
+       if(row){
+        let w=op.w;
+        if(Array.isArray(ops)){
+         for(const sop of ops){
+          if(sop.o==='set'&&sop.t==='clips'&&sop.i===op.i)for(const k in sop.v)if(k in w)w={...w,[k]:sop.v[k]};
+          if(sop.o==='add'&&sop.t==='clips'&&sop.r?.id===op.i)for(const k in w)w={...w,[k]:look(sop.r,k)};
+         }
+        }else{
+         if('track' in w&&!same(look(row,'track'),w.track)&&(!('at' in w)||same(look(row,'at'),w.at))){
+          const origTrack=w.track[0],nowTrack=row.track,origRole=roles.get(origTrack),nowRole=roles.get(nowTrack);
+          const spareMade=nowTrack.startsWith(item.id+'n');
+          const origMissing=!m.base.tracks.some(t=>t.id===origTrack);
+          const origClashes=m.base.clips.some(c=>c.id!==row.id&&c.track===origTrack&&M.end(c)>row.at&&c.at<M.end(row));
+          if(spareMade||(nowRole&&(!origRole||nowRole===origRole)&&(origMissing||origClashes)))w={...w,track:[nowTrack]};
+         }
+         for(const k of FADES)if(k in w&&row[k]===row.n&&w[k]?.[0]>row.n)w={...w,[k]:[row.n]};
+        }
+        const keys=Object.keys(op.v).filter(k=>!same(op.v[k],w[k]));
+        if(!keys.length)continue;
+        nextOps.push({...op,w});
+        continue;
+       }
+      }
+      nextOps.push(op);
+     }
+     const spareTracks=Array.isArray(ops)
+      ? ops.filter(sop=>sop.o==='add'&&sop.t==='tracks'&&m.base.tracks.some(t=>t.id===sop.r.id)).map(sop=>sop.r.id)
+      : m.base.tracks.filter(t=>t.id.startsWith(item.id+'n')).map(t=>t.id);
+     for(const tid of spareTracks)if(!nextOps.some(op=>op.o==='del'&&op.t==='tracks'&&op.i===tid))nextOps.push({o:'del',t:'tracks',i:tid});
+     if(!nextOps.length)forget(m,item.id);
+     else p.ops=nextOps;
+    }
+    for(const [key,m] of movies)replay(m,key);
     return fresh;
    },
    // One bundle is on its way at a time, so the server and this PC agree on what each of them had seen.

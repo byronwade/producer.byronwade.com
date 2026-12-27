@@ -335,6 +335,82 @@ const cases={
    [{o:'set',t:'clips',i:id,v:{at:[-4]}}],[{o:'set',t:'clips',i:id,v:{track:['nowhere']}}],[{o:'nothing'}],[null],'x',[{o:'del',t:'tracks'}],[{o:'add',t:'markers',r:{id:'k',at:'soon',name:'x'}}],[{o:'shift',f:1.5,d:2}]])
    assert(bad(ops),JSON.stringify(ops));
   assert.equal(JSON.stringify([...hub.movies]),was);
+ },
+ 'editable asset metadata syncs and undoes without leaking local fields'(){
+  const {a,b,hub,sync,done}=pair(),id='file0';
+  a.seq.mutate('Asset details',d=>{d.assets=d.assets.map(f=>f.id===id?{...f,bin:'B-roll',tags:'beach, sunset',credit:'Alex',rightsNote:'CC-BY',path:'C:\\Secret\\x.mp4',grant:'secret-grant'}:f);});
+  sync(a,b);
+  for(const s of [a.seq,b.seq]){
+   const asset=M.get(s.data.assets,id);
+   assert.deepEqual([asset.bin,asset.tags,asset.credit,asset.rightsNote],['B-roll','beach, sunset','Alex','CC-BY']);
+  }
+  assert(!/Secret|secret-grant/.test(JSON.stringify([...hub.movies])));
+  a.seq.history(false);sync(a,b);
+  assert.equal(M.get(done().assets,id).bin,undefined);
+  assert.equal(M.get(done().assets,id).tags,undefined);
+  assert.equal(M.get(done().assets,id).credit,undefined);
+  assert.equal(M.get(done().assets,id).rightsNote,undefined);
+ },
+ 'pasting onto new tracks keeps asset dependencies'(){
+  const base=movie(2);
+  const {a,b,sync,done}=pair(base);
+  const clip=a.seq.data.clips[0],assetId=clip.asset;
+  const snap=M.captureClips(a.seq.data,[clip.id]);
+  a.seq.mutate('Paste clip',d=>{
+   const pasted=M.pasteClips(d,snap,clip.at,d);
+   assert(pasted.length>0);
+  });
+  const pastedAsset=a.seq.data.clips.at(-1).asset;
+  assert.equal(pastedAsset,assetId);
+  b.seq.mutate('Remove original clips',d=>{
+   d.clips=d.clips.filter(c=>c.asset!==assetId);
+   d.assets=d.assets.filter(f=>f.id!==assetId);
+  });
+  sync(b);sync(a);
+  const final=done();
+  assert(final.assets.some(f=>f.id===assetId),'asset restored for paste');
+  assert(final.clips.some(c=>c.asset===assetId),'pasted clip kept');
+ },
+ 'snapshot-confirmed undo reconciles spare tracks and still rejects later moves'(){
+  for(const withSpare of [false,true]){
+   const start=movie(4);
+   if(withSpare)start.tracks.push({...M.track('picture','Picture 2'),id:'spare1'});
+   const {a,b,hub}=pair(start);
+   const c1=b.seq.data.clips[0],c2=a.seq.data.clips[2],origTrack=c2.track;
+   // Move c2 to a free position far away; b moves c1 to the same position first.
+   const targetAt=c1.at+4000;
+   b.seq.mutate('Move c1',d=>M.move(d,c1.id,targetAt,origTrack));
+   const bBatch=b.client.next();
+   const bOut=hub.take(b.name,bBatch);
+   b.client.receive(bOut[0]);
+   a.seq.mutate('Move c2',d=>M.move(d,c2.id,targetAt,origTrack));
+   const aBatch=a.client.next();
+   const aOut=hub.take(a.name,aBatch);
+   assert(aOut[0].seq&&aOut[0].notes?.some(n=>n.k==='track'));
+   const newTrack=M.get(hub.movies.get('m').clips,c2.id).track;
+   assert.notEqual(newTrack,origTrack);
+   // Simulate lost ack: reconnect with full snapshot listing aBatch's id in done.
+   a.client.load({seq:hub.seq,movies:[{id:'m',data:wire(hub.movies.get('m'))}],done:[aBatch.changes[0].id],shifts:[]});
+   a.seq.receive(a.client.data('m'));
+   const undone=a.seq.history(false);
+   assert(!undone?.why,JSON.stringify(undone));
+   const afterUndo=a.seq.data;
+   assert.equal(M.get(afterUndo.clips,c2.id).track,origTrack);
+   if(!withSpare)assert(!afterUndo.tracks.some(t=>t.id===newTrack),'generated spare track deleted on undo');
+  }
+  // Verify a genuine later move of the moved group still causes undo to be refused.
+  const {a,b,hub}=pair(movie(4));
+  const c1=b.seq.data.clips[0],c2=a.seq.data.clips[2],origTrack=c2.track,targetAt=c1.at+4000;
+  b.seq.mutate('Move c1',d=>M.move(d,c1.id,targetAt,origTrack));
+  b.client.receive(hub.take(b.name,b.client.next())[0]);
+  a.seq.mutate('Move c2',d=>M.move(d,c2.id,targetAt,origTrack));
+  const aBatch=a.client.next();
+  hub.take(a.name,aBatch);
+  const groupOps=aBatch.changes[0].ops.map(op=>({o:'set',t:'clips',i:op.i,v:{at:[targetAt+500]}}));
+  hub.take(b.name,{seen:hub.seq,changes:[{id:'later1',movie:'m',name:'Move c2 again',g:L.frame(hub.movies.get('m')),ops:groupOps}]});
+  a.client.load({seq:hub.seq,movies:[{id:'m',data:wire(hub.movies.get('m'))}],done:[aBatch.changes[0].id],shifts:[]});
+  a.seq.receive(a.client.data('m'));
+  assert.throws(()=>a.seq.history(false),/Someone changed this after you\./);
  }
 };
 

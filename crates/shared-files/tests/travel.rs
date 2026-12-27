@@ -284,3 +284,61 @@ fn a_file_that_changes_meanwhile_is_not_sent() {
     });
     assert!(!server.done());
 }
+
+#[test]
+fn holding_pauses_active_transfers_and_resumes() {
+    use shared_files::Jobs;
+    let (dir, server) = (tempfile::tempdir().unwrap(), Server::new());
+    let (path, bytes) = film(dir.path(), "hold.mp4", PIECE * 24);
+    let place = server.place(&mark(&path).unwrap());
+    server.at().slow = 40;
+    let jobs = Jobs::default();
+    let (p_send, path_send) = (place.clone(), path.clone());
+    let send_id = jobs.start(json!({"way": "send", "mark": "m", "kind": "small"}), move |j| {
+        send(&p_send, &path_send, j)?;
+        Ok(None)
+    }).unwrap();
+    let start = std::time::Instant::now();
+    while server.puts() < 3 {
+        assert!(start.elapsed() < Duration::from_secs(10));
+        thread::sleep(Duration::from_millis(5));
+    }
+    jobs.hold(true);
+    thread::sleep(Duration::from_millis(120));
+    let paused_puts = server.puts();
+    assert_eq!(jobs.states()[0]["state"], "hold");
+    thread::sleep(Duration::from_millis(250));
+    assert_eq!(server.puts(), paused_puts, "upload continued while held");
+    assert!(!server.done());
+    jobs.hold(false);
+    let start = std::time::Instant::now();
+    while jobs.states().as_array().unwrap().iter().any(|j| j["id"] == send_id && j["state"] != "done") {
+        assert!(start.elapsed() < Duration::from_secs(30), "{}", jobs.states());
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(server.done());
+
+    let to = dir.path().join("got");
+    let (p_fetch, to_fetch) = (place.clone(), to.clone());
+    let fetch_id = jobs.start(json!({"way": "fetch", "mark": "m", "kind": "small"}), move |j| {
+        Ok(Some(fetch(&p_fetch, &to_fetch, j)?))
+    }).unwrap();
+    let start = std::time::Instant::now();
+    while server.gets() < 3 {
+        assert!(start.elapsed() < Duration::from_secs(10));
+        thread::sleep(Duration::from_millis(5));
+    }
+    jobs.hold(true);
+    thread::sleep(Duration::from_millis(120));
+    let paused_gets = server.gets();
+    assert!(jobs.states().as_array().unwrap().iter().any(|j| j["id"] == fetch_id && j["state"] == "hold"));
+    thread::sleep(Duration::from_millis(250));
+    assert_eq!(server.gets(), paused_gets, "download continued while held");
+    jobs.hold(false);
+    let start = std::time::Instant::now();
+    while jobs.states().as_array().unwrap().iter().any(|j| j["id"] == fetch_id && j["state"] != "done") {
+        assert!(start.elapsed() < Duration::from_secs(30), "{}", jobs.states());
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(fs::read(to.join("small.mp4")).unwrap(), bytes);
+}
