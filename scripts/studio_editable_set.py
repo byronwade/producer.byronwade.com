@@ -829,6 +829,16 @@ class Set:
                         index_limit -= num
                         check(index_limit >= 0)
                     morphs.append(len(mesh["primitives"][0].get("targets", [])))
+                checked_skins = set()
+                skin_budget = 1_500_000
+                for node in m["nodes"]:
+                    if "skin" in node:
+                        pair = (node["mesh"], node["skin"])
+                        if pair not in checked_skins:
+                            checked_skins.add(pair)
+                            for part in m["meshes"][node["mesh"]]["primitives"]:
+                                skin_budget -= pick(access, part["attributes"]["JOINTS_0"])["count"]
+                                check(skin_budget >= 0, "Expanded skin budget")
                 raw = assemble(m, self.binary)
                 result = Set.__new__(Set)
                 result.original = raw
