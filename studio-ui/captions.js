@@ -468,7 +468,7 @@ const captionDesk=(()=>{
     if(a.bottom>b.bottom-12||a.top<b.top)parts.words.scrollTop+=a.top-b.top-b.height*.3;
    }
   }
-  mine.timer=setInterval(()=>{if(desk===mine&&root.getClientRects().length)follow();},80);
+  mine.timer=setInterval(()=>{if(desk===mine&&!document.hidden&&ui.playing()&&root.getClientRects().length)follow();},120);
   // --- Places to check ----------------------------------------------------
   function drawChecks(){
    const n=mine.checks.length,i=picked?mine.checks.indexOf(picked):-1,{checkText,hear,go,check}=parts;
