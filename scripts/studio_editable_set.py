@@ -802,17 +802,44 @@ class Set:
                     raise Rejected("Unknown edit type")
             if not updated:
                 metadata(m)
+                lights = m.get("extensions", {}).get(LIGHT, {}).get("lights", [])
+                for group, minimum, limit in (
+                    ("meshes", 1, 4096),
+                    ("materials", 0, 2048),
+                    ("cameras", 0, 256),
+                ):
+                    rows = m.get(group, [])
+                    check(
+                        isinstance(rows, list)
+                        and minimum <= len(rows) <= limit
+                        and all(isinstance(e, dict) for e in rows),
+                        "Invalid collection",
+                    )
+                check(isinstance(lights, list) and len(lights) <= 256, "Invalid collection")
+                access = m["accessors"]
+                vertex_limit = 1_500_000
+                index_limit = 9_000_000
+                morphs = []
+                for mesh in m["meshes"]:
+                    for prim in mesh["primitives"]:
+                        count = pick(access, prim["attributes"]["POSITION"])["count"]
+                        vertex_limit -= count
+                        check(vertex_limit >= 0)
+                        num = pick(access, prim["indices"])["count"] if "indices" in prim else count
+                        index_limit -= num
+                        check(index_limit >= 0)
+                    morphs.append(len(mesh["primitives"][0].get("targets", [])))
                 raw = assemble(m, self.binary)
                 result = Set.__new__(Set)
                 result.original = raw
                 result.revision = sha256(raw).digest()
                 result.m = m
                 result.binary = self.binary
-                result.morphs = self.morphs
+                result.morphs = morphs
                 result.nodes = m["nodes"]
                 result.parent = self.parent
                 result.joints = self.joints
-                result.lights = m.get("extensions", {}).get(LIGHT, {}).get("lights", [])
+                result.lights = lights
                 result.tracks = self.tracks
                 return result
             updated_binary = bytearray(self.binary)

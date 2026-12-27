@@ -342,7 +342,7 @@ def main(preset, output, config):
         flags = rms_windows(samples, hop) > .00794
         # Retain 200 ms around speech. Approved filler intervals are optional and explicit.
         if flags.size:
-            keep = np.convolve(flags.astype(np.int8), np.ones(5, dtype=np.int8), mode='same') > 0
+            keep = np.convolve(flags.astype(np.int8), np.ones(5, dtype=np.int8), mode='full')[2 : 2 + flags.size] > 0
         else:
             keep = np.zeros(0, dtype=bool)
         for interval in config.get('approved_filler_intervals', []):

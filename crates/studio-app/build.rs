@@ -25,6 +25,7 @@ fn main() {
         serde_json::to_vec(&snapshot).unwrap(),
     )
     .unwrap();
+    println!("cargo:rerun-if-env-changed=LOGICCUT_DEV_PAGES");
     if std::env::var_os("LOGICCUT_DEV_PAGES").is_none() {
         println!("cargo:rerun-if-changed=../../studio-ui");
     }
