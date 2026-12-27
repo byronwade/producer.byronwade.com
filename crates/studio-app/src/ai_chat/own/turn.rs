@@ -139,15 +139,15 @@ struct Ask<'a> {
 impl Ask<'_> {
     /// The plan, and whether this server just refused the answer format.
     fn plan(&self, plain: bool, progress: &Progress) -> Result<(Value, bool), Cause> {
-        let schema = schema()?;
+        let (schema, validator) = schema()?;
         let custom = self.row.company == Company::Custom;
         let mut refused_format = false;
-        let text = match self.send(&schema, custom && plain, progress)? {
+        let text = match self.send(schema, custom && plain, progress)? {
             Ok(text) => text,
             // The only repeat. A 400 comes before the model starts.
             Err((400, _)) if custom && !plain => {
                 refused_format = true;
-                self.send(&schema, true, progress)?
+                self.send(schema, true, progress)?
                     .map_err(|(status, body)| cause(self.row.company, status, &body, false))?
             }
             Err((status, body)) => return Err(cause(self.row.company, status, &body, false)),
@@ -164,7 +164,7 @@ impl Ask<'_> {
         }
         let plan: Value = serde_json::from_str(json).map_err(|_| Cause::Format)?;
         // read_plan refuses more than 12 steps, with a sentence that helps.
-        if !jsonschema::is_valid(&schema, &plan) {
+        if !validator.is_valid(&plan) {
             return Err(Cause::Format);
         }
         Ok((plan, refused_format))
@@ -181,13 +181,19 @@ impl Ask<'_> {
             cancel: self.cancel.clone(),
         };
         let mut events = Events::default();
-        let mut reader = Reader { company: self.row.company, text: String::new(), seen: false, declined: false };
+        let mut reader = Reader {
+            company: self.row.company,
+            text: String::new(),
+            total_chars: 0,
+            seen: false,
+            declined: false,
+        };
         let mut done = false;
         let answer = wire::send(&call, &mut |piece| {
             done = events.feed(piece, &mut |data| {
-                let before = reader.text.chars().count();
+                let before = reader.total_chars;
                 let finished = reader.event(data)?;
-                let now = reader.text.chars().count();
+                let now = reader.total_chars;
                 // Counts only. The text itself is checked first.
                 if now > before {
                     progress(json!({"type":"model_delta","characters":now-before,"total_characters":now}));
@@ -263,13 +269,21 @@ impl Ask<'_> {
     }
 }
 /// Without `maxItems`, which Anthropic answers with 400.
-fn schema() -> Result<Value, Cause> {
-    let text = include_str!("../../../../../studio-ui/ai-response.schema.json");
-    let mut schema: Value = serde_json::from_str(text).map_err(|_| Cause::Format)?;
-    if let Some(calls) = schema["properties"]["calls"].as_object_mut() {
-        calls.remove("maxItems");
-    }
-    Ok(schema)
+fn schema() -> Result<&'static (Value, jsonschema::Validator), Cause> {
+    static PLAN_SCHEMA: std::sync::OnceLock<Option<(Value, jsonschema::Validator)>> =
+        std::sync::OnceLock::new();
+    PLAN_SCHEMA
+        .get_or_init(|| {
+            let text = include_str!("../../../../../studio-ui/ai-response.schema.json");
+            let mut schema: Value = serde_json::from_str(text).ok()?;
+            if let Some(calls) = schema["properties"]["calls"].as_object_mut() {
+                calls.remove("maxItems");
+            }
+            let validator = jsonschema::validator_for(&schema).ok()?;
+            Some((schema, validator))
+        })
+        .as_ref()
+        .ok_or(Cause::Format)
 }
 
 /// Collects the last written message. True only at the company's own signal
@@ -277,10 +291,15 @@ fn schema() -> Result<Value, Cause> {
 struct Reader {
     company: Company,
     text: String,
+    total_chars: usize,
     seen: bool,
     declined: bool,
 }
 impl Reader {
+    fn clear(&mut self) {
+        self.text.clear();
+        self.total_chars = 0;
+    }
     fn event(&mut self, data: &[u8]) -> Result<bool, Cause> {
         if data == b"[DONE]" {
             return Ok(false);
@@ -300,6 +319,7 @@ impl Reader {
             return Err(Cause::TooLong);
         }
         self.text.push_str(piece);
+        self.total_chars += piece.chars().count();
         Ok(())
     }
     fn fail(&self, body: &Value) -> Cause {
@@ -307,7 +327,7 @@ impl Reader {
     }
     fn openai(&mut self, v: &Value) -> Result<bool, Cause> {
         match v["type"].as_str().unwrap_or("") {
-            "response.output_item.added" if v["item"]["type"] == "message" => self.text.clear(),
+            "response.output_item.added" if v["item"]["type"] == "message" => self.clear(),
             "response.output_text.delta" => self.push(&v["delta"])?,
             "response.refusal.delta" | "response.refusal.done" => self.declined = true,
             "response.completed" if self.declined => return Err(Cause::Declined),
@@ -325,7 +345,7 @@ impl Reader {
     }
     fn anthropic(&mut self, v: &Value) -> Result<bool, Cause> {
         match v["type"].as_str().unwrap_or("") {
-            "content_block_start" if v["content_block"]["type"] == "text" => self.text.clear(),
+            "content_block_start" if v["content_block"]["type"] == "text" => self.clear(),
             "content_block_delta" if v["delta"]["type"] == "text_delta" => self.push(&v["delta"]["text"])?,
             "message_delta" => match v["delta"]["stop_reason"].as_str() {
                 None => {}
@@ -347,7 +367,7 @@ impl Reader {
             _ => Ok(false),
         };
         match v["event_type"].as_str().unwrap_or("") {
-            "step.start" if v["step"]["type"] == "model_output" => self.text.clear(),
+            "step.start" if v["step"]["type"] == "model_output" => self.clear(),
             "step.delta" if v["delta"]["type"] == "text" => self.push(&v["delta"]["text"])?,
             "interaction.completed" => return status(&v["interaction"]["status"]),
             "error" => return Err(self.fail(v)),
