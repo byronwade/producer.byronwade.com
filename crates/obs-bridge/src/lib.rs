@@ -66,7 +66,8 @@ pub struct ObsController<B: StudioBackend> {
     markers: Vec<RecordingMarker>,
     pending_manifest: Option<recording::PendingTake>,
     recording_parent: Option<std::path::PathBuf>,
-    partial_saved: bool,
+    partial_saved: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    partial_writer: recording::PartialWriter,
     sidecar_failed: bool,
     track_names: BTreeMap<u8, String>,
     active_scene: Option<String>,
@@ -87,7 +88,8 @@ impl<B: StudioBackend> ObsController<B> {
             markers: vec![],
             pending_manifest: None,
             recording_parent: None,
-            partial_saved: false,
+            partial_saved: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            partial_writer: Default::default(),
             sidecar_failed: false,
             track_names: (1..=6).map(|i| (i, format!("Track {i}"))).collect(),
             active_scene: None,
@@ -107,8 +109,12 @@ impl<B: StudioBackend> ObsController<B> {
     pub fn backend(&self) -> &B {
         &self.backend
     }
-    pub fn scenes(&self)->&[SceneInfo]{&self.scenes}
-    pub fn program_id(&self)->Option<&str>{self.active_scene.as_deref()}
+    pub fn scenes(&self) -> &[SceneInfo] {
+        &self.scenes
+    }
+    pub fn program_id(&self) -> Option<&str> {
+        self.active_scene.as_deref()
+    }
     pub fn list_scenes(&self) -> Vec<SceneInfo> {
         self.scenes.clone()
     }
@@ -347,10 +353,11 @@ impl<B: StudioBackend> ObsController<B> {
             error: None,
             finalize_pending: false,
         };
+        self.partial_writer.flush();
         self.recording = Some(status.clone());
         self.clock = Some(Instant::now());
         self.markers.clear();
-        self.partial_saved = false;
+        self.partial_saved = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         self.sidecar_failed = false;
         Ok(status)
     }
@@ -436,12 +443,31 @@ fn export_uuid(id: &str) -> String {
     uuid::Uuid::from_u128(n).to_string()
 }
 
-fn items_ref(items: &[SceneItem]) -> Box<dyn Iterator<Item = &SceneItem> + '_> {
-    Box::new(
-        items
-            .iter()
-            .flat_map(|i| std::iter::once(i).chain(items_ref(&i.children))),
-    )
+pub(crate) struct ItemsRef<'a> {
+    current: std::slice::Iter<'a, SceneItem>,
+    stack: Vec<std::slice::Iter<'a, SceneItem>>,
+}
+impl<'a> Iterator for ItemsRef<'a> {
+    type Item = &'a SceneItem;
+    #[inline]
+    fn next(&mut self) -> Option<Self::Item> {
+        loop {
+            if let Some(item) = self.current.next() {
+                if !item.children.is_empty() {
+                    self.stack
+                        .push(std::mem::replace(&mut self.current, item.children.iter()));
+                }
+                return Some(item);
+            }
+            self.current = self.stack.pop()?;
+        }
+    }
+}
+pub(crate) fn items_ref(items: &[SceneItem]) -> ItemsRef<'_> {
+    ItemsRef {
+        current: items.iter(),
+        stack: Vec::new(),
+    }
 }
 fn find_item_mut<'a>(items: &'a mut [SceneItem], id: &str) -> Option<&'a mut SceneItem> {
     for item in items {
@@ -455,12 +481,33 @@ fn find_item_mut<'a>(items: &'a mut [SceneItem], id: &str) -> Option<&'a mut Sce
     None
 }
 
-fn sources_mut(items: &mut [SceneItem]) -> Box<dyn Iterator<Item = &mut SourceInfo> + '_> {
-    Box::new(
-        items
-            .iter_mut()
-            .flat_map(|i| std::iter::once(&mut i.source).chain(sources_mut(&mut i.children))),
-    )
+pub(crate) struct SourcesMut<'a> {
+    current: std::slice::IterMut<'a, SceneItem>,
+    stack: Vec<std::slice::IterMut<'a, SceneItem>>,
+}
+impl<'a> Iterator for SourcesMut<'a> {
+    type Item = &'a mut SourceInfo;
+    #[inline]
+    fn next(&mut self) -> Option<Self::Item> {
+        loop {
+            if let Some(item) = self.current.next() {
+                if !item.children.is_empty() {
+                    self.stack.push(std::mem::replace(
+                        &mut self.current,
+                        item.children.iter_mut(),
+                    ));
+                }
+                return Some(&mut item.source);
+            }
+            self.current = self.stack.pop()?;
+        }
+    }
+}
+pub(crate) fn sources_mut(items: &mut [SceneItem]) -> SourcesMut<'_> {
+    SourcesMut {
+        current: items.iter_mut(),
+        stack: Vec::new(),
+    }
 }
 
 #[cfg(test)]
