@@ -35,6 +35,7 @@ impl Drop for Apartment {
 
 struct Encoder {
     factory: IWICImagingFactory,
+    stream: IStream,
     scratch: Vec<u8>,
     // Drop COM interfaces before releasing the apartment reference.
     _apartment: Apartment,
@@ -44,8 +45,10 @@ impl Encoder {
         let apartment = Apartment::new()?;
         let factory =
             unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)? };
+        let stream = unsafe { CreateStreamOnHGlobal(HGLOBAL::default(), true)? };
         Ok(Self {
             factory,
+            stream,
             scratch: Vec::new(),
             _apartment: apartment,
         })
@@ -62,20 +65,31 @@ impl Encoder {
         let pixels = if bgr {
             pixels
         } else {
-            self.scratch.resize(pixels.len(), 0);
-            for (src, dest) in pixels.chunks_exact(3).zip(self.scratch.chunks_exact_mut(3)) {
-                dest.copy_from_slice(&[src[2], src[1], src[0]]);
+            self.scratch.clear();
+            self.scratch.reserve(pixels.len());
+            unsafe {
+                let dst = self.scratch.as_mut_ptr();
+                let src = pixels.as_ptr();
+                let count = pixels.len() / 3;
+                for i in 0..count {
+                    let o = i * 3;
+                    *dst.add(o) = *src.add(o + 2);
+                    *dst.add(o + 1) = *src.add(o + 1);
+                    *dst.add(o + 2) = *src.add(o);
+                }
+                self.scratch.set_len(pixels.len());
             }
             &self.scratch
         };
-        // WIC owns the stream/frame objects; input/output slices stay alive through
-        // the synchronous calls. The live path supplies BGR without a second copy.
+        // WIC owns the frame objects while reusing the thread-local stream; input/output
+        // slices stay alive through the synchronous calls.
         unsafe {
-            let stream = CreateStreamOnHGlobal(HGLOBAL::default(), true)?;
+            self.stream.SetSize(0)?;
+            self.stream.Seek(0, STREAM_SEEK_SET, None)?;
             let encoder = self
                 .factory
                 .CreateEncoder(&GUID_ContainerFormatJpeg, std::ptr::null())?;
-            encoder.Initialize(&stream, WICBitmapEncoderNoCache)?;
+            encoder.Initialize(&self.stream, WICBitmapEncoderNoCache)?;
             let (mut frame, mut options) = (None, None);
             encoder.CreateNewFrame(&mut frame, &mut options)?;
             let frame = frame.ok_or_else(|| {
@@ -119,23 +133,26 @@ impl Encoder {
             frame.Commit()?;
             encoder.Commit()?;
             let mut stat = STATSTG::default();
-            stream.Stat(&mut stat, STATFLAG_NONAME)?;
+            self.stream.Stat(&mut stat, STATFLAG_NONAME)?;
             if stat.cbSize > 4 * 1024 * 1024 {
                 return Err(windows::core::Error::from_hresult(
                     windows::Win32::Foundation::E_OUTOFMEMORY,
                 ));
             }
-            out.resize(stat.cbSize as usize, 0);
-            stream.Seek(0, STREAM_SEEK_SET, None)?;
+            let len = stat.cbSize as usize;
+            out.clear();
+            out.reserve(len);
+            self.stream.Seek(0, STREAM_SEEK_SET, None)?;
             let mut read = 0;
-            stream
-                .Read(out.as_mut_ptr().cast(), out.len() as u32, Some(&mut read))
+            self.stream
+                .Read(out.as_mut_ptr().cast(), len as u32, Some(&mut read))
                 .ok()?;
-            if read as usize != out.len() {
+            if read as usize != len {
                 return Err(windows::core::Error::from_hresult(
                     windows::Win32::Foundation::E_FAIL,
                 ));
             }
+            out.set_len(len);
         }
         Ok(())
     }

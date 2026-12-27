@@ -71,18 +71,7 @@ pub fn encode_preview_bgr_jpeg_into(
     }
 }
 
-/// Compact monitor for a remote collaborator. This runs on the encoder thread
-/// only on request. Both dimensions divide evenly because OBS uses even frames.
-pub fn downsample_preview(bgr: &[u8], w: usize, h: usize, small: &mut Vec<u8>) -> bool {
-    if w < 2
-        || h < 2
-        || w % 2 != 0
-        || h % 2 != 0
-        || w.checked_mul(h).and_then(|n| n.checked_mul(3)) != Some(bgr.len())
-    {
-        return false;
-    }
-    small.resize(w / 2 * (h / 2) * 3, 0);
+fn downsample_preview_scalar(bgr: &[u8], w: usize, small: &mut [u8]) {
     for (pair, dest) in bgr
         .chunks_exact(w * 6)
         .zip(small.chunks_exact_mut(w / 2 * 3))
@@ -103,6 +92,158 @@ pub fn downsample_preview(bgr: &[u8], w: usize, h: usize, small: &mut Vec<u8>) -
             }
         }
     }
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "ssse3")]
+unsafe fn downsample_preview_ssse3(bgr: &[u8], w: usize, small: &mut [u8]) {
+    use std::arch::x86_64::*;
+    let shuf_e0 = _mm_setr_epi8(0, 1, 2, 6, 7, 8, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1);
+    let shuf_e1 = _mm_setr_epi8(-1, -1, -1, -1, -1, -1, 4, 5, 6, 10, 11, 12, -1, -1, -1, -1);
+    let shuf_o0 = _mm_setr_epi8(3, 4, 5, 9, 10, 11, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1);
+    let shuf_o1 = _mm_setr_epi8(-1, -1, -1, -1, -1, -1, 7, 8, 9, 13, 14, 15, -1, -1, -1, -1);
+    let zero = _mm_setzero_si128();
+    let two = _mm_set1_epi16(2);
+    let dw = w / 2;
+    for (pair, dest) in bgr.chunks_exact(w * 6).zip(small.chunks_exact_mut(dw * 3)) {
+        let (a, b) = pair.split_at(w * 3);
+        let ap = a.as_ptr();
+        let bp = b.as_ptr();
+        let dp = dest.as_mut_ptr();
+        let mut px = 0;
+        while px + 4 <= dw {
+            let af = _mm_loadu_si128(ap.add(px * 6).cast());
+            let al = _mm_loadu_si128(ap.add(px * 6 + 8).cast());
+            let bf = _mm_loadu_si128(bp.add(px * 6).cast());
+            let bl = _mm_loadu_si128(bp.add(px * 6 + 8).cast());
+
+            let ae = _mm_or_si128(_mm_shuffle_epi8(af, shuf_e0), _mm_shuffle_epi8(al, shuf_e1));
+            let ao = _mm_or_si128(_mm_shuffle_epi8(af, shuf_o0), _mm_shuffle_epi8(al, shuf_o1));
+            let be = _mm_or_si128(_mm_shuffle_epi8(bf, shuf_e0), _mm_shuffle_epi8(bl, shuf_e1));
+            let bo = _mm_or_si128(_mm_shuffle_epi8(bf, shuf_o0), _mm_shuffle_epi8(bl, shuf_o1));
+
+            let sum_lo = _mm_add_epi16(
+                _mm_add_epi16(_mm_unpacklo_epi8(ae, zero), _mm_unpacklo_epi8(ao, zero)),
+                _mm_add_epi16(
+                    _mm_add_epi16(_mm_unpacklo_epi8(be, zero), _mm_unpacklo_epi8(bo, zero)),
+                    two,
+                ),
+            );
+            let sum_hi = _mm_add_epi16(
+                _mm_add_epi16(_mm_unpackhi_epi8(ae, zero), _mm_unpackhi_epi8(ao, zero)),
+                _mm_add_epi16(
+                    _mm_add_epi16(_mm_unpackhi_epi8(be, zero), _mm_unpackhi_epi8(bo, zero)),
+                    two,
+                ),
+            );
+            let packed = _mm_packus_epi16(_mm_srli_epi16::<2>(sum_lo), _mm_srli_epi16::<2>(sum_hi));
+            _mm_storel_epi64(dp.add(px * 3).cast(), packed);
+            std::ptr::write_unaligned(
+                dp.add(px * 3 + 8).cast::<i32>(),
+                _mm_cvtsi128_si32(_mm_srli_si128::<8>(packed)),
+            );
+            px += 4;
+        }
+        while px < dw {
+            let u = &a[px * 6..px * 6 + 6];
+            let l = &b[px * 6..px * 6 + 6];
+            let o = &mut dest[px * 3..px * 3 + 3];
+            for n in 0..3 {
+                o[n] = ((u[n] as u16 + u[3 + n] as u16 + l[n] as u16 + l[3 + n] as u16 + 2) >> 2)
+                    as u8;
+            }
+            px += 1;
+        }
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2,ssse3")]
+unsafe fn downsample_preview_avx2(bgr: &[u8], w: usize, small: &mut [u8]) {
+    use std::arch::x86_64::*;
+    let shuf_e0 = _mm_setr_epi8(0, 1, 2, 6, 7, 8, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1);
+    let shuf_e1 = _mm_setr_epi8(-1, -1, -1, -1, -1, -1, 4, 5, 6, 10, 11, 12, -1, -1, -1, -1);
+    let shuf_o0 = _mm_setr_epi8(3, 4, 5, 9, 10, 11, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1);
+    let shuf_o1 = _mm_setr_epi8(-1, -1, -1, -1, -1, -1, 7, 8, 9, 13, 14, 15, -1, -1, -1, -1);
+    let two = _mm256_set1_epi16(2);
+    let dw = w / 2;
+    for (pair, dest) in bgr.chunks_exact(w * 6).zip(small.chunks_exact_mut(dw * 3)) {
+        let (a, b) = pair.split_at(w * 3);
+        let ap = a.as_ptr();
+        let bp = b.as_ptr();
+        let dp = dest.as_mut_ptr();
+        let mut px = 0;
+        while px + 4 <= dw {
+            let af = _mm_loadu_si128(ap.add(px * 6).cast());
+            let al = _mm_loadu_si128(ap.add(px * 6 + 8).cast());
+            let bf = _mm_loadu_si128(bp.add(px * 6).cast());
+            let bl = _mm_loadu_si128(bp.add(px * 6 + 8).cast());
+
+            let ae = _mm_or_si128(_mm_shuffle_epi8(af, shuf_e0), _mm_shuffle_epi8(al, shuf_e1));
+            let ao = _mm_or_si128(_mm_shuffle_epi8(af, shuf_o0), _mm_shuffle_epi8(al, shuf_o1));
+            let be = _mm_or_si128(_mm_shuffle_epi8(bf, shuf_e0), _mm_shuffle_epi8(bl, shuf_e1));
+            let bo = _mm_or_si128(_mm_shuffle_epi8(bf, shuf_o0), _mm_shuffle_epi8(bl, shuf_o1));
+
+            let sum = _mm256_add_epi16(
+                _mm256_add_epi16(_mm256_cvtepu8_epi16(ae), _mm256_cvtepu8_epi16(ao)),
+                _mm256_add_epi16(
+                    _mm256_add_epi16(_mm256_cvtepu8_epi16(be), _mm256_cvtepu8_epi16(bo)),
+                    two,
+                ),
+            );
+            let avg = _mm256_srli_epi16::<2>(sum);
+            let packed = _mm256_packus_epi16(avg, avg);
+            _mm_storel_epi64(dp.add(px * 3).cast(), _mm256_castsi256_si128(packed));
+            std::ptr::write_unaligned(
+                dp.add(px * 3 + 8).cast::<i32>(),
+                _mm_cvtsi128_si32(_mm256_extracti128_si256::<1>(packed)),
+            );
+            px += 4;
+        }
+        while px < dw {
+            let u = &a[px * 6..px * 6 + 6];
+            let l = &b[px * 6..px * 6 + 6];
+            let o = &mut dest[px * 3..px * 3 + 3];
+            for n in 0..3 {
+                o[n] = ((u[n] as u16 + u[3 + n] as u16 + l[n] as u16 + l[3 + n] as u16 + 2) >> 2)
+                    as u8;
+            }
+            px += 1;
+        }
+    }
+}
+
+/// Compact monitor for a remote collaborator. This runs on the encoder thread
+/// only on request. Both dimensions divide evenly because OBS uses even frames.
+pub fn downsample_preview(bgr: &[u8], w: usize, h: usize, small: &mut Vec<u8>) -> bool {
+    if w < 2
+        || h < 2
+        || w % 2 != 0
+        || h % 2 != 0
+        || w.checked_mul(h).and_then(|n| n.checked_mul(3)) != Some(bgr.len())
+    {
+        return false;
+    }
+    let out_len = (w / 2) * (h / 2) * 3;
+    small.clear();
+    small.reserve(out_len);
+    // SAFETY: Every element of `small[..out_len]` is written unconditionally by the
+    // selected kernel before returning, and `u8` has no drop implementation.
+    unsafe {
+        small.set_len(out_len);
+    }
+    #[cfg(target_arch = "x86_64")]
+    unsafe {
+        if std::is_x86_feature_detected!("avx2") && std::is_x86_feature_detected!("ssse3") {
+            downsample_preview_avx2(bgr, w, small);
+            return true;
+        }
+        if std::is_x86_feature_detected!("ssse3") {
+            downsample_preview_ssse3(bgr, w, small);
+            return true;
+        }
+    }
+    downsample_preview_scalar(bgr, w, small);
     true
 }
 
@@ -168,196 +309,355 @@ unsafe fn pixel(f: &video_data, format: video_format, x: usize, y: usize) -> [u8
     ]
 }
 
-// Four independent NV12 samples per vector. Exact two-pixel preview stride
-// avoids resampling, per-pixel branches and integer divides on the video thread.
-#[cfg(target_arch = "x86_64")]
-#[target_feature(enable = "ssse3,sse4.1")]
-unsafe fn nv12_half<const BGR: bool>(f: &video_data, dw: usize, dh: usize, out: &mut [u8]) {
-    use std::arch::x86_64::*;
-    let even = _mm_setr_epi8(0, 2, 4, 6, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1);
-    let odd = _mm_setr_epi8(1, 3, 5, 7, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1);
-    let rgb_order = if BGR {
-        _mm_setr_epi8(8, 4, 0, 9, 5, 1, 10, 6, 2, 11, 7, 3, -1, -1, -1, -1)
+#[inline]
+fn yuv_to_color<const BGR: bool>(l: u8, u: u8, v: u8) -> [u8; 3] {
+    // Limited-range BT.709, integer arithmetic avoids three floating point rounds.
+    let l = (l as i32 - 16).max(0) * 298;
+    let u = u as i32 - 128;
+    let v = v as i32 - 128;
+    let r = ((l + 459 * v + 128) >> 8).clamp(0, 255) as u8;
+    let g = ((l - 55 * u - 136 * v + 128) >> 8).clamp(0, 255) as u8;
+    let b = ((l + 541 * u + 128) >> 8).clamp(0, 255) as u8;
+    if BGR {
+        [b, g, r]
     } else {
-        _mm_setr_epi8(0, 4, 8, 1, 5, 9, 2, 6, 10, 3, 7, 11, -1, -1, -1, -1)
-    };
-    let zero = _mm_setzero_si128();
-    let chroma = _mm_set1_epi32(128);
-    for y in 0..dh {
-        let row = f.data[0].add(y * 2 * f.linesize[0] as usize);
-        let uv = f.data[1].add(y * f.linesize[1] as usize);
-        let mut x = 0;
-        while x + 4 <= dw {
-            let ys = _mm_loadl_epi64(row.add(x * 2).cast());
-            let uvs = _mm_loadl_epi64(uv.add(x * 2).cast());
-            let l = _mm_mullo_epi32(
-                _mm_max_epi32(
-                    _mm_sub_epi32(
-                        _mm_cvtepu8_epi32(_mm_shuffle_epi8(ys, even)),
-                        _mm_set1_epi32(16),
-                    ),
-                    zero,
-                ),
-                _mm_set1_epi32(298),
-            );
-            let u = _mm_sub_epi32(_mm_cvtepu8_epi32(_mm_shuffle_epi8(uvs, even)), chroma);
-            let v = _mm_sub_epi32(_mm_cvtepu8_epi32(_mm_shuffle_epi8(uvs, odd)), chroma);
-            let base = _mm_add_epi32(l, chroma);
-            let r =
-                _mm_srai_epi32::<8>(_mm_add_epi32(base, _mm_mullo_epi32(v, _mm_set1_epi32(459))));
-            let g = _mm_srai_epi32::<8>(_mm_sub_epi32(
-                _mm_sub_epi32(base, _mm_mullo_epi32(u, _mm_set1_epi32(55))),
-                _mm_mullo_epi32(v, _mm_set1_epi32(136)),
-            ));
-            let b =
-                _mm_srai_epi32::<8>(_mm_add_epi32(base, _mm_mullo_epi32(u, _mm_set1_epi32(541))));
-            let bytes = _mm_shuffle_epi8(
-                _mm_packus_epi16(_mm_packus_epi32(r, g), _mm_packus_epi32(b, b)),
-                rgb_order,
-            );
-            let dest = out.as_mut_ptr().add((y * dw + x) * 3);
-            _mm_storel_epi64(dest.cast(), bytes);
-            std::ptr::write_unaligned(dest.add(8).cast::<i32>(), _mm_extract_epi32::<2>(bytes));
-            x += 4;
-        }
-        while x < dw {
-            let i = (y * dw + x) * 3;
-            let mut value = pixel(f, VIDEO_FORMAT_NV12, x * 2, y * 2);
-            if BGR {
-                value.swap(0, 2);
-            }
-            out[i..i + 3].copy_from_slice(&value);
-            x += 1;
-        }
+        [r, g, b]
     }
 }
 
-// Eight pixels per vector on AVX2 hosts; the SSE/scalar paths retain support
-// for older CPUs. Store exactly 24 bytes, including on the last output row.
+// Exact 16-bit BT.709 decomposition:
+//   298 = 256 + 42, 459 = 512 - 53, -136 = -256 + 120, 541 = 512 + 29.
+// Factoring multiples of 256 out of floor(X / 256) keeps every intermediate
+// signed product and sum strictly within i16 [-22217, +32446] and matches
+// `pixel()` bit-for-bit across all 256^3 (Y, U, V) combinations.
 #[cfg(target_arch = "x86_64")]
-#[target_feature(enable = "avx2,ssse3,sse4.1")]
-unsafe fn nv12_half_avx2<const BGR: bool>(f: &video_data, dw: usize, dh: usize, out: &mut [u8]) {
+#[target_feature(enable = "ssse3")]
+#[inline]
+unsafe fn yuv8_to_rgb24_ssse3<const BGR: bool>(
+    y_raw: std::arch::x86_64::__m128i,
+    u_raw: std::arch::x86_64::__m128i,
+    v_raw: std::arch::x86_64::__m128i,
+    dest: *mut u8,
+) {
     use std::arch::x86_64::*;
-    let even = _mm_setr_epi8(0, 2, 4, 6, 8, 10, 12, 14, -1, -1, -1, -1, -1, -1, -1, -1);
-    let odd = _mm_setr_epi8(1, 3, 5, 7, 9, 11, 13, 15, -1, -1, -1, -1, -1, -1, -1, -1);
-    let order = _mm256_broadcastsi128_si256(if BGR {
-        _mm_setr_epi8(8, 4, 0, 9, 5, 1, 10, 6, 2, 11, 7, 3, -1, -1, -1, -1)
-    } else {
-        _mm_setr_epi8(0, 4, 8, 1, 5, 9, 2, 6, 10, 3, 7, 11, -1, -1, -1, -1)
-    });
-    let zero = _mm256_setzero_si256();
-    let chroma = _mm256_set1_epi32(128);
+    let y16 = _mm_max_epi16(_mm_sub_epi16(y_raw, _mm_set1_epi16(16)), _mm_setzero_si128());
+    let u16 = _mm_sub_epi16(u_raw, _mm_set1_epi16(128));
+    let v16 = _mm_sub_epi16(v_raw, _mm_set1_epi16(128));
+
+    let y42_128 = _mm_add_epi16(_mm_mullo_epi16(y16, _mm_set1_epi16(42)), _mm_set1_epi16(128));
+    let r = _mm_add_epi16(
+        _mm_add_epi16(y16, _mm_slli_epi16::<1>(v16)),
+        _mm_srai_epi16::<8>(_mm_sub_epi16(y42_128, _mm_mullo_epi16(v16, _mm_set1_epi16(53)))),
+    );
+    let g = _mm_add_epi16(
+        _mm_sub_epi16(y16, v16),
+        _mm_srai_epi16::<8>(_mm_add_epi16(
+            _mm_sub_epi16(y42_128, _mm_mullo_epi16(u16, _mm_set1_epi16(55))),
+            _mm_mullo_epi16(v16, _mm_set1_epi16(120)),
+        )),
+    );
+    let b = _mm_add_epi16(
+        _mm_add_epi16(y16, _mm_slli_epi16::<1>(u16)),
+        _mm_srai_epi16::<8>(_mm_add_epi16(y42_128, _mm_mullo_epi16(u16, _mm_set1_epi16(29)))),
+    );
+
+    let (c0, c1, c2) = if BGR { (b, g, r) } else { (r, g, b) };
+    let c01 = _mm_packus_epi16(c0, c1);
+    let c22 = _mm_packus_epi16(c2, c2);
+    let first16 = _mm_or_si128(
+        _mm_shuffle_epi8(
+            c01,
+            _mm_setr_epi8(0, 8, -1, 1, 9, -1, 2, 10, -1, 3, 11, -1, 4, 12, -1, 5),
+        ),
+        _mm_shuffle_epi8(
+            c22,
+            _mm_setr_epi8(-1, -1, 0, -1, -1, 1, -1, -1, 2, -1, -1, 3, -1, -1, 4, -1),
+        ),
+    );
+    let rem8 = _mm_or_si128(
+        _mm_shuffle_epi8(
+            c01,
+            _mm_setr_epi8(13, -1, 6, 14, -1, 7, 15, -1, -1, -1, -1, -1, -1, -1, -1, -1),
+        ),
+        _mm_shuffle_epi8(
+            c22,
+            _mm_setr_epi8(-1, 5, -1, -1, 6, -1, -1, 7, -1, -1, -1, -1, -1, -1, -1, -1),
+        ),
+    );
+    _mm_storeu_si128(dest.cast(), first16);
+    _mm_storel_epi64(dest.add(16).cast(), rem8);
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2,ssse3")]
+#[inline]
+unsafe fn yuv16_to_rgb24_avx2<const BGR: bool>(
+    y_raw: std::arch::x86_64::__m256i,
+    u_raw: std::arch::x86_64::__m256i,
+    v_raw: std::arch::x86_64::__m256i,
+    dest: *mut u8,
+) {
+    use std::arch::x86_64::*;
+    let y16 = _mm256_max_epi16(
+        _mm256_sub_epi16(y_raw, _mm256_set1_epi16(16)),
+        _mm256_setzero_si256(),
+    );
+    let u16 = _mm256_sub_epi16(u_raw, _mm256_set1_epi16(128));
+    let v16 = _mm256_sub_epi16(v_raw, _mm256_set1_epi16(128));
+
+    let y42_128 = _mm256_add_epi16(
+        _mm256_mullo_epi16(y16, _mm256_set1_epi16(42)),
+        _mm256_set1_epi16(128),
+    );
+    let r = _mm256_add_epi16(
+        _mm256_add_epi16(y16, _mm256_slli_epi16::<1>(v16)),
+        _mm256_srai_epi16::<8>(_mm256_sub_epi16(
+            y42_128,
+            _mm256_mullo_epi16(v16, _mm256_set1_epi16(53)),
+        )),
+    );
+    let g = _mm256_add_epi16(
+        _mm256_sub_epi16(y16, v16),
+        _mm256_srai_epi16::<8>(_mm256_add_epi16(
+            _mm256_sub_epi16(y42_128, _mm256_mullo_epi16(u16, _mm256_set1_epi16(55))),
+            _mm256_mullo_epi16(v16, _mm256_set1_epi16(120)),
+        )),
+    );
+    let b = _mm256_add_epi16(
+        _mm256_add_epi16(y16, _mm256_slli_epi16::<1>(u16)),
+        _mm256_srai_epi16::<8>(_mm256_add_epi16(
+            y42_128,
+            _mm256_mullo_epi16(u16, _mm256_set1_epi16(29)),
+        )),
+    );
+
+    let (c0, c1, c2) = if BGR { (b, g, r) } else { (r, g, b) };
+    let c01 = _mm256_packus_epi16(c0, c1);
+    let c22 = _mm256_packus_epi16(c2, c2);
+    let shuf_01_a = _mm256_broadcastsi128_si256(_mm_setr_epi8(
+        0, 8, -1, 1, 9, -1, 2, 10, -1, 3, 11, -1, 4, 12, -1, 5,
+    ));
+    let shuf_2_a = _mm256_broadcastsi128_si256(_mm_setr_epi8(
+        -1, -1, 0, -1, -1, 1, -1, -1, 2, -1, -1, 3, -1, -1, 4, -1,
+    ));
+    let shuf_01_b = _mm256_broadcastsi128_si256(_mm_setr_epi8(
+        13, -1, 6, 14, -1, 7, 15, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+    ));
+    let shuf_2_b = _mm256_broadcastsi128_si256(_mm_setr_epi8(
+        -1, 5, -1, -1, 6, -1, -1, 7, -1, -1, -1, -1, -1, -1, -1, -1,
+    ));
+    let first16 = _mm256_or_si256(
+        _mm256_shuffle_epi8(c01, shuf_01_a),
+        _mm256_shuffle_epi8(c22, shuf_2_a),
+    );
+    let rem8 = _mm256_or_si256(
+        _mm256_shuffle_epi8(c01, shuf_01_b),
+        _mm256_shuffle_epi8(c22, shuf_2_b),
+    );
+    _mm_storeu_si128(dest.cast(), _mm256_castsi256_si128(first16));
+    _mm_storel_epi64(dest.add(16).cast(), _mm256_castsi256_si128(rem8));
+    _mm_storeu_si128(dest.add(24).cast(), _mm256_extracti128_si256::<1>(first16));
+    _mm_storel_epi64(dest.add(40).cast(), _mm256_extracti128_si256::<1>(rem8));
+}
+
+// Eight independent NV12 samples per vector on SSSE3 hosts. Exact two-pixel preview stride
+// avoids resampling, per-pixel branches and integer divides on the video thread.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "ssse3")]
+unsafe fn nv12_half<const BGR: bool>(f: &video_data, dw: usize, dh: usize, out: &mut [u8]) {
+    use std::arch::x86_64::*;
+    let mask_lo = _mm_set1_epi16(0x00FF);
+    let stride0 = f.linesize[0] as usize;
+    let stride1 = f.linesize[1] as usize;
     for y in 0..dh {
-        let row = f.data[0].add(y * 2 * f.linesize[0] as usize);
-        let uv = f.data[1].add(y * f.linesize[1] as usize);
+        let row = f.data[0].add(y * 2 * stride0);
+        let uv = f.data[1].add(y * stride1);
         let mut x = 0;
         while x + 8 <= dw {
             let ys = _mm_loadu_si128(row.add(x * 2).cast());
             let uvs = _mm_loadu_si128(uv.add(x * 2).cast());
-            let l = _mm256_mullo_epi32(
-                _mm256_max_epi32(
-                    _mm256_sub_epi32(
-                        _mm256_cvtepu8_epi32(_mm_shuffle_epi8(ys, even)),
-                        _mm256_set1_epi32(16),
-                    ),
-                    zero,
-                ),
-                _mm256_set1_epi32(298),
-            );
-            let u = _mm256_sub_epi32(_mm256_cvtepu8_epi32(_mm_shuffle_epi8(uvs, even)), chroma);
-            let v = _mm256_sub_epi32(_mm256_cvtepu8_epi32(_mm_shuffle_epi8(uvs, odd)), chroma);
-            let base = _mm256_add_epi32(l, chroma);
-            let r = _mm256_srai_epi32::<8>(_mm256_add_epi32(
-                base,
-                _mm256_mullo_epi32(v, _mm256_set1_epi32(459)),
-            ));
-            let g = _mm256_srai_epi32::<8>(_mm256_sub_epi32(
-                _mm256_sub_epi32(base, _mm256_mullo_epi32(u, _mm256_set1_epi32(55))),
-                _mm256_mullo_epi32(v, _mm256_set1_epi32(136)),
-            ));
-            let b = _mm256_srai_epi32::<8>(_mm256_add_epi32(
-                base,
-                _mm256_mullo_epi32(u, _mm256_set1_epi32(541)),
-            ));
-            let bytes = _mm256_shuffle_epi8(
-                _mm256_packus_epi16(_mm256_packus_epi32(r, g), _mm256_packus_epi32(b, b)),
-                order,
-            );
-            let lo = _mm256_castsi256_si128(bytes);
-            let hi = _mm256_extracti128_si256::<1>(bytes);
-            let dest = out.as_mut_ptr().add((y * dw + x) * 3);
-            _mm_storel_epi64(dest.cast(), lo);
-            std::ptr::write_unaligned(dest.add(8).cast::<i32>(), _mm_extract_epi32::<2>(lo));
-            _mm_storel_epi64(dest.add(12).cast(), hi);
-            std::ptr::write_unaligned(dest.add(20).cast::<i32>(), _mm_extract_epi32::<2>(hi));
+            let y_raw = _mm_and_si128(ys, mask_lo);
+            let u_raw = _mm_and_si128(uvs, mask_lo);
+            let v_raw = _mm_srli_epi16::<8>(uvs);
+            yuv8_to_rgb24_ssse3::<BGR>(y_raw, u_raw, v_raw, out.as_mut_ptr().add((y * dw + x) * 3));
             x += 8;
         }
         while x < dw {
             let i = (y * dw + x) * 3;
-            let mut value = pixel(f, VIDEO_FORMAT_NV12, x * 2, y * 2);
-            if BGR {
-                value.swap(0, 2);
-            }
-            out[i..i + 3].copy_from_slice(&value);
+            let l = *row.add(x * 2);
+            let u = *uv.add(x * 2);
+            let v = *uv.add(x * 2 + 1);
+            out[i..i + 3].copy_from_slice(&yuv_to_color::<BGR>(l, u, v));
             x += 1;
         }
     }
 }
 
-/// No allocation, native plane strides, exact integer downsampling (1080p ->
-/// 960x540 samples x*2/y*2). Caller must provide valid OBS plane lifetimes.
-/// # Safety
-/// Frame pointers must cover their declared dimensions/strides until return.
-pub unsafe fn video_frame_to_rgb_into(
+// Sixteen pixels per vector on AVX2 hosts using 16-bit integer SIMD (_mm256_mullo_epi16).
+// Stores exact 48-byte blocks (or 24-byte SSSE3 tail), including on the last output row.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2,ssse3")]
+unsafe fn nv12_half_avx2<const BGR: bool>(f: &video_data, dw: usize, dh: usize, out: &mut [u8]) {
+    use std::arch::x86_64::*;
+    let mask_lo256 = _mm256_set1_epi16(0x00FF);
+    let mask_lo128 = _mm_set1_epi16(0x00FF);
+    let stride0 = f.linesize[0] as usize;
+    let stride1 = f.linesize[1] as usize;
+    for y in 0..dh {
+        let row = f.data[0].add(y * 2 * stride0);
+        let uv = f.data[1].add(y * stride1);
+        let mut x = 0;
+        while x + 16 <= dw {
+            let ys = _mm256_loadu_si256(row.add(x * 2).cast());
+            let uvs = _mm256_loadu_si256(uv.add(x * 2).cast());
+            let y_raw = _mm256_and_si256(ys, mask_lo256);
+            let u_raw = _mm256_and_si256(uvs, mask_lo256);
+            let v_raw = _mm256_srli_epi16::<8>(uvs);
+            yuv16_to_rgb24_avx2::<BGR>(y_raw, u_raw, v_raw, out.as_mut_ptr().add((y * dw + x) * 3));
+            x += 16;
+        }
+        if x + 8 <= dw {
+            let ys = _mm_loadu_si128(row.add(x * 2).cast());
+            let uvs = _mm_loadu_si128(uv.add(x * 2).cast());
+            let y_raw = _mm_and_si128(ys, mask_lo128);
+            let u_raw = _mm_and_si128(uvs, mask_lo128);
+            let v_raw = _mm_srli_epi16::<8>(uvs);
+            yuv8_to_rgb24_ssse3::<BGR>(y_raw, u_raw, v_raw, out.as_mut_ptr().add((y * dw + x) * 3));
+            x += 8;
+        }
+        while x < dw {
+            let i = (y * dw + x) * 3;
+            let l = *row.add(x * 2);
+            let u = *uv.add(x * 2);
+            let v = *uv.add(x * 2 + 1);
+            out[i..i + 3].copy_from_slice(&yuv_to_color::<BGR>(l, u, v));
+            x += 1;
+        }
+    }
+}
+
+// 1:1 NV12 full-resolution conversion (SSSE3: 8 px/iter, AVX2: 16 px/iter).
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "ssse3")]
+unsafe fn nv12_full<const BGR: bool>(f: &video_data, w: usize, h: usize, out: &mut [u8]) {
+    use std::arch::x86_64::*;
+    let zero = _mm_setzero_si128();
+    let u_shuf = _mm_setr_epi8(0, -1, 0, -1, 2, -1, 2, -1, 4, -1, 4, -1, 6, -1, 6, -1);
+    let v_shuf = _mm_setr_epi8(1, -1, 1, -1, 3, -1, 3, -1, 5, -1, 5, -1, 7, -1, 7, -1);
+    let stride0 = f.linesize[0] as usize;
+    let stride1 = f.linesize[1] as usize;
+    for y in 0..h {
+        let row = f.data[0].add(y * stride0);
+        let uv = f.data[1].add((y / 2) * stride1);
+        let mut x = 0;
+        while x + 8 <= w {
+            let ys = _mm_loadl_epi64(row.add(x).cast());
+            let uvs = _mm_loadl_epi64(uv.add(x).cast());
+            let y_raw = _mm_unpacklo_epi8(ys, zero);
+            let u_raw = _mm_shuffle_epi8(uvs, u_shuf);
+            let v_raw = _mm_shuffle_epi8(uvs, v_shuf);
+            yuv8_to_rgb24_ssse3::<BGR>(y_raw, u_raw, v_raw, out.as_mut_ptr().add((y * w + x) * 3));
+            x += 8;
+        }
+        while x < w {
+            let i = (y * w + x) * 3;
+            let uvp = uv.add((x / 2) * 2);
+            out[i..i + 3].copy_from_slice(&yuv_to_color::<BGR>(*row.add(x), *uvp, *uvp.add(1)));
+            x += 1;
+        }
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2,ssse3")]
+unsafe fn nv12_full_avx2<const BGR: bool>(f: &video_data, w: usize, h: usize, out: &mut [u8]) {
+    use std::arch::x86_64::*;
+    let u_shuf16 = _mm_setr_epi8(0, 0, 2, 2, 4, 4, 6, 6, 8, 8, 10, 10, 12, 12, 14, 14);
+    let v_shuf16 = _mm_setr_epi8(1, 1, 3, 3, 5, 5, 7, 7, 9, 9, 11, 11, 13, 13, 15, 15);
+    let zero128 = _mm_setzero_si128();
+    let u_shuf8 = _mm_setr_epi8(0, -1, 0, -1, 2, -1, 2, -1, 4, -1, 4, -1, 6, -1, 6, -1);
+    let v_shuf8 = _mm_setr_epi8(1, -1, 1, -1, 3, -1, 3, -1, 5, -1, 5, -1, 7, -1, 7, -1);
+    let stride0 = f.linesize[0] as usize;
+    let stride1 = f.linesize[1] as usize;
+    for y in 0..h {
+        let row = f.data[0].add(y * stride0);
+        let uv = f.data[1].add((y / 2) * stride1);
+        let mut x = 0;
+        while x + 16 <= w {
+            let ys = _mm_loadu_si128(row.add(x).cast());
+            let uvs = _mm_loadu_si128(uv.add(x).cast());
+            let y_raw = _mm256_cvtepu8_epi16(ys);
+            let u_raw = _mm256_cvtepu8_epi16(_mm_shuffle_epi8(uvs, u_shuf16));
+            let v_raw = _mm256_cvtepu8_epi16(_mm_shuffle_epi8(uvs, v_shuf16));
+            yuv16_to_rgb24_avx2::<BGR>(y_raw, u_raw, v_raw, out.as_mut_ptr().add((y * w + x) * 3));
+            x += 16;
+        }
+        if x + 8 <= w {
+            let ys = _mm_loadl_epi64(row.add(x).cast());
+            let uvs = _mm_loadl_epi64(uv.add(x).cast());
+            let y_raw = _mm_unpacklo_epi8(ys, zero128);
+            let u_raw = _mm_shuffle_epi8(uvs, u_shuf8);
+            let v_raw = _mm_shuffle_epi8(uvs, v_shuf8);
+            yuv8_to_rgb24_ssse3::<BGR>(y_raw, u_raw, v_raw, out.as_mut_ptr().add((y * w + x) * 3));
+            x += 8;
+        }
+        while x < w {
+            let i = (y * w + x) * 3;
+            let uvp = uv.add((x / 2) * 2);
+            out[i..i + 3].copy_from_slice(&yuv_to_color::<BGR>(*row.add(x), *uvp, *uvp.add(1)));
+            x += 1;
+        }
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2,ssse3")]
+unsafe fn yuy2_full_avx2<const BGR: bool, const UYVY: bool>(
     f: &video_data,
-    format: video_format,
     w: usize,
     h: usize,
-    dw: usize,
-    dh: usize,
     out: &mut [u8],
-) -> bool {
-    if !valid(f, format, w, h)
-        || dw == 0
-        || dh == 0
-        || dw > w
-        || dh > h
-        || dw.checked_mul(dh).and_then(|n| n.checked_mul(3)) != Some(out.len())
-    {
-        return false;
-    }
-    #[cfg(target_arch = "x86_64")]
-    if format == VIDEO_FORMAT_NV12
-        && w == dw * 2
-        && h == dh * 2
-        && std::is_x86_feature_detected!("sse4.1")
-        && std::is_x86_feature_detected!("ssse3")
-    {
-        if std::is_x86_feature_detected!("avx2") {
-            nv12_half_avx2::<false>(f, dw, dh, out);
-        } else {
-            nv12_half::<false>(f, dw, dh, out);
-        }
-        return true;
-    }
-    if w.is_multiple_of(dw) && h.is_multiple_of(dh) {
-        let sx = w / dw;
-        let sy = h / dh;
-        for y in 0..dh {
-            for x in 0..dw {
-                let i = (y * dw + x) * 3;
-                out[i..i + 3].copy_from_slice(&pixel(f, format, x * sx, y * sy));
-            }
-        }
+) {
+    use std::arch::x86_64::*;
+    let mask_lo = _mm256_set1_epi16(0x00FF);
+    let u_shuf = _mm256_broadcastsi128_si256(if UYVY {
+        _mm_setr_epi8(0, -1, 0, -1, 4, -1, 4, -1, 8, -1, 8, -1, 12, -1, 12, -1)
     } else {
-        for y in 0..dh {
-            for x in 0..dw {
-                let i = (y * dw + x) * 3;
-                out[i..i + 3].copy_from_slice(&pixel(f, format, x * w / dw, y * h / dh));
-            }
+        _mm_setr_epi8(1, -1, 1, -1, 5, -1, 5, -1, 9, -1, 9, -1, 13, -1, 13, -1)
+    });
+    let v_shuf = _mm256_broadcastsi128_si256(if UYVY {
+        _mm_setr_epi8(2, -1, 2, -1, 6, -1, 6, -1, 10, -1, 10, -1, 14, -1, 14, -1)
+    } else {
+        _mm_setr_epi8(3, -1, 3, -1, 7, -1, 7, -1, 11, -1, 11, -1, 15, -1, 15, -1)
+    });
+    let stride0 = f.linesize[0] as usize;
+    for y in 0..h {
+        let row = f.data[0].add(y * stride0);
+        let mut x = 0;
+        while x + 16 <= w {
+            let raw = _mm256_loadu_si256(row.add(x * 2).cast());
+            let y_raw = if UYVY {
+                _mm256_srli_epi16::<8>(raw)
+            } else {
+                _mm256_and_si256(raw, mask_lo)
+            };
+            let u_raw = _mm256_shuffle_epi8(raw, u_shuf);
+            let v_raw = _mm256_shuffle_epi8(raw, v_shuf);
+            yuv16_to_rgb24_avx2::<BGR>(y_raw, u_raw, v_raw, out.as_mut_ptr().add((y * w + x) * 3));
+            x += 16;
+        }
+        while x < w {
+            let i = (y * w + x) * 3;
+            let p = row.add((x / 2) * 4);
+            let (l, u, v) = if UYVY {
+                (*p.add(1 + (x % 2) * 2), *p, *p.add(2))
+            } else {
+                (*p.add((x % 2) * 2), *p.add(1), *p.add(3))
+            };
+            out[i..i + 3].copy_from_slice(&yuv_to_color::<BGR>(l, u, v));
+            x += 1;
         }
     }
-    true
 }
 
 // OBS can expose an SDR monitor as BGRA directly. Pack complete rows for WIC
@@ -365,11 +665,16 @@ pub unsafe fn video_frame_to_rgb_into(
 // All vector loads and stores end inside a row, including unaligned frames.
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "ssse3")]
-unsafe fn pack_bgra(f: &video_data, w: usize, h: usize, out: &mut [u8]) {
+unsafe fn pack_bgra_ssse3<const SWAP: bool>(f: &video_data, w: usize, h: usize, out: &mut [u8]) {
     use std::arch::x86_64::*;
-    let shuffle = _mm_setr_epi8(0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14, -1, -1, -1, -1);
+    let shuffle = if SWAP {
+        _mm_setr_epi8(2, 1, 0, 6, 5, 4, 10, 9, 8, 14, 13, 12, -1, -1, -1, -1)
+    } else {
+        _mm_setr_epi8(0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14, -1, -1, -1, -1)
+    };
+    let stride = f.linesize[0] as usize;
     for y in 0..h {
-        let src = f.data[0].add(y * f.linesize[0] as usize);
+        let src = f.data[0].add(y * stride);
         let dst = out.as_mut_ptr().add(y * w * 3);
         let mut x = 0;
         while x + 16 <= w {
@@ -391,15 +696,267 @@ unsafe fn pack_bgra(f: &video_data, w: usize, h: usize, out: &mut [u8]) {
             x += 16;
         }
         while x < w {
-            std::ptr::copy_nonoverlapping(src.add(4 * x), dst.add(3 * x), 3);
+            let p = src.add(4 * x);
+            let q = dst.add(3 * x);
+            if SWAP {
+                *q = *p.add(2);
+                *q.add(1) = *p.add(1);
+                *q.add(2) = *p;
+            } else {
+                std::ptr::copy_nonoverlapping(p, q, 3);
+            }
             x += 1;
         }
     }
 }
 
-/// # Safety
-/// Frame planes must cover their declared dimensions and strides until return.
-pub unsafe fn video_frame_to_bgr_into(
+// 32 pixels per iteration (128 bytes -> three 32-byte stores = 96 bytes exact).
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2,ssse3")]
+unsafe fn pack_bgra_avx2<const SWAP: bool>(f: &video_data, w: usize, h: usize, out: &mut [u8]) {
+    use std::arch::x86_64::*;
+    let shuf128 = if SWAP {
+        _mm_setr_epi8(2, 1, 0, 6, 5, 4, 10, 9, 8, 14, 13, 12, -1, -1, -1, -1)
+    } else {
+        _mm_setr_epi8(0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14, -1, -1, -1, -1)
+    };
+    let shuf256 = _mm256_broadcastsi128_si256(shuf128);
+    let perm0 = _mm256_setr_epi32(0, 1, 2, 4, 5, 6, 3, 7);
+    let perm1 = _mm256_setr_epi32(2, 4, 5, 6, 3, 7, 0, 1);
+    let perm2 = _mm256_setr_epi32(5, 6, 3, 7, 0, 1, 2, 4);
+    let perm3 = _mm256_setr_epi32(3, 7, 0, 1, 2, 4, 5, 6);
+    let stride = f.linesize[0] as usize;
+    for y in 0..h {
+        let src = f.data[0].add(y * stride);
+        let dst = out.as_mut_ptr().add(y * w * 3);
+        let mut x = 0;
+        while x + 32 <= w {
+            let p = src.add(4 * x);
+            let q = dst.add(3 * x);
+            let s0 = _mm256_shuffle_epi8(_mm256_loadu_si256(p.cast()), shuf256);
+            let s1 = _mm256_shuffle_epi8(_mm256_loadu_si256(p.add(32).cast()), shuf256);
+            let s2 = _mm256_shuffle_epi8(_mm256_loadu_si256(p.add(64).cast()), shuf256);
+            let s3 = _mm256_shuffle_epi8(_mm256_loadu_si256(p.add(96).cast()), shuf256);
+
+            let p0 = _mm256_permutevar8x32_epi32(s0, perm0);
+            let p1 = _mm256_permutevar8x32_epi32(s1, perm1);
+            let p2 = _mm256_permutevar8x32_epi32(s2, perm2);
+            let p3 = _mm256_permutevar8x32_epi32(s3, perm3);
+
+            _mm256_storeu_si256(q.cast(), _mm256_blend_epi32::<0b1100_0000>(p0, p1));
+            _mm256_storeu_si256(q.add(32).cast(), _mm256_blend_epi32::<0b1111_0000>(p1, p2));
+            _mm256_storeu_si256(q.add(64).cast(), _mm256_blend_epi32::<0b1111_1100>(p2, p3));
+            x += 32;
+        }
+        if x + 16 <= w {
+            let p = src.add(4 * x);
+            let q = dst.add(3 * x);
+            let a = _mm_shuffle_epi8(_mm_loadu_si128(p.cast()), shuf128);
+            let b = _mm_shuffle_epi8(_mm_loadu_si128(p.add(16).cast()), shuf128);
+            let c = _mm_shuffle_epi8(_mm_loadu_si128(p.add(32).cast()), shuf128);
+            let d = _mm_shuffle_epi8(_mm_loadu_si128(p.add(48).cast()), shuf128);
+            _mm_storeu_si128(q.cast(), _mm_or_si128(a, _mm_slli_si128(b, 12)));
+            _mm_storeu_si128(
+                q.add(16).cast(),
+                _mm_or_si128(_mm_srli_si128(b, 4), _mm_slli_si128(c, 8)),
+            );
+            _mm_storeu_si128(
+                q.add(32).cast(),
+                _mm_or_si128(_mm_srli_si128(c, 8), _mm_slli_si128(d, 4)),
+            );
+            x += 16;
+        }
+        while x < w {
+            let p = src.add(4 * x);
+            let q = dst.add(3 * x);
+            if SWAP {
+                *q = *p.add(2);
+                *q.add(1) = *p.add(1);
+                *q.add(2) = *p;
+            } else {
+                std::ptr::copy_nonoverlapping(p, q, 3);
+            }
+            x += 1;
+        }
+    }
+}
+
+// 2x BGRA/RGBA downscale (e.g. 4K -> 1080p) using AVX2: 8 output pixels (64 input bytes -> 24 output bytes) per iteration.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2,ssse3")]
+unsafe fn pack_bgra_half_avx2<const SWAP: bool>(
+    f: &video_data,
+    dw: usize,
+    dh: usize,
+    out: &mut [u8],
+) {
+    use std::arch::x86_64::*;
+    let shuf = _mm256_broadcastsi128_si256(if SWAP {
+        _mm_setr_epi8(2, 1, 0, 10, 9, 8, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1)
+    } else {
+        _mm_setr_epi8(0, 1, 2, 8, 9, 10, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1)
+    });
+    let stride = f.linesize[0] as usize;
+    for y in 0..dh {
+        let src = f.data[0].add(y * 2 * stride);
+        let dst = out.as_mut_ptr().add(y * dw * 3);
+        let mut x = 0;
+        while x + 8 <= dw {
+            let p = src.add(8 * x);
+            let q = dst.add(3 * x);
+            let s0 = _mm256_shuffle_epi8(_mm256_loadu_si256(p.cast()), shuf);
+            let s1 = _mm256_shuffle_epi8(_mm256_loadu_si256(p.add(32).cast()), shuf);
+            let p01 = _mm_or_si128(
+                _mm256_castsi256_si128(s0),
+                _mm_slli_si128::<6>(_mm256_extracti128_si256::<1>(s0)),
+            );
+            let p23 = _mm_or_si128(
+                _mm256_castsi256_si128(s1),
+                _mm_slli_si128::<6>(_mm256_extracti128_si256::<1>(s1)),
+            );
+            _mm_storeu_si128(q.cast(), _mm_or_si128(p01, _mm_slli_si128::<12>(p23)));
+            _mm_storel_epi64(q.add(16).cast(), _mm_srli_si128::<4>(p23));
+            x += 8;
+        }
+        while x < dw {
+            let p = src.add(8 * x);
+            let q = dst.add(3 * x);
+            if SWAP {
+                *q = *p.add(2);
+                *q.add(1) = *p.add(1);
+                *q.add(2) = *p;
+            } else {
+                std::ptr::copy_nonoverlapping(p, q, 3);
+            }
+            x += 1;
+        }
+    }
+}
+
+unsafe fn convert_hoisted_scalar<const BGR: bool>(
+    f: &video_data,
+    format: video_format,
+    w: usize,
+    h: usize,
+    dw: usize,
+    dh: usize,
+    out: &mut [u8],
+) {
+    let exact = w.is_multiple_of(dw) && h.is_multiple_of(dh);
+    let sx = if exact { w / dw } else { 0 };
+    let sy = if exact { h / dh } else { 0 };
+    let stride0 = f.linesize[0] as usize;
+    let stride1 = f.linesize[1] as usize;
+    let stride2 = f.linesize[2] as usize;
+
+    match format {
+        VIDEO_FORMAT_BGRA => {
+            for y in 0..dh {
+                let sy_pos = if exact { y * sy } else { y * h / dh };
+                let row = f.data[0].add(sy_pos * stride0);
+                let dst = out.as_mut_ptr().add(y * dw * 3);
+                for x in 0..dw {
+                    let sx_pos = if exact { x * sx } else { x * w / dw };
+                    let p = row.add(sx_pos * 4);
+                    let q = dst.add(x * 3);
+                    if BGR {
+                        std::ptr::copy_nonoverlapping(p, q, 3);
+                    } else {
+                        *q = *p.add(2);
+                        *q.add(1) = *p.add(1);
+                        *q.add(2) = *p;
+                    }
+                }
+            }
+        }
+        VIDEO_FORMAT_RGBA => {
+            for y in 0..dh {
+                let sy_pos = if exact { y * sy } else { y * h / dh };
+                let row = f.data[0].add(sy_pos * stride0);
+                let dst = out.as_mut_ptr().add(y * dw * 3);
+                for x in 0..dw {
+                    let sx_pos = if exact { x * sx } else { x * w / dw };
+                    let p = row.add(sx_pos * 4);
+                    let q = dst.add(x * 3);
+                    if BGR {
+                        *q = *p.add(2);
+                        *q.add(1) = *p.add(1);
+                        *q.add(2) = *p;
+                    } else {
+                        std::ptr::copy_nonoverlapping(p, q, 3);
+                    }
+                }
+            }
+        }
+        VIDEO_FORMAT_NV12 => {
+            for y in 0..dh {
+                let sy_pos = if exact { y * sy } else { y * h / dh };
+                let row = f.data[0].add(sy_pos * stride0);
+                let uv_row = f.data[1].add((sy_pos / 2) * stride1);
+                for x in 0..dw {
+                    let sx_pos = if exact { x * sx } else { x * w / dw };
+                    let uv = uv_row.add((sx_pos / 2) * 2);
+                    let i = (y * dw + x) * 3;
+                    out[i..i + 3]
+                        .copy_from_slice(&yuv_to_color::<BGR>(*row.add(sx_pos), *uv, *uv.add(1)));
+                }
+            }
+        }
+        VIDEO_FORMAT_I420 => {
+            for y in 0..dh {
+                let sy_pos = if exact { y * sy } else { y * h / dh };
+                let row = f.data[0].add(sy_pos * stride0);
+                let u_row = f.data[1].add((sy_pos / 2) * stride1);
+                let v_row = f.data[2].add((sy_pos / 2) * stride2);
+                for x in 0..dw {
+                    let sx_pos = if exact { x * sx } else { x * w / dw };
+                    let cx = sx_pos / 2;
+                    let i = (y * dw + x) * 3;
+                    out[i..i + 3].copy_from_slice(&yuv_to_color::<BGR>(
+                        *row.add(sx_pos),
+                        *u_row.add(cx),
+                        *v_row.add(cx),
+                    ));
+                }
+            }
+        }
+        VIDEO_FORMAT_YUY2 => {
+            for y in 0..dh {
+                let sy_pos = if exact { y * sy } else { y * h / dh };
+                let row = f.data[0].add(sy_pos * stride0);
+                for x in 0..dw {
+                    let sx_pos = if exact { x * sx } else { x * w / dw };
+                    let p = row.add((sx_pos / 2) * 4);
+                    let i = (y * dw + x) * 3;
+                    out[i..i + 3].copy_from_slice(&yuv_to_color::<BGR>(
+                        *p.add((sx_pos % 2) * 2),
+                        *p.add(1),
+                        *p.add(3),
+                    ));
+                }
+            }
+        }
+        VIDEO_FORMAT_UYVY => {
+            for y in 0..dh {
+                let sy_pos = if exact { y * sy } else { y * h / dh };
+                let row = f.data[0].add(sy_pos * stride0);
+                for x in 0..dw {
+                    let sx_pos = if exact { x * sx } else { x * w / dw };
+                    let p = row.add((sx_pos / 2) * 4);
+                    let i = (y * dw + x) * 3;
+                    out[i..i + 3].copy_from_slice(&yuv_to_color::<BGR>(
+                        *p.add(1 + (sx_pos % 2) * 2),
+                        *p,
+                        *p.add(2),
+                    ));
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+unsafe fn convert_frame_into<const BGR: bool>(
     f: &video_data,
     format: video_format,
     w: usize,
@@ -417,42 +974,105 @@ pub unsafe fn video_frame_to_bgr_into(
     {
         return false;
     }
-    if format == VIDEO_FORMAT_BGRA && w == dw && h == dh {
-        #[cfg(target_arch = "x86_64")]
-        if std::is_x86_feature_detected!("ssse3") {
-            pack_bgra(f, w, h, out);
-            return true;
-        }
-        for y in 0..h {
-            let src = f.data[0].add(y * f.linesize[0] as usize);
-            let dst = out.as_mut_ptr().add(y * w * 3);
-            for x in 0..w {
-                std::ptr::copy_nonoverlapping(src.add(4 * x), dst.add(3 * x), 3);
+    #[cfg(target_arch = "x86_64")]
+    {
+        let avx2 = std::is_x86_feature_detected!("avx2");
+        let ssse3 = std::is_x86_feature_detected!("ssse3");
+        if (format == VIDEO_FORMAT_BGRA || format == VIDEO_FORMAT_RGBA) && w == dw && h == dh {
+            let swap = (format == VIDEO_FORMAT_BGRA) != BGR;
+            if avx2 && ssse3 {
+                if swap {
+                    pack_bgra_avx2::<true>(f, w, h, out);
+                } else {
+                    pack_bgra_avx2::<false>(f, w, h, out);
+                }
+                return true;
+            }
+            if ssse3 {
+                if swap {
+                    pack_bgra_ssse3::<true>(f, w, h, out);
+                } else {
+                    pack_bgra_ssse3::<false>(f, w, h, out);
+                }
+                return true;
             }
         }
-        return true;
-    }
-    #[cfg(target_arch = "x86_64")]
-    if format == VIDEO_FORMAT_NV12
-        && w == dw * 2
-        && h == dh * 2
-        && std::is_x86_feature_detected!("sse4.1")
-        && std::is_x86_feature_detected!("ssse3")
-    {
-        if std::is_x86_feature_detected!("avx2") {
-            nv12_half_avx2::<true>(f, dw, dh, out);
-        } else {
-            nv12_half::<true>(f, dw, dh, out);
+        if (format == VIDEO_FORMAT_BGRA || format == VIDEO_FORMAT_RGBA)
+            && w == dw * 2
+            && h == dh * 2
+            && avx2
+            && ssse3
+        {
+            let swap = (format == VIDEO_FORMAT_BGRA) != BGR;
+            if swap {
+                pack_bgra_half_avx2::<true>(f, dw, dh, out);
+            } else {
+                pack_bgra_half_avx2::<false>(f, dw, dh, out);
+            }
+            return true;
         }
-        return true;
+        if format == VIDEO_FORMAT_NV12 && w == dw && h == dh && ssse3 {
+            if avx2 {
+                nv12_full_avx2::<BGR>(f, w, h, out);
+            } else {
+                nv12_full::<BGR>(f, w, h, out);
+            }
+            return true;
+        }
+        if format == VIDEO_FORMAT_NV12 && w == dw * 2 && h == dh * 2 && ssse3 {
+            if avx2 {
+                nv12_half_avx2::<BGR>(f, dw, dh, out);
+            } else {
+                nv12_half::<BGR>(f, dw, dh, out);
+            }
+            return true;
+        }
+        if (format == VIDEO_FORMAT_YUY2 || format == VIDEO_FORMAT_UYVY)
+            && w == dw
+            && h == dh
+            && avx2
+            && ssse3
+        {
+            if format == VIDEO_FORMAT_UYVY {
+                yuy2_full_avx2::<BGR, true>(f, w, h, out);
+            } else {
+                yuy2_full_avx2::<BGR, false>(f, w, h, out);
+            }
+            return true;
+        }
     }
-    if !video_frame_to_rgb_into(f, format, w, h, dw, dh, out) {
-        return false;
-    }
-    for pixel in out.chunks_exact_mut(3) {
-        pixel.swap(0, 2);
-    }
+    convert_hoisted_scalar::<BGR>(f, format, w, h, dw, dh, out);
     true
+}
+
+/// No allocation, native plane strides, exact integer downsampling (1080p ->
+/// 960x540 samples x*2/y*2). Caller must provide valid OBS plane lifetimes.
+/// # Safety
+/// Frame pointers must cover their declared dimensions/strides until return.
+pub unsafe fn video_frame_to_rgb_into(
+    f: &video_data,
+    format: video_format,
+    w: usize,
+    h: usize,
+    dw: usize,
+    dh: usize,
+    out: &mut [u8],
+) -> bool {
+    convert_frame_into::<false>(f, format, w, h, dw, dh, out)
+}
+
+/// # Safety
+/// Frame planes must cover their declared dimensions and strides until return.
+pub unsafe fn video_frame_to_bgr_into(
+    f: &video_data,
+    format: video_format,
+    w: usize,
+    h: usize,
+    dw: usize,
+    dh: usize,
+    out: &mut [u8],
+) -> bool {
+    convert_frame_into::<true>(f, format, w, h, dw, dh, out)
 }
 
 /// Only 64 samples even when nobody is watching; black is valid video, and
@@ -468,20 +1088,28 @@ pub unsafe fn video_frame_non_black(
     if !valid(f, format, w, h) {
         return false;
     }
-    (0..64)
-        .filter(|i| {
-            let x = (i % 8 * w / 8 + w / 16).min(w - 1);
-            let y = (i / 8 * h / 8 + h / 16).min(h - 1);
-            if format == VIDEO_FORMAT_NV12 || format == VIDEO_FORMAT_I420 {
-                // Limited-range Y=16 is black. A dark desktop (RGB 8-20)
-                // still carries real image detail and must not be called black.
-                *f.data[0].add(y * f.linesize[0] as usize + x) > 20
-            } else {
-                pixel(f, format, x, y).iter().any(|v| *v > 8)
-            }
-        })
-        .count()
-        >= 1
+    let xs: [usize; 8] = std::array::from_fn(|ix| (ix * w / 8 + w / 16).min(w - 1));
+    let ys: [usize; 8] = std::array::from_fn(|iy| (iy * h / 8 + h / 16).min(h - 1));
+    let stride0 = f.linesize[0] as usize;
+    match format {
+        VIDEO_FORMAT_NV12 | VIDEO_FORMAT_I420 => ys.iter().any(|&y| {
+            // Limited-range Y=16 is black. A dark desktop (RGB 8-20)
+            // still carries real image detail and must not be called black.
+            let row = f.data[0].add(y * stride0);
+            xs.iter().any(|&x| *row.add(x) > 20)
+        }),
+        VIDEO_FORMAT_BGRA | VIDEO_FORMAT_RGBA => ys.iter().any(|&y| {
+            let row = f.data[0].add(y * stride0);
+            xs.iter().any(|&x| {
+                let p = row.add(x * 4);
+                *p > 8 || *p.add(1) > 8 || *p.add(2) > 8
+            })
+        }),
+        VIDEO_FORMAT_YUY2 | VIDEO_FORMAT_UYVY => ys
+            .iter()
+            .any(|&y| xs.iter().any(|&x| pixel(f, format, x, y).iter().any(|&v| v > 8))),
+        _ => false,
+    }
 }
 
 /// # Safety
@@ -514,6 +1142,24 @@ mod tests {
             &mut dst
         ));
         assert_eq!(dst, [100, 45, 60]);
+
+        for w in [2usize, 6, 8, 10, 16, 18, 32, 34, 66, 1920] {
+            let h = 6;
+            let src: Vec<u8> = (0..w * h * 3)
+                .map(|i| ((i * 97 + (i >> 3) * 13) & 255) as u8)
+                .collect();
+            let mut actual = Vec::new();
+            assert!(downsample_preview(&src, w, h, &mut actual));
+            let mut expected = vec![0u8; (w / 2) * (h / 2) * 3];
+            downsample_preview_scalar(&src, w, &mut expected);
+            assert_eq!(actual, expected, "downsample mismatch at w={w}");
+            #[cfg(target_arch = "x86_64")]
+            if std::is_x86_feature_detected!("ssse3") {
+                let mut ssse3_out = vec![0u8; expected.len()];
+                unsafe { downsample_preview_ssse3(&src, w, &mut ssse3_out) };
+                assert_eq!(ssse3_out, expected, "ssse3 downsample mismatch at w={w}");
+            }
+        }
     }
 
     #[test]
@@ -636,6 +1282,111 @@ mod tests {
                         &actual[(dy * dw + dx) * 3..(dy * dw + dx + 1) * 3],
                         &unsafe { pixel(&f, VIDEO_FORMAT_NV12, dx * 2, dy * 2) }
                     );
+                }
+            }
+
+            // Verify 1:1 NV12 full-resolution RGB and BGR against scalar pixel()
+            let mut full_rgb = vec![0; w * 4 * 3];
+            let mut full_bgr = vec![0; w * 4 * 3];
+            assert!(unsafe {
+                video_frame_to_rgb_into(&f, VIDEO_FORMAT_NV12, w, 4, w, 4, &mut full_rgb)
+            });
+            assert!(unsafe {
+                video_frame_to_bgr_into(&f, VIDEO_FORMAT_NV12, w, 4, w, 4, &mut full_bgr)
+            });
+            for sy in 0..4 {
+                for sx in 0..w {
+                    let exp = unsafe { pixel(&f, VIDEO_FORMAT_NV12, sx, sy) };
+                    let idx = (sy * w + sx) * 3;
+                    assert_eq!(&full_rgb[idx..idx + 3], &exp);
+                    assert_eq!(&full_bgr[idx..idx + 3], &[exp[2], exp[1], exp[0]]);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn simd_formats_and_chroma_extremes_match_scalar_pixel_bit_exact() {
+        // Exhaustive check across extremal + grid YUV triples for 16-bit SIMD decomposition
+        let levels = [0u8, 1, 15, 16, 17, 64, 127, 128, 129, 200, 234, 235, 236, 254, 255];
+        let mut triples = Vec::with_capacity(levels.len() * levels.len() * levels.len());
+        for &yl in &levels {
+            for &ul in &levels {
+                for &vl in &levels {
+                    triples.push((yl, ul, vl));
+                }
+            }
+        }
+        let w = triples.len() * 2;
+        let mut y = vec![16u8; w * 2];
+        let mut uv = vec![128u8; w];
+        for (idx, &(yl, ul, vl)) in triples.iter().enumerate() {
+            y[idx * 2] = yl;
+            y[idx * 2 + 1] = yl;
+            uv[idx * 2] = ul;
+            uv[idx * 2 + 1] = vl;
+        }
+        let mut f: video_data = unsafe { std::mem::zeroed() };
+        f.data[0] = y.as_mut_ptr();
+        f.data[1] = uv.as_mut_ptr();
+        f.linesize[0] = w as u32;
+        f.linesize[1] = w as u32;
+        let dw = triples.len();
+        let mut half_bgr = vec![0u8; dw * 3];
+        assert!(unsafe {
+            video_frame_to_bgr_into(&f, VIDEO_FORMAT_NV12, w, 2, dw, 1, &mut half_bgr)
+        });
+        for dx in 0..dw {
+            let exp = unsafe { pixel(&f, VIDEO_FORMAT_NV12, dx * 2, 0) };
+            assert_eq!(
+                &half_bgr[dx * 3..dx * 3 + 3],
+                &[exp[2], exp[1], exp[0]],
+                "mismatch at triple {:?}",
+                triples[dx]
+            );
+        }
+
+        // Verify BGRA/RGBA 1:1 & 2:1 and YUY2/UYVY 1:1 direct BGR vs pixel()
+        for w in [2usize, 14, 16, 18, 32, 34, 66] {
+            let h = 4;
+            let stride = w * 4 + 12;
+            let mut p0: Vec<u8> = (0..stride * h).map(|i| ((i * 53 + 7) % 251) as u8).collect();
+            let mut f4: video_data = unsafe { std::mem::zeroed() };
+            f4.data[0] = p0.as_mut_ptr();
+            f4.linesize[0] = stride as u32;
+            for fmt in [VIDEO_FORMAT_BGRA, VIDEO_FORMAT_RGBA] {
+                let mut bgr1 = vec![0u8; w * h * 3];
+                let mut rgb1 = vec![0u8; w * h * 3];
+                assert!(unsafe { video_frame_to_bgr_into(&f4, fmt, w, h, w, h, &mut bgr1) });
+                assert!(unsafe { video_frame_to_rgb_into(&f4, fmt, w, h, w, h, &mut rgb1) });
+                for py in 0..h {
+                    for px in 0..w {
+                        let exp = unsafe { pixel(&f4, fmt, px, py) };
+                        let i = (py * w + px) * 3;
+                        assert_eq!(&rgb1[i..i + 3], &exp);
+                        assert_eq!(&bgr1[i..i + 3], &[exp[2], exp[1], exp[0]]);
+                    }
+                }
+                let (dw, dh) = (w / 2, h / 2);
+                let mut bgr2 = vec![0u8; dw * dh * 3];
+                assert!(unsafe { video_frame_to_bgr_into(&f4, fmt, w, h, dw, dh, &mut bgr2) });
+                for py in 0..dh {
+                    for px in 0..dw {
+                        let exp = unsafe { pixel(&f4, fmt, px * 2, py * 2) };
+                        let i = (py * dw + px) * 3;
+                        assert_eq!(&bgr2[i..i + 3], &[exp[2], exp[1], exp[0]]);
+                    }
+                }
+            }
+            for fmt in [VIDEO_FORMAT_YUY2, VIDEO_FORMAT_UYVY] {
+                let mut bgr_y = vec![0u8; w * h * 3];
+                assert!(unsafe { video_frame_to_bgr_into(&f4, fmt, w, h, w, h, &mut bgr_y) });
+                for py in 0..h {
+                    for px in 0..w {
+                        let exp = unsafe { pixel(&f4, fmt, px, py) };
+                        let i = (py * w + px) * 3;
+                        assert_eq!(&bgr_y[i..i + 3], &[exp[2], exp[1], exp[0]]);
+                    }
                 }
             }
         }
