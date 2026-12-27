@@ -31,8 +31,9 @@ async function streams(el) {
   const load = src => { const i = new Image(); i.src = src; return ready(i); };
   base.loading = 'eager'; await ready(base);
   const patches = [null, ...await Promise.all(Array.from({ length: POSES - 1 }, (_, i) => load(`assets/make/live-${i + 1}.webp${version}`)))];
-  const lanes = $$('.lanes li', el).map(li => ({ li, canvas: $('canvas', li), state: $('.state', li), button: $('button', li), gaps: [] }));
-  let now = 65.2, pose = -1, second = -1, tiles = [], W = 56, H = 84, ink = '#fff', faint = '#aaa', dpr = 1;
+  const overCtx = over.getContext('2d');
+  const lanes = $$('.lanes li', el).map(li => { const canvas = $('canvas', li); return { li, canvas, g: canvas.getContext('2d'), wide: 0, state: $('.state', li), button: $('button', li), gaps: [] }; });
+  let now = 65.2, pose = -1, second = -1, tiles = [], W = 56, H = 84, ink = '#fff', faint = '#aaa', dpr = 1, font = '500 14px "Inter Variable",sans-serif';
   lanes[2].gaps.push({ from: 60, to: 64 }); // One has just come back, so even a still view tells the story.
   over.width = patches[1].naturalWidth; over.height = patches[1].naturalHeight; over.hidden = count.hidden = false;
   const poseAt = t => Math.floor(t * 3) % POSES, clock = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
@@ -43,22 +44,36 @@ async function streams(el) {
     if (patch) g.drawImage(patch, x + PATCH.x * bw * k, y + PATCH.y * bh * k, PATCH.w * bw * k, PATCH.h * bh * k);
     const dim = g.createLinearGradient(0, c.height * .45, 0, c.height); dim.addColorStop(0, '#04060c00'); dim.addColorStop(.55, '#04060cb8'); dim.addColorStop(1, '#04060cf0'); g.fillStyle = dim; g.fillRect(0, 0, c.width, c.height); return c;
   });
+  const applyContextState = l => {
+    l.g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    l.g.textAlign = 'center';
+    l.g.font = font;
+    l.g.lineWidth = 1;
+    l.g.setLineDash([4, 4]);
+  };
   const size = () => {
     dpr = Math.min(devicePixelRatio || 1, 2); const r = lanes[0].canvas; if (!r.clientWidth) return; H = r.clientHeight; W = Math.round(H * .67) + 3;
-    for (const l of lanes) { l.canvas.width = Math.round(l.canvas.clientWidth * dpr); l.canvas.height = Math.round(H * dpr); } tiles = cut(); const c = getComputedStyle(el); ink = c.color; faint = c.getPropertyValue('--marker'); draw();
+    font = `500 ${H > 60 ? 14 : 13}px "Inter Variable",sans-serif`;
+    for (const l of lanes) {
+      l.wide = l.canvas.clientWidth;
+      l.canvas.width = Math.round(l.wide * dpr);
+      l.canvas.height = Math.round(H * dpr);
+      applyContextState(l);
+    }
+    tiles = cut(); const c = getComputedStyle(el); ink = c.color; faint = c.getPropertyValue('--marker'); draw();
   };
-  const lane = ({ canvas, gaps }) => {
-    const g = canvas.getContext('2d'), wide = canvas.width / dpr; g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, wide, H); g.textAlign = 'center'; g.font = `500 ${H > 60 ? 14 : 13}px "Inter Variable",sans-serif`; g.fillStyle = '#f7f4ee';
+  const lane = ({ g, wide, gaps }) => {
+    g.clearRect(0, 0, wide, H); g.fillStyle = '#f7f4ee';
     for (let s = Math.floor(now), x; (x = (now - s - 1) * W) < wide && s >= 0; s--) { if (gaps.some(a => s >= a.from && s + 1 <= (a.to ?? Infinity))) continue; g.drawImage(tiles[poseAt(s)], x, 0, W - 3, H); g.fillText(W > 40 ? clock(s) : String(s % 60).padStart(2, '0'), x + (W - 3) / 2, H - 8); }
     for (const a of gaps) {
       const x = Math.max(-9, (now - (a.to ?? now + 1)) * W), end = (now - a.from) * W - 3, w = end - x; if (x > wide || w < 2) continue; g.clearRect(x, 0, w + 3, H);
-      g.strokeStyle = faint; g.lineWidth = 1; g.setLineDash([4, 4]); g.beginPath(); g.roundRect(x + .5, .5, Math.max(1, w - 1), H - 1, 5); g.stroke();
+      g.strokeStyle = faint; g.beginPath(); g.roundRect(x + .5, .5, Math.max(1, w - 1), H - 1, 5); g.stroke();
       const missed = Math.max(1, Math.round((a.to ?? now) - a.from)), text = `${missed} s missed`, left = Math.max(0, x); if (end - left > 78) { g.fillStyle = ink; g.fillText(text, (left + end) / 2, H / 2 + 5); g.fillStyle = '#f7f4ee'; }
     }
   };
   const draw = () => {
     if (!tiles.length) return; const p = poseAt(now), s = Math.floor(now);
-    if (p !== pose) { pose = p; const g = over.getContext('2d'); g.clearRect(0, 0, over.width, over.height); if (patches[p]) g.drawImage(patches[p], 0, 0); }
+    if (p !== pose) { pose = p; overCtx.clearRect(0, 0, over.width, over.height); if (patches[p]) overCtx.drawImage(patches[p], 0, 0); }
     if (s !== second) { second = s; count.textContent = clock(s); } lanes.forEach(lane);
   };
   const out = () => lanes.filter(l => l.gaps.at(-1)?.to === null);
@@ -77,7 +92,7 @@ async function streams(el) {
     said.textContent = out().length === 3 ? 'All three are unplugged. Your recording keeps going.' : `${names[i]} is unplugged. It keeps trying to reconnect.`; draw();
     if (!run.on) setTimeout(() => { if (!run.on && l.gaps.at(-1).to === null) step(l.gaps.at(-1).due - now + 2.2); }, 900); // Paused: show the result without the motion.
   }));
-  el.classList.add('alive'); new ResizeObserver(size).observe(lanes[0].canvas); new MutationObserver(size).observe(document.documentElement, { attributeFilter: ['data-theme'] }); document.fonts.ready.then(draw); size();
+  el.classList.add('alive'); new ResizeObserver(size).observe(lanes[0].canvas); new MutationObserver(size).observe(document.documentElement, { attributeFilter: ['data-theme'] }); document.fonts.ready.then(() => { for (const l of lanes) l.g.font = font; draw(); }); size();
   run.on = !still.matches; holder($('.hold', el), run, 'the stream');
 }
 
@@ -87,7 +102,14 @@ function pair(el) {
   const [wide, tall] = $$('video', el), crop = $('.crop', el), both = f => { f(wide); f(tall); };
   both(v => { v.controls = false; v.muted = true; });
   const POSTER = 62 / 24; // The still that shows until the clips play.
-  const place = () => { const x = (wide.played.length ? wide.currentTime : POSTER) * 4, i = clamp(Math.floor(x), 0, CROP.length - 2); crop.style.translate = (CROP[i] + (CROP[i + 1] - CROP[i]) * clamp(x - i, 0, 1)) / .31641 * 100 + '%'; };
+  let lastX = -1;
+  const place = () => {
+    const x = (wide.played.length ? wide.currentTime : POSTER) * 4;
+    if (x === lastX) return;
+    lastX = x;
+    const i = clamp(Math.floor(x), 0, CROP.length - 2);
+    crop.style.translate = (CROP[i] + (CROP[i + 1] - CROP[i]) * clamp(x - i, 0, 1)) / .31641 * 100 + '%';
+  };
   const run = runner(el, place), again = () => { both(v => { v.currentTime = 0; }); if (run.on) both(v => v.play().catch(() => {})); };
   run.change = on => both(v => on ? v.play().catch(() => {}) : v.pause());
   wide.addEventListener('ended', again); wide.addEventListener('playing', () => { if (Math.abs(tall.currentTime - wide.currentTime) > .05) tall.currentTime = wide.currentTime; });
@@ -102,16 +124,21 @@ async function robot(el) {
   const [{ default: score }, { poses }, { kite }] = await Promise.all(['choreography', 'pose', 'draw'].map(n => import(`./kite/${n}.js${version}`)));
   const canvas = $('canvas', el), view = kite(canvas); if (!view) return;
   const rail = $('.rail', el), head = $('.rail i', el), shade = $('.shade', el), form = $('form', el), field = $('input', form), said = $('.said', el), ideas = $('.ideas', el), used = new Set(), blocks = new Map();
-  let take, table, frame = 1, look = 0, alive = true, out = false;
+  let take, table, frame = 1, look = 0, alive = true, out = false, cw = 0, ch = 0, rw = 0;
+  const measure = () => { cw = canvas.clientWidth; ch = canvas.clientHeight; rw = rail.clientWidth; };
   const count = () => take.seconds * take.fps, direct = text => score.direct(take, text, undefined);
   const pose = f => { const i = clamp(Math.floor(f) - 1, 0, table.length - 1), a = table[i], b = table[Math.min(table.length - 1, i + 1)], t = f - Math.floor(f); return a.map((x, j) => { let d = b[j] - x; if (j === 3 && Math.abs(d) > 180) d -= 360 * Math.sign(d); return x + d * t; }); };
   const draw = () => {
-    if (!alive) return; const s = Math.min(devicePixelRatio || 1, 2), w = Math.round(canvas.clientWidth * s), h = Math.round(canvas.clientHeight * s); if (!w || !h) return;
+    if (!alive || !cw || !ch) return;
+    const s = Math.min(devicePixelRatio || 1, 2), w = Math.round(cw * s), h = Math.round(ch * s);
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
-    const at = view.draw(take, frame, pose(frame), look); out = at.x < -.1 || at.x > 1.1; shade.style.transform = `translate(${at.x * w / s}px,${at.y * h / s}px) scale(${1 / (1 + at.lift * 1.6)})`; head.style.left = (frame - 1) / count() * 100 + '%';
+    const at = view.draw(take, frame, pose(frame), look); out = at.x < -.1 || at.x > 1.1;
+    shade.style.transform = `translate(${at.x * cw}px,${at.y * ch}px) scale(${1 / (1 + at.lift * 1.6)})`;
+    head.style.transform = `translateX(${(frame - 1) / count() * rw}px)`;
   };
   const run = runner(canvas, dt => { frame += dt * take.fps * (out ? 5 : 1); if (frame > count() + 8) frame = 1; draw(); });
   const show = chosen => {
+    view.prepare(take);
     table = poses(take); const n = count(), seen = new Set();
     for (const c of take.sequence) {
       let li = blocks.get(c.id); if (!li) { li = make('li', {}); blocks.set(c.id, li); rail.append(li); } seen.add(c.id);
@@ -136,7 +163,9 @@ async function robot(el) {
   canvas.addEventListener('pointermove', e => { if (from === null) return; look = (from - e.clientX) / 3; if (!run.on) draw(); }); for (const t of ['pointerup', 'pointercancel']) canvas.addEventListener(t, () => { from = null; });
   const photo = () => { alive = false; run.on = false; el.classList.remove('alive'); };
   canvas.addEventListener('webglcontextlost', photo);
-  el.classList.add('alive'); reset(); new ResizeObserver(draw).observe(canvas); const button = $('.hold', el); run.on = !still.matches; holder(button, run, 'Kite');
+  el.classList.add('alive'); measure(); reset();
+  const resize = new ResizeObserver(() => { measure(); draw(); }); resize.observe(canvas); resize.observe(rail);
+  const button = $('.hold', el); run.on = !still.matches; holder(button, run, 'Kite');
 }
 
 /* Four cameras. Press Record, cut between them, and the cut is finished when you stop. */
@@ -145,7 +174,21 @@ function switcher(el) {
   let live = 0, mode = 'idle', time = 0, cuts = [];
   const secs = t => t.toFixed(1), clock = t => `0:${String(Math.floor(t)).padStart(2, '0')}`;
   const put = i => { live = i; shots.forEach((s, j) => s.classList.toggle('on', i === j)); cams.forEach((b, j) => b.setAttribute('aria-pressed', i === j)); };
-  const lay = total => { const scale = mode === 'rec' ? Math.max(8, total) : total; cuts.forEach((c, i) => { const li = strip.children[i] || strip.appendChild(make('li', {})), end = cuts[i + 1]?.at ?? total; li.style.backgroundImage = `url(${cams[c.cam].querySelector('img').currentSrc})`; li.style.width = `${(end - c.at) / scale * 100}%`; li.dataset.name = names[c.cam]; }); while (strip.children.length > cuts.length) strip.lastChild.remove(); };
+  const lay = total => {
+    const scale = mode === 'rec' ? Math.max(8, total) : total;
+    cuts.forEach((c, i) => {
+      let li = strip.children[i];
+      if (!li) {
+        const img = cams[c.cam].querySelector('img');
+        li = strip.appendChild(make('li', {}));
+        li.style.backgroundImage = `url(${img.currentSrc || img.src})`;
+        li.dataset.name = names[c.cam];
+      }
+      const end = cuts[i + 1]?.at ?? total;
+      li.style.width = `${(end - c.at) / scale * 100}%`;
+    });
+    while (strip.children.length > cuts.length) strip.lastChild.remove();
+  };
   const name = total => cuts.forEach((c, i) => { strip.children[i].textContent = `${names[c.cam]}, ${secs((cuts[i + 1]?.at ?? total) - c.at)} seconds`; });
   let total = 0;
   const run = runner(program, dt => {
@@ -156,7 +199,7 @@ function switcher(el) {
   const to = m => { mode = m; el.dataset.mode = m; run.on = m === 'rec' || m === 'play'; };
   const stop = () => { total = Math.max(.5, time); to('done'); lay(total); name(total); rec.lastChild.textContent = 'Record again'; replay.hidden = false; said.textContent = cuts.length > 1 ? `Your cut is done: ${cuts.length} shots, ${secs(total)} seconds.` : `One shot, ${secs(total)} seconds. Next time, pick another camera while it records.`; };
   const end = () => { to('done'); strip.style.removeProperty('--at'); replay.textContent = 'Play it back'; };
-  rec.addEventListener('click', () => { if (mode === 'rec') return stop(); if (mode === 'play') end(); time = 0; cuts = [{ cam: live, at: 0 }]; replay.hidden = true; to('rec'); said.textContent = 'Recording. Pick another camera to cut to it.'; });
+  rec.addEventListener('click', () => { if (mode === 'rec') return stop(); if (mode === 'play') end(); time = 0; cuts = [{ cam: live, at: 0 }]; strip.replaceChildren(); replay.hidden = true; to('rec'); said.textContent = 'Recording. Pick another camera to cut to it.'; });
   replay.addEventListener('click', () => { if (mode === 'play') return end(); time = 0; put(cuts[0].cam); to('play'); replay.textContent = 'Stop'; });
   cams.forEach((b, i) => b.addEventListener('click', () => { if (mode === 'play') end(); if (mode === 'rec' && i !== live) cuts.push({ cam: i, at: time }); put(i); }));
   for (const i of $$('img', el)) { const again = () => setTimeout(() => { i.src = i.src; }, 1500); if (i.complete && i.currentSrc && !i.naturalWidth) again(); else i.addEventListener('error', again, { once: true }); }

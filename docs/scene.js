@@ -27,6 +27,16 @@ export function sunAt(t, sway = 1) {
   return t < .5 ? [950.4 - 500 * k * sway, 396.9 - 277 * k] : [950.4 + 200 * k * sway, 396.9 + 170 * k];
 }
 
+const toUnit = v => new Float32Array(v.map(n => n / 255));
+const packLight = l => ({
+  sky: toUnit(l.sky), hills: toUnit(l.hills), glow: toUnit(l.glow), disc: toUnit(l.disc), mist: toUnit(l.mist),
+  strength: l.strength[0], stars: l.stars[0], moon: l.moon[0],
+});
+const NIGHT = lightAt(1), DUSK = lightAt(.5);
+const PACKED_NIGHT = packLight(NIGHT), PACKED_DUSK = packLight(DUSK), PACKED_DAWN = packLight(DAWN);
+const SUN_NIGHT = sunAt(1), SUN_DUSK = sunAt(.5), ZERO_GRADE = [0, 0, 0, 0, 0];
+const packedCache = new WeakMap([[NIGHT, PACKED_NIGHT], [DUSK, PACKED_DUSK], [DAWN, PACKED_DAWN]]);
+
 function landscape() {
   let seed = 730;
   const random = () => ((seed = Math.imul(seed, 1664525) + 1013904223 >>> 0) / 4294967296);
@@ -101,11 +111,17 @@ void main(){
     // Moving the camera forward spreads the near ridges apart faster than the far ones.
     float z=1.+dolly*d*d*2.6;
     vec2 q=(p-vec2(sun.x,250.))/z+vec2(sun.x,250.)+vec2(look.x*(4.+d*d*34.),look.y*(3.+d*d*14.)+near*d*d*96.);
-    float below=q.y-ridge(q.x,i),drift=time*(3.+d*9.);
-    // Mist settles in the valleys and drifts, slower the further away it is.
-    float fog=noise(vec2((q.x+drift)*.006+i*7.,q.y*.018))*.65+noise(vec2((q.x-drift*.6)*.016,q.y*.04+i*3.))*.35;
-    fog*=smoothstep(4.,70.,below)*(1.-smoothstep(70.,190.,below))*(1.-d*.8);
-    c=mix(c,mix(hills[k],mist,fog*air*.55),smoothstep(-px,px,below*z));
+    float below=q.y-ridge(q.x,i);
+    if(below*z>-px){
+      // Mist settles in the valleys and drifts, slower the further away it is.
+      float fog=0.;
+      if(below>4.&&below<190.){
+        float drift=time*(3.+d*9.);
+        fog=noise(vec2((q.x+drift)*.006+i*7.,q.y*.018))*.65+noise(vec2((q.x-drift*.6)*.016,q.y*.04+i*3.))*.35;
+        fog*=smoothstep(4.,70.,below)*(1.-smoothstep(70.,190.,below))*(1.-d*.8);
+      }
+      c=mix(c,mix(hills[k],mist,fog*air*.55),smoothstep(-px,px,below*z));
+    }
   }
   // The Color room's five primaries, in the same order the app applies them.
   if(gl_FragCoord.x>wipe*wide){
@@ -150,9 +166,47 @@ export function createScene(canvas, limit = 1.75) {
   const u = Object.fromEntries(['rect', 'look', 'sun', 'high', 'warm', 'sky', 'hills', 'disc', 'glow', 'mist', 'primary', 'time', 'near', 'air', 'top', 'strength', 'shine', 'moon', 'dolly', 'wipe', 'wide', 'fade'].map(k => [k, at(k)]));
   gl.enable(gl.SCISSOR_TEST);
   gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-  const unit = v => new Float32Array(v.map(n => n / 255));
+  const scratch = {
+    t: NaN,
+    sky: new Float32Array(15), hills: new Float32Array(21), glow: new Float32Array(6), disc: new Float32Array(3), mist: new Float32Array(3),
+    strength: 0, stars: 0, moon: 0,
+  };
+  const sunBuf = [0, 0];
+  function sunInto(t) {
+    if (t === 1) return SUN_NIGHT;
+    if (t === .5) return SUN_DUSK;
+    const k = t < .5 ? 1 - t * 2 : t * 2 - 1;
+    sunBuf[0] = t < .5 ? 950.4 - 500 * k : 950.4 + 200 * k;
+    sunBuf[1] = t < .5 ? 396.9 - 277 * k : 396.9 + 170 * k;
+    return sunBuf;
+  }
+  function lightBuffers(o) {
+    if (o.light) {
+      let p = packedCache.get(o.light);
+      if (!p) { p = packLight(o.light); packedCache.set(o.light, p); }
+      return p;
+    }
+    const t = o.t ?? .5;
+    if (t === 1) return PACKED_NIGHT;
+    if (t === .5) return PACKED_DUSK;
+    if (scratch.t === t) return scratch;
+    scratch.t = t;
+    let idx = 1; while (idx < DAY.length - 1 && DAY[idx].at < t) idx++;
+    const a = DAY[idx - 1], b = DAY[idx], k = Math.min(1, Math.max(0, (t - a.at) / (b.at - a.at))), inv = 1 / 255;
+    for (const key of ['sky', 'hills', 'glow', 'disc', 'mist']) {
+      const sa = a[key], sb = b[key], dst = scratch[key];
+      for (let j = 0; j < dst.length; j++) dst[j] = (sa[j] + (sb[j] - sa[j]) * k) * inv;
+    }
+    scratch.strength = a.strength[0] + (b.strength[0] - a.strength[0]) * k;
+    scratch.stars = a.stars[0] + (b.stars[0] - a.stars[0]) * k;
+    scratch.moon = a.moon[0] + (b.moon[0] - a.moon[0]) * k;
+    return scratch;
+  }
+  let cw = canvas.clientWidth, ch = canvas.clientHeight;
+  new ResizeObserver(() => { cw = canvas.clientWidth; ch = canvas.clientHeight; }).observe(canvas);
   const draw = o => {
-    const dpr = Math.min(devicePixelRatio || 1, draw.limit), W = Math.round(canvas.clientWidth * dpr), H = Math.round(canvas.clientHeight * dpr);
+    if (!cw || !ch) { cw = canvas.clientWidth; ch = canvas.clientHeight; }
+    const dpr = Math.min(devicePixelRatio || 1, draw.limit), W = Math.round(cw * dpr), H = Math.round(ch * dpr);
     if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
     gl.viewport(0, 0, W, H);
     gl.scissor(0, 0, W, H); if (o.fade === undefined) gl.clear(gl.COLOR_BUFFER_BIT);
@@ -164,14 +218,14 @@ export function createScene(canvas, limit = 1.75) {
     gl.uniform4f(u.rect, o.flip ? x + w : x, y, o.flip ? -w : w, h);
     gl.uniform2f(u.look, o.lookX || 0, o.lookY || 0);
     gl.uniform1f(u.top, Math.min(.4, Math.max(0, -o.y / o.h)));
-    const glint = o.light || lightAt(o.t ?? .5), sun = o.sun || sunAt(o.t ?? .5), g = o.grade || [0, 0, 0, 0, 0];
-    gl.uniform3fv(u.sky, unit(glint.sky)); gl.uniform3fv(u.hills, unit(glint.hills)); gl.uniform3fv(u.glow, unit(glint.glow));
-    gl.uniform3fv(u.disc, unit(glint.disc)); gl.uniform3fv(u.mist, unit(glint.mist));
-    gl.uniform1f(u.strength, glint.strength[0]); gl.uniform1f(u.shine, glint.stars[0]); gl.uniform1f(u.moon, glint.moon[0]);
+    const glint = lightBuffers(o), sun = o.sun || sunInto(o.t ?? .5), g = o.grade || ZERO_GRADE;
+    gl.uniform3fv(u.sky, glint.sky); gl.uniform3fv(u.hills, glint.hills); gl.uniform3fv(u.glow, glint.glow);
+    gl.uniform3fv(u.disc, glint.disc); gl.uniform3fv(u.mist, glint.mist);
+    gl.uniform1f(u.strength, glint.strength); gl.uniform1f(u.shine, glint.stars); gl.uniform1f(u.moon, glint.moon);
     const high = o.high || MOON;
     gl.uniform2f(u.sun, sun[0], sun[1]); gl.uniform2f(u.high, high[0], high[1]);
     gl.uniform3f(u.primary, g[0], g[1], g[4]); gl.uniform2f(u.warm, g[2], g[3]);
-    gl.uniform1f(u.wipe, o.wipe ?? 2); gl.uniform1f(u.wide, W); gl.uniform1f(u.fade, o.fade ?? 1); gl.uniform1f(u.dolly, o.dolly || 0);
+    gl.uniform1f(u.wipe, o.wipe ?? 2); gl.uniform1f(u.wide, o.wide ? o.wide * dpr : W); gl.uniform1f(u.fade, o.fade ?? 1); gl.uniform1f(u.dolly, o.dolly || 0);
     gl.uniform1f(u.time, o.time % 3600); gl.uniform1f(u.near, o.near || 0); gl.uniform1f(u.air, o.air ?? 1);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   };
