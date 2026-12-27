@@ -162,6 +162,16 @@ The release binary is built at `target/release/producer.exe`. The script runs `c
 
 The standalone media crates are not members of the root workspace, so building the app does not build them. Test one on its own with the `--manifest-path` command shown above.
 
+### Repeating a focused Rust test
+
+For a series of edits to the same crate, run this from the checkout root.
+
+```powershell
+cargo test-edit --locked -j 2 -p studio-app --lib scale::tests::
+```
+
+`test-edit` passes your arguments to `cargo test` and enables incremental compilation for the test profile on that invocation. The first run writes a local compiler cache. Reuse the same checkout and target directory for later edits. Use ordinary `cargo test` for a one-off check or when disk space is tight. The focused example runs the two synthetic channel tests. Keep the full suite for final verification.
+
 ## Status
 
 Producer is in active development. The latest published release is 1.0.1 for Windows, with the limits listed above. `main` is newer development source, and the 34 experimental crates are research and development code that is not yet connected to the app. No benchmark results are claimed for this project.
