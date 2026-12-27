@@ -74,26 +74,6 @@ fn has_engine(python: &Path) -> Option<bool> {
     None
 }
 fn var(name: &str) -> Option<PathBuf> { std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from) }
-fn setup(root: &Path, probe: fn(&Path) -> Option<bool>) -> Setup {
-    if let Some(program) = var("LOGICCUT_SPEECH_ENGINE") {
-        return Setup { program: Some(program).filter(|p| p.is_absolute() && p.is_file()), ..Setup::default() };
-    }
-    // Only the environment, the folder the person chose in the Windows picker, and PATH.
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    let named = format!("python{}", std::env::consts::EXE_SUFFIX);
-    let (python, bare) = choose(var("LOGICCUT_PYTHON").into_iter().chain([logiccut_bridge::python(), programs::find("python")])
-        .chain(std::env::split_paths(&path).map(|p| p.join(&named))), probe);
-    let model = match var("LOGICCUT_SPEECH_MODEL") {
-        Some(p) if p.is_absolute() => whole(&p).then(|| (p.file_name().unwrap_or_default().to_string_lossy().into_owned(), p.clone())),
-        _ => {
-            let beside = tool(root, "media-transcript").ok().and_then(|p| Some(p.parent()?.join("models")));
-            let cache = var("HF_HUB_CACHE").or_else(|| Some(var("HF_HOME")?.join("hub")))
-                .or_else(|| Some(var("USERPROFILE")?.join(".cache/huggingface/hub")));
-            model(&shelf(root), beside, cache)
-        }
-    };
-    Setup { program: None, python, bare, model }
-}
 /// The first Python with the engine, or else the first one that works at all.
 fn choose(places: impl Iterator<Item = PathBuf>, probe: impl Fn(&Path) -> Option<bool>) -> (Option<PathBuf>, Option<PathBuf>) {
     let (mut seen, mut bare) = (Vec::new(), None);
@@ -116,64 +96,114 @@ fn tool(root: &Path, name: &str) -> StudioResult<PathBuf> {
 
 const SETUP_TTL: Duration = Duration::from_secs(60);
 
+type FileStamp = (u64, Option<std::time::SystemTime>);
+
 #[derive(Clone, PartialEq, Eq)]
-struct SetupKey {
-    root: PathBuf,
-    engine: Option<std::ffi::OsString>,
-    python: Option<std::ffi::OsString>,
-    model: Option<std::ffi::OsString>,
+struct EngineKey {
+    python_env: Option<std::ffi::OsString>,
     path: Option<std::ffi::OsString>,
-    hf_hub_cache: Option<std::ffi::OsString>,
-    hf_home: Option<std::ffi::OsString>,
-    userprofile: Option<std::ffi::OsString>,
     bridge_python: PathBuf,
     configured_python: PathBuf,
-    shelf_children: usize,
+    candidates: Vec<(PathBuf, FileStamp)>,
 }
-impl SetupKey {
-    fn capture(root: &Path) -> Self {
-        let shelf_dir = shelf(root);
-        let shelf_children = std::fs::read_dir(&shelf_dir)
-            .ok()
-            .map_or(0, |entries| entries.take(64).count());
+impl EngineKey {
+    fn capture() -> Self {
+        let python_env = std::env::var_os("LOGICCUT_PYTHON");
+        let path = std::env::var_os("PATH");
+        let bridge_python = logiccut_bridge::python();
+        let configured_python = programs::find("python");
+        let named = format!("python{}", std::env::consts::EXE_SUFFIX);
+        let search_path = path.clone().unwrap_or_default();
+        let mut seen = Vec::new();
+        let mut candidates = Vec::new();
+        for p in var("LOGICCUT_PYTHON")
+            .into_iter()
+            .chain([bridge_python.clone(), configured_python.clone()])
+            .chain(std::env::split_paths(&search_path).map(|d| d.join(&named)))
+            .filter(|p| p.is_absolute() && p.is_file())
+        {
+            if seen.contains(&p) {
+                continue;
+            }
+            if seen.len() == 8 {
+                break;
+            }
+            let stamp = std::fs::metadata(&p)
+                .ok()
+                .map(|m| (m.len(), m.modified().ok()))
+                .unwrap_or((0, None));
+            candidates.push((p.clone(), stamp));
+            seen.push(p);
+        }
         Self {
-            root: root.to_path_buf(),
-            engine: std::env::var_os("LOGICCUT_SPEECH_ENGINE"),
-            python: std::env::var_os("LOGICCUT_PYTHON"),
-            model: std::env::var_os("LOGICCUT_SPEECH_MODEL"),
-            path: std::env::var_os("PATH"),
-            hf_hub_cache: std::env::var_os("HF_HUB_CACHE"),
-            hf_home: std::env::var_os("HF_HOME"),
-            userprofile: std::env::var_os("USERPROFILE"),
-            bridge_python: logiccut_bridge::python(),
-            configured_python: programs::find("python"),
-            shelf_children,
+            python_env,
+            path,
+            bridge_python,
+            configured_python,
+            candidates,
         }
     }
 }
 
-static SETUP_CACHE: Mutex<Option<(SetupKey, Instant, Setup)>> = Mutex::new(None);
+static ENGINE_CACHE: Mutex<Option<(EngineKey, Instant, (Option<PathBuf>, Option<PathBuf>))>> =
+    Mutex::new(None);
 
 pub(crate) fn invalidate_setup_cache() {
-    if let Ok(mut guard) = SETUP_CACHE.lock() {
+    if let Ok(mut guard) = ENGINE_CACHE.lock() {
         *guard = None;
     }
 }
 
-fn cached_setup(root: &Path) -> Setup {
-    let key = SetupKey::capture(root);
-    if let Ok(guard) = SETUP_CACHE.lock() {
+fn cached_engine_probe(probe: fn(&Path) -> Option<bool>) -> (Option<PathBuf>, Option<PathBuf>) {
+    let key = EngineKey::capture();
+    if let Ok(guard) = ENGINE_CACHE.lock() {
         if let Some((cached_key, at, cached)) = guard.as_ref() {
             if *cached_key == key && at.elapsed() < SETUP_TTL {
                 return cached.clone();
             }
         }
     }
-    let resolved = setup(root, has_engine);
-    if let Ok(mut guard) = SETUP_CACHE.lock() {
+    let resolved = choose(key.candidates.iter().map(|(p, _)| p.clone()), probe);
+    if let Ok(mut guard) = ENGINE_CACHE.lock() {
         *guard = Some((key, Instant::now(), resolved.clone()));
     }
     resolved
+}
+
+fn cached_setup(root: &Path) -> Setup {
+    if let Some(program) = var("LOGICCUT_SPEECH_ENGINE") {
+        return Setup {
+            program: Some(program).filter(|p| p.is_absolute() && p.is_file()),
+            ..Setup::default()
+        };
+    }
+    let (python, bare) = cached_engine_probe(has_engine);
+    let model = match var("LOGICCUT_SPEECH_MODEL") {
+        Some(p) if p.is_absolute() => whole(&p).then(|| {
+            (
+                p.file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned(),
+                p.clone(),
+            )
+        }),
+        _ => {
+            let beside = tool(root, "media-transcript")
+                .ok()
+                .and_then(|p| Some(p.parent()?.join("models")));
+            let cache = var("HF_HUB_CACHE")
+                .or_else(|| Some(var("HF_HOME")?.join("hub")))
+                .or_else(|| Some(var("USERPROFILE")?.join(".cache/huggingface/hub")));
+            model(&shelf(root), beside, cache)
+        }
+    };
+    Setup {
+        program: None,
+        python,
+        bare,
+        model,
+    }
 }
 
 /// What the page shows. `paces` are the length and time of earlier jobs, for an estimate.
@@ -414,23 +444,43 @@ mod tests {
         }
     }
     #[test]
-    fn setup_cache_reuses_within_ttl_and_invalidates_on_model_drop() {
+    fn engine_cache_reuses_within_ttl_and_model_discovery_stays_fresh() {
         let d = tempfile::tempdir().unwrap();
         invalidate_setup_cache();
-        let key = SetupKey::capture(d.path());
-        *SETUP_CACHE.lock().unwrap() = Some((
+        let key = EngineKey::capture();
+        *ENGINE_CACHE.lock().unwrap() = Some((
             key,
             Instant::now(),
-            Setup {
-                program: Some(PathBuf::from("C:/cached-speech-helper.exe")),
-                ..Setup::default()
-            },
+            (Some(PathBuf::from("C:/cached-python.exe")), None),
         ));
-        assert!(cached_setup(d.path()).program.is_some());
-        // Adding a model directory inside speech-models changes shelf_children and invalidates.
-        std::fs::create_dir_all(shelf(d.path()).join("small")).unwrap();
-        assert!(SetupKey::capture(d.path()).shelf_children == 1);
+        let first = cached_setup(d.path());
+        assert_eq!(
+            first.python.as_deref(),
+            Some(Path::new("C:/cached-python.exe"))
+        );
+        // Empty small/ dir is not selected yet; completing it flips model discovery immediately
+        // to Studio's own shelf (even if a HuggingFace cache model exists on this machine).
+        let small = shelf(d.path()).join("small");
+        std::fs::create_dir_all(&small).unwrap();
+        let before = cached_setup(d.path());
+        assert_ne!(
+            before.model.as_ref().map(|m| m.1.as_path()),
+            Some(small.as_path())
+        );
+        for f in ["model.bin", "config.json", "tokenizer.json"] {
+            std::fs::write(small.join(f), b"x").unwrap();
+        }
+        let second = cached_setup(d.path());
+        assert_eq!(second.model.as_ref().map(|m| m.0.as_str()), Some("small"));
+        assert_eq!(
+            second.model.as_ref().map(|m| m.1.as_path()),
+            Some(small.as_path())
+        );
+        assert_eq!(
+            second.python.as_deref(),
+            Some(Path::new("C:/cached-python.exe"))
+        );
         invalidate_setup_cache();
-        assert!(SETUP_CACHE.lock().unwrap().is_none());
+        assert!(ENGINE_CACHE.lock().unwrap().is_none());
     }
 }

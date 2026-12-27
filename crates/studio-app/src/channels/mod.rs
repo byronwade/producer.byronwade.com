@@ -101,22 +101,33 @@ fn cached_public_status(root: &Path, p: Provider) -> Value {
             }
         }
     }
-    let public = match saved(root, p) {
-        Ok(a) => a.public(root),
-        Err(_) => json!({"connected":false}),
-    };
-    if let Ok(mut cache) = STATUS_CACHE.lock() {
-        if cache.len() >= 256 {
-            cache.clear();
+    let (public, cacheable) = match saved(root, p) {
+        Ok(a) => {
+            if p == Provider::YouTube {
+                match upload::summary_checked(root, &a) {
+                    Ok(resume) => (a.public_with_resume(resume), true),
+                    Err(_) => (a.public_with_resume(None), false),
+                }
+            } else {
+                (a.public_with_resume(None), true)
+            }
         }
-        cache.insert(
-            file,
-            CachedChannelStatus {
-                stamp,
-                yt_stamp,
-                public: public.clone(),
-            },
-        );
+        Err(_) => (json!({"connected":false}), false),
+    };
+    if cacheable {
+        if let Ok(mut cache) = STATUS_CACHE.lock() {
+            if cache.len() >= 256 {
+                cache.clear();
+            }
+            cache.insert(
+                file,
+                CachedChannelStatus {
+                    stamp,
+                    yt_stamp,
+                    public: public.clone(),
+                },
+            );
+        }
     }
     public
 }
@@ -141,12 +152,13 @@ fn read<T:serde::de::DeserializeOwned>(file:&Path)->Result<Option<T>>{
     serde_json::from_str(&text).map(Some).map_err(|_|msg.into())
 }
 fn clear(file:&Path)->Result<()>{
-    invalidate_status_cache(file);
-    match std::fs::remove_file(file){
+    let res = match std::fs::remove_file(file){
         Ok(())=>Ok(()),
         Err(e) if e.kind()==std::io::ErrorKind::NotFound=>Ok(()),
         _=>Err("Unable to clear the local connection.".into())
-    }
+    };
+    invalidate_status_cache(file);
+    res
 }
 #[derive(Default,Clone,Serialize,Deserialize)]
 #[serde(default)]
@@ -159,13 +171,16 @@ struct Account{
 }
 impl Account{
     fn save(&self,root:&Path)->Result<()>{store(&self.p.path(root),self)}
-    fn public(&self,root:&Path)->Value{
+    fn public_with_resume(&self,resume:Option<Value>)->Value{
         json!({"connected":true,"name":self.name,"session":self.session,"hook":self.login,
             "destination":if self.p==Provider::Discord{Some(self.id.clone())}else{None},
             "ingest":self.ingest,"chat":self.chat,"manage":self.manage,"upload":self.upload,
             "broadcast":self.broadcast,"bound":!self.stream.is_empty(),"has_chat":!self.live_chat.is_empty(),
             "subscribed":!self.subscription.is_empty(),"imported":!self.saved_revision.is_empty(),
-            "resume":if self.p==Provider::YouTube{upload::summary(root,self)}else{None}})
+            "resume":resume})
+    }
+    fn public(&self,root:&Path)->Value{
+        self.public_with_resume(if self.p==Provider::YouTube{upload::summary(root,self)}else{None})
     }
     fn output(&self)->String{format!("{}-{}",self.p.key(),self.session)}
 }

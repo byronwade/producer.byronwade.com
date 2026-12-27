@@ -182,15 +182,22 @@ pub fn subscription(path: &Path) -> Value {
         })
     });
     if let Some(ref key) = cache_key {
-        if let Ok(guard) = SUBSCRIPTION_CACHE.lock() {
-            if let Some(entry) = guard.as_ref() {
-                let not_expired = entry
-                    .expires
-                    .is_none_or(|exp| exp > chrono::Utc::now().timestamp());
-                if entry.key == *key && not_expired {
-                    return entry.value.clone();
-                }
-            }
+        let hit = SUBSCRIPTION_CACHE.lock().ok().and_then(|guard| {
+            let entry = guard.as_ref()?;
+            let not_expired = entry
+                .expires
+                .is_none_or(|exp| exp > chrono::Utc::now().timestamp());
+            (entry.key == *key && not_expired).then(|| entry.value.clone())
+        });
+        if let Some(mut cached) = hit {
+            let account = ACCOUNT.lock().unwrap();
+            let known = account
+                .as_ref()
+                .filter(|a| cached["connected"] == true && a.path == path);
+            cached["limit"] = known
+                .and_then(|a| a.limit.as_ref())
+                .map_or(Value::Null, Problem::limit);
+            return cached;
         }
     }
     let current = folder

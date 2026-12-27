@@ -114,14 +114,36 @@ fn summary_stamp(meta: &fs::Metadata) -> Option<SummaryStamp> {
     Some((meta.len(), ns))
 }
 fn sidecar_path(lcs: &Path) -> PathBuf {
-    let mut name = lcs.as_os_str().to_os_string();
-    name.push(".summary.json");
-    PathBuf::from(name)
+    let mut name = std::ffi::OsString::from(".");
+    if let Some(file_name) = lcs.file_name() {
+        name.push(file_name);
+    }
+    name.push(".summary");
+    lcs.with_file_name(name)
 }
-fn valid_summary(v: &Value) -> bool {
+fn is_reparse_or_symlink(meta: &fs::Metadata) -> bool {
+    if meta.is_symlink() {
+        return true;
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if (meta.file_attributes() & 0x400) != 0 {
+            return true;
+        }
+    }
+    false
+}
+fn valid_summary(v: &Value, expected_id: Option<&str>) -> bool {
+    let valid_id = v["id"].as_str().is_some_and(|s| {
+        Uuid::parse_str(s).is_ok() && expected_id.is_none_or(|exp| exp == s)
+    });
+    let valid_title = v["title"].as_str().is_some_and(|s| {
+        !s.is_empty() && s.chars().count() <= 120 && !s.chars().any(char::is_control)
+    });
     v.is_object()
-        && v["id"].is_string()
-        && v["title"].is_string()
+        && valid_id
+        && valid_title
         && v["revision"].is_string()
         && v["updated"].is_string()
         && v["scenes"].is_u64()
@@ -139,14 +161,14 @@ fn write_summary_sidecar(lcs: &Path, summary: &Value) {
     let Ok(meta) = fs::symlink_metadata(lcs) else {
         return;
     };
-    if !meta.is_file() || meta.is_symlink() {
+    if !meta.is_file() || is_reparse_or_symlink(&meta) {
         return;
     }
     let Some(stamp @ (len, mtime_ns)) = summary_stamp(&meta) else {
         return;
     };
     let sidecar = sidecar_path(lcs);
-    if fs::symlink_metadata(&sidecar).is_ok_and(|m| m.is_symlink()) {
+    if fs::symlink_metadata(&sidecar).is_ok_and(|m| is_reparse_or_symlink(&m)) {
         return;
     }
     let payload = json!({
@@ -155,18 +177,20 @@ fn write_summary_sidecar(lcs: &Path, summary: &Value) {
         "lcs_mtime_ns": mtime_ns.to_string(),
         "summary": summary,
     });
-    if let Ok(bytes) = serde_json::to_vec(&payload) {
-        let _ = atomic(&sidecar, &bytes);
+    if let Ok(plain) = serde_json::to_string(&payload) {
+        if let Ok(encrypted) = crate::phase6::protect(&plain) {
+            let _ = atomic(&sidecar, encrypted.as_bytes());
+        }
     }
     cache_summary(lcs, stamp, summary);
 }
-fn read_project_summary(lcs: &Path) -> StudioResult<Value> {
+fn read_project_summary(lcs: &Path, expected_id: Option<&str>) -> StudioResult<Value> {
     if let Ok(meta) = fs::symlink_metadata(lcs) {
-        if meta.is_file() && !meta.is_symlink() {
+        if meta.is_file() && !is_reparse_or_symlink(&meta) {
             if let Some(stamp @ (len, mtime_ns)) = summary_stamp(&meta) {
                 if let Ok(cache) = SUMMARY_CACHE.lock() {
                     if let Some((cached_stamp, summary)) = cache.get(lcs) {
-                        if *cached_stamp == stamp {
+                        if *cached_stamp == stamp && valid_summary(summary, expected_id) {
                             return Ok(summary.clone());
                         }
                     }
@@ -177,19 +201,24 @@ fn read_project_summary(lcs: &Path) -> StudioResult<Value> {
                         (Ok(sm), Ok(lm)) => sm >= lm,
                         _ => false,
                     };
-                    if s_meta.is_file() && !s_meta.is_symlink() && s_meta.len() <= 8192 && not_older
+                    if s_meta.is_file()
+                        && !is_reparse_or_symlink(&s_meta)
+                        && s_meta.len() <= 16384
+                        && not_older
                     {
-                        if let Ok(bytes) = fs::read(&sidecar) {
-                            if let Ok(parsed) = serde_json::from_slice::<Value>(&bytes) {
-                                let ns_str = mtime_ns.to_string();
-                                if parsed["format"] == SUMMARY_FORMAT
-                                    && parsed["lcs_len"].as_u64() == Some(len)
-                                    && parsed["lcs_mtime_ns"].as_str() == Some(ns_str.as_str())
-                                    && valid_summary(&parsed["summary"])
-                                {
-                                    let summary = parsed["summary"].clone();
-                                    cache_summary(lcs, stamp, &summary);
-                                    return Ok(summary);
+                        if let Ok(enc) = fs::read_to_string(&sidecar) {
+                            if let Ok(plain) = crate::phase6::unprotect(&enc) {
+                                if let Ok(parsed) = serde_json::from_str::<Value>(&plain) {
+                                    let ns_str = mtime_ns.to_string();
+                                    if parsed["format"] == SUMMARY_FORMAT
+                                        && parsed["lcs_len"].as_u64() == Some(len)
+                                        && parsed["lcs_mtime_ns"].as_str() == Some(ns_str.as_str())
+                                        && valid_summary(&parsed["summary"], expected_id)
+                                    {
+                                        let summary = parsed["summary"].clone();
+                                        cache_summary(lcs, stamp, &summary);
+                                        return Ok(summary);
+                                    }
                                 }
                             }
                         }
@@ -239,7 +268,14 @@ fn index(dir: &Path, versions: bool) -> StudioResult<Value> {
         if !source.is_file() {
             continue;
         }
-        match read_project_summary(&source) {
+        let expected_id = if versions {
+            dir.file_name()
+                .and_then(|n| n.to_str())
+                .filter(|s| Uuid::parse_str(s).is_ok())
+        } else {
+            Some(name.as_str())
+        };
+        match read_project_summary(&source, expected_id) {
             Ok(summary) => rows.push(summary),
             Err(_) => unreadable += 1,
         }
@@ -970,7 +1006,12 @@ mod tests {
         );
         let working = folder.join("working.lcs");
         let sidecar = sidecar_path(&working);
-        assert!(sidecar.is_file() && fs::metadata(&sidecar).unwrap().len() < 1024);
+        assert!(sidecar
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.starts_with('.')));
+        assert!(sidecar.is_file() && fs::metadata(&sidecar).unwrap().len() < 4096);
+        assert!(!fs::read_to_string(&sidecar).unwrap().contains("Show 2"));
         // Missing sidecar and cleared in-memory cache fall back cleanly to .lcs decryption.
         fs::remove_file(&sidecar).unwrap();
         SUMMARY_CACHE.lock().unwrap().clear();
