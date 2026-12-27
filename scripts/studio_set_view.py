@@ -7,6 +7,7 @@ not require rebuilding or retransmitting immutable geometry.
 """
 
 from base64 import b64encode
+import sys
 
 if __name__ != "__main__":
     from studio_editable_set import (
@@ -104,12 +105,27 @@ def view_packet(scene, request):
         needed += size
         # Past the limit, keep counting so the person learns the full size.
         fits = needed <= RAW_LIMIT
-        data.extend(b"\x00" * size if fits else b"")
-        for j, row in enumerate(scene.rows(i) if fits else ()):
-            if scale != 1:
-                row = [x / scale for x in row]
-            check(all(isfinite(x) and -1.0e8 <= x <= 1.0e8 for x in row))
-            packer.pack_into(data, start + j * packer.size, *row)
+        if fits:
+            raw_data, row_struct, offset, stride, _ = scene.layout(a)
+            if (
+                "sparse" not in a
+                and raw_data is not None
+                and a["componentType"] == 5126
+                and scale == 1
+                and stride == row_struct.size
+                and sys.byteorder == "little"
+            ):
+                raw_slice = raw_data[offset : offset + size]
+                floats = raw_slice.cast("f")
+                check(all(-1.0e8 <= x <= 1.0e8 for x in floats))
+                data.extend(raw_slice)
+            else:
+                data.extend(b"\x00" * size)
+                for j, row in enumerate(scene.rows(i)):
+                    if scale != 1:
+                        row = [x / scale for x in row]
+                    check(all(isfinite(x) and -1.0e8 <= x <= 1.0e8 for x in row))
+                    packer.pack_into(data, start + j * packer.size, *row)
         index = len(ranges)
         ranges.append([start // 4, count, dims])
         sources[key] = index

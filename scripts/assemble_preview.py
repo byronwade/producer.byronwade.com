@@ -10,6 +10,7 @@ Example
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import os
 import tempfile
@@ -70,15 +71,19 @@ def manifest(folder):
     return values
 
 
-def personal_paths(file, home=None):
-    """True when a file names the home folder of the person who built it."""
+def home_needles(home=None):
     home = str(home or Path.home())
     if len(home) < 6:
         fail("The home folder is too short to search for.")
     forms = {home, home.replace("\\", "/"), home.replace("\\", "\\\\")}
     # Upper and lower case mean the same folder on Windows. UTF-16 keeps the same letters.
-    needles = {form.lower().encode(kind) for form in forms for kind in ("utf-8", "utf-16-le")}
-    longest = max(map(len, needles))
+    needles = tuple({form.lower().encode(kind) for form in forms for kind in ("utf-8", "utf-16-le")})
+    return needles, max(map(len, needles))
+
+
+def personal_paths(file, home=None, *, _needles=None):
+    """True when a file names the home folder of the person who built it."""
+    needles, longest = _needles if _needles is not None else home_needles(home)
     tail = b""
     with file.open("rb") as stream:
         while block := stream.read(4 * 1024**2):
@@ -201,14 +206,18 @@ def publish(source, destination):
 def write_manifest(dest):
     if (dest / HASH_FILE).exists():
         fail("Use a new folder for the build.")
+    files = list(clean_files(dest))
+    workers = min(8, max(2, os.cpu_count() or 2))
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        digests = list(pool.map(sha, (p for _, p in files)))
     # Keep the unpublished list out of the package tree while hashing files.
     with tempfile.TemporaryDirectory(
         dir=dest.parent, prefix="studio-manifest-"
     ) as scratch:
         staging = Path(scratch) / HASH_FILE
         with staging.open("x", encoding="utf8", newline="\n") as f:
-            for name, path in clean_files(dest):
-                f.write(f"{sha(path)}  {name}\n")
+            for (name, _), digest in zip(files, digests):
+                f.write(f"{digest}  {name}\n")
             f.flush()
             os.fsync(f.fileno())
         publish(staging, dest / HASH_FILE)
@@ -216,10 +225,20 @@ def write_manifest(dest):
 
 def check(dest):
     paths = manifest(dest)
-    actual = {key: sha(p) for key, p in clean_files(dest)}
+    files = list(clean_files(dest))
+    needles = home_needles()
+    workers = min(8, max(2, os.cpu_count() or 2))
+
+    def inspect_one(item):
+        key, p = item
+        return key, sha(p), personal_paths(p, _needles=needles)
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        results = list(pool.map(inspect_one, files))
+    actual = {key: digest for key, digest, _ in results}
     if paths != actual or len(paths) < 2300:
         fail("An installed file is missing, changed, or unexpected.")
-    named = [key for key, p in clean_files(dest) if personal_paths(p)]
+    named = [key for key, _, has_home in results if has_home]
     if named:
         fail("Your home folder is named inside: " + ", ".join(named[:5]) + ". Build with scripts/build_release.py.")
     for key in [
