@@ -42,7 +42,9 @@ const shotDesk=(()=>{
  // Key interpolation for the immediate blocking view. Full spline evaluation
  // and the final solve happen in the editable Blender action.
  function sample(list,key,f,otherwise=0){
-  const all=(list||[]).filter(k=>k[key]!=null).sort((a,b)=>a.frame-b.frame);
+  const all=[];let ordered=true;
+   for(const k of list||[]){if(k[key]==null)continue;if(all.length&&k.frame<all[all.length-1].frame)ordered=false;all.push(k);}
+   if(!ordered)all.sort((a,b)=>a.frame-b.frame);
   if(!all.length)return otherwise;
   if(f<=all[0].frame)return all[0][key];
   for(let i=1;i<all.length;i++){
@@ -1025,8 +1027,11 @@ const shotDesk=(()=>{
     }catch{}
    }
   }
-  function pointer(e){
-   const r=marks.getBoundingClientRect();return [e.clientX-r.x,e.clientY-r.y];
+  // The canvas box is read at press and after a resize, not on every move.
+  let markRect=null;
+  new ResizeObserver(()=>{markRect=null;}).observe(marks);
+  function pointer(e,fresh=false){
+   const r=(!fresh&&markRect)||(markRect=marks.getBoundingClientRect());return [e.clientX-r.x,e.clientY-r.y];
   }
   function keyAngle(v,value,f=frameNo){
    v.keys=v.keys.filter(k=>!(k.frame===f&&k.bone===bone&&(k.axis||'z')===axis));
@@ -1034,7 +1039,7 @@ const shotDesk=(()=>{
   }
   marks.onpointerdown=e=>{
    if(e.button!==0||external)return;
-   pause();const [x,y]=pointer(e),hit=gl.hit(x,y);
+   pause();const [x,y]=pointer(e,true),hit=gl.hit(x,y);
    if(hit.navigation)return;
    if(hit.picked&&tab==='design'){
     hit.picked.kind==='actor'?selectActor(hit.picked.index):selectObject(hit.picked.index);
@@ -1048,7 +1053,14 @@ const shotDesk=(()=>{
    cursor={pointer:e.pointerId,x,y,joint:onJoint,object:onItem,saved:cp(draft)};
    if(onJoint||onItem){fields();draw();}
   };
+  // Moves are applied once per frame; liftPointer() flushes the last one.
+  let markEvent=null,markFrame=0;
+  function flushMark(){if(markFrame)cancelAnimationFrame(markFrame);markFrame=0;const e=markEvent;markEvent=null;if(e)dragMark(e);}
   marks.onpointermove=e=>{
+   if(!cursor||cursor.pointer!==e.pointerId)return;
+   markEvent=e;if(!markFrame)markFrame=requestAnimationFrame(flushMark);
+  };
+  function dragMark(e){
    if(!cursor||cursor.pointer!==e.pointerId)return;
    const [x,y]=pointer(e),dx=x-cursor.x,dy=y-cursor.y;
    if(Math.hypot(dx,dy)<3&&!cursor.moved)return;
@@ -1069,6 +1081,7 @@ const shotDesk=(()=>{
   };
   function liftPointer(e){
    if(cursor?.pointer!==e.pointerId)return;
+   flushMark();
    const moved=cursor.moved;
    if(e.type==='pointercancel'&&moved){draft=cursor.saved;history.pop();}
    cursor=null;

@@ -186,7 +186,7 @@ const webGraphics=(()=>{
    ids.add(s.id);
    if(!updating.has(s.id))guarded(()=>paint(s,refill))();
   }
-  for(const id of graphics.keys())if(!ids.has(id))graphics.delete(id);
+  for(const id of graphics.keys())if(!ids.has(id))graphics.delete(id);return ids.size;
  }
  function imageFor(s){
   const img=node('img','web-layer');img.dataset.webLayer=s.id;img.alt=s.name;img.draggable=false;
@@ -412,7 +412,17 @@ const webGraphics=(()=>{
  }
  function install(){
   if(panels.mode)return;
-  setInterval(()=>synchronize(false),500);
+  // Poll only while graphics exist and the window is visible or an output is live. Resumes on visibilitychange.
+  let loopTimer=0;
+  const outputLive=()=>!!(state.streaming||state.studio?.recording?.active||(native&&state.preview?.obs_live));
+  const loop=()=>{
+   clearTimeout(loopTimer);
+   if(document.hidden&&!outputLive()){loopTimer=setTimeout(loop,5000);return;}
+   const count=synchronize(false);
+   loopTimer=setTimeout(loop,count||!state.studio?500:2000);
+  };
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)loop();});
+  loopTimer=setTimeout(loop,500);
   chatOverlay.install();
  }
  return {install,drain,is,initial,presets,library,placement,imageFor,paint,add,edit,save,saveTitle,synchronize,raster};

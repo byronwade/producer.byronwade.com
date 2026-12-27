@@ -4,7 +4,16 @@
 const chatOverlay=(()=>{
  const providers=['twitch','youtube','kick'],names={twitch:'Twitch',youtube:'YouTube',kick:'Kick'};
  const rows=new Map(),armed=new Map(),reviewed=new Map(),after=new Map();
- let revision=0,pending=false,signature='',epoch=0;
+ let revision=0,pending=false,signature='',epoch=0,timer=0,ready=false;
+ // Poll only while a chat layer shows automatic or reviewed messages. Pauses when hidden unless an output is live.
+ const busy=()=>armed.size||reviewed.size;
+ const outputLive=()=>!!(state.streaming||state.studio?.recording?.active||(native&&state.preview?.obs_live));
+ function loop(){
+  timer=0;if(!busy())return;
+  if(document.hidden&&!outputLive()){timer=setTimeout(loop,5000);return;}
+  guarded(poll)();timer=setTimeout(loop,800);
+ }
+ function wake(ms=800){if(ready&&!timer&&busy())timer=setTimeout(loop,ms);}
  const source=i=>webGraphics.is(i?.source)&&i.source.settings.template==='chat';
  const targets=(scene=current())=>(scene?.items||[]).filter(i=>source(i)&&i.transform.visible);
  function twitchOnly(){
@@ -52,7 +61,7 @@ const chatOverlay=(()=>{
   for(const i of list){
    const id=i.source.settings.overlayId;
    const values=(reviewed.get(id)||[]).filter(m=>m.provider!==service||m.id!==row.id);
-   reviewed.set(id,[...values,row].slice(-9));
+   reviewed.set(id,[...values,row].slice(-9));wake();
   }
   await repaint();
  }
@@ -113,7 +122,7 @@ const chatOverlay=(()=>{
      if(!allows(s,p)||channel()!==p||streamer.breakActive())throw Error('Review the channel again.');
      const status=await native('studio_channel',{provider:p,action:'inbox',args:{after:0}});
      if(!status.running)throw Error('Start '+names[p]+' chat in Channels first.');
-     reviewed.delete(id);armed.set(id,{service:p,start:status.n});closeModal();await repaint();render();
+     reviewed.delete(id);armed.set(id,{service:p,start:status.n});wake();closeModal();await repaint();render();
     });
     yes.className='commit';
     review.append(node('p','','New '+names[p]+' messages will appear on the picture without review. Use your channel’s moderation tools and check that you can show viewer names. This lasts for this session only.'),button('Keep reviewing','Cancel',closeModal),yes);
@@ -128,7 +137,9 @@ const chatOverlay=(()=>{
   render();
  }
  function install(){
-  if(!panels.mode)setInterval(()=>{if(armed.size||reviewed.size)guarded(poll)();},800);
+  if(panels.mode)return;
+  ready=true;
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)return;clearTimeout(timer);timer=0;wake(0);});
  }
  return {markup,version:()=>revision,install,approve,eligible,fields,reset,repaint,allows};
 })();

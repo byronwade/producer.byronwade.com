@@ -106,7 +106,7 @@ const crewDesk=(()=>{
   const order=memberId++;
   const p={pc,host,name:trim(name,36)||'Guest '+order,role:'review',picture:false,joined:false,id:order,color:colors[(order-1)%colors.length],
    at:0,n:0,mutable:0,lastMouse:0,ack:0,offer:'',answer:''};
-  pending=p;if(!host)guest=p;peers.add(p);
+  pending=p;if(!host)guest=p;peers.add(p);pace();
   p.timeout=setTimeout(()=>clearLink(p,'Pairing expired. Make a new invite.'),180000);
   pc.onconnectionstatechange=()=>{
    if(!peers.has(p))return;
@@ -188,8 +188,9 @@ const crewDesk=(()=>{
   if(!pointer){pointer=node('div','crew-pointer');motions.set(m.id,pointer);}
   pointer.textContent=trim(m.name,30);
   pointer.style.setProperty('--person',m.color);
-  pointer.style.left=m.x*100+'%';pointer.style.top=m.y*100+'%';
+  
   const host=board?.isConnected?board:!guest&&state.room==='design'&&sceneDesk.scene()?.id===current()?.id?$('designSurface'):null;
+  const box=host||pointer.parentNode;if(box)pointer.style.transform='translate('+Math.round(m.x*box.clientWidth*10)/10+'px,'+Math.round(m.y*box.clientHeight*10)/10+'px)';
   if(host&&host!==pointer.parentNode)host.append(pointer);
   clearTimeout(pointer.hide);pointer.hide=setTimeout(()=>{motions.delete(m.id);pointer.remove();},1700);
  }
@@ -498,12 +499,19 @@ const crewDesk=(()=>{
   repaint();if(online(guest))send(guest,{t:'refresh'});
  }
  function commands(add){add('Collaborate on this network','Crew',open,'local crew|pair|guest|join|share|comment');}
+ // Sync timers exist only while someone is connected, and stop themselves when the last peer leaves.
+ let paced=0;
+ function pace(){
+  if(paced||!peers.size)return;
+  const stop=()=>{clearInterval(sync);clearInterval(feed);paced=0;};
+  const sync=setInterval(()=>{if(!peers.size)return stop();if(hostPeers().length)changed();if(guest&&viewSrc&&performance.now()-frameAt>1600)resetImage();},420);
+  const feed=setInterval(()=>{if(!peers.size)return stop();preview();},240);
+  paced=1;
+ }
  function install(){
   if(panels.mode)return;
   const el=$('crewOpen');el.append(roomTools.icon(group));el.onclick=guarded(open);
   window.addEventListener('pagehide',finish);
-  setInterval(()=>{if(hostPeers().length)changed();if(guest&&viewSrc&&performance.now()-frameAt>1600)resetImage();},420);
-  setInterval(preview,240);
  }
  return {open,commands,install,invite,join,accept,finish,note,pointer,changed,connected:()=>!!peers.size};
 })();
