@@ -141,6 +141,19 @@ function pressMute(s,e){
  const run=Promise.resolve(first).catch(()=>{}).then(()=>patchMic(s,{muted:again||!muted()}));
  mutePresses.set(s.id,run);return run;
 }
+async function writeMic(s,patch,solo=false){
+ const was=state.studio.studio.audio_sources.find(r=>r.id===s.id)?.audio.muted;
+ await api('tool',{tool:'obs_set_audio_mixer',arguments:{source:s.name,patch}});
+ const original=state.studio.studio.audio_sources.find(r=>r.id===s.id);
+ if(original){
+  Object.assign(original.audio,patch);
+  if(patch.gain_db!==undefined){original.audio.volume_db=patch.gain_db;delete original.audio.gain_db;}
+  if(!solo&&original.kind==='audio_input'&&patch.muted!==undefined&&patch.muted!==was){
+   if(patch.muted)studioSidebar.forget(s.id);
+   toast(studioSidebar.micSays(s.id));
+  }
+ }
+}
 async function patchMic(s,patch,solo=false){
  if(state.scale){await api('scale_bulk',{ids:[s.id],patch});}
  else{
@@ -150,17 +163,8 @@ async function patchMic(s,patch,solo=false){
    if(patch.muted===false&&s.audio.muted||addingLive)return appAudio.open(s);
   }
   if(!solo&&patch.muted!==undefined)appAudio.cancelSolo();
-  const was=state.studio.studio.audio_sources.find(r=>r.id===s.id)?.audio.muted;
-  await tool('obs_set_audio_mixer',{source:s.name,patch});
-  const original=state.studio.studio.audio_sources.find(r=>r.id===s.id);
-  if(original){
-   Object.assign(original.audio,patch);
-   if(patch.gain_db!==undefined){original.audio.volume_db=patch.gain_db;delete original.audio.gain_db;}
-   if(!solo&&original.kind==='audio_input'&&patch.muted!==undefined&&patch.muted!==was){
-    if(patch.muted)studioSidebar.forget(s.id);
-    toast(studioSidebar.micSays(s.id));
-   }
-  }
+  await writeMic(s,patch,solo);
+  await refreshStudio();
  }
  await mixer.draw(true);panels.refresh();
 }
@@ -170,17 +174,23 @@ async function soloMic(s){
  if(enable&&appAudio.app(s)&&(state.micSoloSaved?.get(s.id)??s.muted)){
   appAudio.open(s);return toast('Choose a route before soloing this app.');
  }
- if(!state.micSoloSaved)state.micSoloSaved=state.bulkSoloSaved||new Map(liveMics().map(m=>[m.id,m.muted]));
+ const rows=liveMics();
+ const saved=state.micSoloSaved??=state.bulkSoloSaved||new Map(rows.map(m=>[m.id,m.muted]));
  state.bulkSoloSaved=null;$('soloAll').setAttribute('aria-pressed','false');
- state.micSoloId=enable?s.id:null;
- const saved=state.micSoloSaved;
- for(const mic of liveMics()){
-  if(state.micSoloSaved!==saved)return;
-  const muted=enable?mic.id!==s.id:saved.get(mic.id)??mic.muted;
-  if(muted!==mic.muted)await patchMic(mic,{muted},true);
+ state.micSoloId=s.id;
+ let completed=false;
+ try{
+  for(const mic of rows){
+   if(state.micSoloSaved!==saved)return;
+   const muted=enable?mic.id!==s.id:saved.get(mic.id)??mic.muted;
+   if(muted!==mic.muted)await writeMic(mic,{muted},true);
+  }
+  if(!enable){state.micSoloSaved=null;state.micSoloId=null;appAudio.cancelSolo();}
+  completed=true;
+ }finally{
+  try{await refreshStudio();}finally{await mixer.draw(true);panels.refresh();}
  }
- if(!enable)appAudio.cancelSolo();
- await mixer.draw(true);if(s.kind==='audio_input')toast(studioSidebar.micSays());
+ if(completed&&s.kind==='audio_input')toast(studioSidebar.micSays());
 }
 function micRow(s){const r=node('div','mixer-row');r.dataset.id=s.id;decorate(r,'microphone',s.name,s.id);r.onclick=()=>{state.selected=s;selectContext('microphone',s.name,s.id);};const n=node('div','mixer-name');n.append(node('strong','',s.name),node('span','',s.group||'Live input'));const well=node('div','meter-well'),fill=node('div','meter-fill');const hold=node('i','meter-hold');hold.dataset.hold=s.id;well.append(fill,hold);const peak=node('span','peak mono','— dBFS');peak.dataset.peak=s.id;fill.dataset.meter=s.id;r.append(n,well,peak,button(s.muted?'Unmute':'Mute','Mute '+s.name,e=>pressMute(s,e),s.muted),button('S','Solo '+s.name,()=>soloMic(s),s.solo||false));const routes=node('div','route-tracks');for(let i=1;i<=6;i++)routes.append(button(String(i),`Route ${s.name} to track ${i}`,()=>patchMic(s,{tracks:(s.tracks||[]).includes(i)?s.tracks.filter(t=>t!==i):[...(s.tracks||[]),i].sort()}),(s.tracks||[]).includes(i)));r.append(routes);
  n.tabIndex=0;n.setAttribute('role','button');n.title='Monitor '+s.name;
@@ -232,7 +242,7 @@ async function bulkMic(patch){if(state.scale){const ids=[];for(let offset=0;offs
   for(const s of rows){
    if(saved!==state.bulkSoloSaved)return;
    const muted=enable?!selected.has(s.id)||!!saved.get(s.id):saved.get(s.id)??s.muted;
-   if(s.muted!==muted)await patchMic(s,{muted},true);
+   if(s.muted!==muted)await writeMic(s,{muted},true);
   }
   if(!enable)state.bulkSoloSaved=null;
   $('soloAll').setAttribute('aria-pressed',String(enable));
@@ -719,7 +729,20 @@ async function saveReplay(){
 }
 async function toggleStream(){return liveDesk.press();}
 async function toggleStudio(){await tool('obs_set_studio_mode',{enabled:!state.studio.studio.transitions.studio_mode});renderStudio();}
-async function soloSource(s){if(sourceType(s)==='audio'){const mic=liveMics().find(m=>m.id===s.id);if(mic)await soloMic(mic);return;}const rows=liveSources().filter(r=>sourceType(r)!=='audio');const enable=state.sourceSoloId!==s.id;if(!state.sourceSoloSaved)state.sourceSoloSaved=new Map(rows.map(r=>[r.id,r.visible]));state.sourceSoloId=enable?s.id:null;for(const source of rows)await tool('obs_set_scene_item_state',{scene:current().name,source:source.name,state:{visible:enable?source.id===s.id:state.sourceSoloSaved.get(source.id)??source.visible}});if(!enable)state.sourceSoloSaved=null;}
+async function soloSource(s){
+ if(sourceType(s)==='audio'){const mic=liveMics().find(m=>m.id===s.id);if(mic)await soloMic(mic);return;}
+ const rows=liveSources().filter(r=>sourceType(r)!=='audio'),scene=current().name;
+ const enable=state.sourceSoloId!==s.id;
+ const saved=state.sourceSoloSaved??=new Map(rows.map(r=>[r.id,r.visible]));
+ state.sourceSoloId=s.id;
+ try{
+  for(const source of rows){
+   const visible=enable?source.id===s.id:saved.get(source.id)??source.visible;
+   await api('tool',{tool:'obs_set_scene_item_state',arguments:{scene,source:source.name,state:{visible}}});
+  }
+  if(!enable){state.sourceSoloSaved=null;state.sourceSoloId=null;}
+ }finally{await refreshStudio();}
+}
 const roomNames=['design','inputs','edit','live','color','audio','deliver','plugins'];
 function applyLayout(){
  if(!state.settings)return;
