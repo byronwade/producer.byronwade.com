@@ -4,7 +4,15 @@
 use crate::Phase6;
 use serde::{Deserialize,Serialize};
 use serde_json::{Value,json};
-use std::{collections::BTreeMap,path::{Path,PathBuf},sync::{Mutex,Arc,atomic::{Ordering,AtomicU64,AtomicBool}},time::Duration};
+use std::{
+    collections::{BTreeMap, HashMap},
+    path::{Path, PathBuf},
+    sync::{
+        atomic::{AtomicBool, AtomicU64, Ordering},
+        Arc, LazyLock, Mutex,
+    },
+    time::{Duration, SystemTime},
+};
 use url::Url;
 use self::http::{Network,Request};
 mod http;
@@ -53,11 +61,73 @@ fn field(v:&Value,k:&str,max:usize)->Result<String>{
     }
     Ok(s.into())
 }
+struct CachedChannelStatus {
+    stamp: (SystemTime, u64),
+    yt_stamp: Option<(SystemTime, u64)>,
+    public: Value,
+}
+static STATUS_CACHE: LazyLock<Mutex<HashMap<PathBuf, CachedChannelStatus>>> =
+    LazyLock::new(Default::default);
+
+fn file_stamp(file: &Path) -> Option<(SystemTime, u64)> {
+    let m = std::fs::metadata(file).ok()?;
+    m.is_file().then_some((m.modified().ok()?, m.len()))
+}
+fn invalidate_status_cache(file: &Path) {
+    if let Ok(mut cache) = STATUS_CACHE.lock() {
+        cache.remove(file);
+        if file.file_name().and_then(|n| n.to_str()) == Some("youtube-transfer.dat") {
+            if let Some(parent) = file.parent() {
+                cache.remove(&parent.join("channel-youtube.dat"));
+            }
+        }
+    }
+}
+fn cached_public_status(root: &Path, p: Provider) -> Value {
+    let file = p.path(root);
+    let Some(stamp) = file_stamp(&file) else {
+        invalidate_status_cache(&file);
+        return json!({"connected":false});
+    };
+    let yt_stamp = if p == Provider::YouTube {
+        file_stamp(&crate::artifact_dir(root).join("youtube-transfer.dat"))
+    } else {
+        None
+    };
+    if let Ok(cache) = STATUS_CACHE.lock() {
+        if let Some(entry) = cache.get(&file) {
+            if entry.stamp == stamp && entry.yt_stamp == yt_stamp {
+                return entry.public.clone();
+            }
+        }
+    }
+    let public = match saved(root, p) {
+        Ok(a) => a.public(root),
+        Err(_) => json!({"connected":false}),
+    };
+    if let Ok(mut cache) = STATUS_CACHE.lock() {
+        if cache.len() >= 256 {
+            cache.clear();
+        }
+        cache.insert(
+            file,
+            CachedChannelStatus {
+                stamp,
+                yt_stamp,
+                public: public.clone(),
+            },
+        );
+    }
+    public
+}
+
 fn store<T:Serialize>(file:&Path,v:&T)->Result<()>{
     let parent=file.parent().ok_or("Missing channel directory.")?;
     std::fs::create_dir_all(parent).map_err(|_|"Unable to create the channel directory.")?;
     let data=crate::phase6::protect(&serde_json::to_string(v).map_err(|_|"Check channel data.")?)?;
-    crate::productions::atomic(file,data.as_bytes()).map_err(|_|"Unable to save this connection.".into())
+    let res = crate::productions::atomic(file,data.as_bytes()).map_err(|_|"Unable to save this connection.".into());
+    invalidate_status_cache(file);
+    res
 }
 fn read<T:serde::de::DeserializeOwned>(file:&Path)->Result<Option<T>>{
     let msg="Could not read the connection. Use the Windows account that saved it.";
@@ -71,6 +141,7 @@ fn read<T:serde::de::DeserializeOwned>(file:&Path)->Result<Option<T>>{
     serde_json::from_str(&text).map(Some).map_err(|_|msg.into())
 }
 fn clear(file:&Path)->Result<()>{
+    invalidate_status_cache(file);
     match std::fs::remove_file(file){
         Ok(())=>Ok(()),
         Err(e) if e.kind()==std::io::ErrorKind::NotFound=>Ok(()),
@@ -134,7 +205,7 @@ impl ChannelHub{
     fn status(&self,root:&Path)->Value{
         let mut value=json!({});
         for p in ALL{
-            let mut row=if let Ok(a)=saved(root,p){a.public(root)}else{json!({"connected":false})};
+            let mut row=cached_public_status(root,p);
             row["redirect"]=json!(p.redirect());
             row["label"]=json!(p.label());
             if p==Provider::Kick{row["listener"]=json!(kick::SINK);}
