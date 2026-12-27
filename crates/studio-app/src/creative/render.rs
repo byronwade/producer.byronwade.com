@@ -1,12 +1,13 @@
 //! One isolated Blender worker and one encoder run serially for each take.
 use super::{
-    checkpoint, command, direct, path, plain_file, read, run_child, safe_dir, save, Submission,
-    Task, SOURCE, STORAGE, WORKER,
+    checkpoint, command, direct, path, plain_file, plain_file_canon, read, run_child, safe_dir,
+    save, Submission, Task, SOURCE, STORAGE, WORKER,
 };
 use crate::StudioResult as Result;
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
+use std::sync::OnceLock;
 use std::time::Instant;
 use std::{
     fs::{self, File},
@@ -16,6 +17,17 @@ use std::{
 };
 use uuid::Uuid;
 
+fn worker_version() -> &'static str {
+    static WORKER_VERSION: OnceLock<String> = OnceLock::new();
+    WORKER_VERSION.get_or_init(|| {
+        super::geometry::hex_sha256(
+            &Sha256::new()
+                .chain_update(WORKER.as_bytes())
+                .chain_update(include_str!("motion.rs").as_bytes())
+                .finalize(),
+        )
+    })
+}
 pub(super) fn ffmpeg(root: &Path) -> Option<PathBuf> {
     tool(root, "ffmpeg")
 }
@@ -453,13 +465,7 @@ pub(super) fn run(task: &Task, input: &Submission) -> Result<Value> {
         super::artist::copy_project(project, &task.dir.join("artist.blend"))?;
         super::artist::check_fixture_scope(&task.dir.join("artist.blend"))?;
     }
-    let version = format!(
-        "{:x}",
-        Sha256::new()
-            .chain_update(WORKER.as_bytes())
-            .chain_update(include_str!("motion.rs").as_bytes())
-            .finalize()
-    );
+    let version = worker_version();
     motion_inputs(task, v)?;
     let mut req = json!({
         "recipe":v,"worker":version,"artist":input.artist.is_some(),"retarget":input.retarget,
@@ -514,20 +520,26 @@ pub(super) fn run(task: &Task, input: &Submission) -> Result<Value> {
         return Err("Blender could not apply this performance. Check the named joints.".into());
     }
     let width = v["width"].as_u64().unwrap();
+    let frame_dir_canon = frame_dir.canonicalize().map_err(|_| SOURCE)?;
     let passes = task.dir.join("passes");
+    let passes_canon = if v["exr"] == true {
+        if !direct(&task.dir, &passes, true) {
+            return Err(SOURCE.into());
+        }
+        Some(passes.canonicalize().map_err(|_| SOURCE)?)
+    } else {
+        None
+    };
     for f in 1..=count {
         checkpoint(task)?;
-        let png = plain_file(&frame_dir, &format!("take-{f:05}.png"))?;
+        let png = plain_file_canon(&frame_dir, &frame_dir_canon, &format!("take-{f:05}.png"))?;
         if !png_valid(&png, width) {
             return Err(format!(
                 "Frame {f} was incomplete. Resume to render it again."
             ));
         }
-        if v["exr"] == true {
-            if !direct(&task.dir, &passes, true) {
-                return Err(SOURCE.into());
-            }
-            let exr = plain_file(&passes, &format!("take-{f:05}.exr"))?;
+        if let Some(passes_canon) = &passes_canon {
+            let exr = plain_file_canon(&passes, passes_canon, &format!("take-{f:05}.exr"))?;
             let mut magic = [0; 4];
             if File::open(exr)
                 .and_then(|mut f| f.read_exact(&mut magic))
@@ -547,13 +559,18 @@ pub(super) fn run(task: &Task, input: &Submission) -> Result<Value> {
     encode(task, v, &soundtrack, &mut timings)?;
     let cache = Instant::now();
     info["fallback"] = json!(fallback);
+    let mut verified_frames = None;
     if info["cacheable"] == true {
         save(
             &task.dir,
             "progress.json",
             &json!({"stage":"Caching","frame":count,"frames":count}),
         )?;
-        info["cacheBytes"] = json!(super::cache::seal(task, count).unwrap_or(0));
+        let (cache_bytes, verified) = super::cache::seal_verified(task, count).unwrap_or_default();
+        info["cacheBytes"] = json!(cache_bytes);
+        if !verified.is_empty() {
+            verified_frames = Some(verified);
+        }
         checkpoint(task)?;
     }
     timings["cache"] = json!(cache.elapsed().as_millis());
@@ -568,7 +585,7 @@ pub(super) fn run(task: &Task, input: &Submission) -> Result<Value> {
     info["audibleTracks"] = json!(soundtrack.len());
     // Retain the full source, optional EXRs and movie. Discard only the
     // redundant PNG cache rendered by this worker, after a complete decode.
-    let _ = super::cache::discard_frames(task, count);
+    let _ = super::cache::discard_frames_with(task, count, verified_frames.as_ref());
     checkpoint(task)?;
     timings["cleanup"] = json!(cleanup.elapsed().as_millis());
     timings["total"] = json!(start.elapsed().as_millis());
