@@ -71,7 +71,7 @@ pub fn encode_preview_bgr_jpeg_into(
     }
 }
 
-fn downsample_preview_scalar(bgr: &[u8], w: usize, small: &mut [u8]) {
+fn downsample_preview_scalar(bgr: &[u8], w: usize, small: &mut [std::mem::MaybeUninit<u8>]) {
     for (pair, dest) in bgr
         .chunks_exact(w * 6)
         .zip(small.chunks_exact_mut(w / 2 * 3))
@@ -83,12 +83,14 @@ fn downsample_preview_scalar(bgr: &[u8], w: usize, small: &mut [u8]) {
             .zip(dest.chunks_exact_mut(3))
         {
             for n in 0..3 {
-                out[n] = ((upper[n] as u16
-                    + upper[3 + n] as u16
-                    + lower[n] as u16
-                    + lower[3 + n] as u16
-                    + 2)
-                    >> 2) as u8;
+                out[n].write(
+                    ((upper[n] as u16
+                        + upper[3 + n] as u16
+                        + lower[n] as u16
+                        + lower[3 + n] as u16
+                        + 2)
+                        >> 2) as u8,
+                );
             }
         }
     }
@@ -96,7 +98,7 @@ fn downsample_preview_scalar(bgr: &[u8], w: usize, small: &mut [u8]) {
 
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "ssse3")]
-unsafe fn downsample_preview_ssse3(bgr: &[u8], w: usize, small: &mut [u8]) {
+unsafe fn downsample_preview_ssse3(bgr: &[u8], w: usize, small: &mut [std::mem::MaybeUninit<u8>]) {
     use std::arch::x86_64::*;
     let shuf_e0 = _mm_setr_epi8(0, 1, 2, 6, 7, 8, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1);
     let shuf_e1 = _mm_setr_epi8(-1, -1, -1, -1, -1, -1, 4, 5, 6, 10, 11, 12, -1, -1, -1, -1);
@@ -109,7 +111,7 @@ unsafe fn downsample_preview_ssse3(bgr: &[u8], w: usize, small: &mut [u8]) {
         let (a, b) = pair.split_at(w * 3);
         let ap = a.as_ptr();
         let bp = b.as_ptr();
-        let dp = dest.as_mut_ptr();
+        let dp = dest.as_mut_ptr().cast::<u8>();
         let mut px = 0;
         while px + 4 <= dw {
             let af = _mm_loadu_si128(ap.add(px * 6).cast());
@@ -149,8 +151,10 @@ unsafe fn downsample_preview_ssse3(bgr: &[u8], w: usize, small: &mut [u8]) {
             let l = &b[px * 6..px * 6 + 6];
             let o = &mut dest[px * 3..px * 3 + 3];
             for n in 0..3 {
-                o[n] = ((u[n] as u16 + u[3 + n] as u16 + l[n] as u16 + l[3 + n] as u16 + 2) >> 2)
-                    as u8;
+                o[n].write(
+                    ((u[n] as u16 + u[3 + n] as u16 + l[n] as u16 + l[3 + n] as u16 + 2) >> 2)
+                        as u8,
+                );
             }
             px += 1;
         }
@@ -159,7 +163,7 @@ unsafe fn downsample_preview_ssse3(bgr: &[u8], w: usize, small: &mut [u8]) {
 
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2,ssse3")]
-unsafe fn downsample_preview_avx2(bgr: &[u8], w: usize, small: &mut [u8]) {
+unsafe fn downsample_preview_avx2(bgr: &[u8], w: usize, small: &mut [std::mem::MaybeUninit<u8>]) {
     use std::arch::x86_64::*;
     let shuf_e0 = _mm_setr_epi8(0, 1, 2, 6, 7, 8, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1);
     let shuf_e1 = _mm_setr_epi8(-1, -1, -1, -1, -1, -1, 4, 5, 6, 10, 11, 12, -1, -1, -1, -1);
@@ -171,7 +175,7 @@ unsafe fn downsample_preview_avx2(bgr: &[u8], w: usize, small: &mut [u8]) {
         let (a, b) = pair.split_at(w * 3);
         let ap = a.as_ptr();
         let bp = b.as_ptr();
-        let dp = dest.as_mut_ptr();
+        let dp = dest.as_mut_ptr().cast::<u8>();
         let mut px = 0;
         while px + 4 <= dw {
             let af = _mm_loadu_si128(ap.add(px * 6).cast());
@@ -205,8 +209,10 @@ unsafe fn downsample_preview_avx2(bgr: &[u8], w: usize, small: &mut [u8]) {
             let l = &b[px * 6..px * 6 + 6];
             let o = &mut dest[px * 3..px * 3 + 3];
             for n in 0..3 {
-                o[n] = ((u[n] as u16 + u[3 + n] as u16 + l[n] as u16 + l[3 + n] as u16 + 2) >> 2)
-                    as u8;
+                o[n].write(
+                    ((u[n] as u16 + u[3 + n] as u16 + l[n] as u16 + l[3 + n] as u16 + 2) >> 2)
+                        as u8,
+                );
             }
             px += 1;
         }
@@ -227,23 +233,27 @@ pub fn downsample_preview(bgr: &[u8], w: usize, h: usize, small: &mut Vec<u8>) -
     let out_len = (w / 2) * (h / 2) * 3;
     small.clear();
     small.reserve(out_len);
-    // SAFETY: Every element of `small[..out_len]` is written unconditionally by the
-    // selected kernel before returning, and `u8` has no drop implementation.
-    unsafe {
-        small.set_len(out_len);
-    }
+    let dst = &mut small.spare_capacity_mut()[..out_len];
     #[cfg(target_arch = "x86_64")]
     unsafe {
         if std::is_x86_feature_detected!("avx2") && std::is_x86_feature_detected!("ssse3") {
-            downsample_preview_avx2(bgr, w, small);
+            downsample_preview_avx2(bgr, w, dst);
+            // SAFETY: `downsample_preview_avx2` initializes all `out_len` bytes of `dst`.
+            small.set_len(out_len);
             return true;
         }
         if std::is_x86_feature_detected!("ssse3") {
-            downsample_preview_ssse3(bgr, w, small);
+            downsample_preview_ssse3(bgr, w, dst);
+            // SAFETY: `downsample_preview_ssse3` initializes all `out_len` bytes of `dst`.
+            small.set_len(out_len);
             return true;
         }
     }
-    downsample_preview_scalar(bgr, w, small);
+    downsample_preview_scalar(bgr, w, dst);
+    // SAFETY: `downsample_preview_scalar` initializes all `out_len` bytes of `dst`.
+    unsafe {
+        small.set_len(out_len);
+    }
     true
 }
 
@@ -1150,13 +1160,22 @@ mod tests {
                 .collect();
             let mut actual = Vec::new();
             assert!(downsample_preview(&src, w, h, &mut actual));
-            let mut expected = vec![0u8; (w / 2) * (h / 2) * 3];
-            downsample_preview_scalar(&src, w, &mut expected);
+            let out_len = (w / 2) * (h / 2) * 3;
+            let mut expected = Vec::with_capacity(out_len);
+            downsample_preview_scalar(&src, w, &mut expected.spare_capacity_mut()[..out_len]);
+            unsafe { expected.set_len(out_len) };
             assert_eq!(actual, expected, "downsample mismatch at w={w}");
             #[cfg(target_arch = "x86_64")]
             if std::is_x86_feature_detected!("ssse3") {
-                let mut ssse3_out = vec![0u8; expected.len()];
-                unsafe { downsample_preview_ssse3(&src, w, &mut ssse3_out) };
+                let mut ssse3_out = Vec::with_capacity(out_len);
+                unsafe {
+                    downsample_preview_ssse3(
+                        &src,
+                        w,
+                        &mut ssse3_out.spare_capacity_mut()[..out_len],
+                    );
+                    ssse3_out.set_len(out_len);
+                }
                 assert_eq!(ssse3_out, expected, "ssse3 downsample mismatch at w={w}");
             }
         }

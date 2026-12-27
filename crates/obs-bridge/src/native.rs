@@ -271,6 +271,7 @@ type MuxStamp = (
     std::path::PathBuf,
     u64,
     Option<std::time::SystemTime>,
+    std::time::SystemTime,
 );
 static MUX_HELPER_STAMP: Mutex<Option<MuxStamp>> = Mutex::new(None);
 
@@ -346,19 +347,21 @@ impl LibObsBackend {
             let src_len = src_meta.len();
             let src_mtime = src_meta.modified().ok();
             let dst_meta = std::fs::metadata(&destination).ok();
-            let stamp = (
-                source.clone(),
-                destination.clone(),
-                src_len,
-                src_mtime,
-            );
-            let cached = MUX_HELPER_STAMP
-                .lock()
-                .ok()
-                .is_some_and(|g| g.as_ref() == Some(&stamp))
-                && dst_meta
-                    .as_ref()
-                    .is_some_and(|m| m.is_file() && m.len() == src_len);
+            let dst_mtime = dst_meta.as_ref().and_then(|m| m.modified().ok());
+            let cached = dst_meta
+                .as_ref()
+                .is_some_and(|m| m.is_file() && m.len() == src_len)
+                && dst_mtime.is_some_and(|dm| {
+                    MUX_HELPER_STAMP.lock().ok().is_some_and(|g| {
+                        g.as_ref().is_some_and(|s| {
+                            s.0 == source
+                                && s.1 == destination
+                                && s.2 == src_len
+                                && s.3 == src_mtime
+                                && s.4 == dm
+                        })
+                    })
+                });
             if !cached {
                 let same_on_disk = dst_meta.as_ref().is_some_and(|m| {
                     m.is_file()
@@ -369,8 +372,13 @@ impl LibObsBackend {
                 if !same_on_disk {
                     std::fs::copy(&source, &destination)?;
                 }
-                if let Ok(mut g) = MUX_HELPER_STAMP.lock() {
-                    *g = Some(stamp);
+                if let Some(final_dst_mtime) = std::fs::metadata(&destination)
+                    .ok()
+                    .and_then(|m| m.modified().ok())
+                {
+                    if let Ok(mut g) = MUX_HELPER_STAMP.lock() {
+                        *g = Some((source, destination, src_len, src_mtime, final_dst_mtime));
+                    }
                 }
             }
         }
@@ -802,6 +810,7 @@ impl StudioBackend for LibObsBackend {
                 return Err(Error::Native("Cannot attach this source".into()));
             }
             self.items.insert(item.id.clone(), raw);
+            self.item_transforms.remove(&item.id);
             return self.set_transform(&item.id, &item.transform);
         }
         let id = c(item.source.kind.obs_id())?;
@@ -855,6 +864,7 @@ impl StudioBackend for LibObsBackend {
             self.meters.insert(item.source.id.clone(), meter);
         }
         self.items.insert(item.id.clone(), raw);
+        self.item_transforms.remove(&item.id);
         drop(data);
         self.set_transform(&item.id, &item.transform)?;
         self.set_audio_tracks(&item.source.id, &item.source.audio)
@@ -910,6 +920,7 @@ impl StudioBackend for LibObsBackend {
         } else {
             (None, None)
         };
+        let mut cached_order = t.order;
         unsafe {
             if let Some(begin) = begin {
                 begin(raw);
@@ -953,9 +964,16 @@ impl StudioBackend for LibObsBackend {
                 }
             }
             if let (Some(current_order), Some(order)) = (current_order, order) {
-                if current_order(raw) != t.order {
+                let before = current_order(raw);
+                if before != t.order {
                     order(raw, t.order);
-                    self.order_epoch = self.order_epoch.wrapping_add(1);
+                    let after = current_order(raw);
+                    if after != before {
+                        self.order_epoch = self.order_epoch.wrapping_add(1);
+                    }
+                    cached_order = after;
+                } else {
+                    cached_order = before;
                 }
             }
         }
@@ -967,13 +985,15 @@ impl StudioBackend for LibObsBackend {
             entry.spec.bounds = t.bounds;
             entry.spec.bounds_type = t.bounds_type.clone();
             entry.spec.visible = t.visible;
-            entry.spec.order = t.order;
+            entry.spec.order = cached_order;
             entry.order_epoch = self.order_epoch;
         } else {
+            let mut spec = t.clone();
+            spec.order = cached_order;
             self.item_transforms.insert(
                 id.to_owned(),
                 CachedItemTransform {
-                    spec: t.clone(),
+                    spec,
                     order_epoch: self.order_epoch,
                 },
             );
