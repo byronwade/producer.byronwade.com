@@ -7,13 +7,14 @@ use std::{
     io::{Read, Write},
     net::{TcpListener, TcpStream},
     sync::{
-        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicU16, AtomicU64, AtomicUsize, Ordering},
         Arc, Condvar, Mutex, Weak,
     },
     thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
 const MAX_HTTP_CLIENTS: usize = 6;
+const JPEG_POOL_SIZE: usize = 4;
 const PW: usize = 1920;
 const PH: usize = 1080;
 struct Frames {
@@ -61,6 +62,7 @@ struct Shared {
     frames: Mutex<Frames>,
     jpeg_ready: Condvar,
     streams: Mutex<Vec<Weak<TcpStream>>>,
+    listen_port: AtomicU16,
     stop: AtomicBool,
     active_clients: AtomicUsize,
     http_clients: AtomicUsize,
@@ -107,6 +109,7 @@ impl Shared {
             }),
             jpeg_ready: Condvar::new(),
             streams: Mutex::new(Vec::with_capacity(MAX_HTTP_CLIENTS)),
+            listen_port: AtomicU16::new(0),
             stop: AtomicBool::new(false),
             active_clients: AtomicUsize::new(0),
             http_clients: AtomicUsize::new(0),
@@ -146,23 +149,25 @@ impl Shared {
     fn now(&self) -> u64 {
         self.origin.elapsed().as_millis() as u64 + 1
     }
-    fn demand(&self) -> bool {
+    fn demand_at(&self, now: u64) -> bool {
         let request = self.snapshot_at.load(Ordering::Relaxed);
         self.active_clients.load(Ordering::Relaxed) > 0
             || self.share_requested.load(Ordering::Acquire)
-            || (request > 0 && self.now().saturating_sub(request) < 2000)
+            || (request > 0 && now.saturating_sub(request) < 2000)
     }
     fn shutdown(&self) {
-        self.stop.store(true, Ordering::Release);
-        // Synchronize the predicate change with both condvars to avoid lost wakeups.
-        {
-            let _g = self.staging.lock().unwrap_or_else(|p| p.into_inner());
-            self.raw_ready.notify_all();
+        self.stop.store(true, Ordering::SeqCst);
+        let port = self.listen_port.swap(0, Ordering::SeqCst);
+        if port != 0 {
+            let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+            let _ = TcpStream::connect_timeout(&addr, Duration::from_millis(50));
         }
-        {
-            let _g = self.frames.lock().unwrap_or_else(|p| p.into_inner());
-            self.jpeg_ready.notify_all();
-        }
+        // Synchronize the predicate change with both condvars to avoid lost wakeups,
+        // then notify after dropping the guards to avoid wake-and-block contention.
+        drop(self.staging.lock().unwrap_or_else(|p| p.into_inner()));
+        self.raw_ready.notify_all();
+        drop(self.frames.lock().unwrap_or_else(|p| p.into_inner()));
+        self.jpeg_ready.notify_all();
         // Let responsive viewers receive the final multipart boundary and FIN.
         // Only stalled/unfinished clients need forced cancellation. Closing every
         // socket immediately can reset an otherwise healthy browser image load.
@@ -200,16 +205,20 @@ unsafe extern "C" fn capture(param: *mut c_void, raw: *mut ffi::video_data) {
     }
     let c = &*param.cast::<Capture>();
     let s = &c.shared;
+    let start = Instant::now();
     let _timer = CallbackTimer {
         shared: s,
-        start: Instant::now(),
+        start,
     };
     if s.stop.load(Ordering::Relaxed) {
         return;
     }
-    let now = s.now();
+    let arrival = start
+        .saturating_duration_since(s.origin)
+        .as_nanos()
+        .min(u64::MAX as u128) as u64;
+    let now = arrival / 1_000_000 + 1;
     let frame_index = s.raw_frames.fetch_add(1, Ordering::Relaxed);
-    let arrival = s.origin.elapsed().as_nanos().min(u64::MAX as u128) as u64;
     let previous = s.arrival_ns.swap(arrival, Ordering::Relaxed);
     if previous > 0 && arrival > previous {
         s.intervals_ns[frame_index as usize % 120].store(arrival - previous, Ordering::Relaxed);
@@ -234,7 +243,7 @@ unsafe extern "C" fn capture(param: *mut c_void, raw: *mut ffi::video_data) {
         s.non_black.fetch_add(1, Ordering::Relaxed);
         s.last_non_black.store(now, Ordering::Relaxed);
     }
-    if !s.demand() {
+    if !s.demand_at(now) {
         return;
     }
     // The thumbnail atlas shares one bounded sampler. Full-rate publishing
@@ -276,13 +285,21 @@ unsafe extern "C" fn capture(param: *mut c_void, raw: *mut ffi::video_data) {
     slot.raw_seq = slot.raw_seq.wrapping_add(1);
     slot.generation = s.generation.load(Ordering::Relaxed);
     slot.non_black = non_black;
-    slot.timestamp_ns = s.origin.elapsed().as_nanos().min(u64::MAX as u128) as u64;
+    slot.timestamp_ns = arrival;
+    drop(slot);
     s.raw_ready.notify_one();
 }
 fn encode(s: Arc<Shared>) {
-    let mut rgb = vec![0; s.width * s.height * 3];
+    let frame_len = s.width * s.height * 3;
+    let mut rgb = vec![0; frame_len];
+    let mut candidate = vec![0; frame_len];
     // JPEG is typically 40-120 KiB, not a full uncompressed RGB frame.
+    // Four pooled buffers allow concurrent HTTP viewers to finish socket writes
+    // without forcing per-frame heap allocations on the encoder thread.
     let mut scratch = Vec::with_capacity(192 * 1024);
+    let mut pool: Vec<Arc<Vec<u8>>> = (0..JPEG_POOL_SIZE - 1)
+        .map(|_| Arc::new(Vec::with_capacity(192 * 1024)))
+        .collect();
     let mut small = Vec::new();
     let mut cached_generation = None;
     let mut last_publish = 0;
@@ -304,16 +321,20 @@ fn encode(s: Arc<Shared>) {
         let generation = slot.generation;
         let non_black = slot.non_black;
         let timestamp_ns = slot.timestamp_ns;
+        // Triple-buffer O(1) swap under the staging lock; full-frame equality
+        // runs outside the lock so capture() never contends with a 6 MB memcmp.
+        std::mem::swap(&mut candidate, &mut slot.rgb);
+        drop(slot);
         // Compare the entire frame before reusing a JPEG. Sampling a few
         // pixels misses edits like a blinking cursor, a timer or a tally light.
-        let same = cached_generation == Some(generation) && rgb == slot.rgb;
+        let same = cached_generation == Some(generation) && rgb == candidate;
         if !same {
             cached_generation = None;
             last_share_frame = None;
-            std::mem::swap(&mut rgb, &mut slot.rgb);
+            std::mem::swap(&mut rgb, &mut candidate);
         }
-        drop(slot);
-        if !s.demand() {
+        let now = s.now();
+        if !s.demand_at(now) {
             continue;
         }
         if s.share_requested.swap(false, Ordering::AcqRel) {
@@ -336,21 +357,27 @@ fn encode(s: Arc<Shared>) {
             if f.generation == generation {
                 f.share = last_share_frame
                     .as_ref()
-                    .map(|jpeg| (s.now(), Arc::clone(jpeg)));
+                    .map(|jpeg| (now, Arc::clone(jpeg)));
             }
         }
         if same {
-            let mut f = s.frames.lock().unwrap_or_else(|p| p.into_inner());
-            if f.generation == generation {
-                f.repeated += 1;
-                f.timestamp_ns = timestamp_ns;
-                // Keep MJPEG viewers responsive on still images without
-                // repeatedly compressing or transferring identical pictures.
-                if s.now().saturating_sub(last_publish) >= 600 {
-                    last_publish = s.now();
-                    f.jpeg_seq = f.jpeg_seq.wrapping_add(1);
-                    s.jpeg_ready.notify_all();
+            let mut notify = false;
+            {
+                let mut f = s.frames.lock().unwrap_or_else(|p| p.into_inner());
+                if f.generation == generation {
+                    f.repeated += 1;
+                    f.timestamp_ns = timestamp_ns;
+                    // Keep MJPEG viewers responsive on still images without
+                    // repeatedly compressing or transferring identical pictures.
+                    if now.saturating_sub(last_publish) >= 600 {
+                        last_publish = now;
+                        f.jpeg_seq = f.jpeg_seq.wrapping_add(1);
+                        notify = true;
+                    }
                 }
+            }
+            if notify {
+                s.jpeg_ready.notify_all();
             }
             continue;
         }
@@ -358,41 +385,100 @@ fn encode(s: Arc<Shared>) {
         // full-resolution picture until a local monitor requests one.
         if s.active_clients.load(Ordering::Relaxed) == 0 {
             let last = s.snapshot_at.load(Ordering::Relaxed);
-            if last == 0 || s.now().saturating_sub(last) > 2000 {
+            if last == 0 || now.saturating_sub(last) > 2000 {
                 continue;
             }
+        }
+        if scratch.capacity() == 0 {
+            if let Some(pos) = pool.iter().position(|b| Arc::strong_count(b) == 1) {
+                if let Ok(mut recycled) = Arc::try_unwrap(pool.swap_remove(pos)) {
+                    recycled.clear();
+                    scratch = recycled;
+                }
+            }
+            if scratch.capacity() == 0 {
+                scratch = Vec::with_capacity(192 * 1024);
+            }
+        } else {
+            scratch.clear();
         }
         let start = Instant::now();
         let result =
             ffi::encode_preview_bgr_jpeg_into(&rgb, s.width as u16, s.height as u16, &mut scratch);
         let elapsed = start.elapsed().as_micros() as u64;
-        let mut f = s.frames.lock().unwrap_or_else(|p| p.into_inner());
         if result.is_err() {
+            let mut f = s.frames.lock().unwrap_or_else(|p| p.into_inner());
             f.encode_errors += 1;
             continue;
         }
-        if generation != f.generation {
-            continue;
+        let published = Arc::new(std::mem::take(&mut scratch));
+        let (old, notify) = {
+            let mut f = s.frames.lock().unwrap_or_else(|p| p.into_inner());
+            if generation != f.generation {
+                (published, false)
+            } else {
+                let index = f.encode_count % 120;
+                f.encode_total = f.encode_total.saturating_sub(f.encode_us[index]) + elapsed;
+                f.encode_us[index] = elapsed;
+                f.encode_count += 1;
+                cached_generation = Some(generation);
+                last_publish = s.now();
+                let old = std::mem::replace(&mut f.jpeg, published);
+                f.non_black = non_black;
+                f.timestamp_ns = timestamp_ns.max(f.timestamp_ns.saturating_add(1));
+                f.jpeg_seq = f.jpeg_seq.wrapping_add(1);
+                (old, true)
+            }
+        };
+        if notify {
+            s.jpeg_ready.notify_all();
         }
-        let index = f.encode_count % 120;
-        f.encode_total = f.encode_total.saturating_sub(f.encode_us[index]) + elapsed;
-        f.encode_us[index] = elapsed;
-        f.encode_count += 1;
-        cached_generation = Some(generation);
-        last_publish = s.now();
-        // Publish an immutable snapshot. Reclaim its buffer when no HTTP worker
-        // holds it; otherwise the scratch fallback remains bounded by six clients.
-        let old = std::mem::replace(&mut f.jpeg, Arc::new(std::mem::take(&mut scratch)));
-        scratch = Arc::try_unwrap(old).unwrap_or_else(|_| Vec::with_capacity(128 * 1024));
-        f.non_black = non_black;
-        f.timestamp_ns = timestamp_ns.max(f.timestamp_ns.saturating_add(1));
-        f.jpeg_seq = f.jpeg_seq.wrapping_add(1);
-        s.jpeg_ready.notify_all();
+        if old.capacity() > 0 {
+            match Arc::try_unwrap(old) {
+                Ok(mut recycled) => {
+                    recycled.clear();
+                    scratch = recycled;
+                }
+                Err(in_use) => {
+                    if pool.len() < JPEG_POOL_SIZE {
+                        pool.push(in_use);
+                    } else if let Some(pos) = pool.iter().position(|b| Arc::strong_count(b) == 1) {
+                        if let Ok(mut recycled) = Arc::try_unwrap(pool.swap_remove(pos)) {
+                            recycled.clear();
+                            scratch = recycled;
+                        }
+                        pool.push(in_use);
+                    }
+                }
+            }
+        }
     }
 }
 fn health(s: &Shared, url: &str) -> Value {
-    let f = s.frames.lock().unwrap_or_else(|p| p.into_inner());
-    let mut v = f.metadata.clone();
+    let (
+        mut v,
+        jpeg_seq,
+        encode_count,
+        repeated,
+        encode_total,
+        mut samples,
+        encode_errors,
+        timestamp_ns,
+        has_jpeg,
+    ) = {
+        let f = s.frames.lock().unwrap_or_else(|p| p.into_inner());
+        (
+            f.metadata.clone(),
+            f.jpeg_seq,
+            f.encode_count,
+            f.repeated,
+            f.encode_total,
+            f.encode_us,
+            f.encode_errors,
+            f.timestamp_ns,
+            !f.jpeg.is_empty(),
+        )
+    };
     if !v.is_object() {
         v = json!({});
     }
@@ -401,15 +487,18 @@ fn health(s: &Shared, url: &str) -> Value {
     let last = s.last_frame.load(Ordering::Relaxed);
     let nb = s.last_non_black.load(Ordering::Relaxed);
     let now = s.now();
-    let mut intervals: Vec<_> = s
-        .intervals_ns
-        .iter()
-        .map(|v| v.load(Ordering::Relaxed))
-        .filter(|v| *v > 0)
-        .collect();
-    intervals.sort_unstable();
-    v["frame_time_p99_ms"] = intervals
-        .get((intervals.len() * 99).div_ceil(100).saturating_sub(1))
+    let mut intervals = [0u64; 120];
+    let mut ilen = 0;
+    for slot in &s.intervals_ns {
+        let val = slot.load(Ordering::Relaxed);
+        if val > 0 {
+            intervals[ilen] = val;
+            ilen += 1;
+        }
+    }
+    intervals[..ilen].sort_unstable();
+    v["frame_time_p99_ms"] = intervals[..ilen]
+        .get((ilen * 99).div_ceil(100).saturating_sub(1))
         .map(|v| json!(*v as f64 / 1_000_000.0))
         .unwrap_or(Value::Null);
     v["preview_width"] = json!(s.width);
@@ -441,20 +530,19 @@ fn health(s: &Shared, url: &str) -> Value {
         .iter()
         .map(|a| a.load(Ordering::Relaxed))
         .collect::<Vec<_>>());
-    v["jpeg_seq"] = json!(f.jpeg_seq);
-    v["encoded_frames"] = json!(f.encode_count);
-    v["skip_static"] = json!(f.repeated);
-    v["avg_encode_ms"] = json!(f.encode_total as f64 / f.encode_count.clamp(1, 120) as f64 / 1000.);
-    let mut samples = f.encode_us;
-    let n = f.encode_count.min(120);
+    v["jpeg_seq"] = json!(jpeg_seq);
+    v["encoded_frames"] = json!(encode_count);
+    v["skip_static"] = json!(repeated);
+    v["avg_encode_ms"] = json!(encode_total as f64 / encode_count.clamp(1, 120) as f64 / 1000.);
+    let n = encode_count.min(120);
     samples[..n].sort_unstable();
     v["p95_encode_ms"] = json!(if n > 0 {
         samples[(n * 95).div_ceil(100) - 1] as f64 / 1000.
     } else {
         0.
     });
-    v["encode_errors"] = json!(f.encode_errors);
-    v["frame_timestamp_ns"] = json!(f.timestamp_ns);
+    v["encode_errors"] = json!(encode_errors);
+    v["frame_timestamp_ns"] = json!(timestamp_ns);
     v["timestamp_clock"] = json!("monotonic session clock");
     v["p99_encode_ms"] = json!(if n > 0 {
         samples[(n * 99).div_ceil(100) - 1] as f64 / 1000.
@@ -464,7 +552,7 @@ fn health(s: &Shared, url: &str) -> Value {
     v["preview_overwritten_frames"] = json!(s.overwritten_frames.load(Ordering::Relaxed));
     v["rejected_frames"] = json!(s.rejected_frames.load(Ordering::Relaxed));
     v["holding_last_frame"] =
-        json!(now < s.hold_until.load(Ordering::Relaxed) && !f.jpeg.is_empty());
+        json!(now < s.hold_until.load(Ordering::Relaxed) && has_jpeg);
     v["active_clients"] = json!(s.active_clients.load(Ordering::Relaxed));
     if v["independent_view"] != true {
         super::phase4::decorate_camera_status(&mut v);
@@ -519,6 +607,35 @@ fn configure(stream: &TcpStream) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(1)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
 }
+fn write_vectored_all(mut stream: &TcpStream, slices: &[&[u8]]) -> std::io::Result<()> {
+    let mut io = [std::io::IoSlice::new(&[]); 3];
+    debug_assert!(slices.len() <= io.len());
+    let mut total = 0usize;
+    for (dst, src) in io.iter_mut().zip(slices.iter()) {
+        *dst = std::io::IoSlice::new(src);
+        total += src.len();
+    }
+    let n = stream.write_vectored(&io[..slices.len()])?;
+    if n == total {
+        return Ok(());
+    }
+    if n == 0 {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::WriteZero,
+            "write zero",
+        ));
+    }
+    let mut skip = n;
+    for s in slices {
+        if skip >= s.len() {
+            skip -= s.len();
+        } else {
+            stream.write_all(&s[skip..])?;
+            skip = 0;
+        }
+    }
+    Ok(())
+}
 fn serve(stream: TcpStream, s: Arc<Shared>, url: String) {
     let owner = Arc::new(stream);
     {
@@ -548,17 +665,14 @@ fn serve(stream: TcpStream, s: Arc<Shared>, url: String) {
     let request = String::from_utf8_lossy(&request[..n]);
     let port = stream.local_addr().map(|a| a.port()).unwrap_or(0);
     if let Err(status) = crate::security::validate_headers(&request, port, true) {
-        let reason = if status == 413 {
-            "Payload Too Large"
+        let msg: &[u8] = if status == 413 {
+            b"HTTP/1.1 413 Payload Too Large\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
         } else if status == 400 {
-            "Bad Request"
+            b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
         } else {
-            "Forbidden"
+            b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
         };
-        let _ = write!(
-            stream,
-            "HTTP/1.1 {status} {reason}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-        );
+        let _ = stream.write_all(msg);
         return;
     }
     let supplied = crate::security::header(&request, "x-studio-token")
@@ -589,10 +703,17 @@ fn serve(stream: TcpStream, s: Arc<Shared>, url: String) {
         .split('?')
         .next()
         .unwrap_or_default();
-    let headers="Cache-Control: no-store\r\nCross-Origin-Resource-Policy: cross-origin\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\n";
+    let headers = "Cache-Control: no-store\r\nCross-Origin-Resource-Policy: cross-origin\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\n";
     if method == "GET" && path == "/health" {
         let body = health(&s, &url).to_string();
-        let _=write!(stream,"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n{headers}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len());
+        let mut resp = Vec::with_capacity(256 + body.len());
+        let _ = write!(
+            resp,
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n{headers}Content-Length: {}\r\nConnection: close\r\n\r\n",
+            body.len()
+        );
+        resp.extend_from_slice(body.as_bytes());
+        let _ = stream.write_all(&resp);
     } else if method == "GET" && path == "/frame.jpg" {
         s.snapshot_at.store(s.now(), Ordering::Relaxed);
         let mut f = s.frames.lock().unwrap_or_else(|p| p.into_inner());
@@ -608,15 +729,42 @@ fn serve(stream: TcpStream, s: Arc<Shared>, url: String) {
         let jpeg = f.jpeg.clone();
         drop(f);
         if jpeg.is_empty() {
-            let _=write!(stream,"HTTP/1.1 503 Service Unavailable\r\n{headers}Retry-After: 1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            let mut hdr = [0u8; 320];
+            let mut cursor = std::io::Cursor::new(&mut hdr[..]);
+            let _ = write!(
+                cursor,
+                "HTTP/1.1 503 Service Unavailable\r\n{headers}Retry-After: 1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            );
+            let len = cursor.position() as usize;
+            let _ = stream.write_all(&hdr[..len]);
         } else {
-            let _=write!(stream,"HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\n{headers}Content-Length: {}\r\nConnection: close\r\n\r\n",jpeg.len()).and_then(|_|stream.write_all(&jpeg));
+            let mut hdr = [0u8; 320];
+            let mut cursor = std::io::Cursor::new(&mut hdr[..]);
+            let _ = write!(
+                cursor,
+                "HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\n{headers}Content-Length: {}\r\nConnection: close\r\n\r\n",
+                jpeg.len()
+            );
+            let len = cursor.position() as usize;
+            let _ = write_vectored_all(stream, &[&hdr[..len], &jpeg]);
         }
     } else if method == "GET" && path == "/preview.mjpg" {
         s.active_clients.fetch_add(1, Ordering::AcqRel);
         let _active = CountGuard(&s.active_clients);
-        if write!(stream,"HTTP/1.1 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary=frame\r\n{headers}Connection: close\r\n\r\n").is_err(){return;}
+        let mut init_hdr = [0u8; 320];
+        let init_len = {
+            let mut cursor = std::io::Cursor::new(&mut init_hdr[..]);
+            let _ = write!(
+                cursor,
+                "HTTP/1.1 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary=frame\r\n{headers}Connection: close\r\n\r\n"
+            );
+            cursor.position() as usize
+        };
+        if stream.write_all(&init_hdr[..init_len]).is_err() {
+            return;
+        }
         let mut previous = 0;
+        let mut part_hdr = [0u8; 256];
         while !s.stop.load(Ordering::Acquire) {
             let f = s.frames.lock().unwrap_or_else(|p| p.into_inner());
             let (f, _) = s
@@ -648,7 +796,18 @@ fn serve(stream: TcpStream, s: Arc<Shared>, url: String) {
             let jpeg = f.jpeg.clone();
             let non_black = f.non_black;
             drop(f);
-            if write!(stream,"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: {}\r\nX-Frame-Seq: {previous}\r\nX-Non-Black: {non_black}\r\n\r\n",jpeg.len()).and_then(|_|stream.write_all(&jpeg)).and_then(|_|stream.write_all(b"\r\n")).is_err(){break;}
+            let hdr_len = {
+                let mut cursor = std::io::Cursor::new(&mut part_hdr[..]);
+                let _ = write!(
+                    cursor,
+                    "--frame\r\nContent-Type: image/jpeg\r\nContent-Length: {}\r\nX-Frame-Seq: {previous}\r\nX-Non-Black: {non_black}\r\n\r\n",
+                    jpeg.len()
+                );
+                cursor.position() as usize
+            };
+            if write_vectored_all(stream, &[&part_hdr[..hdr_len], &jpeg, b"\r\n"]).is_err() {
+                break;
+            }
         }
         let _ = stream.write_all(b"--frame--\r\n");
         let _ = stream.shutdown(std::net::Shutdown::Write);
@@ -658,8 +817,12 @@ fn serve(stream: TcpStream, s: Arc<Shared>, url: String) {
     }
 }
 fn accept(listener: TcpListener, s: Arc<Shared>, url: String) {
+    let _ = listener.set_nonblocking(false);
+    if let Ok(addr) = listener.local_addr() {
+        s.listen_port.store(addr.port(), Ordering::SeqCst);
+    }
     let mut clients: Vec<JoinHandle<()>> = vec![];
-    while !s.stop.load(Ordering::Acquire) {
+    while !s.stop.load(Ordering::SeqCst) {
         let mut i = 0;
         while i < clients.len() {
             if clients[i].is_finished() {
@@ -670,9 +833,14 @@ fn accept(listener: TcpListener, s: Arc<Shared>, url: String) {
         }
         match listener.accept() {
             Ok((mut stream, _)) => {
+                if s.stop.load(Ordering::Acquire) {
+                    break;
+                }
                 configure(&stream);
                 if s.http_clients.load(Ordering::Acquire) >= MAX_HTTP_CLIENTS {
-                    let _=stream.write_all(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                    let _ = stream.write_all(
+                        b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                    );
                     continue;
                 }
                 s.http_clients.fetch_add(1, Ordering::AcqRel);
@@ -692,9 +860,7 @@ fn accept(listener: TcpListener, s: Arc<Shared>, url: String) {
                     }
                 }
             }
-            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                thread::sleep(Duration::from_millis(5))
-            }
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
             Err(_) => break,
         }
     }
@@ -748,11 +914,8 @@ impl PreviewServer {
             .obs_remove_raw_video_callback
             .ok_or("obs_remove_raw_video_callback unavailable")?;
         let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
-        listener.set_nonblocking(true).map_err(|e| e.to_string())?;
-        let url = format!(
-            "http://127.0.0.1:{}/preview.mjpg",
-            listener.local_addr().map_err(|e| e.to_string())?.port()
-        );
+        let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+        let url = format!("http://127.0.0.1:{port}/preview.mjpg");
         let (w, h, format) = unsafe {
             (
                 (*info).width as usize,
@@ -785,6 +948,7 @@ impl PreviewServer {
         metadata["raw_width"] = json!(w);
         metadata["raw_height"] = json!(h);
         let shared = Arc::new(Shared::new(metadata, dw, dh));
+        shared.listen_port.store(port, Ordering::SeqCst);
         let url = format!("{url}?token={}", shared.token);
         let mut server = Self {
             lib,
