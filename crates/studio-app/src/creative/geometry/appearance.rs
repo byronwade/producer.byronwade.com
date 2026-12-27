@@ -3,9 +3,9 @@
 //! is handed to the viewport or Blender. No image filenames come from GLB.
 use super::*;
 
-const MAX_IMAGES: usize = 16;
+pub(super) const MAX_IMAGES: usize = 16;
 const MAX_GROUPS: usize = 96;
-const MAX_IMAGE: usize = 8 * 1024 * 1024;
+pub(super) const MAX_IMAGE: usize = 8 * 1024 * 1024;
 const MAX_ASSET: usize = 16 * 1024 * 1024;
 const MAX_PIXELS: usize = 24 * 1024 * 1024;
 const TOO_LARGE:&str="Use up to 16 embedded PNG or JPEG images, 4096 pixels per side, 8 MiB each and 16 MiB combined.";
@@ -86,11 +86,19 @@ fn png(data: &[u8]) -> Result<(usize, usize)> {
     Ok((word(16), word(20)))
 }
 #[derive(Default)]
-struct Budget {
+pub(super) struct Budget {
     bytes: usize,
     pixels: usize,
 }
 impl Budget {
+    pub(super) fn verify_image(&mut self, img: &Value, raw: &[u8]) -> Result<()> {
+        let mime = img["mime"].as_str().ok_or(INVALID)?;
+        let (w, h) = self.inspect(mime, raw)?;
+        if img["width"] != w || img["height"] != h || img["bytes"] != raw.len() {
+            return Err(INVALID.into());
+        }
+        Ok(())
+    }
     fn inspect(&mut self, mime: &str, bytes: &[u8]) -> Result<(usize, usize)> {
         if bytes.len() > MAX_IMAGE || self.bytes + bytes.len() > MAX_ASSET {
             return Err(TOO_LARGE.into());
@@ -127,10 +135,10 @@ impl Surface {
         });
         Ok(i)
     }
-    pub(super) fn write(&self, dir: &Path, model: &mut Value) -> Result<()> {
+    pub(super) fn write(&self, dir: &Path, model: &mut Value) -> Result<Option<Vec<u8>>> {
         model["textured"] = json!(!self.images.is_empty());
         if self.images.is_empty() {
-            return Ok(());
+            return Ok(None);
         }
         if self.groups.is_empty()
             || self.groups.len() > MAX_GROUPS
@@ -139,11 +147,21 @@ impl Surface {
             return Err(INVALID.into());
         }
         let mut data = Vec::with_capacity(self.coords.len() * 8);
+        #[cfg(target_endian = "little")]
+        {
+            // SAFETY: `[f32; 2]` is 8 contiguous initialized bytes with no padding,
+            // matching little-endian f32 byte order.
+            let bytes = unsafe {
+                std::slice::from_raw_parts(self.coords.as_ptr().cast::<u8>(), self.coords.len() * 8)
+            };
+            data.extend_from_slice(bytes);
+        }
+        #[cfg(not(target_endian = "little"))]
         for f in self.coords.iter().flatten() {
             data.extend(f.to_le_bytes());
         }
         store_blob(&dir.join(UV), &data)?;
-        let mut images = Vec::new();
+        let mut images = Vec::with_capacity(self.images.len());
         for (idx, img) in self.images.iter().enumerate() {
             store_blob(&dir.join(format!("base-{idx}.data")), &img.data)?;
             images.push(img.meta.clone());
@@ -152,6 +170,23 @@ impl Surface {
             "uvSha256":sha(&data),"groups":self.groups,"images":images,
             "imageBytes":self.size.bytes,"pixels":self.size.pixels
         });
+        Ok(Some(data))
+    }
+    pub(super) fn in_memory_payload(&self, model: &mut Value, uv: Option<&[u8]>) -> Result<()> {
+        let Some(mut view) = model.as_object_mut().ok_or(BAD)?.remove("surface") else {
+            return Ok(());
+        };
+        if model["simplified"] == true {
+            return Ok(());
+        }
+        let Some(uv) = uv else {
+            return Ok(());
+        };
+        view["uv"] = Value::String(STANDARD.encode(uv));
+        for (i, img) in self.images.iter().enumerate() {
+            view["images"][i]["data"] = Value::String(STANDARD.encode(&img.data));
+        }
+        model["appearance"] = view;
         Ok(())
     }
     pub(super) fn push_group(&mut self, group: Value) -> Result<()> {

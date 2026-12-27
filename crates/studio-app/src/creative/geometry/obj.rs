@@ -24,11 +24,20 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Mesh> {
     let text = std::str::from_utf8(bytes)
         .map_err(|_| BAD)?
         .trim_start_matches('\u{feff}');
-    let mut model = Mesh::default();
-    let mut normals = Vec::new();
-    let mut ids = Vec::new();
-    let mut original = Vec::new();
-    let mut corners = HashMap::new();
+    let est_v = (bytes.len() / 32).min(VERTICES);
+    let est_f = (bytes.len() / 32).min(FACES);
+    let est_n = (bytes.len() / 64).min(VERTICES);
+    let mut model = Mesh {
+        surface: Default::default(),
+        p: Vec::with_capacity(est_v),
+        n: Vec::with_capacity(est_v),
+        c: Vec::with_capacity(est_v),
+        t: Vec::with_capacity(est_f),
+    };
+    let mut normals = Vec::with_capacity(est_n);
+    let mut ids = Vec::with_capacity(16);
+    let mut original = Vec::with_capacity(est_v);
+    let mut corners = HashMap::with_capacity(est_n);
     for line in text.lines() {
         let line = line.split('#').next().unwrap_or("");
         if line.len() > 1024 * 1024 {
@@ -37,11 +46,16 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Mesh> {
         let mut words = line.split_ascii_whitespace();
         match words.next() {
             Some("v") => {
-                let rest = words.take(8).map(number).collect::<Result<Vec<_>>>()?;
-                if rest.len() < 3 {
+                let mut rest = [0f32; 8];
+                let mut count = 0;
+                for word in words.take(8) {
+                    rest[count] = number(word)?;
+                    count += 1;
+                }
+                if count < 3 {
                     return Err(BAD.into());
                 }
-                let color = if rest.len() >= 6 {
+                let color = if count >= 6 {
                     let c = [rest[3], rest[4], rest[5]];
                     let mul = if c.iter().any(|n| *n > 1.) {
                         1. / 255.
