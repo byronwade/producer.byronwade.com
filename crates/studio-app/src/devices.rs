@@ -275,6 +275,7 @@ impl Inner {
         if !mic && is_program {
             self.active_camera = json!({"device_id":device,"name":title,"kind":kind.obs_id(),
                 "source_id":item.source.id,"preserve_placement":linked_source_id.is_some()});
+            self.health_dirty = true;
             if let Some(server) = &self.preview_server {
                 server.reset_camera();
             }
@@ -308,6 +309,7 @@ impl Inner {
                 self.server.controller.update_source_settings(&scene_id,&source_id,json!({"activated":false,camera_hold::HELD:false}),false)
                     .map_err(|e|e.to_string())?;
                 self.camera_defaults["droidcam"]["activated"]=json!(false);
+                self.health_dirty = true;
                 self.let_phone_go();
                 backend(self,"phase4_activate_droidcam",&json!({"source_id":source_id,"activate":false}))
             },

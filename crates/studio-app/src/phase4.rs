@@ -250,6 +250,7 @@ impl Inner {
     // and a cut away from a phone. Never move or reconnect a layer on a take.
     pub(super) fn follow_program(&mut self) {
         self.active_camera=json!({});
+        self.health_dirty = true;
         // The top camera that is on, in the order of the Connect prompt. One
         // that is off or held at startup counts only while no other is on.
         let cameras: Vec<_> = self.server.controller.scenes().get(self.active).into_iter()
@@ -342,53 +343,67 @@ impl Inner {
             return;
         }
         let mut changed = false;
+        let mut camera_status_ok = false;
         // Capture sources can report 0x0 until their first native frame. Fit once
         // the real dimensions arrive, rather than retaining a zero-size matrix.
         if let (Backend::Native(b), Some(id)) = (
             self.server.controller.backend(),
             self.active_camera["source_id"].as_str().map(str::to_owned),
         ) {
-            if let Ok(status) = b.camera_status(&id) {
-                if self.active_camera["source_status"] != status {
-                    self.active_camera["source_status"] = status.clone();
-                    changed = true;
-                }
-                let size = json!([status["width"], status["height"]]);
-                if self.active_camera["preserve_placement"] != true
-                    && camera_needs_fit(
-                        status["width"].as_u64().unwrap_or(0),
-                        status["height"].as_u64().unwrap_or(0),
-                        &self.active_camera["fitted_size"],
-                    )
-                {
-                    let found = self
-                        .server
-                        .controller
-                        .scenes()
-                        .get(self.active)
-                        .and_then(|scene| {
-                            scene
-                                .items
-                                .iter()
-                                .find(|item| item.source.id == id)
-                                .map(|item| (scene.id.clone(), item.clone()))
-                        });
-                    if let Some((scene_id, item)) = found {
-                        match fit_camera(
-                            &mut self.server.controller,
-                            &scene_id,
-                            &item,
-                            item.transform.visible,
-                        ) {
-                            Ok(()) => {
-                                self.active_camera["fitted_size"] = size;
-                                changed = true;
-                            }
-                            Err(error) => {
-                                self.camera_inventory["camera_fit_error"] = json!(error);
-                                changed = true;
+            match b.camera_status(&id) {
+                Ok(status) => {
+                    camera_status_ok = true;
+                    if self.active_camera["source_status"] != status {
+                        self.active_camera["source_status"] = status.clone();
+                        changed = true;
+                    }
+                    let size = json!([status["width"], status["height"]]);
+                    if self.active_camera["preserve_placement"] != true
+                        && camera_needs_fit(
+                            status["width"].as_u64().unwrap_or(0),
+                            status["height"].as_u64().unwrap_or(0),
+                            &self.active_camera["fitted_size"],
+                        )
+                    {
+                        let found = self
+                            .server
+                            .controller
+                            .scenes()
+                            .get(self.active)
+                            .and_then(|scene| {
+                                scene
+                                    .items
+                                    .iter()
+                                    .find(|item| item.source.id == id)
+                                    .map(|item| (scene.id.clone(), item.clone()))
+                            });
+                        if let Some((scene_id, item)) = found {
+                            match fit_camera(
+                                &mut self.server.controller,
+                                &scene_id,
+                                &item,
+                                item.transform.visible,
+                            ) {
+                                Ok(()) => {
+                                    self.active_camera["fitted_size"] = size;
+                                    changed = true;
+                                }
+                                Err(error) => {
+                                    self.camera_inventory["camera_fit_error"] = json!(error);
+                                    changed = true;
+                                }
                             }
                         }
+                    }
+                }
+                Err(_) => {
+                    if self
+                        .active_camera
+                        .as_object_mut()
+                        .and_then(|o| o.remove("source_status"))
+                        .is_some()
+                    {
+                        changed = true;
                     }
                 }
             }
@@ -415,8 +430,37 @@ impl Inner {
                 changed = true;
             }
         }
+        let active_cam_id = self.active_camera["source_id"].as_str().map(str::to_owned);
+        let has_visual_layers = self
+            .server
+            .controller
+            .scenes()
+            .get(self.active)
+            .is_some_and(|scene| {
+                scene.items.iter().any(|i| {
+                    i.transform.visible
+                        && Some(i.source.id.as_str()) != active_cam_id.as_deref()
+                        && !matches!(
+                            i.source.kind,
+                            SourceKind::AudioInput
+                                | SourceKind::AudioOutput
+                                | SourceKind::ApplicationAudio
+                        )
+                })
+            });
+        let sig = (
+            active_cam_id,
+            has_visual_layers,
+            self.camera_defaults["droidcam"]["activated"] == true,
+            camera_status_ok,
+        );
+        if self.health_dirty || self.health_sig.as_ref() != Some(&sig) {
+            changed = true;
+        }
         if changed && self.preview_server.is_some() {
             let _ = self.live_status();
+            self.health_dirty = false;
+            self.health_sig = Some(sig);
         }
     }
     pub(super) fn refresh_reachability(&mut self, force: bool) {

@@ -184,19 +184,26 @@ mod win_acl {
     use super::{OnceLock, Path, StudioResult};
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::{
-        Foundation::{CloseHandle, LocalFree, HANDLE},
+        Foundation::{CloseHandle, LocalFree, HANDLE, INVALID_HANDLE_VALUE},
         Security::{
             CopySid, GetLengthSid, GetTokenInformation, IsValidSid, TokenUser, ACL,
             CONTAINER_INHERIT_ACE, DACL_SECURITY_INFORMATION, OBJECT_INHERIT_ACE,
             PROTECTED_DACL_SECURITY_INFORMATION, TOKEN_QUERY, TOKEN_USER,
         },
-        Storage::FileSystem::FILE_ALL_ACCESS,
+        Storage::FileSystem::{
+            CreateFileW, GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION,
+            FILE_ALL_ACCESS, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT,
+            FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_DELETE,
+            FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
+        },
         System::{
             LibraryLoader::{GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32},
             Threading::{GetCurrentProcess, OpenProcessToken},
         },
     };
 
+    const READ_CONTROL: u32 = 0x0002_0000;
+    const WRITE_DAC: u32 = 0x0004_0000;
     const SE_FILE_OBJECT: i32 = 1;
     const SET_ACCESS: i32 = 2;
     const NO_MULTIPLE_TRUSTEE: i32 = 0;
@@ -226,8 +233,8 @@ mod win_acl {
         *const ACL,
         *mut *mut ACL,
     ) -> u32;
-    type SetNamedSecurityInfoWFn = unsafe extern "system" fn(
-        *const u16,
+    type SetSecurityInfoFn = unsafe extern "system" fn(
+        HANDLE,
         i32,
         u32,
         *mut core::ffi::c_void,
@@ -238,7 +245,7 @@ mod win_acl {
 
     struct AdvapiAcl {
         set_entries_in_acl: SetEntriesInAclWFn,
-        set_named_security_info: SetNamedSecurityInfoWFn,
+        set_security_info: SetSecurityInfoFn,
     }
 
     struct TokenGuard(HANDLE);
@@ -320,16 +327,16 @@ mod win_acl {
                 return None;
             }
             let set_entries = GetProcAddress(module, c"SetEntriesInAclW".as_ptr().cast())?;
-            let set_named = GetProcAddress(module, c"SetNamedSecurityInfoW".as_ptr().cast())?;
+            let set_security = GetProcAddress(module, c"SetSecurityInfo".as_ptr().cast())?;
             Some(AdvapiAcl {
                 set_entries_in_acl: std::mem::transmute::<
                     unsafe extern "system" fn() -> isize,
                     SetEntriesInAclWFn,
                 >(set_entries),
-                set_named_security_info: std::mem::transmute::<
+                set_security_info: std::mem::transmute::<
                     unsafe extern "system" fn() -> isize,
-                    SetNamedSecurityInfoWFn,
-                >(set_named),
+                    SetSecurityInfoFn,
+                >(set_security),
             })
         })
         .as_ref()
@@ -364,14 +371,37 @@ mod win_acl {
         };
 
         unsafe {
+            let handle = CreateFileW(
+                wide.as_ptr(),
+                WRITE_DAC | READ_CONTROL,
+                FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                std::ptr::null(),
+                OPEN_EXISTING,
+                FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS,
+                std::ptr::null_mut(),
+            );
+            if handle == INVALID_HANDLE_VALUE || handle.is_null() {
+                return Some(Err("Could not restrict local storage permissions".into()));
+            }
+            let _handle = TokenGuard(handle);
+            let mut info: BY_HANDLE_FILE_INFORMATION = std::mem::zeroed();
+            if GetFileInformationByHandle(handle, &mut info) == 0 {
+                return Some(Err("Could not restrict local storage permissions".into()));
+            }
+            if (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
+                return Some(Err("Could not restrict local storage permissions".into()));
+            }
+            if ((info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) != directory {
+                return Some(Err("Could not restrict local storage permissions".into()));
+            }
             let mut dacl: *mut ACL = std::ptr::null_mut();
             let err = (api.set_entries_in_acl)(1, &entry, std::ptr::null(), &mut dacl);
             let _guard = LocalAcl(dacl);
             if err != 0 || dacl.is_null() {
                 return Some(Err("Could not restrict local storage permissions".into()));
             }
-            let status = (api.set_named_security_info)(
-                wide.as_ptr(),
+            let status = (api.set_security_info)(
+                handle,
                 SE_FILE_OBJECT,
                 DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
                 std::ptr::null_mut(),

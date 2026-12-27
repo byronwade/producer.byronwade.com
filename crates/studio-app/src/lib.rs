@@ -291,7 +291,8 @@ struct Inner {
     /// Hears what is on air and what is next, whoever changed it.
     on_air: Option<Arc<dyn Fn(Value) + Send + Sync>>,
     told: Option<(Option<String>, Option<String>, bool)>,
-    synced_program: Option<String>,
+    health_dirty: bool,
+    health_sig: Option<(Option<String>, bool, bool, bool)>,
 }
 impl Inner {
     fn snapshot(&self) -> StudioBootstrap {
@@ -345,7 +346,6 @@ impl Inner {
             if let Backend::Native(b)=owner.server.controller.backend(){
                 let ready=preview_server::ProgramPreview::start(b.library(),owner.live_status())?;
                 owner.preview_server=Some(ready);
-                owner.synced_program=owner.server.controller.program_id().map(str::to_owned);
             }
             Ok(())
         })
@@ -397,16 +397,12 @@ impl Inner {
             self.board_view.take();
             self.scene_preview.take();
             self.preview_server.take();
-            self.synced_program = None;
         }
         let call_result = if !input.is_object() {
             Err((-32602, "arguments must be an object".to_string()))
         } else {
             self.server.call_value(name, input)
         };
-        if name == "obs_import_scene_collection" {
-            self.synced_program = None;
-        }
         if restart_preview {
             // Output and project commands already finished. A missing monitor
             // is reported independently by the status poll with Retry preview.
@@ -481,14 +477,8 @@ impl Inner {
         if self.preview_server.is_none() && self.on_air.is_none() {
             return;
         }
-        let program = self.server.controller.program_id();
-        if self.preview_server.is_some() && self.synced_program.as_deref() != program {
-            let owned = program.map(str::to_owned);
-            if let Some(preview) = &mut self.preview_server {
-                if preview.sync_output().is_ok() {
-                    self.synced_program = owned;
-                }
-            }
+        if let Some(preview) = &mut self.preview_server {
+            let _ = preview.sync_output();
         }
         let Some(sink) = &self.on_air else { return };
         let controller = &self.server.controller;
@@ -1007,15 +997,13 @@ impl StudioState {
                     events: None,
                     on_air: None,
                     told: None,
-                    synced_program: None,
+                    health_dirty: true,
+                    health_sig: None,
                 };
                 if inner.runtime.obs_mode == "native" {
                     // A local preview can be reconnected independently of
                     // capture. Expose recovery even on the first frame.
-                    if inner.start_live_preview().is_ok() {
-                        inner.synced_program =
-                            inner.server.controller.program_id().map(str::to_owned);
-                    }
+                    let _ = inner.start_live_preview();
                 }
                 // A key stands in one line with the clicks and the connected apps.
                 let lane = ahead.clone();

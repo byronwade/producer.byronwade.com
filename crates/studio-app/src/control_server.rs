@@ -161,12 +161,24 @@ pub fn serve(state: Phase6) -> StudioResult<()> {
                 }
                 let _ = s.set_nodelay(true);
                 if let Err(mut busy) = runtime.http_queue.push(s) {
-                    let _ = response(
-                        &mut busy,
-                        "503 Service Unavailable",
-                        "text/plain",
-                        b"Server busy",
-                    );
+                    if !stop.load(Ordering::Acquire) {
+                        let _ = busy.set_write_timeout(Some(Duration::from_millis(100)));
+                        let body = b"Server busy";
+                        let mut hdr = [0u8; 512];
+                        if let Ok(hdr_len) = {
+                            let mut cursor = std::io::Cursor::new(&mut hdr[..]);
+                            write!(
+                                cursor,
+                                "HTTP/1.1 503 Service Unavailable\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: {}\r\nReferrer-Policy: no-referrer\r\n\r\n",
+                                body.len(),
+                                crate::security::CSP
+                            )
+                            .map(|()| cursor.position() as usize)
+                        } {
+                            let _ = write_http_payload(&mut busy, &hdr[..hdr_len], body);
+                        }
+                        let _ = busy.shutdown(Shutdown::Write);
+                    }
                 }
             }
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
@@ -525,6 +537,7 @@ fn serve_static(
     asset: &'static StaticAsset,
     headers: &str,
     keep_alive: bool,
+    head_only: bool,
 ) -> std::io::Result<()> {
     let want_gzip = accepts_gzip(headers);
     let gz = if want_gzip {
@@ -546,7 +559,7 @@ fn serve_static(
             let mut cursor = std::io::Cursor::new(&mut hdr[..]);
             write!(
                 cursor,
-                "HTTP/1.1 304 Not Modified\r\nETag: {etag}\r\nVary: Accept-Encoding\r\n{encoding_line}Content-Length: 0\r\nConnection: {conn}\r\nCache-Control: no-cache\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: {}\r\nReferrer-Policy: no-referrer\r\n\r\n",
+                "HTTP/1.1 304 Not Modified\r\nETag: {etag}\r\nVary: Accept-Encoding\r\n{encoding_line}Connection: {conn}\r\nCache-Control: no-cache\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: {}\r\nReferrer-Policy: no-referrer\r\n\r\n",
                 crate::security::CSP
             )?;
             cursor.position() as usize
@@ -566,7 +579,11 @@ fn serve_static(
         )?;
         cursor.position() as usize
     };
-    write_http_payload(s, &hdr[..hdr_len], body)
+    if head_only {
+        s.write_all(&hdr[..hdr_len])
+    } else {
+        write_http_payload(s, &hdr[..hdr_len], body)
+    }
 }
 
 fn write_sse_headers(s: &mut TcpStream) -> StudioResult<()> {
@@ -898,6 +915,16 @@ fn connection_loop(
             response_conn(s, status, "application/json", &payload, keep_alive)
                 .map_err(|e| e.to_string())?;
         } else {
+            let method = first.split_whitespace().next().unwrap_or("");
+            if method != "GET" && method != "HEAD" {
+                return response(
+                    s,
+                    "405 Method Not Allowed",
+                    "text/plain",
+                    b"GET or HEAD required",
+                )
+                .map_err(|e| e.to_string());
+            }
             let body_len = crate::security::header(&header, "content-length")
                 .ok()
                 .flatten()
@@ -911,7 +938,8 @@ fn connection_loop(
                 return response(s, "404 Not Found", "text/plain", b"Not found")
                     .map_err(|e| e.to_string());
             };
-            serve_static(s, asset, &header, keep_alive).map_err(|e| e.to_string())?;
+            serve_static(s, asset, &header, keep_alive, method == "HEAD")
+                .map_err(|e| e.to_string())?;
         }
 
         requests_handled += 1;
@@ -1145,6 +1173,28 @@ mod tests {
 
         write!(
             client,
+            "HEAD /studio.js HTTP/1.1\r\nHost: 127.0.0.1:{}\r\n\r\n",
+            address.port()
+        )
+        .unwrap();
+        // Read HEAD headers only — server must omit the body so the next keep-alive request stays framed.
+        let mut head_buf = Vec::new();
+        let mut byte = [0u8; 1];
+        while !head_buf.ends_with(b"\r\n\r\n") {
+            let n = client.read(&mut byte).unwrap();
+            assert!(n > 0, "unexpected EOF reading HEAD response");
+            head_buf.push(byte[0]);
+        }
+        let head_hdr = String::from_utf8(head_buf).unwrap();
+        assert!(head_hdr.starts_with("HTTP/1.1 200 OK\r\n"), "{head_hdr}");
+        let expected_len = include_bytes!("../../../studio-ui/studio.js").len();
+        assert!(
+            head_hdr.contains(&format!("Content-Length: {expected_len}\r\n")),
+            "{head_hdr}"
+        );
+
+        write!(
+            client,
             "GET /studio.js HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAccept-Encoding: gzip\r\nIf-None-Match: {etag}\r\nConnection: close\r\n\r\n",
             address.port()
         )
@@ -1152,6 +1202,10 @@ mod tests {
         let (not_mod_hdr, not_mod_body) = read_one_http_response(&mut client);
         assert!(
             not_mod_hdr.starts_with("HTTP/1.1 304 Not Modified\r\n"),
+            "{not_mod_hdr}"
+        );
+        assert!(
+            !not_mod_hdr.to_ascii_lowercase().contains("content-length:"),
             "{not_mod_hdr}"
         );
         assert!(not_mod_body.is_empty());
