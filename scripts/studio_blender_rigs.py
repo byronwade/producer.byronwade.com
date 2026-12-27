@@ -482,13 +482,19 @@ def bake_character(actor, guide, names):
     for bone in roles.values():
         bone.rotation_mode = "QUATERNION"
         bone.matrix_basis = Matrix.Identity(4)
+    pending = []
     for role, values in tracks.items():
         owner = actor if role.startswith("@") else roles[role]
         attr = "location" if role == "@position" else "rotation_quaternion"
         setattr(owner, attr, values[0])
         owner.keyframe_insert(data_path=attr, frame=1)
         path = attr if owner == actor else owner.path_from_id(attr)
-        for fc in [c for c in curves(actor) if c.data_path == path]:
+        pending.append((path, values))
+    by_path = {}
+    for c in curves(actor):
+        by_path.setdefault(c.data_path, []).append(c)
+    for path, values in pending:
+        for fc in by_path.get(path, ()):
             i = fc.array_index
             fc.keyframe_points.clear()
             fc.keyframe_points.add(N)
@@ -586,6 +592,7 @@ def animate_face(actor):
     applied = set()
     animated = 0
     replaced = set()
+    fcurve_maps = {}
     for keys, channel, role in face_channels(actor):
         detected.add(role)
         track = curves_to_write[role]
@@ -594,9 +601,9 @@ def animate_face(actor):
         if keys not in replaced:
             duplicate_action(keys)
             replaced.add(keys)
+            fcurve_maps[keys] = {fc.data_path: fc for fc in curves(keys)}
         path = channel.path_from_id("value")
-        bag = curves(keys)
-        old = next((fc for fc in bag if fc.data_path == path), None)
+        old = fcurve_maps[keys].get(path)
         if old and (old.modifiers or old.lock):
             continue
         # Hold the original facial expression at the edges unless directed.
@@ -614,7 +621,10 @@ def animate_face(actor):
                 frame,
                 min(channel.slider_max, max(channel.slider_min, amount)),
             )
-        fc = next((c for c in curves(keys) if c.data_path == path), None)
+        fc = fcurve_maps[keys].get(path)
+        if fc is None:
+            fcurve_maps[keys] = {c.data_path: c for c in curves(keys)}
+            fc = fcurve_maps[keys].get(path)
         if fc:
             for point in fc.keyframe_points:
                 if 1 <= point.co[0] <= N:

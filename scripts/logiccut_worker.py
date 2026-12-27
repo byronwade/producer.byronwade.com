@@ -1,5 +1,6 @@
 """Isolated LogicCut jobs. Inputs are read-only; all caches/outputs stay in this harness."""
 import contextlib
+from concurrent.futures import ThreadPoolExecutor
 import json
 import math
 import os
@@ -215,6 +216,25 @@ def export_copy(output, config):
     return result
 
 
+def rms_windows(samples, hop):
+    """Return per-window RMS over contiguous hop-sized windows (including any trailing partial window)."""
+    import numpy as np
+    arr = np.asarray(samples, dtype=np.float32)
+    n = arr.size
+    if n == 0 or hop <= 0:
+        return np.empty(0, dtype=np.float32)
+    full = (n // hop) * hop
+    if full:
+        head = arr[:full].reshape(-1, hop)
+        rms = np.sqrt(np.mean(head * head, axis=1))
+    else:
+        rms = np.empty(0, dtype=np.float32)
+    if full < n:
+        tail = arr[full:]
+        rms = np.append(rms, np.sqrt(np.mean(tail * tail)))
+    return rms
+
+
 def main(preset, output, config):
     output = Path(output).resolve()
     if not output.is_relative_to(ARTIFACTS / 'logiccut-jobs'):
@@ -267,27 +287,45 @@ def main(preset, output, config):
         raise ValueError('This interactive job supports recordings up to one hour')
     video = 'video' in info
 
-    def energy(path, index):
-        temp = output / f'mic-{index}.wav'
-        ff('-i', path, '-vn', '-ac', 1, '-ar', 16000, '-c:a', 'pcm_s16le', temp)
-        with wave.open(str(temp), 'rb') as f:
-            samples = np.frombuffer(f.readframes(f.getnframes()), dtype='<i2').astype(np.float32) / 32768
-        return samples
+    def energy(path):
+        raw = run(['ffmpeg', '-nostdin', '-v', 'error', '-i', str(path), '-vn', '-ac', '1',
+                   '-ar', '16000', '-f', 's16le', 'pipe:1'])
+        return np.frombuffer(raw, dtype='<i2').astype(np.float32) / 32768
 
+    workers = min(4, max(1, (os.cpu_count() or 2) // 2))
     intervals = []
     if preset == 'speaker-switch':
         if not 1 <= len(mappings) <= 8:
             raise ValueError('Provide 1–8 camera/mic mappings for a processing job; live device lists support 120 each')
         cameras = [media_file(m['camera']) for m in mappings]
-        waves = [energy(media_file(m['mic']), i) for i, m in enumerate(mappings)]
+        mics = [media_file(m['mic']) for m in mappings]
+        if len(mics) > 1 and workers > 1:
+            with ThreadPoolExecutor(max_workers=min(workers, len(mics))) as pool:
+                waves = list(pool.map(energy, mics))
+        else:
+            waves = [energy(mic) for mic in mics]
         # One-second RMS windows, 3 dB hysteresis, two-second minimum hold.
+        total_seconds = math.ceil(duration)
+        per_cam_rms = []
+        for m, samples in zip(mappings, waves):
+            offset = float(m.get('offset', 0))
+            start0 = round(offset * 16000)
+            if start0 >= 0 and abs(offset * 16000 - start0) < 1e-6:
+                sliced = samples[start0:start0 + total_seconds * 16000]
+                col = rms_windows(sliced, 16000)
+                if col.size < total_seconds:
+                    col = np.pad(col, (0, total_seconds - col.size))
+            else:
+                col = np.zeros(total_seconds, dtype=np.float32)
+                for second in range(total_seconds):
+                    start = round((second + offset) * 16000)
+                    if 0 <= start < samples.size:
+                        section = samples[start:start + 16000]
+                        col[second] = np.sqrt(np.mean(section * section))
+            per_cam_rms.append(col)
         selected, held = 0, 0
-        for second in range(math.ceil(duration)):
-            rms = []
-            for m, samples in zip(mappings, waves):
-                start = round((second + float(m.get('offset', 0))) * 16000)
-                section = samples[max(0, start):max(0, start) + 16000] if start >= 0 else np.array([])
-                rms.append(float(np.sqrt(np.mean(section**2))) if section.size else 0)
+        for second in range(total_seconds):
+            rms = [float(col[second]) for col in per_cam_rms]
             winner = int(np.argmax(rms))
             if held >= 2 and rms[winner] > rms[selected] * 1.413:
                 selected, held = winner, 0
@@ -299,14 +337,14 @@ def main(preset, output, config):
             held += 1
     elif preset == 'silence-trim':
         cameras = [source]
-        samples = energy(source, 0)
+        samples = energy(source)
         hop = 1600
-        flags = [float(np.sqrt(np.mean(samples[i:i+hop]**2))) > .00794 for i in range(0, len(samples), hop)]
+        flags = rms_windows(samples, hop) > .00794
         # Retain 200 ms around speech. Approved filler intervals are optional and explicit.
-        keep = np.zeros(len(flags), dtype=bool)
-        for i, active in enumerate(flags):
-            if active:
-                keep[max(0, i-2):min(len(flags), i+3)] = True
+        if flags.size:
+            keep = np.convolve(flags.astype(np.int8), np.ones(5, dtype=np.int8), mode='same') > 0
+        else:
+            keep = np.zeros(0, dtype=bool)
         for interval in config.get('approved_filler_intervals', []):
             a, b = float(interval['start']), float(interval['end'])
             keep[max(0, int(a*10)):min(len(keep), int(b*10))] = False
@@ -324,8 +362,9 @@ def main(preset, output, config):
 
     if len(intervals) > 300:
         raise ValueError('More than 300 cuts; use a shorter review excerpt')
-    parts = []
-    for index, segment in enumerate(intervals):
+
+    def encode_segment(item):
+        index, segment = item
         destination = work / f'part-{index:04}.mkv'
         if video:
             # Camera image is selected by mic energy, while the original main mix is retained.
@@ -337,9 +376,15 @@ def main(preset, output, config):
                '-c:v', 'libx264', '-preset', 'veryfast', '-crf', 20, '-c:a', 'pcm_s16le', destination)
         else:
             ff('-ss', segment['start'], '-i', source, '-t', segment['end']-segment['start'], '-vn', '-c:a', 'pcm_s16le', destination)
-        parts.append(destination)
         if shutil.disk_usage(ARTIFACTS).free < 8.5 * 1024**3:
             raise ValueError('Job stopped to preserve 8 GiB free space; partial review segments retained')
+        return destination
+
+    if len(intervals) > 1 and workers > 1:
+        with ThreadPoolExecutor(max_workers=min(workers, len(intervals))) as pool:
+            parts = list(pool.map(encode_segment, enumerate(intervals)))
+    else:
+        parts = [encode_segment(item) for item in enumerate(intervals)]
     manifest = work / 'parts.txt'
     manifest.write_text('\n'.join("file '" + p.as_posix().replace("'", "'\\''") + "'" for p in parts), encoding='utf-8')
     destination = output / ('review.mkv' if video else 'review.wav')

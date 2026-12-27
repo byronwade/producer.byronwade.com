@@ -2,7 +2,7 @@
 The canonical source is docs/Feature-tracker.md. The HTML is a view only.
 """
 import argparse
-from collections import Counter
+from collections import Counter, defaultdict
 from html import escape
 from pathlib import Path
 import re
@@ -53,15 +53,16 @@ def parse(source):
 def render(source):
     groups, rows = parse(source)
     counts = Counter(item['status'] for item in rows.values())
+    by_area = defaultdict(list)
+    for key, entry in rows.items():
+        by_area[entry['area']].append((key, entry))
     builds = source.split('## Current builds\n', 1)[1].split('\n## ', 1)[0].strip()
     body = []
     options = ['<option value="">All areas</option>']
     for area, heading in groups.items():
         options.append(f'<option value="{area}">{escape(heading)}</option>')
         group = []
-        for key, entry in rows.items():
-            if entry['area'] != area:
-                continue
+        for key, entry in by_area.get(area, ()):
             title, priority, status = [escape(entry[k]) for k in ('title', 'priority', 'status')]
             detail = ''.join(f'<p><b>{label}</b>{escape(entry[label])}</p>'
                              for label in ('Scope', 'Verify', 'Evidence', 'Notes') if label in entry)

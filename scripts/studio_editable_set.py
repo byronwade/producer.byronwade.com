@@ -12,6 +12,7 @@ from hashlib import sha256
 from math import isfinite, sqrt, pi
 from struct import Struct, pack, unpack_from
 import json
+import sys
 
 
 class Rejected(ValueError):
@@ -305,19 +306,33 @@ class Set:
         for i in range(len(m["bufferViews"])):
             self.view(i)
         budget = 36_000_000
+        little = sys.byteorder == "little"
         for i, accessor in enumerate(m["accessors"]):
-            self.layout(accessor)
+            data, row, offset, stride, n = self.layout(accessor)
             budget -= SHAPE[accessor["type"]] * accessor["count"]
             check(budget >= 0, "Expanded accessor limit")
             if accessor["componentType"] == 5126 or "sparse" in accessor:
-                check(
-                    all(
-                        isfinite(x) and abs(x) < 1e20
-                        for row in self.rows(i)
-                        for x in row
-                    ),
-                    "Bad floating point data",
-                )
+                if (
+                    "sparse" not in accessor
+                    and data is not None
+                    and stride == row.size
+                    and accessor["componentType"] == 5126
+                    and little
+                ):
+                    floats = data[offset : offset + n * row.size].cast("f")
+                    check(
+                        all(-1e20 < x < 1e20 for x in floats),
+                        "Bad floating point data",
+                    )
+                else:
+                    check(
+                        all(
+                            isfinite(x) and abs(x) < 1e20
+                            for row_vals in self.rows(i)
+                            for x in row_vals
+                        ),
+                        "Bad floating point data",
+                    )
         for image in m.get("images", []):
             view, _ = self.view(image["bufferView"])
             fmt = image["mimeType"]
@@ -392,10 +407,26 @@ class Set:
                 index_limit -= num
                 check(num % 3 == 0 and index_limit >= 0)
                 if "indices" in prim:
-                    check(
-                        all(row[0] < count for row in self.rows(ref)),
-                        "Triangle references a missing vertex",
-                    )
+                    idx_acc = pick(access, ref)
+                    idx_data, idx_row, idx_off, idx_stride, idx_n = self.layout(idx_acc)
+                    if (
+                        "sparse" not in idx_acc
+                        and idx_data is not None
+                        and idx_stride == idx_row.size
+                        and little
+                    ):
+                        vals = idx_data[
+                            idx_off : idx_off + idx_n * idx_row.size
+                        ].cast(CODE[idx_acc["componentType"]])
+                        check(
+                            max(vals) < count,
+                            "Triangle references a missing vertex",
+                        )
+                    else:
+                        check(
+                            all(row[0] < count for row in self.rows(ref)),
+                            "Triangle references a missing vertex",
+                        )
                 if "material" in prim:
                     pick(m["materials"], prim["material"])
                 targets = prim.get("targets", [])
@@ -522,15 +553,24 @@ class Set:
                 check(ref not in self.parent, "A scene root is also a child")
                 roots.add(ref)
         pick(m["scenes"], m.get("scene", 0))
+        depths = {r: 0 for r in roots}
         for index in range(len(self.nodes)):
+            if index in depths:
+                continue
             seen = set()
-            while index in self.parent:
-                check(
-                    index not in seen and len(seen) < 96, "Circular or deep hierarchy"
-                )
-                seen.add(index)
-                index = self.parent[index]
-            check(index in roots, "Unreachable object")
+            path = []
+            cur = index
+            while cur not in depths:
+                check(cur not in seen and len(seen) < 96, "Circular or deep hierarchy")
+                seen.add(cur)
+                path.append(cur)
+                check(cur in self.parent, "Unreachable object")
+                cur = self.parent[cur]
+            base_depth = depths[cur]
+            for step, node_idx in enumerate(reversed(path), 1):
+                d = base_depth + step
+                check(d <= 96, "Circular or deep hierarchy")
+                depths[node_idx] = d
         self.tracks = {}
         remaining = 1_000_000
         for clip, anim in enumerate(m.get("animations", [])):
@@ -760,6 +800,21 @@ class Set:
                         rows.insert(at, entry)
                 else:
                     raise Rejected("Unknown edit type")
+            if not updated:
+                metadata(m)
+                raw = assemble(m, self.binary)
+                result = Set.__new__(Set)
+                result.original = raw
+                result.revision = sha256(raw).digest()
+                result.m = m
+                result.binary = self.binary
+                result.morphs = self.morphs
+                result.nodes = m["nodes"]
+                result.parent = self.parent
+                result.joints = self.joints
+                result.lights = m.get("extensions", {}).get(LIGHT, {}).get("lights", [])
+                result.tracks = self.tracks
+                return result
             updated_binary = bytearray(self.binary)
 
             def put(rows, shape, clock=False):

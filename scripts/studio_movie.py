@@ -6,6 +6,7 @@ never a file name or URL extracted from an imported timeline or filter text.
 from __future__ import annotations
 
 import base64
+from collections import defaultdict
 import contextlib
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
@@ -17,6 +18,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from fractions import Fraction
 
@@ -36,6 +38,10 @@ AUDIO = {"mp3", "mp2", "flac", "aif", "aiff", "wav", "m4a", "aac", "ogg", "opus"
 PROJECT = {"prproj", "xml", "fcpxml", "lcmovie", "srt", "vtt"}
 DEMUX = "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,mpeg,mpegvideo,mxf,mpegts,mpegtsraw,flv,ogg,dv,gif,asf,aac,mp3,wav,flac,aiff,ac3,dts,caf,image2,jpeg_pipe,png_pipe,webp_pipe,tiff_pipe,bmp_pipe,exr_pipe,dpx_pipe"
 CREATE = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+THREADS = str(min(4, max(2, (os.cpu_count() or 2) // 2)))
+_PROBE_CACHE = {}
+_PROBE_LOCK = threading.Lock()
+_LAST_PROGRESS = {"at": 0.0, "phase": ""}
 FFMPEG = os.environ.get("STUDIO_FFMPEG") or "ffmpeg"
 FFPROBE = os.environ.get("STUDIO_FFPROBE") or "ffprobe"
 
@@ -107,13 +113,19 @@ def run(cmd, timeout=20, *, binary=False):
 
 
 def guard(path, still=False, rate="25"):
-    result = ["-protocol_whitelist", "file,pipe", "-format_whitelist", DEMUX, "-threads", "1"]
+    result = ["-protocol_whitelist", "file,pipe", "-format_whitelist", DEMUX, "-threads", THREADS]
     if still:
         result += ["-f", "image2", "-pattern_type", "none", "-loop", "1", "-framerate", str(rate)]
     return result
 
 
 def probe(path):
+    st = path.stat()
+    cache_key = (str(path), st.st_mtime_ns, st.st_size)
+    with _PROBE_LOCK:
+        cached = _PROBE_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
     data = run([FFPROBE, "-v", "error", *guard(path), "-show_entries",
                 "format=duration,start_time,format_name:stream=index,codec_type,codec_name,width,height,pix_fmt,avg_frame_rate,r_frame_rate,duration,channels,channel_layout,sample_rate,nb_frames,color_transfer,color_space,sample_aspect_ratio,start_time:stream_disposition=attached_pic:stream_side_data=rotation:stream_tags=language,timecode",
                 "-of", "json", str(path)])
@@ -141,7 +153,7 @@ def probe(path):
     except (ValueError, ZeroDivisionError):
         rate = Fraction(0)
     pixel = video.get("pix_fmt", "")
-    return {"kind": kind, "duration": duration, "width": width, "height": height,
+    result = {"kind": kind, "duration": duration, "width": width, "height": height,
             "timecode": video.get("tags", {}).get("timecode", "")[:40],
             "fps": str(rate) if rate else "", "nativeRate": video.get("r_frame_rate",""),
             "frames": int(number(video.get("nb_frames"))),
@@ -153,7 +165,12 @@ def probe(path):
                        "rate": int(number(s.get("sample_rate"))), "language": s.get("tags", {}).get("language", "")[:16],
                        "duration": number(s.get("duration"), duration),
                        "start": number(s.get("start_time")) - number(fmt.get("start_time"))} for s in audio],
-            "size": path.stat().st_size, "modified": str(path.stat().st_mtime_ns)}
+            "size": st.st_size, "modified": str(st.st_mtime_ns)}
+    with _PROBE_LOCK:
+        if len(_PROBE_CACHE) > 256:
+            _PROBE_CACHE.clear()
+        _PROBE_CACHE[cache_key] = result
+    return result
 
 
 def thumbnail(path, meta):
@@ -164,7 +181,7 @@ def thumbnail(path, meta):
         cmd += ["-ss", stamp(min(2, meta["duration"] * 0.12))]
     cmd += ["-i", str(path), "-map", "0:V:0", "-an", "-sn", "-dn", "-vf",
             "scale=240:136:force_original_aspect_ratio=decrease:force_divisible_by=2",
-            "-frames:v", "1", "-threads", "1", "-q:v", "5", "-c:v", "mjpeg", "-f", "image2pipe", "pipe:1"]
+            "-frames:v", "1", "-threads", THREADS, "-q:v", "5", "-c:v", "mjpeg", "-f", "image2pipe", "pipe:1"]
     with contextlib.suppress(MovieError):
         image = run(cmd, timeout=10, binary=True)
         if 0 < len(image) < 64000:
@@ -174,8 +191,7 @@ def thumbnail(path, meta):
 
 def inspect(entries):
     require(isinstance(entries, list) and 1 <= len(entries) <= 32, "Inspect up to 32 items at once.")
-    result = []
-    for e in entries:
+    def one(e):
         tag = safe_id(e["id"])
         try:
             path = local(e["path"], IMAGE | VIDEO | AUDIO)
@@ -185,8 +201,11 @@ def inspect(entries):
                 row["thumb"] = thumbnail(path, meta)
         except MovieError as exc:
             row = {"id": tag, "error": str(exc)}
-        result.append(row)
-    return {"entries": result}
+        return row
+    if len(entries) > 1:
+        with ThreadPoolExecutor(min(4, len(entries))) as pool:
+            return {"entries": list(pool.map(one, entries))}
+    return {"entries": [one(entries[0])]}
 
 
 def filmstrip(entry):
@@ -224,7 +243,7 @@ def filmstrip(entry):
         require(width > 0 and height > 0, "This picture has no dimensions.")
         filt = f"scale={width}:{height}:force_original_aspect_ratio=decrease:flags=bicubic,format=rgba"
         cmd += ["-i", str(path), "-map", "0:V:0", "-an", "-dn", "-sn", "-vf", filt,
-                "-frames:v", "1", "-threads", "1", "-c:v", "png", "-compression_level", "2",
+                "-frames:v", "1", "-threads", THREADS, "-c:v", "png", "-compression_level", "2",
                 "-f", "image2pipe", "pipe:1"]
         blob = run(cmd, timeout=8, binary=True)
         require(blob.startswith(b"\x89PNG\r\n\x1a\n") and len(blob) < 3900000, "This frame could not be previewed.")
@@ -239,19 +258,20 @@ def filmstrip(entry):
             groups.append([point])
     deadline = time.monotonic() + 12
     result = {}
-    for group in groups:
+    def decode_group(group):
         if time.monotonic() >= deadline:
-            break
+            return {}
         seek = max(0, group[0] / fps - .0011) if fps else group[0]
         filt = "scale=144:80:force_original_aspect_ratio=decrease:force_divisible_by=2"
         if len(group) > 1:
             selected = "+".join(f"eq(n,{p-group[0]})" for p in group)
             filt = f"select='{selected}',{filt}"
         period = (group[-1] - group[0] + 2) / fps if fps else 2
-        cmd = [FFMPEG, "-nostdin", "-loglevel", "error", "-filter_threads", "1", *guard(path),
+        cmd = [FFMPEG, "-nostdin", "-loglevel", "error", "-filter_threads", THREADS, *guard(path),
                "-ss", stamp(seek), "-t", stamp(period), "-i", str(path), "-map", "0:V:0", "-an", "-dn", "-sn",
-               "-vf", filt, "-fps_mode", "passthrough", "-frames:v", str(len(group)), "-threads", "1",
+               "-vf", filt, "-fps_mode", "passthrough", "-frames:v", str(len(group)), "-threads", THREADS,
                "-q:v", "7", "-c:v", "mjpeg", "-f", "image2pipe", "pipe:1"]
+        found = {}
         with contextlib.suppress(MovieError):
             blob = run(cmd, timeout=4, binary=True)
             # Adjacent SOI / EOI markers delimit our own freshly encoded MJPEG.
@@ -259,7 +279,15 @@ def filmstrip(entry):
                 for point, segment in zip(group, blob[2:-2].split(b"\xff\xd9\xff\xd8")):
                     image = b"\xff\xd8" + segment + b"\xff\xd9"
                     if len(image) < 24576:
-                        result[point] = "data:image/jpeg;base64," + base64.b64encode(image).decode("ascii")
+                        found[point] = "data:image/jpeg;base64," + base64.b64encode(image).decode("ascii")
+        return found
+    if len(groups) > 1:
+        with ThreadPoolExecutor(min(4, len(groups))) as pool:
+            for found in pool.map(decode_group, groups):
+                result.update(found)
+    else:
+        for group in groups:
+            result.update(decode_group(group))
     samples = [result.get(p, "") for p in points]
     return {"samples": samples}
 
@@ -745,9 +773,14 @@ class Timeline:
         self.duck = bool(data.get("duck"))
         self.limit = data.get("limiter", True) is not False
         self.final_gain = num(data.get("master", 0), -60, 18, "master level")
+        by_track = defaultdict(list)
+        for x in self.clips.values():
+            by_track[x["track"]].append(x)
+        for items in by_track.values():
+            items.sort(key=lambda x: x["at"])
         self.slots = []
         for track in self.tracks.values():
-            for c in sorted((x for x in self.clips.values() if x["track"] == track["id"]), key=lambda x: x["at"]):
+            for c in by_track.get(track["id"], ()):
                 if not (self.first < c["at"] + c["n"] and c["at"] < self.last):
                     continue
                 media = c["kind"] in ("audio", "video", "image")
@@ -804,6 +837,19 @@ class Timeline:
                     "This edit has HDR footage, and this FFmpeg cannot convert it. Install a full FFmpeg build, "
                     "or convert the clip to standard video first.")
             self.choose_matrix()
+
+    def work_pix_fmt(self):
+        if self.profile == "_preview" and not self.hdr:
+            all_8bit = all(
+                not asset or asset["kind"] != "video" or not any(
+                    tag in str(asset.get("pixel", "")) for tag in ("10", "12", "16", "p010", "f32")
+                )
+                for _, _, asset, picture, _ in self.slots
+                if picture
+            )
+            if all_8bit:
+                return "yuva420p", "yuv420"
+        return "yuva444p10le", "yuv444p10"
 
     def choose_matrix(self):
         # One color matrix for the whole export, so parts rendered separately match when they are joined.
@@ -879,6 +925,7 @@ class Graph:
         self.video = None
         self.matte = None  # Transparency, kept beside the picture. See build().
         self.tb = f"{self.t.fps.denominator}/{self.t.fps.numerator}"
+        self.work_fmt, self.overlay_fmt = timeline.work_pix_fmt()
 
     def add(self, before, chain, count=1):
         names = [f"[s{len(self.nodes)}_{i}]" for i in range(count)]
@@ -887,7 +934,7 @@ class Graph:
 
     def blank(self, fill, opacity, w, h, length):
         return [f"color=c={fill}@{stamp(opacity)}:s={w}x{h}:r={self.t.rate}",
-                "format=yuva444p10le", f"trim=end_frame={length}"]
+                f"format={self.work_fmt}", f"trim=end_frame={length}"]
 
     def input(self, c, asset, offset, length, sound=False):
         path = self.t.paths[asset["id"]]
@@ -1047,7 +1094,7 @@ class Graph:
                 chain += [f"crop={cw}:{ch}:exact=1", f"scale={size_x}:{size_y}:flags=lanczos"]
             else:
                 chain += [f"scale={size_x}:{size_y}:flags=lanczos"]
-            chain += ["setsar=1", look_filter(c.get("grade"), self.work), "format=yuva444p10le"]
+            chain += ["setsar=1", look_filter(c.get("grade"), self.work), f"format={self.work_fmt}"]
             # Reverse buffers exactly the already-sized frames bounded in chunks().
             if c.get("reverse") and c["kind"] == "video" and speed:
                 chain.append("reverse")
@@ -1062,7 +1109,7 @@ class Graph:
             chain += [f"rotate={stamp(math.radians(angle))}:ow=rotw(iw*0+{stamp(math.radians(angle))}):oh=roth(ih*0+{stamp(math.radians(angle))}):c=none"]
         if opacity < 1:
             chain.append(f"lut=a=val*{stamp(opacity)}")
-        chain += ["format=yuva444p10le", f"settb=expr={self.tb}"]
+        chain += [f"format={self.work_fmt}", f"settb=expr={self.tb}"]
         for into, name in ((True, "fadeIn"), (False, "fadeOut")):
             n, start, phase = self.ramp(c, name)
             if n:
@@ -1082,7 +1129,7 @@ class Graph:
             positions[0] += f"+{t.w}*pow(1-clip(({frame}+{phase})/{slide},0,1),2)"
         start = t.sec(at - Fraction(1,2))
         end = t.sec(at+length - Fraction(1,2))
-        overlay = (f"overlay=x='{positions[0]}':y='{positions[1]}':format=yuv444p10:eof_action=pass:"
+        overlay = (f"overlay=x='{positions[0]}':y='{positions[1]}':format={self.overlay_fmt}:eof_action=pass:"
                    f"repeatlast=0:alpha=straight:enable='gte(t,{start})*lt(t,{end})'")
         if self.matte:
             layer, copy = self.add(layer, ["split=2"], 2)
@@ -1162,7 +1209,7 @@ class Graph:
             if t.matrix and not any(s[1]["kind"] == "video" and s[3] for s in t.active(self.first, self.last)):
                 # Without footage to follow, FFmpeg would mix titles and stills as standard definition,
                 # and HD players would show their colors slightly wrong.
-                canvas[1] = f"format=yuva444p10le:color_spaces={t.matrix}:color_ranges=tv"
+                canvas[1] = f"format={self.work_fmt}:color_spaces={t.matrix}:color_ranges=tv"
             clock = [f"settb=expr={self.tb}", "setpts=N"]
             self.video = self.add("", [*canvas, *clock])
             if t.transparent:
@@ -1225,7 +1272,7 @@ def encode_args(video, sound, profile, delivery=None):
     _, _, venc, aenc, pixels, vargs, aargs = {**PROFILES, **INTERNAL}[profile]
     args = ["-map_metadata", "-1", "-map_chapters", "-1", "-sn", "-dn"]
     if video:
-        args += ["-map", video, "-c:v", venc, "-pix_fmt", pixels, "-threads:v", "2", *vargs.split()]
+        args += ["-map", video, "-c:v", venc, "-pix_fmt", pixels, "-threads:v", THREADS, *vargs.split()]
     if sound:
         hz = delivery.output_hz if delivery else 48000
         channels = delivery.channels if delivery else 2
@@ -1236,6 +1283,11 @@ def encode_args(video, sound, profile, delivery=None):
 
 
 def publish(work, percent, phase="Rendering"):
+    now = time.monotonic()
+    if percent < 1 and phase == _LAST_PROGRESS["phase"] and now - _LAST_PROGRESS["at"] < 0.1:
+        return
+    _LAST_PROGRESS["at"] = now
+    _LAST_PROGRESS["phase"] = phase
     payload = json.dumps({"progress": max(0, min(1, percent)), "phase": phase})
     # Progress is advisory. Final output and the process exit code are authoritative.
     with contextlib.suppress(OSError):
@@ -1244,7 +1296,7 @@ def publish(work, percent, phase="Rendering"):
 
 def encode(cmd, work, seconds, progress):
     cmd = [FFMPEG, "-nostdin", "-loglevel", "error", "-xerror", "-nostats", "-n",
-           "-progress", "pipe:1", "-filter_threads", "2", "-filter_complex_threads", "2", *cmd]
+           "-progress", "pipe:1", "-filter_threads", THREADS, "-filter_complex_threads", THREADS, *cmd]
     with (work / "encoder.log").open("wb") as log:
         with subprocess.Popen(cmd, cwd=work, stdout=subprocess.PIPE, stderr=log, stdin=subprocess.DEVNULL,
                               creationflags=CREATE) as proc:

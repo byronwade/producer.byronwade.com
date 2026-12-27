@@ -5,6 +5,7 @@ only numbered media members, verified against a manifest before use.
 """
 from __future__ import annotations
 
+from collections import defaultdict
 import copy
 import gzip
 import hashlib
@@ -92,8 +93,11 @@ def exact(value, default=0):
         return Fraction(default)
 
 
+FPS_TABLE = tuple((r, Fraction(r)) for r in FPS)
+
+
 def close_rate(fps):
-    return min(FPS, key=lambda r:abs(Fraction(r)-fps))
+    return min(FPS_TABLE, key=lambda pair: abs(pair[1] - fps))[0]
 
 
 def document(title,rate="30",width=1920,height=1080):
@@ -333,6 +337,10 @@ def premiere(root):
     refs={key:n for n in root if (key:=n.get("ObjectID") or n.get("ObjectUID"))}
     sequences=root.findall("Sequence")
     require(len(sequences)<=128,"Export fewer Premiere sequences at once.")
+    notice_counts={"VideoFilterComponent":0,"AudioFilterComponent":0,"CaptionTrackItem":0}
+    for child_el in root:
+        if child_el.tag in notice_counts:
+            notice_counts[child_el.tag]+=1
     result=[]
     def ref(parent,path):
         link=parent.find(path) if parent is not None else None
@@ -435,7 +443,7 @@ def premiere(root):
         for node,notice in (("VideoFilterComponent","Video effects need a separate pass."),
                             ("AudioFilterComponent","Audio effects need a separate pass."),
                             ("CaptionTrackItem","Import captions from a subtitle sidecar.")):
-            out.note(notice,len(root.findall(node)))
+            out.note(notice,notice_counts[node])
         result.append(out.finish())
     return result
 
@@ -490,7 +498,7 @@ def load(path):
     require(movies,"No sequences found. Export a timeline from the original app.")
     response={"format":name,"sequences":movies,"warnings":[NLE_WARNING,
         "Media is offline until you choose the local originals. No external file has been opened."]}
-    require(len(json.dumps(response,ensure_ascii=False).encode())<=MAX_DOCUMENT,"Export fewer sequences at a time.")
+    require(len(json.dumps(response,ensure_ascii=False,separators=(",",":")).encode())<=MAX_DOCUMENT,"Export fewer sequences at a time.")
     return response
 
 
@@ -536,9 +544,14 @@ def write_final(movie,paths):
     project=ET.SubElement(event,"project",name=label(movie["title"]))
     sequence=ET.SubElement(project,"sequence",format="r1",duration=stamp(span/rate),tcStart="0s",tcFormat="NDF",audioLayout="stereo",audioRate="48k")
     gap=ET.SubElement(ET.SubElement(sequence,"spine"),"gap",name="Timeline",offset="0s",start="0s",duration=stamp(span/rate))
+    by_track=defaultdict(list)
+    for v in movie["clips"]:
+        by_track[v["track"]].append(v)
+    for items in by_track.values():
+        items.sort(key=lambda x:x["at"])
     tracks=list(movie["tracks"])
     for i,track in enumerate(tracks,start=1):
-        for c in sorted((v for v in movie["clips"] if v["track"]==track["id"]),key=lambda x:x["at"]):
+        for c in by_track.get(track["id"],()):
             if c.get("asset") not in ids:
                 warnings.append("A title, generator or offline clip is absent. Export a reference movie for appearance.")
                 continue
@@ -582,6 +595,11 @@ def write_legacy(movie,paths):
     media=ET.SubElement(seq,"media")
     refs={}
     k=0
+    by_track=defaultdict(list)
+    for v in movie["clips"]:
+        by_track[v["track"]].append(v)
+    for items in by_track.values():
+        items.sort(key=lambda x:x["at"])
     for scope in ("video","audio"):
         sound=scope=="audio"
         side=ET.SubElement(media,scope)
@@ -592,7 +610,7 @@ def write_legacy(movie,paths):
             child(format_node,"height",movie["height"])
         for t in movie["tracks"]:
             layer=None
-            for c in sorted((v for v in movie["clips"] if v["track"]==t["id"]),key=lambda x:x["at"]):
+            for c in by_track.get(t["id"],()):
                 tag=c.get("asset")
                 if tag not in res:
                     warnings.append("Export a reference movie for titles, generators and unavailable media.")
