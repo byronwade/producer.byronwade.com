@@ -86,35 +86,67 @@ impl Phase6 {
                     Err(e) => return Err(unreadable_recordings(e)),
                 };
                 if let Some(folder) = folder {
-                    // Directory order is arbitrary. Include the just-finished take even
-                    // first even when older files have future dates.
-                    let entries = folder
-                        .map(|entry| entry.map(|entry| entry.path()))
-                        .collect::<Result<Vec<_>, _>>()
-                        .map_err(unreadable_recordings)?
-                        .into_iter()
-                        .filter(|path| Some(path) != latest.as_ref());
-                    for path in latest.iter().cloned().chain(entries) {
-                        if !path.extension().is_some_and(|e| {
+                    let has_recording_ext = |p: &std::path::Path| {
+                        p.extension().is_some_and(|e| {
                             ["mkv", "mp4", "mov", "wav"]
                                 .iter()
                                 .any(|v| e.eq_ignore_ascii_case(v))
-                        }) {
+                        })
+                    };
+                    let matches_query = |name: &str| {
+                        query.is_empty() || name.to_lowercase().contains(&query)
+                    };
+                    // Directory order is arbitrary. Include the just-finished take
+                    // first even when older files have future dates.
+                    if let Some(ref path) = latest {
+                        if has_recording_ext(path) {
+                            let name = path.file_name().unwrap_or_default().to_string_lossy();
+                            if matches_query(&name) {
+                                if let Ok(metadata) = std::fs::symlink_metadata(path) {
+                                    if metadata.is_file() && metadata.len() > 0 {
+                                        let modified = metadata
+                                            .modified()
+                                            .ok()
+                                            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                                            .map(|d| d.as_secs());
+                                        let row = json!({"name":name,"path":path,"bytes":metadata.len(),"modified":modified});
+                                        rows.push((false, std::cmp::Reverse(modified), row));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    let latest_name = latest.as_ref().and_then(|p| p.file_name());
+                    for item in folder {
+                        let entry = item.map_err(unreadable_recordings)?;
+                        let file_name = entry.file_name();
+                        if latest_name == Some(file_name.as_os_str()) {
                             continue;
                         }
-                        let name = path.file_name().unwrap_or_default().to_string_lossy();
-                        if !name.to_lowercase().contains(&query) {
+                        if !has_recording_ext(std::path::Path::new(&file_name)) {
                             continue;
                         }
-                        let Ok(metadata) = std::fs::symlink_metadata(&path) else { continue };
-                        if !metadata.is_file() || metadata.len() == 0 {
+                        let Ok(ft) = entry.file_type() else { continue };
+                        if !ft.is_file() {
                             continue;
                         }
-                        let modified = metadata.modified().ok()
+                        let name = file_name.to_string_lossy();
+                        if !matches_query(&name) {
+                            continue;
+                        }
+                        let Ok(metadata) = entry.metadata() else { continue };
+                        let len = metadata.len();
+                        if len == 0 {
+                            continue;
+                        }
+                        let modified = metadata
+                            .modified()
+                            .ok()
                             .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
                             .map(|d| d.as_secs());
-                        let row = json!({"name":name,"path":path,"bytes":metadata.len(),"modified":modified});
-                        rows.push((Some(&path) != latest.as_ref(), std::cmp::Reverse(modified), row));
+                        let path = directory.join(&file_name);
+                        let row = json!({"name":name,"path":path,"bytes":len,"modified":modified});
+                        rows.push((true, std::cmp::Reverse(modified), row));
                     }
                 }
                 rows.sort_by_key(|(other, modified, _)| (*other, *modified));
@@ -229,10 +261,12 @@ impl Phase6 {
         let sent = args["sent"].as_object().cloned().unwrap_or_default();
         let preferred = args["scene"].as_str().unwrap_or_default().to_owned();
         if args["kind"] == "grade" {
-            let boot = self.studio.bootstrap()?;
-            let (scene, source) = shared(&boot.scenes, &preferred, &id)?;
-            let (scene, name) = (scene.name.clone(), source.name.clone());
-            unchanged(&source.name, &current_grade(source), &base, &sent, &values)?;
+            let values_chk = values.clone();
+            let (scene, name) = self.studio.inspect_scenes(move |scenes| {
+                let (scene, source) = shared(scenes, &preferred, &id)?;
+                unchanged(&source.name, &current_grade(source), &base, &sent, &values_chk)?;
+                Ok((scene.name.clone(), source.name.clone()))
+            })?;
             let mut change = Value::Object(values);
             change["scene"] = json!(scene);
             change["source"] = json!(name);
@@ -274,14 +308,10 @@ impl Phase6 {
             return Err("Unknown LUT preset".into());
         }
         let settings = json!({"logiccut_temperature":temperature,"logiccut_tint":tint,"brightness":exposure * 0.15,"contrast":contrast,"saturation":saturation,"color_multiply":color,"color_add":0,"opacity":1.0});
-        let boot = self.studio.bootstrap()?;
-        let item = boot
-            .scenes
-            .iter()
-            .find(|s| s.name == scene)
-            .and_then(|s| s.items.iter().find(|i| i.source.name == source))
-            .ok_or("Source is not in this scene")?;
-        let filter = |name: &str| item.source.filters.iter().find(|f| f.name == name);
+        let filters = self
+            .studio
+            .source_filters(scene.to_owned(), source.to_owned())?;
+        let filter = |name: &str| filters.iter().find(|f| f.name == name);
         // Make the look file first. A disk problem must not leave half a grade.
         let mut look_change = None;
         if let Some(look) = args["look"].as_str() {
@@ -295,14 +325,14 @@ impl Phase6 {
         }
         let name = "Studio primaries";
         let before = filter(name);
-        self.tool("obs_manage_filter", json!({"scene":scene,"source":source,"name":name,"action":if before.is_some() {"update"} else {"add"},"kind":"color_filter_v2","enabled":true,"settings":settings}))?;
+        self.tool_validated("obs_manage_filter", json!({"scene":scene,"source":source,"name":name,"action":if before.is_some() {"update"} else {"add"},"kind":"color_filter_v2","enabled":true,"settings":settings}))?;
         if let Some(change) = look_change {
-            if let Err(error) = self.tool("obs_manage_filter", change) {
+            if let Err(error) = self.tool_validated("obs_manage_filter", change) {
                 let undo = match before {
                     Some(f) => json!({"scene":scene,"source":source,"name":name,"action":"update","enabled":true,"settings":f.settings}),
                     None => json!({"scene":scene,"source":source,"name":name,"action":"remove"}),
                 };
-                let _ = self.tool("obs_manage_filter", undo);
+                let _ = self.tool_validated("obs_manage_filter", undo);
                 return Err(error);
             }
         }

@@ -143,7 +143,7 @@ pub(super) fn seed_live(c: &mut ObsController<Backend>) -> StudioResult<()> {
 
 fn camera_source_name(controller: &ObsController<Backend>, name: &str, scene: &str) -> String {
     if controller
-        .list_scenes()
+        .scenes()
         .iter()
         .flat_map(|s| &s.items)
         .any(|i| i.source.name == name)
@@ -261,7 +261,7 @@ impl Inner {
         }
     }
     pub(super) fn start_live_preview(&mut self) -> StudioResult<()> {
-        let _ = self.refresh_camera_inventory(false);
+        let _ = self.populate_camera_inventory(false);
         self.follow_program();
         let lib = match self.server.controller.backend() {
             Backend::Native(b) => b.library(),
@@ -276,8 +276,7 @@ impl Inner {
             retry_delay: Duration::from_secs(3),
             looking: None,
         });
-        self.obs64_running = obs_process_running();
-        self.runtime.obs_running = self.obs64_running;
+        self.obs64_running = self.runtime.obs_running;
         self.preview_server = Some(preview_server::ProgramPreview::start(
             lib,
             self.live_status(),
@@ -342,13 +341,18 @@ impl Inner {
         if self.runtime.obs_mode != "native" {
             return;
         }
+        let mut changed = false;
         // Capture sources can report 0x0 until their first native frame. Fit once
         // the real dimensions arrive, rather than retaining a zero-size matrix.
         if let (Backend::Native(b), Some(id)) = (
             self.server.controller.backend(),
-            self.active_camera["source_id"].as_str(),
+            self.active_camera["source_id"].as_str().map(str::to_owned),
         ) {
-            if let Ok(status) = b.camera_status(id) {
+            if let Ok(status) = b.camera_status(&id) {
+                if self.active_camera["source_status"] != status {
+                    self.active_camera["source_status"] = status.clone();
+                    changed = true;
+                }
                 let size = json!([status["width"], status["height"]]);
                 if self.active_camera["preserve_placement"] != true
                     && camera_needs_fit(
@@ -357,20 +361,32 @@ impl Inner {
                         &self.active_camera["fitted_size"],
                     )
                 {
-                    if let Some(scene) = self.server.controller.list_scenes().get(self.active) {
-                        if let Some(item) = scene.items.iter().find(|item| item.source.id == id) {
-                            match fit_camera(
-                                &mut self.server.controller,
-                                &scene.id,
-                                item,
-                                item.transform.visible,
-                            ) {
-                                Ok(()) => {
-                                    self.active_camera["fitted_size"] = size;
-                                }
-                                Err(error) => {
-                                    self.camera_inventory["camera_fit_error"] = json!(error);
-                                }
+                    let found = self
+                        .server
+                        .controller
+                        .scenes()
+                        .get(self.active)
+                        .and_then(|scene| {
+                            scene
+                                .items
+                                .iter()
+                                .find(|item| item.source.id == id)
+                                .map(|item| (scene.id.clone(), item.clone()))
+                        });
+                    if let Some((scene_id, item)) = found {
+                        match fit_camera(
+                            &mut self.server.controller,
+                            &scene_id,
+                            &item,
+                            item.transform.visible,
+                        ) {
+                            Ok(()) => {
+                                self.active_camera["fitted_size"] = size;
+                                changed = true;
+                            }
+                            Err(error) => {
+                                self.camera_inventory["camera_fit_error"] = json!(error);
+                                changed = true;
                             }
                         }
                     }
@@ -378,7 +394,12 @@ impl Inner {
             }
         }
         let target = self.droidcam_target();
+        let prev_reachable = self.droidcam_reachable;
+        let prev_obs64 = self.obs64_running;
         self.refresh_reachability(false);
+        if self.droidcam_reachable != prev_reachable || self.obs64_running != prev_obs64 {
+            changed = true;
+        }
         let (width, age) = self.droidcam_signal();
         let now = Instant::now();
         if let (Some(target), Some(probe)) = (target, &mut self.droidcam_probe) {
@@ -391,9 +412,12 @@ impl Inner {
                     Ok(v) => v,
                     Err(e) => json!({"error":e.to_string()}),
                 };
+                changed = true;
             }
         }
-        self.live_status();
+        if changed && self.preview_server.is_some() {
+            let _ = self.live_status();
+        }
     }
     pub(super) fn refresh_reachability(&mut self, force: bool) {
         self.look_for_phone(force, force);
@@ -540,7 +564,7 @@ impl Inner {
         }
         live
     }
-    fn refresh_camera_inventory(&mut self, refresh: bool) -> StudioResult<Value> {
+    fn populate_camera_inventory(&mut self, refresh: bool) -> StudioResult<()> {
         if self.runtime.obs_mode != "native" {
             return Err(
                 "Camera discovery requires live capture; offline mode has no detected devices"
@@ -548,18 +572,18 @@ impl Inner {
             );
         }
         if !refresh && self.camera_inventory["connected_cameras"].is_array() {
-            return Ok(self.live_status());
+            return Ok(());
         }
         if refresh {
-            if let Some(item) = self
+            let droid_id = self
                 .server
                 .controller
-                .list_scenes()
+                .scenes()
                 .iter()
                 .flat_map(|s| &s.items)
                 .find(|i| i.source.kind == SourceKind::DroidCam)
-            {
-                let id = item.source.id.clone();
+                .map(|i| i.source.id.clone());
+            if let Some(id) = droid_id {
                 let (width, _) = self.droidcam_signal();
                 let grace = self
                     .droidcam_probe
@@ -580,9 +604,10 @@ impl Inner {
             .backend_mut()
             .feature("phase4_list_cameras", &json!({"refresh":refresh}))
             .map_err(|e| e.to_string())?;
-        if let Some(p) = &self.preview_server {
-            p.update(self.live_status());
-        }
+        Ok(())
+    }
+    fn refresh_camera_inventory(&mut self, refresh: bool) -> StudioResult<Value> {
+        self.populate_camera_inventory(refresh)?;
         Ok(self.live_status())
     }
     fn activate_camera(&mut self, device_id: String, name: String) -> StudioResult<Value> {
@@ -597,31 +622,33 @@ impl Inner {
         if !found {
             return Err("Camera is no longer in the detected device list; refresh devices".into());
         }
-        let scene = self
-            .server
-            .controller
-            .list_scenes()
-            .get(self.active)
-            .cloned()
-            .ok_or("Create or select a scene before connecting a camera")?;
+        let (scene_id, scene_name, existing) = {
+            let scene = self
+                .server
+                .controller
+                .scenes()
+                .get(self.active)
+                .ok_or("Create or select a scene before connecting a camera")?;
+            let existing = scene
+                .items
+                .iter()
+                .find(|i| {
+                    if droid {
+                        i.source.kind == SourceKind::DroidCam
+                    } else if display {
+                        i.source.kind == SourceKind::DisplayCapture
+                    } else {
+                        i.source.settings["video_device_id"] == device_id
+                    }
+                })
+                .cloned();
+            (scene.id.clone(), scene.name.clone(), existing)
+        };
         self.camera_wall.take();
-        let existing = scene
-            .items
-            .iter()
-            .find(|i| {
-                if droid {
-                    i.source.kind == SourceKind::DroidCam
-                } else if display {
-                    i.source.kind == SourceKind::DisplayCapture
-                } else {
-                    i.source.settings["video_device_id"] == device_id
-                }
-            })
-            .cloned();
         let source_name = camera_source_name(
             &self.server.controller,
             if droid { DROID_NAME } else { &name },
-            &scene.name,
+            &scene_name,
         );
         let keep = existing.is_some();
         let item = if let Some(item) = existing {
@@ -655,7 +682,7 @@ impl Inner {
             self.server
                 .controller
                 .add_source(
-                    &scene.id,
+                    &scene_id,
                     &source_name,
                     if droid {
                         SourceKind::DroidCam
@@ -671,34 +698,37 @@ impl Inner {
         if !droid && !display {
             self.release_held(&item.source.id)?;
         }
-        for previous in self.server.controller.list_scenes()[self.active]
+        let camera_items: Vec<SceneItem> = self.server.controller.scenes()[self.active]
             .items
-            .clone()
-        {
-            if matches!(
-                previous.source.kind,
-                SourceKind::DroidCam | SourceKind::CameraDshow | SourceKind::DisplayCapture
-            ) {
-                if previous.id == item.id && !keep {
-                    fit_camera(&mut self.server.controller, &scene.id, &previous, true)?;
-                } else {
-                    self.server
-                        .controller
-                        .set_scene_item_state(
-                            &scene.id,
-                            &previous.id,
-                            SceneItemState {
-                                visible: Some(previous.id == item.id),
-                                ..Default::default()
-                            },
-                        )
-                        .map_err(|e| e.to_string())?;
-                }
+            .iter()
+            .filter(|previous| {
+                matches!(
+                    previous.source.kind,
+                    SourceKind::DroidCam | SourceKind::CameraDshow | SourceKind::DisplayCapture
+                )
+            })
+            .cloned()
+            .collect();
+        for previous in camera_items {
+            if previous.id == item.id && !keep {
+                fit_camera(&mut self.server.controller, &scene_id, &previous, true)?;
+            } else {
+                self.server
+                    .controller
+                    .set_scene_item_state(
+                        &scene_id,
+                        &previous.id,
+                        SceneItemState {
+                            visible: Some(previous.id == item.id),
+                            ..Default::default()
+                        },
+                    )
+                    .map_err(|e| e.to_string())?;
             }
         }
         self.server
             .controller
-            .select_scene(&scene.id)
+            .select_scene(&scene_id)
             .map_err(|e| e.to_string())?;
         if let Some(preview) = &self.preview_server {
             preview.reset_camera();
@@ -709,7 +739,7 @@ impl Inner {
             self.server
                 .controller
                 .update_source_settings(
-                    &scene.id,
+                    &scene_id,
                     &item.source.id,
                     json!({"activated":true,camera_hold::HELD:false}),
                     false,
@@ -735,9 +765,6 @@ impl Inner {
             .map_err(|e| e.to_string())?;
         self.active_camera["source_status"] = dimensions;
         self.look_for_phone(true, droid);
-        if let Some(p) = &self.preview_server {
-            p.update(self.live_status());
-        }
         Ok(self.live_status())
     }
     fn connect_droidcam(
@@ -757,7 +784,7 @@ impl Inner {
         // Keep the devices returned by an explicit private USB scan, even
         // when no live phone exists yet and the plugin must be loaded now.
         let usb_choices=self.camera_inventory["droidcam_devices"].clone();
-        self.refresh_camera_inventory(true)?;
+        self.populate_camera_inventory(true)?;
         if mode=="usb" && self.camera_inventory["droidcam_devices"].as_array().is_none_or(|a|a.is_empty()){
             self.camera_inventory["droidcam_devices"]=usb_choices;
         }
@@ -779,26 +806,28 @@ impl Inner {
                 .ok_or("Invalid USB device identifier")?
                 .into()
         };
-        let scene = self
-            .server
-            .controller
-            .list_scenes()
-            .get(self.active)
-            .cloned()
-            .ok_or("Create or select a scene before connecting a camera")?;
-        let item = scene
-            .items
-            .iter()
-            .find(|i| i.source.kind == SourceKind::DroidCam)
-            .cloned();
-        let source_name = camera_source_name(&self.server.controller, DROID_NAME, &scene.name);
+        let (scene_id, scene_name, item) = {
+            let scene = self
+                .server
+                .controller
+                .scenes()
+                .get(self.active)
+                .ok_or("Create or select a scene before connecting a camera")?;
+            let item = scene
+                .items
+                .iter()
+                .find(|i| i.source.kind == SourceKind::DroidCam)
+                .cloned();
+            (scene.id.clone(), scene.name.clone(), item)
+        };
+        let source_name = camera_source_name(&self.server.controller, DROID_NAME, &scene_name);
         let item = if let Some(item) = item {
             item
         } else {
             self.server
                 .controller
                 .add_source(
-                    &scene.id,
+                    &scene_id,
                     &source_name,
                     SourceKind::DroidCam,
                     self.camera_defaults["droidcam"].clone(),
@@ -807,10 +836,10 @@ impl Inner {
         };
         let usb_type=if self.camera_inventory["droidcam_devices"].as_array().and_then(|choices|choices.iter().find(|v|v["device_id"]==device))
                 .and_then(|v|v["name"].as_str()).is_some_and(|s|s.to_lowercase().contains("android")||s.to_lowercase().contains("adb")){2}else{3};
-        self.server.controller.update_source_settings(&scene.id,&item.source.id,json!({"wifi_ip":ip,"cur_dev_ip":if mode=="wifi"{ip.as_str()}else{"127.0.0.1"},"app_port":port,
+        self.server.controller.update_source_settings(&scene_id,&item.source.id,json!({"wifi_ip":ip,"cur_dev_ip":if mode=="wifi"{ip.as_str()}else{"127.0.0.1"},"app_port":port,
             "cur_dev_id":device,"device_list":device,"cur_dev_type":if mode=="wifi" {1} else {usb_type},
             "activated":activate,camera_hold::HELD:false}),false).map_err(|e|e.to_string())?;
-        self.camera_defaults["droidcam"] = self.server.controller.list_scenes()[self.active]
+        self.camera_defaults["droidcam"] = self.server.controller.scenes()[self.active]
             .items
             .iter()
             .find(|i| i.source.id == item.source.id)
