@@ -13,14 +13,13 @@ impl Inner {
                 .and_then(|i| words.get(i + 1))
                 .map(|s| s.trim_matches('"').to_owned())
         };
-        let scene = self
-            .server
-            .controller
-            .list_scenes()
-            .get(self.active)
-            .cloned();
-        let current =
-            || -> StudioResult<SceneInfo> { scene.clone().ok_or("Select a scene first".into()) };
+        let current = || -> StudioResult<&SceneInfo> {
+            self.server
+                .controller
+                .scenes()
+                .get(self.active)
+                .ok_or_else(|| "Select a scene first".into())
+        };
         let result = if lower.contains("plugin") || lower.contains("capabilit") {
             (
                 if lower.contains("capabilit") {

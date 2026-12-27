@@ -20,11 +20,22 @@ struct Feed{
     name:String,
     data:Arc<Mutex<Snapshot>>,
     stop:Arc<AtomicBool>,
+    wake_addr:Option<std::net::SocketAddr>,
+    worker:Option<std::thread::JoinHandle<()>>,
     origin:Option<String>,
     ticket:Option<String>
 }
 impl Drop for Feed{
-    fn drop(&mut self){self.stop.store(true,Ordering::Release);}
+    fn drop(&mut self){
+        self.stop.store(true,Ordering::SeqCst);
+        if let Some(addr)=self.wake_addr.take(){
+            let _=TcpStream::connect_timeout(&addr,Duration::from_millis(50));
+        }
+        if let Some(worker)=self.worker.take(){
+            worker.thread().unpark();
+            let _=worker.join();
+        }
+    }
 }
 #[derive(Default)]
 struct Snapshot{
@@ -129,27 +140,36 @@ fn accept_data(stream:&mut TcpStream,ticket:&str,store:&Mutex<Snapshot>)->Result
 }
 impl Feed {
     fn base(name:String)->Self{
-        Self{name,data:Arc::default(),origin:None,ticket:None,stop:Arc::default()}
+        Self{name,data:Arc::default(),origin:None,ticket:None,stop:Arc::default(),wake_addr:None,worker:None}
     }
     fn server()->StudioResult<Self>{
         let mut feed=Self::base("Local plugin".into());
         let socket=TcpListener::bind("127.0.0.1:0").map_err(|_|"The local plugin receiver could not start.")?;
-        socket.set_nonblocking(true).map_err(|e|e.to_string())?;
         let addr=socket.local_addr().map_err(|e|e.to_string())?;
         let ticket=Uuid::new_v4().to_string();
-        feed.origin=Some(format!("http://{addr}/data"));feed.ticket=Some(ticket.clone());
+        feed.origin=Some(format!("http://{addr}/data"));
+        feed.ticket=Some(ticket.clone());
+        feed.wake_addr=Some(addr);
         let data=feed.data.clone();let stop=feed.stop.clone();
-        std::thread::Builder::new().name("overlay-receiver".into()).spawn(move||{
+        feed.worker=Some(std::thread::Builder::new().name("overlay-receiver".into()).spawn(move||{
             while !stop.load(Ordering::Acquire){
-                let Ok((mut socket,remote))=socket.accept() else{std::thread::sleep(Duration::from_millis(30));continue;};
+                let (mut client,remote)=match socket.accept(){
+                    Ok(pair)=>pair,
+                    Err(e) if e.kind()==std::io::ErrorKind::Interrupted=>continue,
+                    Err(_)=>break,
+                };
+                if stop.load(Ordering::Acquire){break;}
                 if !remote.ip().is_loopback(){continue;}
+                let _=client.set_nodelay(true);
                 let timeout=Some(Duration::from_millis(1000));
-                if socket.set_read_timeout(timeout).is_err()||socket.set_write_timeout(timeout).is_err(){continue;}
-                let result=accept_data(&mut socket,&ticket,&data);
+                if client.set_read_timeout(timeout).is_err()||client.set_write_timeout(timeout).is_err(){continue;}
+                let result=accept_data(&mut client,&ticket,&data);
                 let status=match result{Ok(())=>"204 No Content".into(),Err(code)=>format!("{code} Invalid request")};
-                let _=write!(socket,"HTTP/1.1 {status}\r\nConnection: close\r\nCache-Control: no-store\r\nContent-Length: 0\r\n\r\n");
+                let mut resp=Vec::with_capacity(128);
+                let _=write!(resp,"HTTP/1.1 {status}\r\nConnection: close\r\nCache-Control: no-store\r\nContent-Length: 0\r\n\r\n");
+                let _=client.write_all(&resp);
             }
-        }).map_err(|e|e.to_string())?;
+        }).map_err(|e|e.to_string())?);
         Ok(feed)
     }
     fn watch(path:PathBuf)->StudioResult<Self>{
@@ -157,11 +177,11 @@ impl Feed {
         #[cfg(windows)]
         if p.to_string_lossy().to_ascii_uppercase().starts_with(r"\\?\UNC\")||path.to_string_lossy().starts_with(r"\\"){return Err(BAD.into());}
         if p.extension()!=path.extension(){return Err(BAD.into());}
-        let feed=Self::base(p.file_name().unwrap_or_default().to_string_lossy().into_owned());
+        let mut feed=Self::base(p.file_name().unwrap_or_default().to_string_lossy().into_owned());
         let data=feed.data.clone();let stop=feed.stop.clone();
         let initial=snapshot(&p)?;
         data.lock().unwrap().replace(Ok(initial));
-        std::thread::Builder::new().name("overlay-data".into()).spawn(move||{
+        feed.worker=Some(std::thread::Builder::new().name("overlay-data".into()).spawn(move||{
             let mut previous=None;
             while !stop.load(Ordering::Acquire){
                 let identity=std::fs::metadata(&p).ok().and_then(|m|m.modified().ok().map(|v|(v,m.len())));
@@ -170,9 +190,11 @@ impl Feed {
                     previous=if next.is_ok(){identity}else{None};
                     if let Ok(mut x)=data.lock(){x.replace(next);}
                 }
-                std::thread::sleep(Duration::from_millis(400));
+                if !stop.load(Ordering::Acquire){
+                    std::thread::park_timeout(Duration::from_millis(400));
+                }
             }
-        }).map_err(|e|e.to_string())?;
+        }).map_err(|e|e.to_string())?);
         Ok(feed)
     }
 }
@@ -262,5 +284,10 @@ mod tests{
             if expected=="401"{assert_eq!(feed.data.lock().unwrap().revision,0);}
         }
         assert_eq!(feed.data.lock().unwrap().value["v"],6);
+        let addr_owned = addr.to_owned();
+        let start = std::time::Instant::now();
+        drop(feed);
+        assert!(start.elapsed() < Duration::from_millis(500));
+        assert!(TcpStream::connect(&addr_owned).is_err());
     }
 }

@@ -82,7 +82,7 @@ impl Inner {
         }
         let feeds = feed_list(
             &self.camera_inventory["connected_cameras"],
-            &self.server.controller.list_scenes(),
+            self.server.controller.scenes(),
             args,
         )?;
         let Backend::Native(b) = self.server.controller.backend() else {
@@ -106,7 +106,7 @@ impl Inner {
         let is_program = self
             .server
             .controller
-            .list_scenes()
+            .scenes()
             .get(self.active)
             .is_some_and(|s| s.id == scene.id);
         let switch = match string_field(args, "mode")? {
@@ -155,28 +155,44 @@ impl Inner {
         };
         let mic = kind == SourceKind::AudioInput;
         let matches = |i: &&SceneItem| i.source.kind == kind && i.source.settings[key] == device;
-        let existing = scene.items.iter().find(matches);
-        let all = self.server.controller.list_scenes();
-        let linked = all.iter().flat_map(|s| &s.items).find(matches);
+        let existing = scene.items.iter().find(matches).cloned();
+        let (linked_source_id, new_name) = {
+            let all = self.server.controller.scenes();
+            let linked = all
+                .iter()
+                .flat_map(|s| &s.items)
+                .find(matches)
+                .map(|i| i.source.id.clone());
+            let name = if existing.is_none() && linked.is_none() {
+                Some(distinct_name(all, &title))
+            } else {
+                None
+            };
+            (linked, name)
+        };
         // Release private preview handles before opening an exclusive driver.
-        if !mic && linked.is_none() {
+        if !mic && linked_source_id.is_none() {
             self.camera_wall.take();
         }
         // Choosing a camera that was held at startup turns it on.
         if !mic {
-            if let Some(i) = existing.or(linked) {
-                self.release_held(&i.source.id)?;
+            if let Some(source_id) = existing
+                .as_ref()
+                .map(|i| i.source.id.as_str())
+                .or(linked_source_id.as_deref())
+            {
+                self.release_held(source_id)?;
             }
         }
         let controller = &mut self.server.controller;
         let item = if let Some(i) = existing {
-            i.clone()
-        } else if let Some(i) = linked {
+            i
+        } else if let Some(ref linked_id) = linked_source_id {
             controller
-                .link_source(&scene.id, &i.source.id)
+                .link_source(&scene.id, linked_id)
                 .map_err(|e| e.to_string())?
         } else {
-            let name = distinct_name(&all, &title);
+            let name = new_name.unwrap();
             let item = controller
                 .add_source(&scene.id, &name, kind.clone(), settings)
                 .map_err(|e| e.to_string())?;
@@ -215,13 +231,14 @@ impl Inner {
             item
         };
         if switch || !mic {
-            for old in controller
-                .list_scenes()
+            let old_items = controller
+                .scenes()
                 .iter()
                 .find(|s| s.id == scene.id)
                 .unwrap()
                 .items
-                .clone()
+                .clone();
+            for old in old_items
             {
                 let target = old.source.id == item.source.id;
                 if !target && !switch {
@@ -257,7 +274,8 @@ impl Inner {
         }
         if !mic && is_program {
             self.active_camera = json!({"device_id":device,"name":title,"kind":kind.obs_id(),
-                "source_id":item.source.id,"preserve_placement":linked.is_some()});
+                "source_id":item.source.id,"preserve_placement":linked_source_id.is_some()});
+            self.health_dirty = true;
             if let Some(server) = &self.preview_server {
                 server.reset_camera();
             }
@@ -276,20 +294,24 @@ impl Inner {
         match op {
             "phone_discovery" => {
                 if self.runtime.obs_mode!="native"{return Err("USB discovery needs a live session.".into());}
-                let item=self.server.controller.list_scenes().into_iter().flat_map(|s|s.items).find(|i|i.source.kind==SourceKind::DroidCam);
-                let data=backend(self,"phase4_refresh_droidcam",&json!({"source_id":item.map(|i|i.source.id)}))?;
+                let source_id=self.server.controller.scenes().iter().flat_map(|s|&s.items).find(|i|i.source.kind==SourceKind::DroidCam).map(|i|i.source.id.clone());
+                let data=backend(self,"phase4_refresh_droidcam",&json!({"source_id":source_id}))?;
                 self.camera_inventory["droidcam_devices"]=data["droidcam_devices"].clone();
                 Ok(data)
             },
             "phone_disconnect"=>{
-                let scene=self.server.controller.list_scenes().get(self.active).cloned().ok_or("Select a scene")?;
-                let item=scene.items.iter().find(|i|i.source.kind==SourceKind::DroidCam).ok_or("No phone camera in this scene")?;
+                let (scene_id, source_id)={
+                    let scene=self.server.controller.scenes().get(self.active).ok_or("Select a scene")?;
+                    let item=scene.items.iter().find(|i|i.source.kind==SourceKind::DroidCam).ok_or("No phone camera in this scene")?;
+                    (scene.id.clone(), item.source.id.clone())
+                };
                 self.camera_wall.take();
-                self.server.controller.update_source_settings(&scene.id,&item.source.id,json!({"activated":false,camera_hold::HELD:false}),false)
+                self.server.controller.update_source_settings(&scene_id,&source_id,json!({"activated":false,camera_hold::HELD:false}),false)
                     .map_err(|e|e.to_string())?;
                 self.camera_defaults["droidcam"]["activated"]=json!(false);
+                self.health_dirty = true;
                 self.let_phone_go();
-                backend(self,"phase4_activate_droidcam",&json!({"source_id":item.source.id,"activate":false}))
+                backend(self,"phase4_activate_droidcam",&json!({"source_id":source_id,"activate":false}))
             },
             "device_inventory" => {
                 if self.runtime.obs_mode != "native" {
