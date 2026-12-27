@@ -502,6 +502,7 @@ const stop = () => {
   if (lost) return;
   const here = visible ? null : [...document.querySelectorAll('main > section, footer')].find(s => s.getBoundingClientRect().bottom > 0), was = here?.getBoundingClientRect().top;
   lost = true; resizeWatch.disconnect(); cancelAnimationFrame(id); id = 0; play(false); canvas.hidden = true; root.classList.remove('film'); nav.classList.remove('dim', 'over', 'onfilm'); gate.classList.remove('live'); told.forEach(p => p.remove()); clearTimeout(away);
+  uploads.splice(0).forEach(go => go());
   for (const n in T) { T[n].bitmap?.close(); T[n].bitmap = null; }
   mixer.hidden = roll.hidden = again.hidden = tools.hidden = true; gate.style.removeProperty('--air'); cues.forEach(c => { c.el.style.opacity = c.el.style.willChange = ''; c.el.classList.remove('off'); }); if (time > .3 && visible) beats.findLast(b => time >= b.start).el.scrollIntoView({ behavior: 'instant' });
   if (here) scrollBy({ top: here.getBoundingClientRect().top - was, behavior: 'instant' });

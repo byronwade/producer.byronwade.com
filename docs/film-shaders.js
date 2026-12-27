@@ -89,13 +89,15 @@ float ridge(int i, float x) { float u = x * 2560. - .5; int a = int(floor(u)); v
 float spot(vec2 d) { float r = length(d); return exp(-r * r / 9.) * 7. + exp(-r / 9.) * .55 + exp(-r / 42.) * .05; }
 void main() {
   vec2 p = at(), w = p; w.x += sin(T * 1.1 + p.x * 46. + p.y * 30.) * .00045 * smoothstep(.70, .92, p.y);
-  vec4 h = tx(sunA, w); float solid = p.y < 0. ? 0. : h.a;
+  vec2 wuv = vec2((w.x - crop.x) / (crop.y - crop.x), w.y), wdx = dFdx(wuv), wdy = dFdy(wuv);
+  vec4 h = textureGrad(sunA, wuv, wdx, wdy); float solid = p.y < 0. ? 0. : h.a;
+  vec2 X = vec2(p.x * 2400., (HZ - p.y) * 1350.); float Y = X.y / 1080., e = clamp(X.y / 778., 0., 1.);
+  vec2 cuv = vec2((X.x + 80.) / 2560. + T * .00020 * (.3 + e * 1.7), 1. - X.y / 1400.), cdx = dFdx(cuv), cdy = dFdy(cuv);
   vec3 c = vec3(0.);
   if (solid < .999) {
-    vec2 X = vec2(p.x * 2400., (HZ - p.y) * 1350.); float Y = X.y / 1080., e = clamp(X.y / 778., 0., 1.);
     c = grad(e) / (1. + max(0., X.y / 778. - 1.) * .55); vec2 sun = vec2(1507., sunh * 1080.); float r = length(X - sun) / 1080.;
     c += G * (exp(-r * 6.5) * .9 + exp(-r * 2.) * .20); c += stars(X * vec2(1., 1.) + 4000., star * smoothstep(.12, .7, e) * .55);
-    vec3 k = texture(clouds, vec2((X.x + 80.) / 2560. + T * .00020 * (.3 + e * 1.7), 1. - X.y / 1400.)).rgb; float a = k.b * clamp(Y * 30., 0., 1.) * step(X.y, 1400.);
+    vec3 k = textureGrad(clouds, cuv, cdx, cdy).rgb; float a = k.b * clamp(Y * 30., 0., 1.) * step(X.y, 1400.);
     c = c * (1. - a) + (pow(k.r, 2.2) * 2.6 * S * (.32 + 1.15 * exp(-r * 1.4)) + pow(k.g, 2.2) * K) * step(X.y, 1400.) * step(0., X.y);
     c += disc * vec3(10., 5.6, 2.3) / (1. + exp((r - .030) * 420.)) * (1. - a * .72);
     for (int i = 0; i < 6; i++) {
@@ -105,7 +107,7 @@ void main() {
     if (craft.z > .001) c += vec3(.93, .96, 1.) * spot((p - craft.xy) * vec2(2400., 1350.)) * craft.z;
     if (spark.z > .001) { vec2 v = (p - spark.xy) * vec2(2400., 1350.); c += vec3(1., .80, .52) * spark.z * (spot(v) + exp(-abs(v.x) / 1.6) * smoothstep(0., 5., v.y) * exp(-v.y / 240.) * .8); }
   }
-  vec3 g = p.y < 0. ? vec3(0.) : dec(h.rgb, 4.) * hs + dec(tx(skyA, w).rgb, 2.) * hk + dec(tx(lampA, w).rgb, 4.) * hl * glow;
+  vec3 g = p.y < 0. ? vec3(0.) : dec(h.rgb, 4.) * hs + dec(textureGrad(skyA, wuv, wdx, wdy).rgb, 2.) * hk + dec(textureGrad(lampA, wuv, wdx, wdy).rgb, 4.) * hl * glow;
   show(agx((g + c * (1. - solid)) * 1.1, 1.14, 1.18), 1.);
 }`,
 

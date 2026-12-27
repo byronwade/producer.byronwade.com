@@ -9,11 +9,11 @@
   const close = () => window.dispatchEvent(new Event('demo-close'));
 
   /* Out of sight, the app holds still. Its timers and drawing wait here until the window opens again. */
-  const later = window.setTimeout.bind(window), next = window.requestAnimationFrame.bind(window);
-  let asleep = false, waiting = [], wakeDraw = () => {};
+  const later = window.setTimeout.bind(window), next = window.requestAnimationFrame.bind(window), stopFrame = window.cancelAnimationFrame.bind(window);
+  let asleep = false, waiting = [], wakeDraw = () => {}, sleepDraw = () => {};
   window.setTimeout = (run, ms, ...rest) => later(() => { if (asleep) waiting.push(() => run(...rest)); else run(...rest); }, ms);
   window.requestAnimationFrame = run => { if (!asleep) return next(run); waiting.push(() => next(run)); return 0; };
-  const sleep = on => { asleep = on; if (!on) { const all = waiting; waiting = []; all.forEach(run => run()); wakeDraw(); } };
+  const sleep = on => { asleep = on; if (on) sleepDraw(); else { const all = waiting; waiting = []; all.forEach(run => run()); wakeDraw(); } };
 
   // This page only makes sense inside the site, where it is labeled as a demo.
   if (window.top === window) location.replace(`../?app=${room}`);
@@ -145,7 +145,7 @@
       const grade = gradeOf(name), v = views[view];
       // Before on the left of the Compare line, after on the right, as in the Color room.
       land({ ...v, time, grade: grade || undefined, wipe: grade && inColor() ? wipe.value / 100 : 0 });
-      ctx.drawImage(gl, 0, 0, v.sw, v.sh, x, y, w, h);
+      ctx.drawImage(gl, 0, 0, Math.round(gl.width * (v.sw / W)), Math.round(gl.height * (v.sh / H)), x, y, w, h);
     }
     const text = (s, x, y, size, color, weight = 500, align = 'left') => { ctx.font = `${weight} ${size}px Inter, sans-serif`; ctx.fillStyle = color; ctx.textAlign = align; ctx.textBaseline = 'middle'; ctx.fillText(s, x, y); };
     const plate = (x, y, w, h, r, color) => { ctx.fillStyle = color; ctx.beginPath(); ctx.roundRect(x, y, w, h, r); ctx.fill(); };
@@ -181,9 +181,9 @@
     let last = 0, raf = 0, dirty = true, visible = canvas.clientWidth > 0;
     function frame(now) {
       raf = 0;
-      if (!visible) return;
+      if (!visible || asleep) return;
       const staticMode = calm.matches;
-      if (!staticMode) raf = requestAnimationFrame(frame);
+      if (!staticMode) raf = next(frame);
       if (!staticMode && !dirty && now - last < 32) return;
       dirty = false; last = now;
       if (staticMode) live.from = null;
@@ -192,7 +192,8 @@
       if (mix < 1) compose(live.from, time, 1); else live.from = null;
       compose(live.scene, time, mix);
     }
-    wakeDraw = () => { dirty = true; if (visible && !raf) raf = requestAnimationFrame(frame); };
+    sleepDraw = () => { if (raf) { stopFrame(raf); raf = 0; } };
+    wakeDraw = () => { dirty = true; if (visible && !asleep && !raf) raf = next(frame); };
     new ResizeObserver(() => { visible = canvas.clientWidth > 0; if (visible) wakeDraw(); }).observe(canvas);
     wipe?.addEventListener('input', wakeDraw);
     calm.addEventListener('change', wakeDraw);
