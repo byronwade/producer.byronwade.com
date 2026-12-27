@@ -65,11 +65,54 @@ pub(super) struct Catalog {
     scratch: u8,
 }
 
+fn hash_value<H: Hasher>(value: &Value, h: &mut H) {
+    match value {
+        Value::Null => 0u8.hash(h),
+        Value::Bool(b) => {
+            1u8.hash(h);
+            b.hash(h);
+        }
+        Value::Number(n) => {
+            2u8.hash(h);
+            if let Some(i) = n.as_i64() {
+                0u8.hash(h);
+                i.hash(h);
+            } else if let Some(u) = n.as_u64() {
+                1u8.hash(h);
+                u.hash(h);
+            } else if let Some(f) = n.as_f64() {
+                2u8.hash(h);
+                let bits = if f == 0.0 { 0u64 } else { f.to_bits() };
+                bits.hash(h);
+            }
+        }
+        Value::String(s) => {
+            3u8.hash(h);
+            s.hash(h);
+        }
+        Value::Array(a) => {
+            4u8.hash(h);
+            a.len().hash(h);
+            for item in a {
+                hash_value(item, h);
+            }
+        }
+        Value::Object(o) => {
+            5u8.hash(h);
+            o.len().hash(h);
+            for (k, v) in o {
+                k.hash(h);
+                hash_value(v, h);
+            }
+        }
+    }
+}
+
 fn fingerprint(settings: &Value) -> u64 {
     // In-memory equality comparison only. Include every acquisition setting,
     // including plugin-specific nested fields and host/device aliases.
     let mut h = DefaultHasher::new();
-    settings.to_string().hash(&mut h);
+    hash_value(settings, &mut h);
     h.finish()
 }
 
@@ -131,7 +174,7 @@ impl LibObsBackend {
     }
 }
 
-pub(super) fn public_text(s: &str, limit: usize) -> Option<String> {
+pub(super) fn is_public_text(s: &str, limit: usize) -> Option<&str> {
     let s = s.trim();
     if s.is_empty()
         || s.chars().count() > limit
@@ -142,7 +185,7 @@ pub(super) fn public_text(s: &str, limit: usize) -> Option<String> {
     {
         return None;
     }
-    let lower = s.to_ascii_lowercase();
+    let bytes = s.as_bytes();
     if [
         "password",
         "passwd",
@@ -162,11 +205,18 @@ pub(super) fn public_text(s: &str, limit: usize) -> Option<String> {
         "pid_",
     ]
     .iter()
-    .any(|w| lower.contains(w))
-    {
+    .any(|w| {
+        bytes
+            .windows(w.len())
+            .any(|win| win.eq_ignore_ascii_case(w.as_bytes()))
+    }) {
         return None;
     }
-    Some(s.to_owned())
+    Some(s)
+}
+
+pub(super) fn public_text(s: &str, limit: usize) -> Option<String> {
+    is_public_text(s, limit).map(str::to_owned)
 }
 
 fn classify(source: &SourceInfo) -> Option<(&'static str, bool)> {

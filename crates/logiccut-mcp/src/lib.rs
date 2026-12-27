@@ -132,23 +132,49 @@ fn constrain_schema(schema: &mut Value) {
         _ => {}
     }
 }
+fn tools_ref() -> &'static [Value] {
+    static TOOLS: std::sync::OnceLock<Vec<Value>> = std::sync::OnceLock::new();
+    TOOLS.get_or_init(|| {
+        let mut list = vec![
+            tool::<Empty>("obs_list_scenes","List studio scenes, sources, transforms, filters, and audio routes."),
+            tool::<CreateScene>("obs_create_scene","Create a named OBS scene; names must be unique."),
+            tool::<SelectScene>("obs_select_scene","Switch the program output to a scene."),
+            tool::<UpdateFilter>("obs_update_filter","Update or remove an existing source filter."),
+            tool::<AddSource>("obs_add_source","Add a camera, DroidCam, display, window, browser, media, image, text, color, audio, or custom source to a scene."),
+            tool::<SetTransform>("obs_set_transform","Set position, scale, rotation, crop, bounds, visibility, and stack order of a scene item."),
+            tool::<AddFilter>("obs_add_filter","Attach LUT, color correction, chroma key, noise suppression, compressor, crop/pad, or a custom filter."),
+            tool::<SetAudio>("obs_set_audio_tracks","Route source audio to tracks 1..6, set volume in dB, mute, and sync offset in milliseconds."),
+            tool::<StartRecording>("obs_start_recording","Record to a new absolute C: path using Hybrid MP4 or MKV, H.264, and selected audio tracks."),
+            tool::<Empty>("obs_stop_recording","Stop recording, wait for output finalization, and write <stem>.studio.json. Retry if sidecar persistence fails."),
+            tool::<Empty>("obs_export_scene_collection","Export an OBS-compatible scene collection JSON object."),
+            tool::<DispatchRequest>("logiccut_dispatch","Send intake, greenscreen, editing_craft, or render to the configured LogicCut runner with recording and studio manifest paths."),
+        ];
+        list.extend_from_slice(feature_tools_ref());
+        list
+    })
+}
+fn feature_validators(
+) -> std::result::Result<&'static std::collections::HashMap<String, jsonschema::Validator>, (i32, String)>
+{
+    static VALIDATORS: std::sync::OnceLock<
+        Option<std::collections::HashMap<String, jsonschema::Validator>>,
+    > = std::sync::OnceLock::new();
+    VALIDATORS
+        .get_or_init(|| {
+            let tools = feature_tools_ref();
+            let mut map = std::collections::HashMap::with_capacity(tools.len());
+            for t in tools {
+                let name = t["name"].as_str()?.to_owned();
+                let validator = jsonschema::validator_for(&t["inputSchema"]).ok()?;
+                map.insert(name, validator);
+            }
+            Some(map)
+        })
+        .as_ref()
+        .ok_or_else(|| (-32603, "Invalid tool schema".into()))
+}
 pub fn tools() -> Vec<Value> {
-    let mut list=vec![
-    tool::<Empty>("obs_list_scenes","List studio scenes, sources, transforms, filters, and audio routes."),
-    tool::<CreateScene>("obs_create_scene","Create a named OBS scene; names must be unique."),
-    tool::<SelectScene>("obs_select_scene","Switch the program output to a scene."),
-    tool::<UpdateFilter>("obs_update_filter","Update or remove an existing source filter."),
-    tool::<AddSource>("obs_add_source","Add a camera, DroidCam, display, window, browser, media, image, text, color, audio, or custom source to a scene."),
-    tool::<SetTransform>("obs_set_transform","Set position, scale, rotation, crop, bounds, visibility, and stack order of a scene item."),
-    tool::<AddFilter>("obs_add_filter","Attach LUT, color correction, chroma key, noise suppression, compressor, crop/pad, or a custom filter."),
-    tool::<SetAudio>("obs_set_audio_tracks","Route source audio to tracks 1..6, set volume in dB, mute, and sync offset in milliseconds."),
-    tool::<StartRecording>("obs_start_recording","Record to a new absolute C: path using Hybrid MP4 or MKV, H.264, and selected audio tracks."),
-    tool::<Empty>("obs_stop_recording","Stop recording, wait for output finalization, and write <stem>.studio.json. Retry if sidecar persistence fails."),
-    tool::<Empty>("obs_export_scene_collection","Export an OBS-compatible scene collection JSON object."),
-    tool::<DispatchRequest>("logiccut_dispatch","Send intake, greenscreen, editing_craft, or render to the configured LogicCut runner with recording and studio manifest paths."),
-];
-    list.extend(feature_tools());
-    list
+    tools_ref().to_vec()
 }
 
 pub struct McpServer<B: StudioBackend = MockBackend, R: LogicCutRunner = MockLogicCutRunner> {
@@ -242,7 +268,7 @@ impl<B: StudioBackend, R: LogicCutRunner> McpServer<B, R> {
                 Ok(json!({}))
             }
             "ping" => Ok(json!({})),
-            "tools/list" => Ok(json!({"tools":tools()})),
+            "tools/list" => Ok(json!({"tools":tools_ref()})),
             "tools/call" => {
                 #[derive(Deserialize)]
                 #[serde(deny_unknown_fields)]
@@ -262,7 +288,11 @@ impl<B: StudioBackend, R: LogicCutRunner> McpServer<B, R> {
             _ => Err((-32601, format!("Method not found: {method}"))),
         }
     }
-    fn call(&mut self, name: &str, args: Value) -> std::result::Result<Value, (i32, String)> {
+    pub fn call_value(
+        &mut self,
+        name: &str,
+        args: Value,
+    ) -> std::result::Result<(Value, bool), (i32, String)> {
         let result: obs_bridge::Result<Value> = match name {
             "obs_select_scene" => {
                 let p: SelectScene = decode(args)?;
@@ -330,34 +360,33 @@ impl<B: StudioBackend, R: LogicCutRunner> McpServer<B, R> {
             "logiccut_dispatch" => {
                 let p: DispatchRequest = decode(args.clone())?;
                 if let Err(error) = self.controller.check_recording_handoff(&args) {
-                    return Ok(tool_result(json!({"error":error.to_string()}), true));
+                    return Ok((json!({"error":error.to_string()}), true));
                 }
                 return Ok(match self.runner.run(p) {
-                    Ok(value) => tool_result(value, false),
-                    Err(message) => tool_result(json!({"error":message}), true),
+                    Ok(value) => (value, false),
+                    Err(message) => (json!({"error":message}), true),
                 });
             }
-            _ if feature_tools().iter().any(|t| t["name"] == name) => {
-                let schema = feature_tools()
-                    .into_iter()
-                    .find(|t| t["name"] == name)
-                    .unwrap()["inputSchema"]
-                    .clone();
-                if !jsonschema::validator_for(&schema)
-                    .map_err(|_| (-32603, "Invalid tool schema".into()))?
-                    .is_valid(&args)
-                {
-                    return Err((-32602, format!("Invalid arguments for {name}")));
+            _ => {
+                if let Some(validator) = feature_validators()?.get(name) {
+                    if !validator.is_valid(&args) {
+                        return Err((-32602, format!("Invalid arguments for {name}")));
+                    }
+                    self.controller.call_feature(name, args)
+                } else {
+                    return Err((-32602, format!("Unknown tool: {name}")));
                 }
-                self.controller.call_feature(name, args)
             }
-            _ => return Err((-32602, format!("Unknown tool: {name}"))),
         };
         match result {
-            Ok(value) => Ok(tool_result(value, false)),
+            Ok(value) => Ok((value, false)),
             Err(Error::Invalid(message)) => Err((-32602, message)),
-            Err(error) => Ok(tool_result(json!({"error":error.to_string()}), true)),
+            Err(error) => Ok((json!({"error":error.to_string()}), true)),
         }
+    }
+    fn call(&mut self, name: &str, args: Value) -> std::result::Result<Value, (i32, String)> {
+        let (data, is_error) = self.call_value(name, args)?;
+        Ok(tool_result(data, is_error))
     }
 }
 fn invalid(error: serde_json::Error) -> (i32, String) {
@@ -400,6 +429,41 @@ mod recording_handoff_tests {
         server.controller.stop_recording().unwrap();
         assert_eq!(server.call("logiccut_dispatch", args).unwrap()["isError"], false);
         assert_eq!(server.runner.calls.len(), 1);
+    }
+}
+
+#[cfg(test)]
+mod call_value_tests {
+    use super::*;
+
+    #[test]
+    fn call_value_returns_raw_data_and_precompiled_validator_errors() {
+        let mut server = McpServer::default();
+        let (scene, is_err) = server
+            .call_value("obs_create_scene", json!({"name": "Fast"}))
+            .unwrap();
+        assert!(!is_err);
+        assert_eq!(scene["name"], "Fast");
+
+        let (stats, is_err) = server.call_value("obs_get_stats", json!({})).unwrap();
+        assert!(!is_err);
+        assert!(stats["fps"].is_number());
+
+        let (stop_err, is_err) = server.call_value("obs_stop_recording", json!({})).unwrap();
+        assert!(is_err);
+        assert!(stop_err["error"].is_string());
+
+        assert_eq!(
+            server
+                .call_value("obs_set_transition", json!({"name": "Fade"}))
+                .unwrap_err()
+                .0,
+            -32602
+        );
+        assert_eq!(
+            server.call_value("obs_unknown", json!({})).unwrap_err().0,
+            -32602
+        );
     }
 }
 

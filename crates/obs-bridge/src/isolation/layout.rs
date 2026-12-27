@@ -217,13 +217,53 @@ impl Art {
             && (0.0..=1.0).contains(&self.opacity)
     }
 }
+#[derive(Clone, Copy)]
+struct ArtRef<'a> {
+    kind: &'static str,
+    text: &'a str,
+    color: &'a str,
+    size: u32,
+    font: &'static str,
+    align: &'static str,
+    background: &'a str,
+    background_opacity: f64,
+    opacity: f64,
+}
+impl ArtRef<'_> {
+    #[inline]
+    fn matches(&self, art: &Art) -> bool {
+        art.kind == self.kind
+            && art.text == self.text
+            && art.color == self.color
+            && art.size == self.size
+            && art.font == self.font
+            && art.align == self.align
+            && art.background == self.background
+            && art.background_opacity == self.background_opacity
+            && art.opacity == self.opacity
+    }
+    fn into_owned(self) -> Art {
+        Art {
+            kind: self.kind.into(),
+            text: self.text.into(),
+            color: self.color.into(),
+            size: self.size,
+            font: self.font.into(),
+            align: self.align.into(),
+            background: self.background.into(),
+            background_opacity: self.background_opacity,
+            opacity: self.opacity,
+        }
+    }
+}
+
 fn hex(s: &str) -> bool {
     s.len() == 7 && s.starts_with('#') && s.as_bytes()[1..].iter().all(u8::is_ascii_hexdigit)
 }
-fn color(v: &Value, default: &str) -> String {
-    v.as_str().filter(|s| hex(s)).unwrap_or(default).to_owned()
+fn color_ref<'a>(v: &'a Value, default: &'static str) -> &'a str {
+    v.as_str().filter(|s| hex(s)).unwrap_or(default)
 }
-pub(super) fn graphic(s: &Value) -> Option<Art> {
+fn graphic_ref(s: &Value) -> Option<ArtRef<'_>> {
     let shape = match s["template"].as_str()? {
         "shape" if s["shape"].as_str().unwrap_or("Rectangle") == "Rectangle" => true,
         "plain" | "title" | "text" => false,
@@ -231,18 +271,18 @@ pub(super) fn graphic(s: &Value) -> Option<Art> {
     };
     let solid = shape && s["title"].as_str().is_none_or(|v| v.trim().is_empty());
     let text = if solid {
-        String::new()
+        ""
     } else {
-        pick::public_text(s["title"].as_str()?, 256)?
+        pick::is_public_text(s["title"].as_str()?, 256)?
     };
     let title_color = if solid {
-        color(&s["accent"], "#ffffff")
+        color_ref(&s["accent"], "#ffffff")
     } else {
-        color(&s["ink"], "#ffffff")
+        color_ref(&s["ink"], "#ffffff")
     };
     let opacity = |k: &str, default: f64| s[k].as_f64().unwrap_or(default).clamp(0., 100.) / 100.;
-    Some(Art {
-        kind: if solid { "solid" } else { "title" }.into(),
+    Some(ArtRef {
+        kind: if solid { "solid" } else { "title" },
         text,
         color: title_color,
         size: s["fontSize"].as_u64().unwrap_or(64).clamp(8, 512) as u32,
@@ -250,15 +290,13 @@ pub(super) fn graphic(s: &Value) -> Option<Art> {
             "Bold"
         } else {
             "Sans"
-        }
-        .into(),
+        },
         align: match s["align"].as_str() {
             Some("left") => "left",
             Some("right") => "right",
             _ => "center",
-        }
-        .into(),
-        background: color(if shape { &s["accent"] } else { &s["base"] }, "#000000"),
+        },
+        background: color_ref(if shape { &s["accent"] } else { &s["base"] }, "#000000"),
         background_opacity: if shape {
             1.
         } else {
@@ -266,6 +304,9 @@ pub(super) fn graphic(s: &Value) -> Option<Art> {
         },
         opacity: opacity("layerOpacity", 100.) * opacity("opacity", 100.),
     })
+}
+pub(super) fn graphic(s: &Value) -> Option<Art> {
+    graphic_ref(s).map(ArtRef::into_owned)
 }
 
 #[derive(Serialize, Deserialize, Debug)]
@@ -329,6 +370,62 @@ impl History {
                 && (cut.scene == "none" || journal::identifier(&cut.scene, "scene", 0) == cut.scene)
         }) && self.cuts.windows(2).all(|pair| pair[0].ns < pair[1].ns)
     }
+    fn save_indexed(&mut self, ns: u64, feed: u8, place: Box2, art: Option<usize>) {
+        let prior = self.recent.get(&feed).copied();
+        if let Some(i) = prior {
+            let old = &self.events[i];
+            if old.place == place && old.art == art {
+                return;
+            }
+        }
+        let next = Change {
+            ns,
+            feed,
+            place,
+            art,
+        };
+        if let Some(index) = prior.filter(|&i| self.events[i].ns == ns) {
+            self.events[index] = next;
+        } else if self.events.len() < MAX_EVENTS {
+            self.recent.insert(feed, self.events.len());
+            self.events.push(next);
+        } else {
+            self.truncated = true;
+        }
+    }
+    fn save_ref(&mut self, ns: u64, feed: u8, place: Box2, art: Option<ArtRef<'_>>) {
+        let prior = self.recent.get(&feed).copied();
+        if let Some(i) = prior {
+            let old = &self.events[i];
+            let same_art = match (old.art.and_then(|n| self.art.get(n)), art) {
+                (Some(old_art), Some(new_art)) => new_art.matches(old_art),
+                (None, None) => true,
+                _ => false,
+            };
+            if old.place == place && same_art {
+                return;
+            }
+            if same_art {
+                self.save_indexed(ns, feed, place, old.art);
+                return;
+            }
+        }
+        let art_idx = if let Some(value) = art {
+            if let Some(index) = self.art.iter().position(|v| value.matches(v)) {
+                Some(index)
+            } else if self.art.len() < MAX_ART {
+                self.art.push(value.into_owned());
+                Some(self.art.len() - 1)
+            } else {
+                self.truncated = true;
+                return;
+            }
+        } else {
+            None
+        };
+        self.save_indexed(ns, feed, place, art_idx);
+    }
+    #[cfg(test)]
     fn save(&mut self, ns: u64, feed: u8, place: Box2, art: Option<Art>) {
         let prior = self.recent.get(&feed).copied();
         if let Some(i) = prior {
@@ -350,20 +447,7 @@ impl History {
         } else {
             None
         };
-        let next = Change {
-            ns,
-            feed,
-            place,
-            art,
-        };
-        if let Some(index) = prior.filter(|&i| self.events[i].ns == ns) {
-            self.events[index] = next;
-        } else if self.events.len() < MAX_EVENTS {
-            self.recent.insert(feed, self.events.len());
-            self.events.push(next);
-        } else {
-            self.truncated = true;
-        }
+        self.save_indexed(ns, feed, place, art);
     }
     pub(super) fn sample(
         &mut self,
@@ -430,22 +514,28 @@ impl History {
             if active.is_none() {
                 rect.visible = false
             }
-            let art = if row.role == Role::Graphic {
-                let value = match item {
-                    Some(i) => graphic(&i.source.settings),
-                    None => prior
-                        .and_then(|e| e.art)
-                        .and_then(|index| self.art.get(index))
-                        .cloned(),
-                };
-                if value.is_none() {
-                    rect.visible = false
+            if row.role == Role::Graphic {
+                match item {
+                    Some(i) => {
+                        let art_ref = graphic_ref(&i.source.settings);
+                        if art_ref.is_none() {
+                            rect.visible = false;
+                        }
+                        self.save_ref(at, row.number, rect, art_ref);
+                    }
+                    None => {
+                        let art_idx = prior
+                            .and_then(|e| e.art)
+                            .filter(|&index| index < self.art.len());
+                        if art_idx.is_none() {
+                            rect.visible = false;
+                        }
+                        self.save_indexed(at, row.number, rect, art_idx);
+                    }
                 }
-                value
             } else {
-                None
-            };
-            self.save(at, row.number, rect, art);
+                self.save_indexed(at, row.number, rect, None);
+            }
         }
     }
 }

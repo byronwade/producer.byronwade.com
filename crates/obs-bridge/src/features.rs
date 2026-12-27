@@ -340,18 +340,42 @@ pub enum FeatureRequest {
     },
     GetStats {},
 }
+pub fn feature_tools_ref() -> &'static [Value] {
+    static TOOLS: std::sync::OnceLock<Vec<Value>> = std::sync::OnceLock::new();
+    TOOLS.get_or_init(|| {
+        let root = serde_json::to_value(schema_for!(FeatureRequest)).unwrap();
+        root["oneOf"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|variant| {
+                let mut schema = variant.clone();
+                let op = schema["properties"]["op"]["const"]
+                    .as_str()
+                    .unwrap()
+                    .to_owned();
+                schema["properties"].as_object_mut().unwrap().remove("op");
+                schema["required"]
+                    .as_array_mut()
+                    .unwrap()
+                    .retain(|v| v != "op");
+                schema["$defs"] = root["$defs"].clone();
+                schema["additionalProperties"] = json!(false);
+                feature_schema_constraints(&mut schema, &op);
+                json!({
+                    "name": format!("obs_{op}"),
+                    "description": format!(
+                        "Studio {}. Native execution requires an available capability; mock mode is simulated.",
+                        op.replace('_', " ")
+                    ),
+                    "inputSchema": schema
+                })
+            })
+            .collect()
+    })
+}
 pub fn feature_tools() -> Vec<Value> {
-    let root = serde_json::to_value(schema_for!(FeatureRequest)).unwrap();
-    root["oneOf"].as_array().unwrap().iter().map(|variant| {
-        let mut schema=variant.clone();
-        let op=schema["properties"]["op"]["const"].as_str().unwrap().to_owned();
-        schema["properties"].as_object_mut().unwrap().remove("op");
-        schema["required"].as_array_mut().unwrap().retain(|v|v!="op");
-        schema["$defs"]=root["$defs"].clone();
-        schema["additionalProperties"]=json!(false);
-        feature_schema_constraints(&mut schema,&op);
-        json!({"name":format!("obs_{op}"),"description":format!("Studio {}. Native execution requires an available capability; mock mode is simulated.",op.replace('_'," ")),"inputSchema":schema})
-    }).collect()
+    feature_tools_ref().to_vec()
 }
 pub fn decode_feature(name: &str, mut args: Value) -> Result<FeatureRequest> {
     let op = name
@@ -363,72 +387,89 @@ pub fn decode_feature(name: &str, mut args: Value) -> Result<FeatureRequest> {
     serde_json::from_value(args)
         .map_err(|_| Error::Invalid(format!("Invalid arguments for obs_{op}")))
 }
-pub fn redact(value: Value) -> Value {
+pub fn redact(mut value: Value) -> Value {
+    #[inline]
     fn sensitive(key: &str) -> bool {
-        matches!(
-            key.to_ascii_lowercase().as_str(),
-            "stream_key"
-                | "streamkey"
-                | "api_key"
-                | "apikey"
-                | "password"
-                | "bearer_token"
-                | "access_token"
-                | "refresh_token"
-                | "id_token"
-                | "authorization"
-                | "client_secret"
-        )
+        match key.len() {
+            6 => key.eq_ignore_ascii_case("apikey"),
+            7 => key.eq_ignore_ascii_case("api_key"),
+            8 => key.eq_ignore_ascii_case("password") || key.eq_ignore_ascii_case("id_token"),
+            9 => key.eq_ignore_ascii_case("streamkey"),
+            10 => key.eq_ignore_ascii_case("stream_key"),
+            12 => {
+                key.eq_ignore_ascii_case("bearer_token")
+                    || key.eq_ignore_ascii_case("access_token")
+            }
+            13 => {
+                key.eq_ignore_ascii_case("refresh_token")
+                    || key.eq_ignore_ascii_case("authorization")
+                    || key.eq_ignore_ascii_case("client_secret")
+            }
+            _ => false,
+        }
     }
-    fn collect(value: &Value, secrets: &mut Vec<String>) {
+    fn collect<'a>(value: &'a Value, secrets: &mut Vec<&'a str>, has_sensitive: &mut bool) {
         match value {
             Value::Object(o) => {
                 for (k, v) in o {
                     if sensitive(k) {
-                        if let Some(v) = v.as_str().filter(|v| !v.is_empty() && *v != "***") {
-                            secrets.push(v.into());
+                        *has_sensitive = true;
+                        if let Some(s) = v.as_str().filter(|s| !s.is_empty() && *s != "***") {
+                            secrets.push(s);
                         }
                     } else {
-                        collect(v, secrets);
+                        collect(v, secrets, has_sensitive);
                     }
                 }
             }
             Value::Array(a) => {
                 for v in a {
-                    collect(v, secrets);
+                    collect(v, secrets, has_sensitive);
                 }
             }
             _ => {}
         }
     }
-    fn scrub(value: Value, secrets: &[String]) -> Value {
+    fn scrub_in_place(value: &mut Value, secrets: &[String]) {
         match value {
-            Value::Object(o) => Value::Object(
-                o.into_iter()
-                    .map(|(k, v)| {
-                        let v = if sensitive(&k) {
-                            json!("***")
-                        } else {
-                            scrub(v, secrets)
-                        };
-                        (k, v)
-                    })
-                    .collect(),
-            ),
-            Value::Array(a) => Value::Array(a.into_iter().map(|v| scrub(v, secrets)).collect()),
-            Value::String(mut s) => {
-                for secret in secrets {
-                    s = s.replace(secret, "***");
+            Value::Object(o) => {
+                for (k, v) in o.iter_mut() {
+                    if sensitive(k) {
+                        *v = Value::String("***".into());
+                    } else {
+                        scrub_in_place(v, secrets);
+                    }
                 }
-                json!(s)
             }
-            v => v,
+            Value::Array(a) => {
+                for v in a.iter_mut() {
+                    scrub_in_place(v, secrets);
+                }
+            }
+            Value::String(s) => {
+                if !secrets.is_empty() {
+                    for secret in secrets {
+                        if s.contains(secret.as_str()) {
+                            *s = s.replace(secret.as_str(), "***");
+                        }
+                    }
+                }
+            }
+            _ => {}
         }
     }
-    let mut secrets = vec![];
-    collect(&value, &mut secrets);
-    secrets.sort_by_key(|s| std::cmp::Reverse(s.len()));
-    scrub(value, &secrets)
+    let mut has_sensitive = false;
+    let secrets: Vec<String> = {
+        let mut borrowed = Vec::new();
+        collect(&value, &mut borrowed, &mut has_sensitive);
+        if !has_sensitive {
+            return value;
+        }
+        borrowed.sort_by_key(|s| std::cmp::Reverse(s.len()));
+        borrowed.into_iter().map(str::to_owned).collect()
+    };
+    scrub_in_place(&mut value, &secrets);
+    value
 }
 fn secret_name(name: &str) -> bool {
     let name = name.to_ascii_lowercase();
@@ -497,31 +538,36 @@ pub fn redact_text(text: &str) -> String {
 /// Stricter than `redact`, for anything that leaves this computer. The
 /// person's own forms still need the full address, so they use `redact`.
 pub fn redact_outgoing(value: Value) -> Value {
-    fn walk(key: &str, value: Value) -> Value {
+    fn walk(key: &str, value: &mut Value) {
         match value {
-            Value::Object(o) => Value::Object(
-                o.into_iter()
-                    .map(|(k, v)| {
-                        let v = walk(&k, v);
-                        (k, v)
-                    })
-                    .collect(),
-            ),
-            Value::Array(a) => Value::Array(a.into_iter().map(|v| walk(key, v)).collect()),
+            Value::Object(o) => {
+                for (k, v) in o.iter_mut() {
+                    walk(k, v);
+                }
+            }
+            Value::Array(a) => {
+                for v in a.iter_mut() {
+                    walk(key, v);
+                }
+            }
             Value::String(s) => {
                 // "key" and "token" also name lights and keyframes. A
                 // credential is one long word.
-                let named = matches!(key.to_ascii_lowercase().as_str(), "token" | "key" | "secret");
+                let named = key.eq_ignore_ascii_case("token")
+                    || key.eq_ignore_ascii_case("key")
+                    || key.eq_ignore_ascii_case("secret");
                 if named && s.len() >= 16 && !s.contains(char::is_whitespace) {
-                    json!("***")
+                    *s = "***".into();
                 } else {
-                    json!(redact_text(&s))
+                    *s = redact_text(s);
                 }
             }
-            v => v,
+            _ => {}
         }
     }
-    walk("", redact(value))
+    let mut out = redact(value);
+    walk("", &mut out);
+    out
 }
 #[cfg(test)]
 mod redaction_tests {
@@ -551,6 +597,23 @@ mod redaction_tests {
         assert_eq!(v["api_key"], "***");
         assert_eq!(v["light"]["key"]["power"], 2);
         assert_eq!(v["note"], "see 0123");
+    }
+    #[test]
+    fn in_place_redact_scrubs_case_insensitive_keys_and_longest_secret_first() {
+        let v = redact(json!({
+            "StreamKey": "abc",
+            "API_KEY": "abcdef",
+            "Bearer_Token": "",
+            "Password": null,
+            "log": "leaked abcdef and abc in message",
+            "clean": [1, true, "untouched"]
+        }));
+        assert_eq!(v["StreamKey"], "***");
+        assert_eq!(v["API_KEY"], "***");
+        assert_eq!(v["Bearer_Token"], "***");
+        assert_eq!(v["Password"], "***");
+        assert_eq!(v["log"], "leaked *** and *** in message");
+        assert_eq!(v["clean"], json!([1, true, "untouched"]));
     }
 }
 #[derive(Default)]

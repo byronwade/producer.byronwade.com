@@ -265,7 +265,7 @@ impl LibObsBackend {
             raw,
             encoders: vec![],
             service: ptr::null_mut(),
-            watch: None,
+            watch: native_recording::Watch::connect(&self.lib, raw).ok(),
         };
         if encoded {
             let id = c(&self.resolve_encoder(&self.features.encoder.encoder_id)?)?;
@@ -325,17 +325,17 @@ impl LibObsBackend {
             .outputs
             .get(name)
             .ok_or_else(|| Error::State("Output is not active".into()))?;
+        let _ = out.request_stop();
         unsafe {
-            (self.lib.obs_output_stop)(out.raw);
+            if (self.lib.obs_output_active)(out.raw) {
+                (self.lib.obs_output_stop)(out.raw);
+            }
         }
         let deadline = Instant::now() + Duration::from_secs(15);
-        while unsafe { (self.lib.obs_output_active)(out.raw) } {
-            if Instant::now() > deadline {
-                return Err(Error::Native(
-                    "Output stop timed out; retained for retry".into(),
-                ));
-            }
-            std::thread::sleep(Duration::from_millis(20));
+        if !out.wait_inactive_by(deadline) {
+            return Err(Error::Native(
+                "Output stop timed out; retained for retry".into(),
+            ));
         }
         self.features.outputs.remove(name);
         self.features.stats_samples.remove(name);
@@ -785,6 +785,7 @@ impl LibObsBackend {
                         add(group, *item);
                     }
                 }
+                self.clear_transform_cache();
                 let members = items
                     .iter()
                     .zip(raws)
@@ -1164,6 +1165,7 @@ impl LibObsBackend {
             }
         }
         self.items.clear();
+        self.clear_transform_cache();
         for (_, source) in std::mem::take(&mut self.sources) {
             unsafe {
                 (optional!(self.lib, obs_source_remove))(source);
