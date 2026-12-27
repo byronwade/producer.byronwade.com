@@ -9,11 +9,11 @@
   const close = () => window.dispatchEvent(new Event('demo-close'));
 
   /* Out of sight, the app holds still. Its timers and drawing wait here until the window opens again. */
-  const later = window.setTimeout.bind(window), next = window.requestAnimationFrame.bind(window);
-  let asleep = false, waiting = [];
+  const later = window.setTimeout.bind(window), next = window.requestAnimationFrame.bind(window), stopFrame = window.cancelAnimationFrame.bind(window);
+  let asleep = false, waiting = [], wakeDraw = () => {}, sleepDraw = () => {};
   window.setTimeout = (run, ms, ...rest) => later(() => { if (asleep) waiting.push(() => run(...rest)); else run(...rest); }, ms);
   window.requestAnimationFrame = run => { if (!asleep) return next(run); waiting.push(() => next(run)); return 0; };
-  const sleep = on => { asleep = on; if (!on) { const all = waiting; waiting = []; all.forEach(run => run()); } };
+  const sleep = on => { asleep = on; if (on) sleepDraw(); else { const all = waiting; waiting = []; all.forEach(run => run()); wakeDraw(); } };
 
   // This page only makes sense inside the site, where it is labeled as a demo.
   if (window.top === window) location.replace(`../?app=${room}`);
@@ -67,6 +67,7 @@
   const cutTo = (name, way = live.way) => {
     if (name === live.scene) return;
     live.from = way === 'cut' ? null : live.scene; live.at = performance.now(); live.scene = sceneOf(name).name;
+    wakeDraw();
   };
   const tools = {
     obs_select_scene: a => cutTo(a.name),
@@ -80,7 +81,7 @@
     },
     obs_set_scene_item_state: a => {
       const it = sceneOf(a.scene).items.find(i => i.source.name === a.source);
-      if (a.state.visible !== undefined) it.transform.visible = a.state.visible;
+      if (a.state.visible !== undefined) { it.transform.visible = a.state.visible; wakeDraw(); }
       if (a.state.locked !== undefined) locks[it.id] = a.state.locked;
     },
     obs_set_audio_mixer: a => { Object.assign(mics.find(m => m.name === a.source).audio, a.patch || { ...(a.muted !== undefined && { muted: a.muted }), ...(a.tracks && { tracks: a.tracks }) }); },
@@ -102,7 +103,7 @@
       };
     },
     tool: a => { const run = tools[a.tool]; if (!run) only('That'); return run(a.arguments || {}) ?? { ok: true }; },
-    grade: a => { grades.set(a.source, a); return { ok: true }; },
+    grade: a => { grades.set(a.source, a); wakeDraw(); return { ok: true }; },
     settings: a => { Object.assign(settings, a); return settings; },
     subscription: () => subscription, subscription_probe: () => subscription, ai_events: () => [], proposal: a => a && a.preset ? only('Editing media') : null,
     destinations: () => ({ active: [], targets: [] }), recordings: () => [], logiccut_jobs: () => [], logiccut_inspect: () => logiccut, microphones: () => [],
@@ -133,17 +134,18 @@
     const look = { neutral: [0, 0, 0, 0, 0], warm: [.05, .06, .35, .05, .08], cool: [0, .04, -.35, 0, -.05] };
     const gradeOf = name => { const g = grades.get(name); if (!g) return null; const l = look[g.look] || look.neutral; return ['exposure', 'contrast', 'temperature', 'tint', 'saturation'].map((k, i) => (g[k] || 0) + l[i]); };
     const inColor = () => document.documentElement.dataset.room === 'color';
+    const INSET_W = 384, INSET_H = 216;
     const views = {
-      ridge: { x: 0, y: 0, w: W, h: H, t: .5, near: .2 },
-      close: { x: -W * .25, y: -H * .36, w: W * 1.75, h: H * 1.75, t: .36, sun: [640, 330], near: .7 },
-      inset: { x: -W * .1, y: 0, w: W * 1.1, h: H * 1.1, light: DAWN, sun: [900, 330], flip: true, near: .5 },
+      ridge: { x: 0, y: 0, w: W, h: H, sw: W, sh: H, t: .5, near: .2 },
+      close: { x: -W * .25, y: -H * .36, w: W * 1.75, h: H * 1.75, sw: W, sh: H, t: .36, sun: [640, 330], near: .7 },
+      inset: { x: -INSET_W * .1, y: 0, w: INSET_W * 1.1, h: INSET_H * 1.1, sw: INSET_W, sh: INSET_H, wide: INSET_W, light: DAWN, sun: [900, 330], flip: true, near: .5 },
     };
     function camera(view, name, time, x, y, w, h) {
       if (!land) return;
-      const grade = gradeOf(name);
+      const grade = gradeOf(name), v = views[view];
       // Before on the left of the Compare line, after on the right, as in the Color room.
-      land({ ...views[view], time, grade: grade || undefined, wipe: grade && inColor() ? wipe.value / 100 : 0 });
-      ctx.drawImage(gl, x, y, w, h);
+      land({ ...v, time, grade: grade || undefined, wipe: grade && inColor() ? wipe.value / 100 : 0 });
+      ctx.drawImage(gl, 0, 0, Math.round(gl.width * (v.sw / W)), Math.round(gl.height * (v.sh / H)), x, y, w, h);
     }
     const text = (s, x, y, size, color, weight = 500, align = 'left') => { ctx.font = `${weight} ${size}px Inter, sans-serif`; ctx.fillStyle = color; ctx.textAlign = align; ctx.textBaseline = 'middle'; ctx.fillText(s, x, y); };
     const plate = (x, y, w, h, r, color) => { ctx.fillStyle = color; ctx.beginPath(); ctx.roundRect(x, y, w, h, r); ctx.fill(); };
@@ -176,16 +178,26 @@
       for (const i of sceneOf(name).items) if (i.transform.visible) paint[i.paint](i.source.name, time);
       ctx.globalAlpha = 1;
     }
-    let last = 0;
-    (function frame(now) {
-      requestAnimationFrame(frame);
-      if (now - last < 32 || !canvas.getClientRects().length) return;
-      last = now;
-      const time = calm.matches ? 3 : now / 1000, mix = live.from ? Math.min(1, (performance.now() - live.at) / live.ms) : 1;
+    let last = 0, raf = 0, dirty = true, visible = canvas.clientWidth > 0;
+    function frame(now) {
+      raf = 0;
+      if (!visible || asleep) return;
+      const staticMode = calm.matches;
+      if (!staticMode) raf = next(frame);
+      if (!staticMode && !dirty && now - last < 32) return;
+      dirty = false; last = now;
+      if (staticMode) live.from = null;
+      const time = staticMode ? 3 : now / 1000, mix = live.from ? Math.min(1, (performance.now() - live.at) / live.ms) : 1;
       ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
       if (mix < 1) compose(live.from, time, 1); else live.from = null;
       compose(live.scene, time, mix);
-    })(0);
+    }
+    sleepDraw = () => { if (raf) { stopFrame(raf); raf = 0; } };
+    wakeDraw = () => { dirty = true; if (visible && !asleep && !raf) raf = next(frame); };
+    new ResizeObserver(() => { visible = canvas.clientWidth > 0; if (visible) wakeDraw(); }).observe(canvas);
+    wipe?.addEventListener('input', wakeDraw);
+    calm.addEventListener('change', wakeDraw);
+    wakeDraw();
   });
 
   /* Fields for keys, addresses, and files stay closed: nothing typed here should be real. */
@@ -216,7 +228,7 @@
     },
   };
   ready.then(() => {
-    const rooms = $('rooms'), tell = () => window.dispatchEvent(new CustomEvent('demo-room', { detail: rooms.querySelector('[aria-current=page]')?.dataset.room }));
+    const rooms = $('rooms'), tell = () => { wakeDraw(); window.dispatchEvent(new CustomEvent('demo-room', { detail: rooms.querySelector('[aria-current=page]')?.dataset.room })); };
     new MutationObserver(tell).observe(rooms, { subtree: true, attributes: true, attributeFilter: ['aria-current'] });
   });
 })();

@@ -36,10 +36,11 @@ let show;
 if (tabs.length) {
   show = (tab, focus) => {
     tabs.forEach(t => {
-      const on = t === tab;
+      const on = t === tab, panel = $('#' + t.getAttribute('aria-controls'));
       t.setAttribute('aria-selected', on);
       t.tabIndex = on ? 0 : -1;
-      $('#' + t.getAttribute('aria-controls')).hidden = !on;
+      panel.hidden = !on;
+      if (on) { const img = $('img', panel); if (img) img.loading = 'eager'; }
     });
     $('#room-copy').textContent = tab.dataset.copy;
     if (focus) tab.focus({ preventScroll: true });
@@ -55,9 +56,13 @@ if (tabs.length) {
       show(tabs[(to + tabs.length) % tabs.length], true);
     });
   });
-  // Fetch the other rooms shortly before the section arrives, so switching never flashes.
+  // Fetch only the active room panel shortly before the section arrives; inactive tabs load when chosen.
   new IntersectionObserver((seen, o) => {
-    if (seen.some(e => e.isIntersecting)) { o.disconnect(); $$('.room img').forEach(img => { img.loading = 'eager'; }); }
+    if (seen.some(e => e.isIntersecting)) {
+      o.disconnect();
+      const active = $('.room:not([hidden]) img');
+      if (active) active.loading = 'eager';
+    }
   }, { rootMargin: '200% 0px' }).observe(tabs[0].closest('section'));
 }
 
@@ -130,7 +135,6 @@ if (demo) {
   const close = () => { if (history.state?.app) history.back(); else { history.replaceState(null, '', location.pathname); shut(); } };
   const room = () => { const r = new URLSearchParams(location.search).get('app'); return r && /^(inputs|edit|live|color|audio|deliver)$/.test(r) ? r : null; };
   links.forEach(link => {
-    for (const hint of ['pointerenter', 'focus']) link.addEventListener(hint, () => { if (fits.matches) load().catch(() => {}); }, { once: true });
     link.addEventListener('click', e => {
       if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;
       e.preventDefault();
@@ -158,29 +162,47 @@ if (root.classList.contains('film') && $('.reel')) {
 
 /* The same ridges at night, behind the last section. */
 const story = $('.story');
-if (story && !still.matches) import(new URL('scene.js' + new URL(import.meta.url).search, import.meta.url)).then(({ createScene }) => {
-  const clamp = v => Math.min(1, Math.max(0, v)), look = { x: 0, y: 0, toX: 0, toY: 0 }, canvas = $('.scene', story);
-  addEventListener('pointermove', e => {
-    if (e.pointerType !== 'mouse') return;
-    look.toX = e.clientX / innerWidth * 2 - 1; look.toY = e.clientY / innerHeight * 2 - 1;
-  }, { passive: true });
-  // Runs while it is on screen: every frame when something moved, 30 a second otherwise.
-  let on = false, id = 0, last = 0, moved = true, draw, tried = false;
-  const loop = now => {
-    id = requestAnimationFrame(loop);
-    if (!moved && Math.abs(look.toX - look.x) + Math.abs(look.toY - look.y) < .002 && now - last < 32) return;
-    look.x += (look.toX - look.x) * .06; look.y += (look.toY - look.y) * .06; last = now; moved = false;
-    if (!tried) { tried = true; draw = createScene(canvas); if (!draw) canvas.hidden = true; }
-    if (!draw || still.matches) return;
-    const W = canvas.clientWidth, H = canvas.clientHeight, phone = innerWidth <= 700, k = Math.max(W / 1440, H / 810 * (phone ? 1.1 : 1)) * 1.002, come = clamp(story.getBoundingClientRect().top / innerHeight);
-    draw({ x: (W - 1440 * k) * .66, y: (H - 810 * k) * (phone ? 1 : .5), w: 1440 * k, h: 810 * k, time: now / 1000, t: 1, near: .55 - come * .9, lookX: look.x, lookY: look.y });
-  };
-  const set = () => { const run = on && !document.hidden; if (run && !id) id = requestAnimationFrame(loop); if (!run && id) { cancelAnimationFrame(id); id = 0; } };
-  new IntersectionObserver(e => { on = e.at(-1).isIntersecting; set(); }).observe(story);
-  document.addEventListener('visibilitychange', set);
-  for (const t of ['scroll', 'resize']) addEventListener(t, () => { moved = true; }, { passive: true });
-  canvas.addEventListener('webglcontextlost', () => { draw = null; canvas.hidden = true; });
-}).catch(() => {});
+if (story && !still.matches) {
+  const nearStory = new IntersectionObserver((entries, obs) => {
+    if (!entries.some(e => e.isIntersecting)) return;
+    obs.disconnect();
+    import(new URL('scene.js' + new URL(import.meta.url).search, import.meta.url)).then(({ createScene }) => {
+      const clamp = v => Math.min(1, Math.max(0, v)), look = { x: 0, y: 0, toX: 0, toY: 0 }, canvas = $('.scene', story);
+      let cw = canvas.clientWidth, ch = canvas.clientHeight;
+      new ResizeObserver(() => { cw = canvas.clientWidth; ch = canvas.clientHeight; moved = true; }).observe(canvas);
+      const onMove = e => {
+        if (e.pointerType !== 'mouse') return;
+        look.toX = e.clientX / innerWidth * 2 - 1; look.toY = e.clientY / innerHeight * 2 - 1;
+      };
+      // Runs while it is on screen: every frame when something moved, 30 a second otherwise.
+      let on = false, id = 0, last = 0, moved = true, listening = false, draw, tried = false;
+      const loop = now => {
+        id = requestAnimationFrame(loop);
+        if (!moved && Math.abs(look.toX - look.x) + Math.abs(look.toY - look.y) < .002 && now - last < 32) return;
+        look.x += (look.toX - look.x) * .06; look.y += (look.toY - look.y) * .06; last = now; moved = false;
+        if (!tried) { tried = true; draw = createScene(canvas); if (!draw) canvas.hidden = true; }
+        if (!draw || still.matches) return;
+        const W = cw || canvas.clientWidth, H = ch || canvas.clientHeight, phone = innerWidth <= 700, k = Math.max(W / 1440, H / 810 * (phone ? 1.1 : 1)) * 1.002, come = clamp(story.getBoundingClientRect().top / innerHeight);
+        draw({ x: (W - 1440 * k) * .66, y: (H - 810 * k) * (phone ? 1 : .5), w: 1440 * k, h: 810 * k, time: now / 1000, t: 1, near: .55 - come * .9, lookX: look.x, lookY: look.y });
+      };
+      const set = () => {
+        const run = on && !document.hidden;
+        if (run !== listening) {
+          listening = run;
+          if (run) addEventListener('pointermove', onMove, { passive: true });
+          else removeEventListener('pointermove', onMove);
+        }
+        if (run && !id) { moved = true; id = requestAnimationFrame(loop); }
+        if (!run && id) { cancelAnimationFrame(id); id = 0; }
+      };
+      new IntersectionObserver(e => { on = e.at(-1).isIntersecting; set(); }).observe(story);
+      document.addEventListener('visibilitychange', set);
+      for (const t of ['scroll', 'resize']) addEventListener(t, () => { if (on) moved = true; }, { passive: true });
+      canvas.addEventListener('webglcontextlost', () => { draw = null; canvas.hidden = true; });
+    }).catch(() => {});
+  }, { rootMargin: '800px' });
+  nearStory.observe(story);
+}
 
 /* Grade: the Color room's five primaries, approximated in a shader. */
 const stage = $('.stage');
@@ -219,13 +241,14 @@ if (stage) {
         }
         gl_FragColor=vec4(c+(noise(gl_FragCoord.xy)-.5)*.035,1.);
       }`);
+    gl.bindAttribLocation(program, 0, 'p');
     gl.linkProgram(program);
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return false;
     gl.useProgram(program);
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-    gl.enableVertexAttribArray(0); gl.bindAttribLocation(program, 0, 'p');
-    gl.vertexAttribPointer(gl.getAttribLocation(program, 'p'), 2, gl.FLOAT, false, 0, 0);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, picture);
     for (const [k, v] of [['WRAP_S', 'CLAMP_TO_EDGE'], ['WRAP_T', 'CLAMP_TO_EDGE'], ['MIN_FILTER', 'LINEAR'], ['MAG_FILTER', 'LINEAR']])
@@ -233,12 +256,14 @@ if (stage) {
     for (const k of ['size', 'wipe', ...inputs.map(i => i.dataset.grade)]) at[k] = gl.getUniformLocation(program, k);
     return true;
   }
+  let stageW = 0, stageH = 0, dragLeft = 0, dragWidth = 1;
   function draw() {
     if (!ready || queued) return;
     queued = true;
     requestAnimationFrame(() => {
       queued = false;
-      const scale = Math.min(devicePixelRatio || 1, 2), w = Math.round(stage.clientWidth * scale), h = Math.round(stage.clientHeight * scale);
+      const cw = stageW || stage.clientWidth, ch = stageH || stage.clientHeight;
+      const scale = Math.min(devicePixelRatio || 1, 2), w = Math.round(cw * scale), h = Math.round(ch * scale);
       if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
       gl.viewport(0, 0, w, h);
       gl.uniform2f(at.size, w, h);
@@ -250,10 +275,11 @@ if (stage) {
   async function start() {
     try { await picture.decode(); } catch { return; }
     if (!gl || !build()) return;
+    stageW = stage.clientWidth; stageH = stage.clientHeight;
     ready = true;
     $$('.needs-gl').forEach(el => { el.hidden = false; });
     labels(); setWipe(wipe.value);
-    new ResizeObserver(draw).observe(stage);
+    new ResizeObserver(() => { stageW = stage.clientWidth; stageH = stage.clientHeight; draw(); }).observe(stage);
   }
   new IntersectionObserver((entries, o) => {
     if (entries.some(e => e.isIntersecting)) { o.disconnect(); picture.loading = 'eager'; start(); }
@@ -262,9 +288,11 @@ if (stage) {
   inputs.forEach(i => i.addEventListener('input', () => { labels(); draw(); }));
   wipe.addEventListener('input', () => setWipe(wipe.value));
   $('#grade-reset').addEventListener('click', () => { inputs.forEach(i => { i.value = 0; }); labels(); draw(); });
-  const drag = e => setWipe((e.clientX - stage.getBoundingClientRect().left) / stage.clientWidth * 100);
+  const drag = e => setWipe((e.clientX - dragLeft) / dragWidth * 100);
   stage.addEventListener('pointerdown', e => {
     if (e.button !== 0 || !ready) return;
+    const rect = stage.getBoundingClientRect();
+    dragLeft = rect.left; dragWidth = rect.width || 1;
     stage.setPointerCapture(e.pointerId); drag(e);
   });
   stage.addEventListener('pointermove', e => { if (stage.hasPointerCapture(e.pointerId)) drag(e); });
