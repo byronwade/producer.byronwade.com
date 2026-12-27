@@ -1,0 +1,42 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "producer-studio",
+  "version": "0.1.0",
+  "description": "Control the open Producer desktop studio through its permissioned local MCP connection.",
+  "author": {
+    "name": "Byron Wade",
+    "url": "https://byronwade.com"
+  },
+  "homepage": "https://producer.byronwade.com",
+  "repository": "https://github.com/byronwade/producer.byronwade.com",
+  "license": "GPL-2.0-only",
+  "keywords": [
+    "producer",
+    "video-production",
+    "live-production",
+    "obs",
+    "mcp",
+    "editing",
+    "studio",
+    "local-first"
+  ],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Producer Studio",
+        "shortDescription": "Control your local studio",
+        "longDescription": "Connect ChatGPT to the open Producer desktop application through Producer's existing local stdio MCP server. Inspect scenes, layers, timelines and render status; propose scene, graphic, color, motion, model, shot and movie edits; review and approve changes inside Producer. Media and project files remain local.",
+        "developerName": "Byron Wade",
+        "category": "Video",
+        "capabilities": [
+          "Inspect local scenes, layers and timeline metadata",
+          "Propose and review graphics, layout and color edits",
+          "Prepare local animation and shot proposals",
+          "Review movie timeline edits",
+          "Undo eligible connected edits"
+        ],
+        "websiteURL": "https://producer.byronwade.com"
+      }
+    }
+  }
+}
