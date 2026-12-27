@@ -77,6 +77,8 @@ struct State {
     requested: AtomicBool,
     stop: OnceLock<StopSignal>,
     inactive: OnceLock<RecordingInterruption>,
+    wake_lock: Mutex<()>,
+    wake: std::sync::Condvar,
 }
 
 impl State {
@@ -134,6 +136,9 @@ unsafe extern "C" fn stopped(data: *mut c_void, params: *mut ffi::calldata_t) {
             at,
             stopped_utc,
         });
+        // Pure leaf lock: never invokes libobs while held, preventing lock-order inversion.
+        let _guard = state.wake_lock.lock().unwrap_or_else(|e| e.into_inner());
+        state.wake.notify_all();
     });
 }
 
@@ -162,6 +167,8 @@ impl Watch {
                 requested: AtomicBool::new(false),
                 stop: OnceLock::new(),
                 inactive: OnceLock::new(),
+                wake_lock: Mutex::new(()),
+                wake: std::sync::Condvar::new(),
             }),
         };
         unsafe { connect(watch.signals, c"stop".as_ptr(), Some(stopped), watch.data()) };
@@ -215,12 +222,47 @@ impl Output {
         self.drain_by(Instant::now() + Duration::from_secs(15))
     }
 
+    pub(super) fn wait_inactive_by(&self, deadline: Instant) -> bool {
+        let active = || unsafe { (self.lib.obs_output_active)(self.raw) };
+        if let Some(watch) = self.watch.as_ref() {
+            let state = &watch.state;
+            while active() {
+                let now = Instant::now();
+                if now >= deadline {
+                    return false;
+                }
+                // Check FFI active() outside wake_lock so wake_lock remains a pure leaf lock.
+                let guard = state.wake_lock.lock().unwrap_or_else(|e| e.into_inner());
+                let step = if state.stop.get().is_some() {
+                    Duration::from_micros(250)
+                } else {
+                    Duration::from_millis(5)
+                };
+                let wait = (deadline - now).min(step);
+                let _ = state
+                    .wake
+                    .wait_timeout(guard, wait)
+                    .unwrap_or_else(|e| e.into_inner());
+            }
+            true
+        } else {
+            while active() {
+                if Instant::now() >= deadline {
+                    return false;
+                }
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            true
+        }
+    }
+
     pub(super) fn drain_by(&self, deadline: Instant) -> Result<()> {
         self.request_stop()?;
         let state = &self.watch.as_ref().unwrap().state;
         let active = || unsafe { (self.lib.obs_output_active)(self.raw) };
         while active() {
-            if Instant::now() >= deadline {
+            let now = Instant::now();
+            if now >= deadline {
                 let message = state
                     .interruption(true)
                     .map(|issue| issue.error + " ")
@@ -231,14 +273,35 @@ impl Output {
                     message,
                 });
             }
-            std::thread::sleep(Duration::from_millis(20));
+            // Check FFI active() outside wake_lock so wake_lock never nests around libobs calls.
+            let guard = state.wake_lock.lock().unwrap_or_else(|e| e.into_inner());
+            let step = if state.stop.get().is_some() {
+                Duration::from_micros(250)
+            } else {
+                Duration::from_millis(5)
+            };
+            let wait = (deadline - now).min(step);
+            let _ = state
+                .wake
+                .wait_timeout(guard, wait)
+                .unwrap_or_else(|e| e.into_inner());
         }
         // OBS may announce deactivation before it emits stop. A missing stop
         // confirmation is a failure even if partial bytes exist on disk.
-        let deadline = deadline.min(Instant::now() + Duration::from_millis(500));
-        while state.stop.get().is_none() && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(5));
+        let stop_deadline = deadline.min(Instant::now() + Duration::from_millis(500));
+        let mut guard = state.wake_lock.lock().unwrap_or_else(|e| e.into_inner());
+        while state.stop.get().is_none() {
+            let now = Instant::now();
+            if now >= stop_deadline {
+                break;
+            }
+            guard = state
+                .wake
+                .wait_timeout(guard, stop_deadline - now)
+                .unwrap_or_else(|e| e.into_inner())
+                .0;
         }
+        drop(guard);
         let ptr = unsafe { (self.lib.obs_output_get_last_error)(self.raw) };
         let detail =
             (!ptr.is_null()).then(|| unsafe { CStr::from_ptr(ptr).to_string_lossy().into_owned() });
@@ -356,6 +419,8 @@ mod tests {
             requested: AtomicBool::new(requested),
             stop: OnceLock::new(),
             inactive: OnceLock::new(),
+            wake_lock: Mutex::new(()),
+            wake: std::sync::Condvar::new(),
         }
     }
 
@@ -429,6 +494,27 @@ mod tests {
         assert_eq!(first.at, later.at);
         assert_eq!(first.stopped_utc, later.stopped_utc);
         assert!(later.error.contains("Encoder queue failed"));
+    }
+
+    #[test]
+    fn stop_callback_wakes_condvar_waiters_immediately() {
+        let state = Arc::new(watch(true));
+        let worker_state = state.clone();
+        let t0 = Instant::now();
+        let waiter = std::thread::spawn(move || {
+            let guard = worker_state.wake_lock.lock().unwrap();
+            let (_guard, timeout) = worker_state
+                .wake
+                .wait_timeout_while(guard, Duration::from_secs(5), |_| {
+                    worker_state.stop.get().is_none()
+                })
+                .unwrap();
+            !timeout.timed_out()
+        });
+        std::thread::sleep(Duration::from_millis(5));
+        emit(&state, 0, "");
+        assert!(waiter.join().unwrap());
+        assert!(t0.elapsed() < Duration::from_secs(1));
     }
 
     #[cfg(windows)]

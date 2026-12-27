@@ -76,37 +76,45 @@ pub fn isolated_recovery(directory: &Path, id: Uuid, gate: RecordingGate) -> Res
     if gate.writing(&directory.join(id.to_string())) {
         return Err(take("Finish this recording before opening its files."));
     }
-    let programs: Vec<_> = ["mkv", "mov", "mp4"]
-        .map(|ext| directory.join(format!("{id}.{ext}")))
-        .into_iter()
-        .filter(|path| recording::verify_media(path).is_ok() && gate.check_path(path).is_ok())
-        .collect();
-    // The panel names the take by its time, which can be in either file.
-    let started = journal::began(&directory.join(format!("{id}.studio.json"))).or_else(|| {
-        let files = Files::locate(directory, id).ok()??;
-        journal::began(&files.journal())
-            .or_else(|| {
-                let files = ["mkv", "mov", "mp4"].map(|e| directory.join(format!("{id}.{e}")));
-                let mut times = files.iter().filter_map(|f| f.metadata().ok()?.modified().ok());
-                Some(times.next()?.into())
-            })
-    });
-    let answer = |e: &Error, feeds: Vec<(PathBuf, Option<String>)>, changed: usize| {
+    let answer = |e: &Error,
+                  feeds: Vec<(PathBuf, Option<String>)>,
+                  changed: usize,
+                  located: Option<&Files>,
+                  doc_started: Option<chrono::DateTime<Utc>>| {
+        let programs: Vec<_> = ["mkv", "mov", "mp4"]
+            .map(|ext| directory.join(format!("{id}.{ext}")))
+            .into_iter()
+            .filter(|path| recording::verify_media(path).is_ok() && gate.check_path(path).is_ok())
+            .collect();
+        // The panel names the take by its time, which can be in either file.
+        let started = journal::began(&directory.join(format!("{id}.studio.json"))).or_else(|| {
+            let files = located?;
+            doc_started
+                .or_else(|| journal::began(&files.journal()))
+                .or_else(|| {
+                    let candidates =
+                        ["mkv", "mov", "mp4"].map(|ext| directory.join(format!("{id}.{ext}")));
+                    let mut times = candidates
+                        .iter()
+                        .filter_map(|f| f.metadata().ok()?.modified().ok());
+                    Some(times.next()?.into())
+                })
+        });
         let (feeds, names): (Vec<_>, Vec<_>) = feeds.into_iter().unzip();
         Ok(json!({"kind":kind(e),"reason":plain(e),"programs":programs,"feeds":feeds,
             "names":names,"changed":changed,"startedUtc":started}))
     };
-    let missing = || {
+    let missing = |located: Option<&Files>| {
         if had_feeds(directory, id) {
-            answer(&take(FILES), vec![], 0)
+            answer(&take(FILES), vec![], 0, located, None)
         } else {
             Ok(Value::Null)
         }
     };
-    let files = match Files::locate(directory, id) {
+    let mut files = match Files::locate(directory, id) {
         Ok(Some(files)) => files,
-        Ok(None) => return missing(),
-        Err(e) => return answer(&e, vec![], 0),
+        Ok(None) => return missing(None),
+        Err(e) => return answer(&e, vec![], 0, None, None),
     };
     let found: Vec<_> = (1..=19)
         .map(|n| (n, files.angle(n)))
@@ -114,11 +122,12 @@ pub fn isolated_recovery(directory: &Path, id: Uuid, gate: RecordingGate) -> Res
         .collect();
     let every = |found: Vec<(u8, PathBuf)>| found.into_iter().map(|(_, p)| (p, None)).collect();
     match files.history(id) {
-        Err(e) if kind(&e) == "busy" => answer(&e, vec![], 0),
-        Err(e) => answer(&e, every(found), 0),
-        Ok(None) if found.is_empty() => missing(),
-        Ok(None) => answer(&take(UNSAVED), every(found), 0),
+        Err(e) if kind(&e) == "busy" => answer(&e, vec![], 0, Some(&files), None),
+        Err(e) => answer(&e, every(found), 0, Some(&files), None),
+        Ok(None) if found.is_empty() => missing(Some(&files)),
+        Ok(None) => answer(&take(UNSAVED), every(found), 0, Some(&files), None),
         Ok(Some(doc)) => {
+            let doc_started = Some(doc.started_utc);
             let labels = doc.labels();
             let (mut good, mut changed, mut busy) = (vec![], 0, false);
             for (n, path) in found {
@@ -128,10 +137,10 @@ pub fn isolated_recovery(directory: &Path, id: Uuid, gate: RecordingGate) -> Res
                     _ => changed += 1,
                 }
             }
-            match Files::read(directory, id, &gate) {
-                Err(e) if !busy => answer(&e, good, changed),
-                Ok(_) if !busy => Ok(Value::Null),
-                _ => answer(&take(BUSY), good, changed),
+            match files.verify_master(directory, id, &doc, &gate) {
+                Err(e) if !busy => answer(&e, good, changed, Some(&files), doc_started),
+                Ok(()) if !busy => Ok(Value::Null),
+                _ => answer(&take(BUSY), good, changed, Some(&files), doc_started),
             }
         }
     }

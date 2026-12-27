@@ -218,17 +218,49 @@ impl Session {
             view.request_stop();
         }
     }
-    fn finish(&mut self, samples: Samples) {
+    fn finish(&mut self, samples: Samples, hash_master: bool) -> Option<Result<files::Stamp>> {
         self.request_stop();
         // One shared deadline for all angles, never N times the master's timeout.
         let deadline = Instant::now() + Duration::from_secs(3);
+        let mut drained = Vec::with_capacity(self.views.len());
         for view in &mut self.views {
-            view.finish(&self.job, deadline);
+            let state = view.drain_output(deadline);
             if samples.valid() && view.samples.valid() {
                 view.late =
                     view.samples.first > samples.first.saturating_add(self.job.rate.step() * 2);
             }
+            drained.push((view.selected.number, state));
         }
+        let files = &self.job.files;
+        let (master_stamp, angle_stamps) = std::thread::scope(|scope| {
+            let handles: Vec<_> = drained
+                .iter()
+                .map(|&(number, state)| {
+                    if state == Some(true) {
+                        Some(scope.spawn(move || {
+                            let path = files.angle(number);
+                            files.media(&path).ok()
+                        }))
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            let master = hash_master.then(|| files::Stamp::sealed(&files.master));
+            let angles: Vec<_> = handles
+                .into_iter()
+                .map(|h| h.and_then(|j| j.join().ok().flatten()))
+                .collect();
+            (master, angles)
+        });
+        for ((view, (_, state)), verified) in
+            self.views.iter_mut().zip(drained).zip(angle_stamps)
+        {
+            if state.is_some() {
+                view.apply_verified(verified);
+            }
+        }
+        master_stamp
     }
     fn summary(&self) -> Value {
         let views: Vec<_> = self.views.iter().map(Camera::status).collect();
@@ -386,11 +418,17 @@ impl LibObsBackend {
         let Some(mut session) = state.running.take() else {
             return;
         };
-        session.finish(samples);
+        let master_stamp = session.finish(samples, success && samples.valid());
         let mut status = session.summary();
         if success {
             let history = std::mem::take(&mut session.history);
-            match journal::Receipt::build(&session.job, samples, history, &session.views) {
+            match journal::Receipt::build_with_master(
+                &session.job,
+                samples,
+                history,
+                &session.views,
+                master_stamp,
+            ) {
                 Ok(doc) => {
                     if session.job.files.save(&doc).is_err() {
                         status["issue"] =
