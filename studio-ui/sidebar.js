@@ -212,12 +212,13 @@ const studioSidebar=(()=>{
   const want={picture:['design','edit'].includes(state.room),side:l.side_open!==false,room:media?media.wanted?264:0:used?usual:0,usual,
    chat:chatOpen&&!full?Math.max(320,Math.min(widest(),l.right||360)):0,panel:panelOpen?Math.max(320,Math.min(480,l.panel||320)):0};
   now={...shareWidth(innerWidth,want),want};
-  if(now.side===240||!want.side)sideOver=false;
+  const bottom=innerWidth<=660;
+  if(now.side===240||!want.side&&!bottom)sideOver=false;
   if(now.room||!want.room)roomOver=false;
   // Settings brings its own list, always at full width. Record, Go live and the window buttons need the rest.
   const paged=root.classList.contains('settings-open');
   if(paged&&innerWidth-240-now.chat<520)now.chat=0;
-  if(paged&&!wasPaged)chatOver=false;
+  if(paged&&!wasPaged)chatOver=sideOver=false;
   wasPaged=paged;
   if(now.chat||!want.chat)chatOver=false;
   // It does not go away under somebody who is typing in it.
@@ -227,8 +228,10 @@ const studioSidebar=(()=>{
   root.dataset.side=sideOver?'over':now.side===240?'open':'mini';
   root.classList.toggle('chat-full',full&&chatOpen);
   root.classList.toggle('room-over',roomOver);root.classList.toggle('chat-over',chatOver);
-  root.classList.toggle('narrow-bar',innerWidth-now.side-now.chat<960);
-  const toggle=$('sideToggle'),open=root.dataset.side!=='mini',label=open?'Hide sidebar':'Show sidebar';
+  const captionWidth=innerWidth-now.side-now.chat;
+  root.classList.toggle('narrow-bar',captionWidth<960);
+  root.classList.toggle('compact-caption',captionWidth<760);
+  const toggle=$('sideToggle'),open=root.dataset.side!=='mini',label=open?'Hide sidebar':bottom?'More places':'Show sidebar';
   toggle.setAttribute('aria-expanded',String(open));toggle.setAttribute('aria-label',label);toggle.title=label+(state.settings.shortcuts.sidebar?' · '+state.settings.shortcuts.sidebar:'');
   // Folded there is no space beside the sign, so Search and New chat stand under the places. They really move:
   // the keys go through the sidebar in the order the eye sees.
@@ -256,7 +259,7 @@ const studioSidebar=(()=>{
  function toggleSide(){
   const l=state.settings.layout;
   // There is no space for it now. Open it over the work, and save nothing.
-  if(now.side===56&&now.want.side){sideOver=!sideOver;applyLayout();return;}
+  if(now.side===56&&(now.want.side||innerWidth<=660)){sideOver=!sideOver;applyLayout();return;}
   l.side_open=l.side_open===false;applyLayout();
   if(l.side_open&&now.side===56){sideOver=true;applyLayout();}
   saveSettings();
@@ -336,9 +339,11 @@ const studioSidebar=(()=>{
  }
  // The arrow keys go through the rows of the sidebar.
  function walk(e){
-  const step={ArrowDown:1,ArrowUp:-1}[e.key];
+  const bottom=innerWidth<=660&&root.dataset.side==='mini';
+  const step=bottom?{ArrowRight:1,ArrowLeft:-1}[e.key]:{ArrowDown:1,ArrowUp:-1}[e.key];
   if(!step&&!['Home','End'].includes(e.key)||e.ctrlKey||e.altKey||e.metaKey||e.target.matches('input'))return;
   const rows=[...$('side').querySelectorAll('button:not(.side-more)')].filter(b=>b.checkVisibility()&&!b.disabled);
+  if(bottom)rows.push(rows.shift()); // More follows the places on the bottom bar.
   const from=e.target.closest('.side-chat')?.querySelector('.side-row')||e.target,at=rows.indexOf(from);
   if(at<0&&step)return;
   e.preventDefault();e.stopPropagation();
@@ -445,9 +450,10 @@ const studioSidebar=(()=>{
  // Runs on every refresh, so it writes only what changed.
  function paint(){
   if(!main())return;
-  const animating=animationDesk.active(),rooms=$('rooms');
+  const animating=animationDesk.active(),movie=editorDesk.active(),rooms=$('rooms');
   set($('animateRow'),'aria-current',animating?'page':'false');
-  if(['edit','color','audio'].includes(state.room))set(rooms.querySelector('[data-room=edit]'),'aria-current',animating?'false':'page');
+  set($('filmRow'),'aria-current',movie?'page':'false');
+  if(['edit','color','audio'].includes(state.room))set(rooms.querySelector('[data-room=edit]'),'aria-current',animating||movie?'false':'page');
   const live=rooms.querySelector('[data-room=live]'),taping=!!state.studio?.recording?.active;
   live.classList.toggle('on-air',!!(taping||state.streaming));
   // The red dot in words, for people who hear the page.
@@ -535,6 +541,14 @@ const studioSidebar=(()=>{
   try{await appAudio.mute('mic');}finally{await first;if(loud())await appAudio.mute('mic');}
   toast(micSays());
  }
+ function enterEditor(open){
+  settingsPage.leave();
+  if(full)fullScreen(false);
+  open();
+  $('main').focus({preventScroll:true});
+ }
+ const film=()=>enterEditor(animationDesk.timeline);
+ const edit=()=>enterEditor(editorDesk.openClip);
  async function animate(){
   if(!animationDesk.active()&&!sceneDesk.scene()&&!current()){
    const body=node('div','side-notice'),make=button('New scene','New scene',()=>{closeModal();return roomTools.createScene();});
@@ -553,12 +567,18 @@ const studioSidebar=(()=>{
  }
  function install(){
   if(!main()){addEventListener('keydown',e=>micKey(e,()=>panels.post('mic-key')),true);return;}
-  $('sideToggle').append(icon('toggle'));$('sideToggle').onclick=toggleSide;
-  for(const [id,key,fn] of [['sideNewChat','write',studioChats.create],['headerFind','search',()=>openPalette()],['animateRow','animate',animate]]){
+  root.classList.toggle('web-gateway',!native);
+  $('sideToggle').prepend(icon('toggle'),icon('more'));$('sideToggle').onclick=toggleSide;
+  for(const [id,key,fn] of [['sideNewChat','write',studioChats.create],['headerFind','search',()=>openPalette()],['filmRow','film',film],['animateRow','animate',animate]]){
    const b=$(id);b.querySelector('.glyph')?.remove();b.prepend(icon(key));b.onclick=quick(fn);
   }
   $('sidePlugins').onclick=quick(()=>pluginsPage.toggle());
-  for(const b of $('rooms').querySelectorAll('[data-room]'))b.onclick=quick(()=>{showRoom(b.dataset.room);$('main').focus({preventScroll:true});});
+  for(const b of $('rooms').querySelectorAll('[data-room]'))b.onclick=quick(()=>{
+   if(b.dataset.room==='edit')return edit();
+   if(full)fullScreen(false);
+   showRoom(b.dataset.room);
+   $('main').focus({preventScroll:true});
+  });
   $('sideChatList').append(icon('list'));
   $('sideChatList').onclick=()=>{
    const rows=studioChats.list();
@@ -615,5 +635,5 @@ const studioSidebar=(()=>{
    if(shut()){e.preventDefault();e.stopImmediatePropagation();}
   },true);
  }
- return {install,arrange,paint,chats,account,signIn,undo,clearOffers,pressMic,hushMic,micKey,micSays,remember,forget,homeOf,micsHere:()=>micsHere(),micSettled:()=>micQueue,toggleSide,toggleRoom,openRoom,showChat,widest,animate,fullScreen,isFull:()=>full&&!$('aiPanel').hidden,widths:()=>({...now})};
+ return {install,arrange,paint,chats,account,signIn,undo,clearOffers,pressMic,hushMic,micKey,micSays,remember,forget,homeOf,micsHere:()=>micsHere(),micSettled:()=>micQueue,toggleSide,toggleRoom,openRoom,showChat,widest,edit,film,animate,fullScreen,isFull:()=>full&&!$('aiPanel').hidden,widths:()=>({...now})};
 })();

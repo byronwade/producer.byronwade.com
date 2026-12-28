@@ -9,7 +9,7 @@
 #showOrder .cue-list{min-height:75px;padding-bottom:12px}
 #showOrder .cue-card{min-height:48px}
 #showOrder .cue-switch{min-height:48px}
-.live-audio{display:flex;flex-direction:column;gap:2px;flex:0 1 auto;min-height:125px;max-height:42%;padding:6px 10px 8px;border-top:var(--line)}
+.live-audio{display:flex;flex-direction:column;gap:2px;flex:0 1 auto;min-height:125px;max-height:42%;padding:6px 10px 8px}
 .live-audio-head,.live-audio-end,.live-channel,.live-inputs{display:flex;align-items:center;gap:4px}
 .live-audio-head{padding-left:6px}
 .live-audio-head strong{font-weight:550}
@@ -28,7 +28,7 @@
 .live-channel-info small{font-size:var(--meta-text);font-weight:400}
 .live-channel-info meter{grid-column:1/-1}
 .live-audio.break-lock .live-channel,.live-audio.break-lock .live-inputs{opacity:.5;pointer-events:none}
-:root #main [data-view=live] .transition-row{padding:7px 12px;min-height:52px;background:var(--rail);gap:5px;flex-wrap:nowrap;border-top:var(--line)}
+:root #main [data-view=live] .transition-row{padding:7px 12px;min-height:52px;background:var(--rail);gap:5px;flex-wrap:nowrap;border-top:0}
 :root #main .transition-row>button{flex-shrink:0}
 #main #liveMore{color:var(--muted)}
 #main #studioMode[aria-pressed=true],#main #saveReplay:not([hidden]){background:var(--hover)}

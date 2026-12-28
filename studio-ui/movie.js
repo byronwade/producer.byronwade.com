@@ -1819,8 +1819,11 @@ const editorDesk=(()=>{
   drawCursor(reveal);showPicture();controlsState();
  }
 
- // The Media list always keeps room for one file.
- const tallest=()=>Math.max(143,Math.min(root.clientHeight*.66,root.clientHeight-43-(binOpen&&!cramped?188:0)));
+ // Keep one media row or the actions for starting a movie above the timeline.
+ function tallest(){
+  const minimum=binOpen&&!cramped?188:duration()?0:156;
+  return Math.max(143,Math.min(root.clientHeight*.66,root.clientHeight-43-minimum));
+ }
  function layout(){
   if(!active()||!root.clientWidth)return;
   root.style.setProperty('--movie-height',px(M.clamp(timelineHeight,143,tallest())));
@@ -2812,7 +2815,6 @@ const editorDesk=(()=>{
   return libraryPanel();
  }
  function source(id=seq.selected){
-  leaveAnimation();
   const c=getClip(id)||primary();
   const a=media(c),path=a?.path;
   if(path&&a?.offline)throw Error(offlineAdvice([a],'Relink this clip before opening the original.'));
@@ -2820,9 +2822,17 @@ const editorDesk=(()=>{
    setMediaField('producerFile',path);
    if(c.grade)grading.restore(path,c.grade);
   }
+  openClip();
+ }
+ // Selecting Edit in the sidebar returns to the current source unchanged.
+ // Only the explicit source action above loads a clip from the movie.
+ function openClip(){
+  const wasMovie=mode||aside;
+  leaveAnimation();
   mode=aside=false;pause();releasePreview();closeTool();
   if(state.room!=='edit')showRoom('edit');else room();
-  state.clipDisabled=false;syncClip(true);studioHeader.title();remember();
+  state.clipDisabled=false;syncClip(true);
+  if(wasMovie)remember();else studioHeader.title();
  }
  function rememberGrade(file,values){
   if(typeof timeline!=='undefined')timeline.rememberGrade?.(file,values);
@@ -3651,6 +3661,6 @@ const editorDesk=(()=>{
   return studioCopilot.execute([{...command,tool:'movie'}],studioCopilot.context(),'Studio local tools');
  }
  return {install,keyTitles,active,room,name,serialize,restore,drain,beforeClose,importMedia,drop,dropAt,dropLeave,take,editTake,importSession,importIsolated,create,library,reviewPauses,join,source,
-  suspend,animationBridge,toolBridge,importAnimation,rememberGrade,exportMovie,context,assetLabel,action,prompt,renderPreview,queue:queuePanel,shortcuts:keysPanel,open:activate,
+  suspend,animationBridge,toolBridge,importAnimation,rememberGrade,exportMovie,context,assetLabel,action,prompt,renderPreview,queue:queuePanel,shortcuts:keysPanel,open:activate,openClip,
   mediaList:()=>active()?{wanted:binOpen,over:cramped,open:mediaShown()}:null,toggleMedia};
 })();

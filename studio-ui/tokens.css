@@ -16,6 +16,7 @@
   --space-3: 12px;
   --space-4: 16px;
   --space-6: 24px;
+  --sizing: clamp(12px, 1vw, 16px);
   --space: 12px;
   /* Radii + legacy aliases */
   --radius-xs: 6px;
@@ -61,12 +62,12 @@
   --panel: var(--surface);
   --sheet: var(--surface);
   --panel-raised: color-mix(in oklab, var(--fg) 4%, var(--panel));
-  --field: color-mix(in oklab, black 22%, var(--canvas));
+  --field: color-mix(in oklab, var(--canvas) 72%, var(--sheet));
   --stage-bg: oklch(8% 0 none);
   --video-matte: #000;
   /* Dark inks (warm cream on cool neutral) */
   --fg: oklch(96.8% .009 84.6);
-  --body: oklch(94% .013 259.8);
+  --body: oklch(94.1% .013 255.5);
   --muted: oklch(78% 0 none);
   /* Rims, borders & state washes */
   --rim: color-mix(in oklab, var(--fg) 10%, transparent);
@@ -77,6 +78,7 @@
   --hover: color-mix(in oklab, var(--fg) 6%, transparent);
   --selected: color-mix(in oklab, var(--fg) 10%, var(--panel));
   /* Primary monochrome commit actions */
+  --place-active: color-mix(in oklab, var(--accent) 10%, var(--canvas));
   --ink: var(--fg);
   --on-ink: var(--bg);
   --commit: var(--fg);
@@ -99,10 +101,10 @@
   /* Elevation & scrims (real borders draw rims; shadows provide depth only) */
   --shadow-short: 0 1px 2px rgb(0 0 0 / 28%);
   --shadow-panel: 0 10px 28px rgb(0 0 0 / 34%);
-  --shadow-field: 0 1px 1px rgb(0 0 0 / 20%);
+  --shadow-field: inset 0 1px 1px rgb(0 0 0 / 20%);
   --shadow-button: 0 1px 2px rgb(0 0 0 / 24%);
   --shadow-button-press: 0 1px 0 rgb(0 0 0 / 32%);
-  --shadow-commit: 0 1px 2px rgb(0 0 0 / 30%);
+  --shadow-commit: inset 0 1px 0 rgb(255 255 255 / 18%), 0 1px 2px rgb(0 0 0 / 30%);
   --shadow-layer: 0 10px 30px rgb(0 0 0 / 38%);
   --menu-shadow: 0 12px 32px rgb(0 0 0 / 42%);
   --elevation: 0 16px 40px rgb(0 0 0 / 46%);
@@ -177,10 +179,10 @@
   --burnt: oklch(46% .13 34);
   --shadow-short: 0 1px 2px oklch(22.4% .014 72 / 7%);
   --shadow-panel: 0 10px 28px oklch(22.4% .014 72 / 10%);
-  --shadow-field: 0 1px 1px oklch(22.4% .014 72 / 5%);
+  --shadow-field: inset 0 1px 1px oklch(22.4% .014 72 / 5%);
   --shadow-button: 0 1px 2px oklch(22.4% .014 72 / 7%);
   --shadow-button-press: 0 1px 0 oklch(22.4% .014 72 / 10%);
-  --shadow-commit: 0 1px 2px oklch(22.4% .014 72 / 14%);
+  --shadow-commit: inset 0 1px 0 rgb(255 255 255 / 18%), 0 1px 2px oklch(22.4% .014 72 / 14%);
   --shadow-layer: 0 10px 30px oklch(22.4% .014 72 / 12%);
   --menu-shadow: 0 12px 32px oklch(22.4% .014 72 / 14%);
   --elevation: 0 16px 40px oklch(22.4% .014 72 / 16%);
@@ -257,11 +259,13 @@
   --row: 40px;
 }
 :root:root:root[data-density=compact] {
+  --space: 9px;
   --control: 28px;
   --hit: 32px;
   --row: 28px;
 }
 :root:root:root[data-density=spacious] {
+  --space: 16px;
   --control: 36px;
   --hit: 40px;
   --row: 40px;

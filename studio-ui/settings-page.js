@@ -726,8 +726,7 @@ const settingsPage=(()=>{
   nav=node('nav');nav.id='settingsNav';nav.setAttribute('aria-label','Settings');
   const top=node('div','set-top'),back=button('','Back to work',()=>close());back.className='set-back';back.title='Back to work · Esc';back.append(icon('M14.5 6l-6 6 6 6'),node('span','','Back to work'));top.append(back);
   // The empty part of this bar moves the window, as in the sidebar it stands on.
-  top.onpointerdown=e=>{if(native&&e.button===0&&!e.target.closest('button'))native('studio_window_start_dragging').catch(toast);};
-  top.ondblclick=e=>{if(native&&!e.target.closest('button'))native('studio_window_toggle_maximize').catch(toast);};
+  windowFrame.attach(top);
   const seek=node('label','set-find');find=node('input');find.type='search';find.placeholder='Search settings';find.autocomplete='off';find.spellcheck=false;find.setAttribute('aria-label','Search settings');find.oninput=search;
   seek.append(icon('M4 10.5a6.5 6.5 0 1 0 13 0 6.5 6.5 0 1 0-13 0M15.5 15.5 21 21'),find);
   list=node('div','set-list');nav.append(top,seek,list);

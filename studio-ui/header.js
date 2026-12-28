@@ -1,4 +1,74 @@
 'use strict';
+// Windows owns the actual window state. Use one gesture handler for the
+// empty parts of the caption, including the parts drawn over other panes.
+const windowFrame=(()=>{
+ const controls='button,a,input,select,textarea,label,summary,[contenteditable],[role=button],#ask,.window-controls,.tab';
+ let pending=null,version=0;
+ async function sync(){
+  const win=window.__TAURI__?.window?.getCurrentWindow();
+  if(!win)return;
+  const mine=++version;
+  const maximized=await win.isMaximized();
+  if(mine!==version)return;
+  const b=$('windowMaximize');
+  b.dataset.maximized=String(maximized);
+  b.title=maximized?'Restore window':'Maximize window';
+  b.setAttribute('aria-label',b.title);
+ }
+ async function toggle(){
+  await native('studio_window_toggle_maximize');
+  await sync();
+ }
+ function attach(bar){
+  if(!native)return;
+  bar.addEventListener('pointerdown',e=>{
+   if(!e.isPrimary||e.button!==0||e.target.closest(controls))return;
+   pending={id:e.pointerId,x:e.clientX,y:e.clientY};
+  });
+  bar.addEventListener('dblclick',e=>{
+   if(e.button!==0||e.target.closest(controls))return;
+   e.preventDefault();
+   toggle().catch(toast);
+  });
+ }
+ function install(){
+  bind('windowClose',()=>{
+   if(!native)return api('shutdown');
+   return panels.mode?native('studio_window_close'):projectDesk.close();
+  });
+  if(!native){
+   // A browser owns its own minimize and maximize controls.
+   $('windowMinimize').hidden=$('windowMaximize').hidden=true;
+   return;
+  }
+  bind('windowMinimize',()=>native('studio_window_minimize'));
+  bind('windowMaximize',toggle);
+  for(const bar of document.querySelectorAll('#titlebar,#docbar,#side .side-top,.chat-bar'))attach(bar);
+  // Calling start_dragging on pointerdown hands the first click to Windows
+  // before the webview can recognize a double-click. Wait for a real drag.
+  addEventListener('pointerdown',e=>{if(e.isPrimary)pending=null;},true);
+  addEventListener('pointermove',e=>{
+   if(pending?.id!==e.pointerId)return;
+   if(!(e.buttons&1)){pending=null;return;}
+   if(Math.hypot(e.clientX-pending.x,e.clientY-pending.y)<4)return;
+   pending=null;
+   native('studio_window_start_dragging').catch(toast);
+  });
+  const release=e=>{if(pending?.id===e.pointerId)pending=null;};
+  addEventListener('pointerup',release,true);
+  addEventListener('pointercancel',release,true);
+  addEventListener('blur',()=>{pending=null;});
+  let frame=0;
+  const refresh=()=>{
+   if(!frame)frame=requestAnimationFrame(()=>{frame=0;sync().catch(toast);});
+  };
+  addEventListener('resize',refresh);
+  addEventListener('focus',refresh);
+  refresh();
+ }
+ return {install,attach};
+})();
+
 // The bar beside the sidebar: the project, what is open in it, and the tools
 // of this place. Record and Go live keep their place and width at the right.
 const studioHeader=(()=>{
@@ -53,6 +123,7 @@ const studioHeader=(()=>{
    {text:'Rename',run:()=>projectDesk.namePrompt('rename')},null]:[];
   items.push({text:'Open media',run:()=>chooseMedia('producerFile','edit')},
    {text:'Collaborate on this network',run:()=>crewDesk.open()},null,{heading:'More places'},
+   {text:'Film',run:studioSidebar.film,current:editorDesk.active()},
    {text:'Inputs',key:keys.room_inputs,run:()=>showRoom('inputs')},{text:'Color',key:keys.room_color,run:()=>showRoom('color')},
    {text:'Audio',key:keys.room_audio,run:()=>showRoom('audio')},{text:'Outputs',key:keys.room_deliver,run:()=>showRoom('deliver')});
   appMenu.open($('projectButton'),items,'Project');
@@ -62,20 +133,16 @@ const studioHeader=(()=>{
   if(waiting||panels.mode)return;
   waiting=true;queueMicrotask(()=>{waiting=false;share();beside=near();});
  }
- // A tool keeps its word or moves into More, the last one first. Nothing here
- // may push Record or Go live. All widths are read together, because a look
- // after each change makes the page lay itself out again.
+ // The strip has a reserved minimum for the current view and the plus button.
+ // Group the measurements before hiding the tools that do not fit.
  function share(){
   const bar=$('docbar'),more=$('headerMore'),all=[...$('workspaceTools').querySelectorAll('.head-tool')];
-  const tools=all.filter(b=>!b.dataset.more),names=[$('projectButton'),$('documentButton')],gap=2;
+  if(!more||!bar.clientWidth)return;
+  const tools=all.filter(b=>!b.dataset.more),gap=2;
   for(const b of all)b.classList.toggle('overflowed',!!b.dataset.more);
-  if(more)more.hidden=tools.length===all.length;
-  for(const n of names)n.style.minWidth='max-content';
+  more.hidden=tools.length===all.length;
   const over=()=>bar.scrollWidth-bar.clientWidth,wide=tools.map(b=>b.getBoundingClientRect().width+gap);
-  // The two names may shorten to these widths before a tool moves.
-  const least=names.map((n,i)=>Math.min(n.offsetWidth,[140,210][i]));
-  let left=over()-names.reduce((sum,n,i)=>sum+n.offsetWidth-least[i],0);
-  names.forEach((n,i)=>{n.style.minWidth=least[i]+'px';});
+  let left=over();
   const move=()=>{
    if(more.hidden){more.hidden=false;left+=32+gap;}
    tools.pop().classList.add('overflowed');left-=wide.pop();
@@ -83,7 +150,6 @@ const studioHeader=(()=>{
   while(left>=1&&tools.length)move();
   // The sum is right to a pixel. This look is the proof.
   while(over()>0&&tools.length)move();
-  if(over()>0)for(const n of names)n.style.minWidth='0';
  }
  function addTool(id,name,shape,fn,text,rare=false){
   const b=roomTools.action(text,name,shape,fn,'head-tool');b.id=id;if(rare)b.dataset.more='1';$('workspaceTools').append(b);return b;
@@ -130,7 +196,8 @@ const studioHeader=(()=>{
  }
  function install(){
   $('appearanceSettings').onclick=()=>{close();appearanceSettings();};
-  $('projectButton').append(roomTools.icon('M6 9l6 6 6-6'));$('projectButton').onclick=guarded(projectMenu);
+  $('projectButton').append(roomTools.icon('M6 9l6 6 6-6'),roomTools.icon('M3 6V4h6l2 2h10v13H3zM3 9h18'));
+  $('projectButton').onclick=guarded(projectMenu);
   $('saveState').onclick=guarded(()=>{if($('saveState').classList.contains('bad'))return projectDesk.paused()?projectDesk.library():projectDesk.save();});
   new ResizeObserver(fit).observe($('docbar'));
   // Every pulse of the numbers sets some of these again. Only a real change needs another fit.

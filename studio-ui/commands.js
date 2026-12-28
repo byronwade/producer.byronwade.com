@@ -139,6 +139,7 @@ const commandDesk = (() => {
   add('View all scenes','Scenes',()=>sceneBoard.overview(),'show all scenes|overview|canvas');
   add('View active sources','Scenes',()=>sceneBoard.active(),'active inputs|enabled|multiview|wall');
   add('Design a scene','Room',()=>sceneDesk.open(current()?.id),'design|scenes|canvas|layers');
+  add('Film','Room',studioSidebar.film,'movie|timeline|multitrack|video editor');
   sourceLibrary.commands(add);
   add('Titles and overlays','Tool',()=>webGraphics.library(state.room==='design'?sceneDesk.scene():current()),'insert graphic|title|graphic|overlay|template|html|lower third|countdown|clock');
   add('Show or hide sidebar','Workspace',actions.sidebar,'sidebar|navigation|menu','sidebar');
@@ -166,7 +167,7 @@ const commandDesk = (() => {
 
   for(const room of roomNames){
    const name=room==='deliver'?'Outputs':room==='design'?'Scenes':room==='edit'?'Edit':room[0].toUpperCase()+room.slice(1);
-   add(room==='plugins'?name:name+' room','Room',()=>showRoom(room),room==='plugins'?'connect apps|extensions|workflows|twitch|youtube|kick|discord':room,'room_'+room);
+   add(room==='plugins'?name:name+' room','Room',actions['room_'+room],room==='plugins'?'connect apps|extensions|workflows|twitch|youtube|kick|discord':room,'room_'+room);
   }
   for(const key of ['A','B','C']){
    const slot=state.settings.workspaceSlots?.[key];

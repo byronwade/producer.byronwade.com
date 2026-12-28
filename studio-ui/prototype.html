@@ -2,11 +2,12 @@
 <html lang="en" data-theme="dark" data-start="frame"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="dark light"><title>Producer</title><link rel="icon" href="logo-mark.svg"><link rel="preload" href="Inter.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="workflow.css"><link rel="stylesheet" href="control-room.css"><link rel="stylesheet" href="safety.css"><link rel="stylesheet" href="placement.css"><link rel="stylesheet" href="scanning.css"><link rel="stylesheet" href="set-editor.css"><link rel="stylesheet" href="lighting.css"><link rel="stylesheet" href="animation-workspace.css"><link rel="stylesheet" href="rig-setup.css"><link rel="stylesheet" href="movie.css"><link rel="stylesheet" href="tool-jobs.css"><link rel="stylesheet" href="captions.css"><link rel="stylesheet" href="layer-motion.css"><link rel="stylesheet" href="motion-sequence.css"><link rel="stylesheet" href="shot-desk.css"><link rel="stylesheet" href="editable-set.css"><link rel="stylesheet" href="studio-mcp.css"><link rel="stylesheet" href="isolated.css"><link rel="stylesheet" href="feature-list.css"><link rel="stylesheet" href="board.css"><link rel="stylesheet" href="insert.css"><link rel="stylesheet" href="outline.css"><link rel="stylesheet" href="assistant.css"><link rel="stylesheet" href="channels.css"><link rel="stylesheet" href="streamer.css"><link rel="stylesheet" href="live-board.css"><link rel="stylesheet" href="soundboard.css"><link rel="stylesheet" href="app-audio.css"><link rel="stylesheet" href="crew.css"><link rel="stylesheet" href="director.css"><link rel="stylesheet" href="projects.css"><link rel="stylesheet" href="designer.css"><link rel="stylesheet" href="sidebar.css"><link rel="stylesheet" href="says.css"><link rel="stylesheet" href="model-picker.css"><link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="settings-page.css"></head><body>
 <div class="app" id="app">
 <nav id="side" aria-label="Main">
- <div class="side-top"><img id="sideSign" src="logo-mark.svg" alt="Producer"><div id="sideTools"><button id="headerFind" title="Search" aria-label="Search"></button><button id="sideNewChat" title="New chat" aria-label="New chat"></button></div><button id="sideToggle" aria-label="Hide sidebar" aria-expanded="true" aria-controls="side"></button></div>
+ <div class="side-top"><span id="sideSign"><img src="logo-mark.svg" alt="" width="24" height="24">Producer</span><div id="sideTools"><button id="headerFind" title="Search" aria-label="Search"></button><button id="sideNewChat" title="New chat" aria-label="New chat"></button></div><button id="sideToggle" aria-label="Hide sidebar" aria-expanded="true" aria-controls="side"><span class="side-more-label">More</span></button></div>
  <div id="rooms" role="group" aria-label="Places">
   <button data-room="live" aria-current="false">Record &amp; live</button>
   <button data-room="design" aria-current="page">Scenes</button>
   <button data-room="edit" aria-current="false">Edit</button>
+  <button id="filmRow" aria-current="false" title="Film · Multitrack timeline" aria-label="Film"><span>Film</span></button>
   <button id="animateRow" aria-current="false" title="Animate" aria-label="Animate"><span>Animate</span></button>
  </div>
  <div class="side-head"><span id="sideChatsTitle">Chats</span><button aria-label="Ask Producer" title="Ask Producer" id="aiToggle" aria-expanded="false" aria-controls="aiPanel"><span id="agentWord">Ask Producer</span></button><button id="sideChatList" title="All chats" aria-label="All chats"></button></div>
@@ -14,7 +15,7 @@
  <div class="side-foot"><button id="sideAccount"></button><button id="sidePlugins" class="side-round" data-room="plugins" aria-current="false" aria-label="Plugins" title="Plugins"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM17 14v6M14 17h6"/></svg></button><button id="appearanceSettings" class="side-round" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 17h16M8 4v6m8 4v6" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button></div>
 </nav>
 <aside class="activity dock" id="aiPanel" role="complementary" aria-label="Producer assistant" hidden>
-<header class="chat-bar" data-tauri-drag-region><h2><button id="chatListToggle" aria-controls="chatList" aria-label="Conversations" aria-expanded="false" title="Conversations"><span id="sessionName">New chat</span></button></h2><span class="spacer"></span>
+<header class="chat-bar"><h2><button id="chatListToggle" aria-controls="chatList" aria-label="Conversations" aria-expanded="false" title="Conversations"><span id="sessionName">New chat</span></button></h2><span class="spacer"></span>
 <button id="findChat" aria-label="Find in chat" title="Find in chat · Ctrl F" aria-expanded="false"></button>
 <button id="chatAccount" aria-label="Assistant account" aria-expanded="false" title="Account and connection"></button>
 <button id="chatMode" aria-label="Return chat to Studio"></button>
@@ -34,9 +35,13 @@
 <button data-draft="Add a name tag for ">Add a name tag</button></div><form id="chatForm"><button type="button" id="chatLatest" title="Jump to latest" aria-label="Jump to latest message" hidden></button>
 <div id="contextPicker" hidden><div class="muted">Use as context</div><div role="listbox" aria-label="Context suggestions" id="contextMatches"></div></div>
 <button type="button" id="recentScope" title="Clear conversational context" aria-label="Clear conversational context" hidden></button><div id="chatContext" hidden><span id="chatTarget"></span><button type="button" id="clearTarget" aria-label="Clear assistant context" title="Clear assistant context">×</button></div><label class="sr-only" for="chatPrompt">Message Producer</label><textarea id="chatPrompt" rows="2" placeholder="Ask anything, or type @ for context" aria-controls="contextMatches" aria-autocomplete="list"></textarea><div class="model-row"><button id="suggestChat" type="button" title="Add to the message" aria-label="Add to the message" aria-haspopup="menu" aria-expanded="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><button type="button" id="refreshSubscription" aria-label="Refresh subscription status">↻</button></div><span id="modelHost"></span><button class="commit" id="sendChat" aria-label="Send message">↑</button><button type="button" id="stopChat" title="Stop reply" aria-label="Stop reply" hidden disabled></button></form></aside>
-<header class="titlebar" id="titlebar" data-tauri-drag-region>
- <div id="tabs" role="group" aria-label="Open" data-tauri-drag-region></div>
- <div class="titleSpace" data-tauri-drag-region></div>
+<header class="titlebar" id="titlebar">
+ <div id="location" role="group" aria-label="Current project and document">
+  <button id="projectButton" aria-haspopup="menu" aria-expanded="false" aria-label="Project" title="Project"><span id="projectName">Project</span></button><span class="crumb-slash" aria-hidden="true">/</span>
+  <button id="documentButton"><span id="documentName">Scenes</span><span id="documentState" hidden></span></button>
+  <button id="saveState" tabindex="-1" hidden></button>
+ </div>
+ <div class="titleSpace"></div>
  <div id="airSlot"></div>
  <button id="crewOpen" aria-label="Collaborate" title="Collaborate"></button>
  <div class="ask" id="ask"><div class="ask-field"><span class="context-chip" id="ctxChip" title="Current selection"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 3 10 7-5 1-2 5z" fill="none" stroke="currentColor" stroke-width="1.5"/></svg><span id="ctxName">Studio</span></span><input id="commandSearch" role="combobox" aria-controls="commandList" aria-expanded="false" aria-autocomplete="list" placeholder="Search actions, scenes, sources…" aria-label="Ask or command" autocomplete="off"><kbd id="commandBinding">Ctrl K</kbd></div>
@@ -52,13 +57,18 @@
   <button id="recordQuick" aria-label="Record" title="Record"><span></span><b>Record</b></button>
   <button id="goLive" aria-label="Go live"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12h.01M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8"/></svg><i></i><span id="goLiveWord">Go live</span></button>
  </div>
- <div class="window-controls"><button id="windowMinimize" aria-label="Minimize window"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10"/></svg></button><button id="windowMaximize" aria-label="Maximize window"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3h10v10H3z"/></svg></button><button id="windowClose" aria-label="Close window"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3 3 10 10M13 3 3 13"/></svg></button></div>
+ <div class="window-controls" role="group" aria-label="Window controls">
+  <button id="windowMinimize" aria-label="Minimize window" title="Minimize window"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4.5 11.5h11"/></svg></button>
+  <button id="windowMaximize" aria-label="Maximize window" title="Maximize window"><svg viewBox="0 0 20 20" aria-hidden="true">
+   <rect class="maximize" x="4.5" y="4.5" width="11" height="11" rx="2"/>
+   <g class="restore"><rect x="4" y="7" width="9" height="9" rx="1.5"/><path d="M7 5.5A1.5 1.5 0 0 1 8.5 4h6A1.5 1.5 0 0 1 16 5.5v6a1.5 1.5 0 0 1-1.5 1.5"/></g>
+  </svg></button>
+  <button id="windowClose" aria-label="Close window" title="Close window"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15"/></svg></button>
+ </div>
 </header>
 <div id="docbar" role="group" aria-label="What is open">
  <button id="drawerOpen" aria-expanded="false" hidden></button>
- <button id="projectButton" aria-haspopup="menu" aria-expanded="false"><span id="projectName">Producer</span></button><span class="crumb-slash" aria-hidden="true">/</span>
- <button id="documentButton"><span id="documentName">Scenes</span><span id="documentState" hidden></span></button>
- <button id="saveState" tabindex="-1" hidden></button><span class="bar-rule" aria-hidden="true"></span>
+ <div id="tabs" role="group" aria-label="Open views"></div>
  <div id="workspaceTools" role="group" aria-label="Workspace actions"></div>
 </div>
 <div class="workspace" id="workspace">

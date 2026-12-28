@@ -24,7 +24,7 @@ html.movie-mode #main [data-view=edit]>:not(#movieDesk){display:none!important}
 #movieDesk.media-over{position:relative;isolation:isolate}
 .media-over .movie-viewer{position:static;overflow:visible;isolation:auto}
 .media-over .movie-browser{position:absolute;inset:0 auto 0 0;width:min(264px,90%);z-index:75;box-shadow:var(--menu-shadow)}
-.movie-browser{display:flex;flex-direction:column;min-height:0;min-width:0;border-right:1px solid var(--rim);background:var(--rail);overflow:hidden}
+.movie-browser{display:flex;flex-direction:column;min-height:0;min-width:0;background:var(--rail);overflow:hidden}
 .movie-bin-title,.movie-bin-foot{display:flex;align-items:center;justify-content:space-between;gap:4px;padding:8px 9px 6px}
 :root #movieDesk button.movie-bin-open{flex-direction:row-reverse;justify-content:flex-end;font-size:var(--movie-ui);font-weight:580;color:var(--fg)}
 .movie-bin-open .glyph{width:13px}
@@ -49,8 +49,8 @@ html.movie-mode #main [data-view=edit]>:not(#movieDesk){display:none!important}
 .movie-angle-card kbd{font:11px var(--mono,monospace);color:inherit;border:1px solid var(--rim);border-radius:4px;padding:1px 3px}
 .movie-angle-cut{position:absolute;inset-block:0;pointer-events:none;background:rgb(10 12 16 / .68);box-shadow:inset 1px 0 0 rgb(255 255 255 / .22)}
 :root #movieDesk .movie-ruler button.movie-mark.movie-camera-mark{color:var(--fg);max-width:16px;min-width:10px}
-.movie-filter{display:flex;align-items:center;gap:7px;min-height:31px;margin:1px 11px 7px;padding:0 0 0 9px;background:var(--field);border-radius:7px;box-shadow:inset 0 0 0 1px var(--wash);color:var(--muted)}
-.movie-filter:focus-within{box-shadow:inset 0 0 0 1px var(--rim)}
+.movie-filter{display:flex;align-items:center;gap:7px;min-height:32px;margin:1px 12px 8px;padding:0 0 0 9px;background:var(--field);border-radius:var(--radius);border:1px solid var(--rim);box-shadow:var(--shadow-field);color:var(--muted)}
+.movie-filter:focus-within{outline:2px solid var(--accent);outline-offset:-1px}
 :root #movieDesk .movie-filter input#movieSearch{min-width:0;flex:1;background:transparent;box-shadow:none;font-size:var(--movie-meta);padding:0;border:none;outline:none;min-height:28px}
 #movieDesk .movie-filter .glyph{width:14px}
 .movie-filter-type{position:relative;display:grid;place-items:center;width:30px;height:30px;border-radius:7px}
@@ -71,7 +71,7 @@ html.movie-mode #main [data-view=edit]>:not(#movieDesk){display:none!important}
 .movie-asset.offline .movie-asset-info small{color:var(--danger)}
 :root #movieDesk button.movie-extra{opacity:0;width:24px;min-width:24px}
 :root #movieDesk .movie-asset:is(:hover,:focus-within,.selected) button.movie-extra{opacity:1}
-.movie-bin-foot{padding:5px 9px;border-top:1px solid var(--rim)}
+.movie-bin-foot{padding:6px 12px}
 .movie-empty{display:grid;place-items:start;padding:16px 9px;gap:8px}
 .movie-empty p{margin:0;line-height:1.55;font-size:var(--movie-meta)}
 .movie-empty{align-content:center;justify-items:center;gap:12px;padding:28px 14px;text-align:center;color:var(--muted)}
@@ -116,7 +116,7 @@ html.movie-mode #main [data-view=edit]>:not(#movieDesk){display:none!important}
 .movie-compare-line{position:absolute;top:0;bottom:0;width:1px;background:#fff;box-shadow:0 0 0 1px #0003}
 .movie-proof .movie-bounds,.movie-proof:after{display:none!important}
 /* One transport strip separates the moving image and its time ruler. */
-.movie-toolbar{display:grid;grid-template-columns:minmax(max-content,1fr) auto minmax(max-content,1fr);align-items:center;gap:8px;padding:4px 10px 3px;background:var(--rail);border-block:1px solid var(--rim);min-width:0}
+.movie-toolbar{display:grid;grid-template-columns:minmax(max-content,1fr) auto minmax(max-content,1fr);align-items:center;gap:8px;padding:4px 10px 3px;background:var(--rail);min-width:0}
 .movie-tools,.movie-row{display:flex;align-items:center;gap:2px;min-width:0}
 .movie-extra-tools{justify-content:flex-end}
 :root #movieDesk .movie-tools button:not(.commit){min-width:29px;padding:5px 6px;color:var(--fg);flex-shrink:0}
@@ -149,6 +149,9 @@ html.movie-mode #main [data-view=edit]>:not(#movieDesk){display:none!important}
 :root #movieDesk .movie-track-heading button:not(.commit){font-size:var(--movie-meta);min-height:25px;padding:5px;border-radius:5px}
 :root #movieDesk .movie-track-heading button.movie-track-name{flex:1;justify-content:flex-start;color:var(--fg);padding-left:8px;text-align:left}
 .movie-track-name span{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+@container(max-width:780px){
+ :root #movieDesk .movie-track-heading button.movie-track-name{padding-inline:4px 0}
+}
 :root #movieDesk .movie-track-heading .glyph{width:14px;height:14px}
 :root #movieDesk .movie-mark{position:absolute;top:0;padding:3px;color:var(--accent);transform:translateX(-50%);min-height:23px;background:var(--rail)}
 :root #movieDesk .movie-ruler button.movie-mark:not(.commit){color:var(--accent);background:var(--rail);padding:0 2px;min-height:26px}
