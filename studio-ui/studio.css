@@ -939,6 +939,5 @@ html[data-theme=light] .source-glyph[data-type=text] {color:#993568}
 /* The empty room above already offers this. */
 [data-view=audio]:has(.no-mic) #connectAudio,body:has([data-view=audio]:not([hidden]) .no-mic) #microphonePicker{display:none!important}
 
-/* Long lists and rows lay out on their own, and messages away from the screen are drawn when they come near. */
+/* Long lists and rows lay out on their own. */
 #chatThread,#recordingsList,#renderQueue,#pluginList,.source-row,.mixer-row{contain:layout style}
-.chat-message:not(.user){content-visibility:auto;contain-intrinsic-size:auto 76px}

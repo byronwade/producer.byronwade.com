@@ -1845,7 +1845,7 @@ function findMessage(step){
 // Session conversations deliberately stay out of saved workspaces and storage.
 // Park the actual message nodes so Copy, Quote, Reuse and tool expansion survive a switch.
 function conversation(cards=new Map()){
- return {id:crypto.randomUUID(),title:'',draft:'',context:{kind:'studio',name:'Studio'},choice:null,cards,
+ return {id:crypto.randomUUID?crypto.randomUUID():Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join(''),title:'',draft:'',context:{kind:'studio',name:'Studio'},choice:null,cards,
   messages:document.createDocumentFragment(),recent:[],include:true,follow:true,scroll:0,records:new Map(),anchor:null,pending:null,turn:null};
 }
 let activeChat=conversation(state.cards);
