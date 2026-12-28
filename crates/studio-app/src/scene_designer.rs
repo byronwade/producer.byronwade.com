@@ -77,17 +77,33 @@ impl Inner {
         if op=="design_board"{return self.design_board(args)}
         let sid=field(&args,"scene")?.to_owned();
         if op=="design_move" {return self.layout(&sid,args);}
-        let scene=self.server.controller.scenes().iter().find(|s|s.id==sid).cloned().ok_or("This scene is no longer available.")?;
         match op {
-            "design_view"|"design_geometry"=>{
+            "design_geometry"=>{
+                let scenes=self.server.controller.scenes();
+                let scene=scenes.iter().find(|s|s.id==sid).ok_or("This scene is no longer available.")?;
                 let mut sizes=json!({});
-                let mut feed=Value::Null;
-                let program=self.server.controller.scenes().get(self.active).map(|s|s.id==sid).unwrap_or_default();
                 if let Backend::Native(b)=self.server.controller.backend(){
                     for i in &scene.items{
                         if let Ok(v)=b.item_geometry(&i.id){sizes[&i.id]=v;}
                     }
-                    if op=="design_geometry"{return Ok(json!({"dimensions":sizes}));}
+                }
+                Ok(json!({"dimensions":sizes}))
+            }
+            "design_view"=>{
+                let mut sizes=json!({});
+                let (program, scene_name, scene_val)={
+                    let scenes=self.server.controller.scenes();
+                    let scene=scenes.iter().find(|s|s.id==sid).ok_or("This scene is no longer available.")?;
+                    let program=scenes.get(self.active).map(|s|s.id==sid).unwrap_or_default();
+                    if let Backend::Native(b)=self.server.controller.backend(){
+                        for i in &scene.items{
+                            if let Ok(v)=b.item_geometry(&i.id){sizes[&i.id]=v;}
+                        }
+                    }
+                    (program, scene.name.clone(), json!(scene))
+                };
+                let mut feed=Value::Null;
+                if let Backend::Native(b)=self.server.controller.backend(){
                     let library=b.library();
                     let place=preview_server::place(&args["place"]);
                     if program {
@@ -96,21 +112,26 @@ impl Inner {
                         if let Some(view)=self.preview_server.as_ref(){feed=view.status();}
                     }else{
                         if self.design_view.as_ref().is_none_or(|v|v.owner!=sid||place.is_some()&&!v.view.fits(place)){
-                            let view=preview_server::ScenePreview::start(library,&scene.name,place)?;
+                            let view=preview_server::ScenePreview::start(library,&scene_name,place)?;
                             self.design_view=Some(CameraWall{owner:sid,view,last_used:Instant::now()});
                         }
                         if let Some(view)=self.design_view.as_mut(){view.last_used=Instant::now();feed=view.view.status();}
                     }
                 }
-                if op=="design_geometry"{return Ok(json!({"dimensions":sizes}));}
-                Ok(json!({"dimensions":sizes,"program":program,"preview_url":feed["preview_url"],"scene":scene}))
+                Ok(json!({"dimensions":sizes,"program":program,"preview_url":feed["preview_url"],"scene":scene_val}))
             }
             "scene_link"=>{
+                if !self.server.controller.scenes().iter().any(|s|s.id==sid){
+                    return Err("This scene is no longer available.".into());
+                }
                 let child=field(&args,"nested")?;
                 let item=self.server.controller.add_nested_scene(&sid,child).map_err(|e|e.to_string())?;
                 Ok(json!(item))
             }
             "graphic_add"=>{
+                if !self.server.controller.scenes().iter().any(|s|s.id==sid){
+                    return Err("This scene is no longer available.".into());
+                }
                 let name=field(&args,"name")?;
                 let settings=&args["settings"];
                 if !settings.is_object() || settings.to_string().len()>48_000{return Err("Graphic settings are too large.".into());}
@@ -119,15 +140,25 @@ impl Inner {
             }
             "design_duplicate"=>{
                 let name=field(&args,"name")?;
-                if scene.items.iter().any(|i|!i.children.is_empty()||i.source.kind.obs_id()=="group"){return Err("Open groups before duplicating this scene.".into());}
-                let mut ids=BTreeSet::new();
-                if scene.items.iter().any(|i|!ids.insert(&i.source.id)){return Err("A source appears twice in this imported scene.".into());}
+                let items = {
+                    let scene=self.server.controller.scenes().iter().find(|s|s.id==sid).ok_or("This scene is no longer available.")?;
+                    if scene.items.iter().any(|i|!i.children.is_empty()||i.source.kind.obs_id()=="group"){
+                        return Err("Open groups before duplicating this scene.".into());
+                    }
+                    let mut ids=BTreeSet::new();
+                    if scene.items.iter().any(|i|!ids.insert(&i.source.id)){
+                        return Err("A source appears twice in this imported scene.".into());
+                    }
+                    scene.items.clone()
+                };
                 let c=&mut self.server.controller;
+                let mut feature=c.feature_status();
+                let scene_items=feature["scene_items"].take();
                 let next=c.create_scene(name).map_err(|e|e.to_string())?;
-                for i in scene.items{
+                for i in items{
                     let item=if i.source.kind.obs_id()=="scene"{c.add_nested_scene(&next.id,&i.source.id)}else{c.link_source(&next.id,&i.source.id)}.map_err(|e|e.to_string())?;
                     c.set_transform(&item.id,i.transform).map_err(|e|e.to_string())?;
-                    let state=&c.feature_status()["scene_items"][&i.id];
+                    let state=&scene_items[&i.id];
                     if state["locked"]==true||state["alignment"].is_number(){
                         let meta=SceneItemState{locked:state["locked"].as_bool(),alignment:state["alignment"].as_u64().map(|v|v as u32),..Default::default()};
                         c.set_scene_item_state(&next.id,&item.id,meta).map_err(|e|e.to_string())?;
@@ -147,31 +178,65 @@ impl StudioState {
         if op=="direct"{return self.execute_first(move|i|i.designer(&op,args));}
         self.execute(move|i|i.designer(&op,args))
     }
-    pub fn submit_frame(&self,id:String,width:u32,height:u32,mut pixels:Vec<u8>)->StudioResult<()>{
+    pub fn submit_frame(&self,id:String,width:u32,height:u32,pixels:Vec<u8>)->StudioResult<()>{
+        self.submit_frame_pooled(id,width,height,pixels,false)
+    }
+    fn submit_frame_pooled(&self,id:String,width:u32,height:u32,mut pixels:Vec<u8>,recycle:bool)->StudioResult<()>{
         let atlas=width&0x8000_0000!=0;
         let width=width&0x7fff_ffff;
         frame_shape(width,height,pixels.len(),atlas)?;
+        if !self.native {
+            if recycle { return_graphic_scratch(pixels); }
+            return Err("No native compositor in a test session.".into());
+        }
         self.execute(move |inner|{
-            let c=&inner.server.controller;
-            let Backend::Native(b)=c.backend() else{return Err("No native compositor in a test session.".into());};
-            if !atlas{return b.push_graphic(&id,width,height,&mut pixels).map_err(|e|e.to_string());}
-            let (scene,s)=c.scenes().iter().find_map(|g|g.items.iter().find(|i|i.source.id==id).map(|i|(g,&i.source)))
-                .ok_or("The voice layer no longer exists.")?;
-            if s.kind.obs_id()==GRAPHIC_ID&&s.settings["template"]=="timer" {
-                let until=s.settings["until"].as_f64().unwrap_or_default() as u64;
-                let hours=s.settings["seconds"].as_f64().unwrap_or_default()>=3600.;
-                return b.push_timer(&id,width,height,&pixels,until,hours).map_err(|e|e.to_string());
-            }
-            if s.kind.obs_id()!=GRAPHIC_ID||s.settings["template"]!="voice"{return Err("Choose a voice character.".into());}
-            let name=s.settings["voiceSource"].as_str().unwrap_or_default();
-            let floor=s.settings["voiceFloor"].as_f64().unwrap_or(-45.) as f32;
-            let mic=if name.is_empty(){
-                scene.items.iter().find(|i|i.source.kind==SourceKind::AudioInput&&!i.source.audio.muted&&i.transform.visible)
-            }else{
-                scene.items.iter().find(|i|i.source.name==name&&i.transform.visible)
-            };
-            b.push_voice(&id,width,height,&pixels,mic.map_or("",|i|i.source.id.as_str()),floor).map_err(|e|e.to_string())
+            let res = (|| -> StudioResult<()> {
+                let c=&inner.server.controller;
+                let Backend::Native(b)=c.backend() else{return Err("No native compositor in a test session.".into());};
+                if !atlas{return b.push_graphic(&id,width,height,&mut pixels).map_err(|e|e.to_string());}
+                let (scene,s)=c.scenes().iter().find_map(|g|g.items.iter().find(|i|i.source.id==id).map(|i|(g,&i.source)))
+                    .ok_or("The voice layer no longer exists.")?;
+                if s.kind.obs_id()==GRAPHIC_ID&&s.settings["template"]=="timer" {
+                    let until=s.settings["until"].as_f64().unwrap_or_default() as u64;
+                    let hours=s.settings["seconds"].as_f64().unwrap_or_default()>=3600.;
+                    return b.push_timer(&id,width,height,&pixels,until,hours).map_err(|e|e.to_string());
+                }
+                if s.kind.obs_id()!=GRAPHIC_ID||s.settings["template"]!="voice"{return Err("Choose a voice character.".into());}
+                let name=s.settings["voiceSource"].as_str().unwrap_or_default();
+                let floor=s.settings["voiceFloor"].as_f64().unwrap_or(-45.) as f32;
+                let mic=if name.is_empty(){
+                    scene.items.iter().find(|i|i.source.kind==SourceKind::AudioInput&&!i.source.audio.muted&&i.transform.visible)
+                }else{
+                    scene.items.iter().find(|i|i.source.name==name&&i.transform.visible)
+                };
+                b.push_voice(&id,width,height,&pixels,mic.map_or("",|i|i.source.id.as_str()),floor).map_err(|e|e.to_string())
+            })();
+            if recycle { return_graphic_scratch(pixels); }
+            res
         })
+    }
+}
+
+static GRAPHIC_SCRATCH: Mutex<Vec<u8>> = Mutex::new(Vec::new());
+fn take_graphic_scratch(cap: usize) -> Vec<u8> {
+    let mut buf = GRAPHIC_SCRATCH
+        .lock()
+        .map(|mut g| std::mem::take(&mut *g))
+        .unwrap_or_default();
+    buf.clear();
+    if buf.capacity() < cap {
+        buf.reserve(cap - buf.len());
+    }
+    buf
+}
+fn return_graphic_scratch(mut buf: Vec<u8>) {
+    if buf.capacity() <= 3840 * 2160 * 4 {
+        buf.clear();
+        if let Ok(mut g) = GRAPHIC_SCRATCH.lock() {
+            if buf.capacity() > g.capacity() {
+                *g = buf;
+            }
+        }
     }
 }
 
@@ -182,17 +247,24 @@ fn frame_shape(width:u32,height:u32,len:usize,atlas:bool)->StudioResult<()>{
 }
 // The high bit of the height distinguishes DEFLATE from raw RGBA. Never
 // accept a decoded byte count greater than the validated frame requires.
-fn unpack(width:u32,height:u32,bytes:Vec<u8>)->StudioResult<Vec<u8>>{
+fn unpack_into(width:u32,height:u32,bytes:&[u8],result:&mut Vec<u8>)->StudioResult<()>{
     use std::io::Read;
     let atlas=width&0x8000_0000!=0;
     let width=width&0x7fff_ffff;
     let size=(width as usize).saturating_mul(height as usize).saturating_mul(if atlas{48}else{4});
     frame_shape(width,height,size,atlas)?;
-    let mut result=Vec::with_capacity(size);
-    let mut decoder=flate2::read::ZlibDecoder::new(bytes.as_slice());
-    decoder.by_ref().take(size as u64+1).read_to_end(&mut result).map_err(|_|"Could not unpack the graphic.")?;
+    result.clear();
+    if result.capacity()<size{result.reserve(size-result.len());}
+    let mut decoder=flate2::read::ZlibDecoder::new(bytes);
+    decoder.by_ref().take(size as u64+1).read_to_end(result).map_err(|_|"Could not unpack the graphic.")?;
     if result.len()!=size||decoder.total_in()!=bytes.len() as u64{return Err("Unexpected graphic size.".into());}
-    Ok(result)
+    Ok(())
+}
+#[cfg(test)]
+fn unpack(width:u32,height:u32,bytes:impl AsRef<[u8]>)->StudioResult<Vec<u8>>{
+    let mut out=Vec::new();
+    unpack_into(width,height,bytes.as_ref(),&mut out)?;
+    Ok(out)
 }
 #[tauri::command]
 pub async fn studio_graphic_frame(
@@ -206,14 +278,39 @@ pub async fn studio_graphic_frame(
     let id=std::str::from_utf8(&header[8..]).map_err(|_|"Invalid layer.")?.trim_end_matches('\0').to_owned();
     let packed=height&0x8000_0000!=0;
     let height=height&0x7fff_ffff;
-    if !packed{frame_shape(width&0x7fff_ffff,height,body.len()-104,width&0x8000_0000!=0)?;}
+    let payload=&body[104..];
+    if !packed{frame_shape(width&0x7fff_ffff,height,payload.len(),width&0x8000_0000!=0)?;}
     if body.len()>104+3840*2160*4{return Err("Graphic exceeds the upload limit.".into());}
-    let pixels=body[104..].to_vec();
     let studio=state.inner().clone();
-    tauri::async_runtime::spawn_blocking(move||{
-        let pixels=if packed{unpack(width,height,pixels)?}else{pixels};
-        studio.submit_frame(id,width,height,pixels)
-    }).await.map_err(|e|e.to_string())?
+    if !studio.is_native() {
+        // Validate packed payload even in test sessions without copying body[104..].
+        if packed {
+            let mut scratch = take_graphic_scratch(0);
+            let res = unpack_into(width, height, payload, &mut scratch);
+            return_graphic_scratch(scratch);
+            res?;
+        }
+        return Err("No native compositor in a test session.".into());
+    }
+    let process_inline = || -> StudioResult<()> {
+        let mut pixels = take_graphic_scratch(if packed { 0 } else { payload.len() });
+        if packed {
+            if let Err(e) = unpack_into(width, height, payload, &mut pixels) {
+                return_graphic_scratch(pixels);
+                return Err(e);
+            }
+        } else {
+            pixels.extend_from_slice(payload);
+        }
+        studio.submit_frame_pooled(id, width, height, pixels, true)
+    };
+    if tokio::runtime::Handle::try_current()
+        .is_ok_and(|h| h.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread)
+    {
+        tokio::task::block_in_place(process_inline)
+    } else {
+        process_inline()
+    }
 }
 
 // Live controls serialize the intent, the stale-view check and the change on

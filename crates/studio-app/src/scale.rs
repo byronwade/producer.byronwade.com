@@ -1,6 +1,7 @@
 //! Synthetic state exercises controller-size workloads without opening 240 devices.
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::collections::HashMap;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Channel {
@@ -17,16 +18,26 @@ pub struct Channel {
 pub struct ChannelStore {
     channels: Vec<Channel>,
     search: Vec<String>,
+    index: HashMap<String, usize>,
+    camera_count: usize,
+    mic_count: usize,
+    camera_revision: u64,
+    mic_revision: u64,
     revision: u64,
 }
 impl ChannelStore {
     pub fn seed(&mut self, count: usize) {
+        let per_kind = count.min(1000);
         self.revision += 1;
         let revision = self.revision;
+        self.camera_count = per_kind;
+        self.mic_count = per_kind;
+        self.camera_revision = revision;
+        self.mic_revision = revision;
         self.channels = ["camera", "microphone"]
             .into_iter()
             .flat_map(|kind| {
-                (1..=count.min(1000)).map(move |i| Channel {
+                (1..=per_kind).map(move |i| Channel {
                     id: format!("{kind}-{i:03}"),
                     name: format!(
                         "{} {i:03}",
@@ -50,6 +61,11 @@ impl ChannelStore {
             .iter()
             .map(|c| format!("{} {}", c.name, c.group).to_lowercase())
             .collect();
+        self.index.clear();
+        self.index.reserve(self.channels.len());
+        for (idx, c) in self.channels.iter().enumerate() {
+            self.index.insert(c.id.clone(), idx);
+        }
     }
     pub fn window(
         &self,
@@ -59,15 +75,53 @@ impl ChannelStore {
         limit: usize,
         since: u64,
     ) -> Value {
-        let query = query.to_lowercase();
-        let mut rows = Vec::with_capacity(limit.min(100));
+        let capped = limit.min(100);
+        let (kind_total, kind_rev) = match kind {
+            "" => (self.channels.len(), self.revision),
+            "camera" => (self.camera_count, self.camera_revision),
+            "microphone" => (self.mic_count, self.mic_revision),
+            _ => (0, 0),
+        };
+        if query.is_empty() && (kind_total == 0 || since >= kind_rev) {
+            return json!({"rows":[],"total":kind_total,"revision":self.revision,"synthetic":true});
+        }
+        let query_lower;
+        let q = if query.is_empty() {
+            ""
+        } else {
+            query_lower = query.to_lowercase();
+            &query_lower
+        };
+        if since >= kind_rev {
+            let mut total = 0usize;
+            for (c, search) in self.channels.iter().zip(&self.search) {
+                if (kind.is_empty() || c.kind == kind) && search.contains(q) {
+                    total += 1;
+                }
+            }
+            return json!({"rows":[],"total":total,"revision":self.revision,"synthetic":true});
+        }
+        let mut rows = Vec::with_capacity(capped);
         let mut total = 0;
         let mut changed = 0;
+        if q.is_empty() && since == 0 {
+            let slice = match kind {
+                "camera" => &self.channels[..self.camera_count],
+                "microphone" => &self.channels[self.camera_count..],
+                "" => &self.channels[..],
+                _ => &[],
+            };
+            let end = slice.len().min(offset.saturating_add(capped));
+            if offset < end {
+                rows.extend(slice[offset..end].iter());
+            }
+            return json!({"rows":rows,"total":slice.len(),"revision":self.revision,"synthetic":true});
+        }
         for (c, search) in self.channels.iter().zip(&self.search) {
-            if (kind.is_empty() || c.kind == kind) && search.contains(&query) {
+            if (kind.is_empty() || c.kind == kind) && (q.is_empty() || search.contains(q)) {
                 total += 1;
                 if c.revision > since {
-                    if changed >= offset && rows.len() < limit.min(100) {
+                    if changed >= offset && rows.len() < capped {
                         rows.push(c);
                     }
                     changed += 1;
@@ -87,20 +141,32 @@ impl ChannelStore {
         {
             return Err("Tracks must be 1–6".into());
         }
+        let muted = patch["muted"].as_bool();
+        let solo = patch["solo"].as_bool();
         self.revision += 1;
+        let rev = self.revision;
         let mut changed = 0;
-        for c in &mut self.channels {
-            if ids.contains(&c.id) {
-                if let Some(v) = patch["muted"].as_bool() {
+        for id in ids {
+            if let Some(&idx) = self.index.get(id.as_str()) {
+                let c = &mut self.channels[idx];
+                if c.revision == rev {
+                    continue;
+                }
+                if let Some(v) = muted {
                     c.muted = v;
                 }
-                if let Some(v) = patch["solo"].as_bool() {
+                if let Some(v) = solo {
                     c.solo = v;
                 }
                 if let Some(v) = &tracks {
-                    c.tracks = v.clone();
+                    c.tracks.clone_from(v);
                 }
-                c.revision = self.revision;
+                c.revision = rev;
+                if c.kind == "camera" {
+                    self.camera_revision = rev;
+                } else if c.kind == "microphone" {
+                    self.mic_revision = rev;
+                }
                 changed += 1;
             }
         }
