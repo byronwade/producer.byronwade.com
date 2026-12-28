@@ -372,6 +372,95 @@ fn examine(folder: &Path) -> Found {
     let bytes = fs::metadata(&file).and_then(|m| if m.len() > LARGEST as u64 { Ok(None) } else { fs::read(&file).map(Some) });
     read_record(folder, bytes)
 }
+fn migrate_legacy_record(record: &mut Record) {
+    match record.tool.as_str() {
+        "auto_color" => {
+            record.tool = color::AUTO.into();
+            if let Value::Object(asked) = &mut record.asked {
+                for key in ["white_balance", "exposure", "strength"] {
+                    if asked.get(key).is_some_and(Value::is_null) {
+                        asked.remove(key);
+                    }
+                }
+            }
+        }
+        "beats" => {
+            record.tool = sync::BEATS.into();
+            if let Value::Object(asked) = &mut record.asked {
+                for key in ["audio_track", "min_bpm", "max_bpm"] {
+                    if asked.get(key).is_some_and(Value::is_null) {
+                        asked.remove(key);
+                    }
+                }
+                if !asked.contains_key("audio_track") {
+                    asked.insert("audio_track".into(), json!(0));
+                }
+            }
+            if let Value::Object(res) = &mut record.result {
+                let dur = res
+                    .get("duration")
+                    .and_then(Value::as_f64)
+                    .filter(|n| n.is_finite() && *n >= 0.0);
+                if res.get("seconds").is_none_or(Value::is_null) {
+                    if let Some(d) = dur {
+                        res.insert("seconds".into(), json!(d));
+                    }
+                }
+                if !res.contains_key("guided") {
+                    res.insert("guided".into(), json!(false));
+                }
+                if res.get("steady_seconds").is_none_or(Value::is_null) {
+                    let steady = if res.get("steady_beat") == Some(&Value::Bool(true)) {
+                        let mut has_section = false;
+                        let mut sum = 0.0;
+                        if let Some(sections) = res.get("sections").and_then(Value::as_array) {
+                            for s in sections {
+                                let start = s
+                                    .get("start")
+                                    .and_then(Value::as_f64)
+                                    .filter(|n| n.is_finite() && *n >= 0.0);
+                                let end = s
+                                    .get("end")
+                                    .and_then(Value::as_f64)
+                                    .filter(|n| n.is_finite());
+                                if let (Some(a), Some(b)) = (start, end) {
+                                    if b >= a {
+                                        has_section = true;
+                                        sum += b - a;
+                                    }
+                                }
+                            }
+                        }
+                        if has_section {
+                            sum
+                        } else {
+                            res.get("seconds")
+                                .and_then(Value::as_f64)
+                                .or(dur)
+                                .filter(|n| n.is_finite() && *n >= 0.0)
+                                .unwrap_or(0.0)
+                        }
+                    } else {
+                        0.0
+                    };
+                    res.insert("steady_seconds".into(), json!(steady));
+                }
+                if !res.contains_key("tempo") {
+                    let tempo = res
+                        .get("bpm")
+                        .and_then(Value::as_f64)
+                        .filter(|n| n.is_finite() && *n > 0.0)
+                        .map_or_else(
+                            || json!([]),
+                            |bpm| json!([{"seconds": 0.0, "bpm": bpm}]),
+                        );
+                    res.insert("tempo".into(), tempo);
+                }
+            }
+        }
+        _ => {}
+    }
+}
 fn read_record(folder: &Path, bytes: std::io::Result<Option<Vec<u8>>>) -> Found {
     let bytes = match bytes {
         Ok(Some(bytes)) => bytes,
@@ -379,7 +468,8 @@ fn read_record(folder: &Path, bytes: std::io::Result<Option<Vec<u8>>>) -> Found 
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Found::Empty,
         Err(_) => return Found::Held,
     };
-    let Ok(record) = serde_json::from_slice::<Record>(&bytes) else { return Found::Broken };
+    let Ok(mut record) = serde_json::from_slice::<Record>(&bytes) else { return Found::Broken };
+    migrate_legacy_record(&mut record);
     let own = Uuid::parse_str(&record.id).is_ok() && folder.file_name().and_then(|n| n.to_str()) == Some(&record.id);
     if own && record.format == FORMAT && tools::find(&record.tool).is_ok() { Found::Whole(Box::new(record)) } else { Found::Broken }
 }
@@ -4127,5 +4217,230 @@ mod tests {
         assert!(h
             .go(&desk, "master-verify", json!({"job_id": build_id}), &other_proj)
             .is_err());
+    }
+
+    #[test]
+    fn legacy_phase2a_auto_color_and_beats_records_list_reuse_recover_and_retry() {
+        let h = home();
+        let desk = Desk::default();
+        let proj = h.save("LegacyPhase2A", &Value::Null);
+        let proj_id = proj["id"].as_str().unwrap();
+        let jobs_dir = storage(h.dir.path()).unwrap();
+        let source = handoff::linked(&h.media).unwrap().asset().unwrap();
+
+        let write_legacy = |tool: &str,
+                            status: &str,
+                            created: &str,
+                            asked: Value,
+                            result: Value,
+                            error: Option<&str>|
+         -> (String, PathBuf) {
+            let id = Uuid::new_v4().to_string();
+            let folder = jobs_dir.join(&id);
+            fs::create_dir_all(folder.join("work")).unwrap();
+            fs::create_dir_all(folder.join("files")).unwrap();
+            // Exact 4402b94 Record shape: omits `reference` and `sources`.
+            let record = json!({
+                "format": FORMAT,
+                "id": id,
+                "tool": tool,
+                "project": proj_id,
+                "subject": "asset-1",
+                "about": {
+                    "title": "clip.mp4",
+                    "video": true,
+                    "audio": true,
+                    "seconds": 0.0,
+                    "width": 0,
+                    "height": 0,
+                    "fps": 0.0,
+                    "silent": false
+                },
+                "asked": asked,
+                "source": source,
+                "status": status,
+                "created": created,
+                "seconds": 1.25,
+                "result": result,
+                "error": error,
+                "detail": null,
+                "unreadable": false,
+                "peak_memory": 0,
+                "processes": 0
+            });
+            fs::write(folder.join(RECORD), serde_json::to_vec(&record).unwrap()).unwrap();
+            (id, folder)
+        };
+
+        // 1. Done legacy auto_color record preserves result fields cleanly.
+        let (ac_done_id, _) = write_legacy(
+            "auto_color",
+            "done",
+            "2026-12-27T10:00:01.000Z",
+            json!({"white_balance": "auto", "exposure": true, "strength": 1.0}),
+            json!({
+                "grade": {"exposure": 0.4, "contrast": 0.1, "temperature": -0.05, "tint": 0.0, "saturation": 0.08, "look": "neutral"},
+                "if_not_intended": {"exposure": 0.3, "contrast": 0.0, "temperature": 0.12, "tint": 0.0, "saturation": 0.0, "look": "cool"},
+                "slider_difference": 1.2,
+                "measured": {"frames": 24, "exposure_stops": 0.4, "blown_percent": 0.5, "black_percent": 0.0, "by": "picture", "light": "even"},
+                "warnings": [{"code": "note", "message": "Kept even light."}]
+            }),
+            None,
+        );
+
+        // 2. Failed legacy auto_color with explicit null optional fields retries cleanly.
+        let (ac_failed_id, _) = write_legacy(
+            "auto_color",
+            "failed",
+            "2026-12-27T10:00:02.000Z",
+            json!({"white_balance": null, "exposure": null, "strength": null}),
+            Value::Null,
+            Some("Temporary error."),
+        );
+
+        // 3. Done legacy beats record on track 0 normalizes asked/result and is reusable by music::prepare_retime.
+        let (beats_done_id, _) = write_legacy(
+            "beats",
+            "done",
+            "2026-12-27T10:00:03.000Z",
+            json!({}),
+            json!({
+                "duration": 30.0,
+                "steady_beat": true,
+                "bpm": 120.0,
+                "confidence": 0.91,
+                "reason": null,
+                "beats": [0.5, 1.0, 1.5],
+                "downbeats": [0.5, 2.5],
+                "sections": [{"start": 0.5, "end": 10.0, "bpm": 120.0, "beats": 20, "confidence": 0.91, "beats_per_bar": 4}]
+            }),
+            None,
+        );
+
+        // 4. Failed legacy beats with explicit null audio_track retries cleanly.
+        let (beats_failed_id, _) = write_legacy(
+            "beats",
+            "failed",
+            "2026-12-27T10:00:04.000Z",
+            json!({"audio_track": null, "min_bpm": 70.0, "max_bpm": 150.0}),
+            Value::Null,
+            Some("Temporary error."),
+        );
+
+        // 5. Running legacy beats record with a valid work/receipt.json recovers to done.
+        let (beats_recover_id, beats_recover_dir) = write_legacy(
+            "beats",
+            "running",
+            "2026-12-27T10:00:05.000Z",
+            json!({}),
+            Value::Null,
+            None,
+        );
+        fs::write(
+            beats_recover_dir.join("work/receipt.json"),
+            serde_json::to_vec(&json!({
+                "seconds": 12.0,
+                "steady_beat": true,
+                "guided": false,
+                "bpm": 110.0,
+                "beats": [0.5, 1.0, 1.5],
+                "downbeats": [0.5],
+                "tempo": [],
+                "sections": []
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+
+        // 6. Failed legacy auto_color record with tampered forbidden key is still rejected on retry.
+        let (ac_bad_id, _) = write_legacy(
+            "auto_color",
+            "failed",
+            "2026-12-27T10:00:06.000Z",
+            json!({"file": "C:/secret.mp4"}),
+            Value::Null,
+            Some("Bad."),
+        );
+
+        // Listing loads every legacy record without marking any as closed/damaged.
+        let listed = h.go(&desk, "watch", json!({}), &proj).unwrap();
+        assert_eq!(listed["closed"], 0, "{listed}");
+        let jobs = listed["jobs"].as_array().unwrap();
+        let find_job = |id: &str| jobs.iter().find(|j| j["id"] == id).unwrap().clone();
+
+        let ac_done = find_job(&ac_done_id);
+        assert_eq!(ac_done["tool"], "auto-color");
+        assert_eq!(ac_done["status"], "done");
+        assert_eq!(ac_done["result"]["grade"]["exposure"], 0.4);
+        assert_eq!(ac_done["result"]["if_not_intended"]["look"], "cool");
+        assert_eq!(ac_done["result"]["measured"]["by"], "picture");
+        assert_eq!(ac_done["result"]["warnings"][0]["message"], "Kept even light.");
+
+        let beats_done = find_job(&beats_done_id);
+        assert_eq!(beats_done["tool"], "beat-detect");
+        assert_eq!(beats_done["status"], "done");
+        assert_eq!(beats_done["asked"]["audio_track"], 0);
+        assert_eq!(beats_done["result"]["seconds"], 30.0);
+        assert_eq!(beats_done["result"]["guided"], false);
+        assert_eq!(beats_done["result"]["steady_seconds"], 9.5);
+        assert_eq!(beats_done["result"]["tempo"], json!([{"seconds": 0.0, "bpm": 120.0}]));
+
+        // Verify music::prepare_retime reuses the migrated legacy beats job.
+        let dummy_retime_folder = jobs_dir.join(Uuid::new_v4().to_string());
+        let dummy_record = Record {
+            format: FORMAT.into(),
+            id: Uuid::new_v4().to_string(),
+            tool: music::RETIME.into(),
+            project: proj_id.into(),
+            subject: "asset-1".into(),
+            about: About { title: "clip.mp4".into(), video: true, audio: true, ..About::default() },
+            asked: json!({}),
+            source: source.clone(),
+            reference: Value::Null,
+            sources: Vec::new(),
+            status: Status::Running,
+            created: "2026-12-27T10:01:00.000Z".into(),
+            seconds: 0.0,
+            result: Value::Null,
+            error: None,
+            detail: None,
+            unreadable: false,
+            edits: Value::Null,
+            from: None,
+            peak_memory: 0,
+            processes: 0,
+        };
+        let mut retime_settings = json!({"seconds": 16.0, "beats_job_id": beats_done_id});
+        music::prepare_retime(&dummy_retime_folder, &dummy_record, &mut retime_settings).unwrap();
+        assert_eq!(retime_settings["beats"], json!([0.5, 1.0, 1.5]));
+        assert_eq!(retime_settings["downbeats"], json!([0.5, 2.5]));
+
+        // Running legacy beats record recovered to done with canonical tool ID.
+        let beats_recovered = find_job(&beats_recover_id);
+        assert_eq!(beats_recovered["tool"], "beat-detect");
+        assert_eq!(beats_recovered["status"], "done");
+        assert_eq!(beats_recovered["result"]["bpm"], 110.0);
+
+        // Retry accepts both legacy failed records and canonicalizes the new job tool IDs.
+        let ac_retried = h.go(&desk, "retry", json!({"id": ac_failed_id}), &proj).unwrap();
+        assert_eq!(ac_retried["tool"], "auto-color");
+        assert_ne!(ac_retried["id"], ac_failed_id);
+
+        let beats_retried = h.go(&desk, "retry", json!({"id": beats_failed_id}), &proj).unwrap();
+        assert_eq!(beats_retried["tool"], "beat-detect");
+        assert_ne!(beats_retried["id"], beats_failed_id);
+
+        // Tampered legacy asked payload is still rejected on retry.
+        assert!(h.go(&desk, "retry", json!({"id": ac_bad_id}), &proj).is_err());
+
+        // New start submissions using legacy IDs remain strictly rejected.
+        assert!(h
+            .go(&desk, "start", json!({"tool": "auto_color", "media": h.media}), &proj)
+            .is_err());
+        assert!(h
+            .go(&desk, "start", json!({"tool": "beats", "media": h.media}), &proj)
+            .is_err());
+
+        until(|| !desk.0.lock().unwrap().working);
     }
 }

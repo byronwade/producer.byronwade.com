@@ -25,16 +25,17 @@ pub(crate) fn handle(action: &str) -> StudioResult<Value> {
             {"id":"versions","crate":"media-deliver","preset":"deliver","status":"production_ready"},
             {"id":"words","crate":"media-transcript","preset":"transcribe","status":"production_ready"},
             {"id":"pauses","crate":"media-textedit","preset":"silence","status":"production_ready"},
+            {"id":"cut","crate":"media-textedit","preset":"edit","status":"production_ready"},
             {"id":"captions-fit","crate":"media-captions","preset":"captions-fit","status":"production_ready"},
-            {"id":"auto-color","crate":"media-color","preset":"auto-color","status":"production_ready"},
-            {"id":"match-color","crate":"media-color","preset":"match-color","status":"production_ready"},
-            {"id":"copy-look","crate":"media-color","preset":"copy-look","status":"production_ready"},
+            {"id":"auto-color","crate":"media-color","preset":"auto_color","status":"production_ready"},
+            {"id":"match-color","crate":"media-color","preset":"match_color","status":"production_ready"},
+            {"id":"copy-look","crate":"media-color","preset":"look","status":"production_ready"},
             {"id":"voice-cleanup","crate":"media-voice","preset":"cleanup","status":"production_ready"},
             {"id":"voice-mix","crate":"media-voice","preset":"mix","status":"production_ready"},
             {"id":"sync-cameras","crate":"media-sync","preset":"sync","status":"production_ready"},
             {"id":"beat-detect","crate":"media-sync","preset":"beats","status":"production_ready"},
             {"id":"stabilize-video","crate":"media-steady","preset":"stabilize","status":"production_ready"},
-            {"id":"take-check","crate":"media-steady","preset":"check","status":"production_ready"},
+            {"id":"take-check","crate":"media-steady","preset":"take_check","status":"production_ready"},
             {"id":"track-subject","crate":"media-reframe","preset":"track","status":"production_ready"},
             {"id":"reframe-video","crate":"media-reframe","preset":"reframe","status":"production_ready"},
             {"id":"find-speakers","crate":"media-speakers","preset":"diarize","status":"production_ready"},
@@ -42,21 +43,24 @@ pub(crate) fn handle(action: &str) -> StudioResult<Value> {
             {"id":"pick-thumbs","crate":"media-thumbs","preset":"pick","status":"production_ready"},
             {"id":"design-thumbs","crate":"media-thumbs","preset":"design","status":"production_ready"},
             {"id":"retime-music","crate":"media-music","preset":"retime","status":"production_ready"},
-            {"id":"interchange","crate":"media-interchange","preset":"otio-edl-fcpxml","status":"production_ready"},
-            {"id":"library","crate":"media-library","preset":"catalog","status":"production_ready"},
-            {"id":"media-check","crate":"media-check","preset":"frame-story-check","status":"production_ready"},
-            {"id":"assemble","crate":"media-assemble","preset":"rough-assembly","status":"production_ready"},
-            {"id":"notes","crate":"media-notes","preset":"review-notes","status":"production_ready"},
+            {"id":"interchange","crate":"media-interchange","preset":"interchange","status":"production_ready"},
+            {"id":"library","crate":"media-library","preset":"library-scan, library-query, library-edit, library-check, library-duplicates","status":"production_ready"},
+            {"id":"check-frame","crate":"media-check","preset":"frame-check","status":"production_ready"},
+            {"id":"check-story","crate":"media-check","preset":"story-check","status":"production_ready"},
+            {"id":"assemble-run","crate":"media-assemble","preset":"script-assembly, selects, multicam, highlights, social","status":"production_ready"},
+            {"id":"notes-review","crate":"media-notes","preset":"review-notes","status":"production_ready"},
+            {"id":"notes-apply","crate":"media-notes","preset":"apply-notes","status":"production_ready"},
             {"id":"master-inspect","crate":"media-master","preset":"inspect","status":"production_ready"},
             {"id":"master-build","crate":"media-master","preset":"master","status":"production_ready"},
             {"id":"master-review","crate":"media-master","preset":"review","status":"production_ready"}
         ],
         "experimental_summary": {
             "total": 34,
-            "production_ready_standalone": 19,
-            "working_incomplete": 10,
-            "experimental_prototype": 3,
-            "wired_into_app": 15
+            "wired_into_app": 15,
+            "remaining_standalone": 19,
+            "production_ready_standalone": 8,
+            "working_incomplete": 8,
+            "experimental_prototype": 3
         },
         "phases": [
             {"number":1,"name":"Unified shell","status":"completed"},
@@ -68,4 +72,47 @@ pub(crate) fn handle(action: &str) -> StudioResult<Value> {
             {"number":7,"name":"Autonomous production","status":"planned"}
         ]
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    #[test]
+    fn capabilities_summary_matches_tool_registry_and_crate_counts() {
+        let summary = handle("summary").unwrap();
+        let entries = summary["connected_media_tools"].as_array().unwrap();
+
+        for tool in crate::tool_jobs::tools::TOOLS {
+            let matched = entries.iter().find(|e| e["id"].as_str() == Some(tool.id));
+            assert!(
+                matched.is_some(),
+                "missing connected_media_tools entry for {}",
+                tool.id
+            );
+            let entry = matched.unwrap();
+            assert_eq!(entry["crate"].as_str(), Some(tool.program), "{}", tool.id);
+            assert_eq!(entry["preset"].as_str(), Some(tool.preset), "{}", tool.id);
+        }
+
+        let unique_crates: HashSet<&str> = entries
+            .iter()
+            .filter_map(|e| e["crate"].as_str())
+            .collect();
+        assert_eq!(unique_crates.len(), 20, "expected 20 connected executables");
+
+        let exp = &summary["experimental_summary"];
+        let total = exp["total"].as_u64().unwrap();
+        let wired = exp["wired_into_app"].as_u64().unwrap();
+        let remaining = exp["remaining_standalone"].as_u64().unwrap();
+        let prod = exp["production_ready_standalone"].as_u64().unwrap();
+        let incomplete = exp["working_incomplete"].as_u64().unwrap();
+        let proto = exp["experimental_prototype"].as_u64().unwrap();
+        assert_eq!(prod + incomplete + proto, remaining);
+        assert_eq!(wired + remaining, total);
+        assert_eq!(remaining, 19);
+        assert_eq!(wired, 15);
+        assert_eq!(total, 34);
+    }
 }
