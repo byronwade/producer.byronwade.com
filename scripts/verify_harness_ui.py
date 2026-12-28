@@ -400,7 +400,8 @@ def main():
             wait_for(page, f'!harnessClient.state.conversations.some(c => c.id === "{deleted_id}")')
             page.locator('#undoBar button').click()
             wait_for(page, f'harnessClient.state.conversations.some(c => c.id === "{deleted_id}")')
-            check(True, 'Undo restored deleted conversation to disk')
+            restored_count = page.evaluate(f'conversations.filter(c => c._persistedId === "{deleted_id}").length')
+            check(restored_count == 1, f'Undo restored deleted conversation without duplication (count={restored_count})')
 
             # Delete for real, send a message in a new chat, and verify deleted chat does not reappear after reload
             page.evaluate(f'studioChats.remove(conversations.find(c => c._persistedId === "{deleted_id}"))')

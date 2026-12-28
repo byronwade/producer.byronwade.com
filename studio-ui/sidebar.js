@@ -139,20 +139,22 @@ const studioChats=(()=>{
    if(!next){next=conversation();conversations.push(next);}
    switchConversation(next);
   }
-  conversations.splice(conversations.indexOf(chat),1);
-  if(typeof harnessShell!=='undefined')harnessShell.deleteConversation?.(chat,err=>{
-   if(!conversations.includes(chat))conversations.splice(Math.min(at,conversations.length),0,chat);
+  const reinsert=()=>{
+   const dup=conversations.includes(chat)||(chat._persistedId&&conversations.some(c=>c._persistedId===chat._persistedId));
+   if(!dup)conversations.splice(Math.min(at,conversations.length),0,chat);
    if(current&&!busy())switchConversation(chat);
    panels.syncChat(true);studioSidebar.chats();
+  };
+  conversations.splice(conversations.indexOf(chat),1);
+  if(typeof harnessShell!=='undefined')harnessShell.deleteConversation?.(chat,err=>{
+   reinsert();
    toast('Could not delete chat. '+String(err?.message||err));
   });
   setText('sessionName',title(activeChat));
   panels.syncChat(true);studioSidebar.chats();
   studioSidebar.undo('Chat deleted',async()=>{
-   if(typeof harnessShell!=='undefined')await harnessShell.restoreConversation?.(chat);
-   if(!conversations.includes(chat))conversations.splice(Math.min(at,conversations.length),0,chat);
-   if(current&&!busy())switchConversation(chat);
-   panels.syncChat(true);studioSidebar.chats();
+   if(typeof harnessShell!=='undefined'&&harnessShell.restoreConversation)await harnessShell.restoreConversation(chat,reinsert);
+   else reinsert();
   },{stays:true});
  }
  // What was said last. Only messages count, not the steps of a change.

@@ -89,21 +89,20 @@ const harnessEditors=(()=>{
   }
  }
 
- function loadSerialized(id,existingDoc,fetcher){
+ function loadSerialized(id,getExisting,setDoc,fetcher){
   const seqAtEnqueue=editSeqs.get(id)||0;
   return enqueueArtifactOp(id,async()=>{
    const res=await fetcher();
    const fetched=res.artifact;
+   const existingDoc=typeof getExisting==='function'?getExisting():getExisting;
    if(existingDoc&&existingDoc.id===fetched.id){
     if((editSeqs.get(id)||0)===seqAtEnqueue){
      Object.assign(existingDoc,fetched);
-    }else{
-     existingDoc.version=fetched.version;
-     existingDoc.versions=fetched.versions;
-     existingDoc.updated_at=fetched.updated_at;
     }
+    if(typeof setDoc==='function')setDoc(existingDoc);
     return existingDoc;
    }
+   if(typeof setDoc==='function')setDoc(fetched);
    return fetched;
   });
  }

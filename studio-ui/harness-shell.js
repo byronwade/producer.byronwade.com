@@ -579,11 +579,9 @@ const harnessShell=(()=>{
    const id=chat._persistedId;
    if(!id)return null;
    deletedChatIds.add(id);
+   let res;
    try{
-    const res=await harnessClient.call('conversations','delete',{id});
-    chat._deletedSnapshot=res.conversation||null;
-    await harnessClient.refreshConversations();
-    return chat._deletedSnapshot;
+    res=await harnessClient.call('conversations','delete',{id});
    }catch(err){
     chat._deleted=false;
     chat._deletedSnapshot=null;
@@ -591,11 +589,17 @@ const harnessShell=(()=>{
     if(typeof onFailed==='function')onFailed(err);
     return null;
    }
+   chat._deletedSnapshot=res.conversation||null;
+   if(Array.isArray(harnessClient.state.conversations)){
+    harnessClient.state.conversations=harnessClient.state.conversations.filter(c=>c.id!==id);
+   }
+   await harnessClient.refreshConversations().catch(()=>{});
+   return chat._deletedSnapshot;
   });
   return chat._deleteOp;
  }
 
- async function restoreConversation(chat){
+ async function restoreConversation(chat,onRestored=null){
   if(!chat)return;
   chat._deleted=false;
   await Promise.resolve(chat._deleteOp).catch(()=>{});
@@ -603,17 +607,19 @@ const harnessShell=(()=>{
    const snap=chat._deletedSnapshot;
    try{
     await harnessClient.call('conversations','restore',{conversation:snap});
-    chat._deletedSnapshot=null;
-    chat._deleted=false;
-    if(chat._persistedId)deletedChatIds.delete(chat._persistedId);
-    await harnessClient.refreshConversations();
    }catch(err){
     chat._deleted=true;
     if(chat._persistedId)deletedChatIds.add(chat._persistedId);
     throw err;
    }
-  }else if(chat._persistedId){
-   deletedChatIds.delete(chat._persistedId);
+   chat._deletedSnapshot=null;
+   chat._deleted=false;
+   if(typeof onRestored==='function')onRestored();
+   if(chat._persistedId)deletedChatIds.delete(chat._persistedId);
+   await harnessClient.refreshConversations().catch(()=>{});
+  }else{
+   if(typeof onRestored==='function')onRestored();
+   if(chat._persistedId)deletedChatIds.delete(chat._persistedId);
   }
  }
 
