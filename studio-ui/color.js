@@ -31,7 +31,7 @@ const grading=(()=>{
   }
   return m.concat([0,0,0,1,0]);
  }
- function filter(el,v){
+ function applySvgFilter(el,v){
   if(!el)return;
   if(!v||Object.keys(defaults).every(k=>defaults[k]===v[k])){el.style.filter='';return;}
   const key=el.id+'Grade';
@@ -43,6 +43,14 @@ const grading=(()=>{
   }
   $(key).firstChild.setAttribute('values',matrix(v).join(' '));
   el.style.filter='url(#'+key+')';
+ }
+ function filter(el,v){
+  if(!el)return;
+  if(el instanceof HTMLVideoElement&&typeof colorGpu!=='undefined'){
+   colorGpu.apply(el,v,()=>applySvgFilter(el,v));
+   return;
+  }
+  applySvgFilter(el,v);
  }
  function currentMatrix(){
   const v=currentGrade?.values;
@@ -254,6 +262,13 @@ const grading=(()=>{
   $('gradeUndo').onclick=()=>undo(false);$('gradeRedo').onclick=()=>undo(true);
   $('resetGrade').onclick=()=>change({...defaults},'reset',false);
   $('gradeLook').onchange=e=>change({look:e.target.value},'look',false);
+  const filmic=$('gradeFilmic');
+  if(filmic){
+   const canGpu=!!navigator.gpu&&typeof colorGpu!=='undefined';
+   filmic.disabled=!canGpu;
+   filmic.title=canGpu?'Preview tone curve (does not alter exported color matrix)':'Requires WebGPU preview';
+   filmic.onchange=e=>{if(typeof colorGpu!=='undefined')colorGpu.setFilmic(e.target.value);};
+  }
   $('captureBefore').onclick=guarded(compare);
   $('captureBefore').title='Compare a still frame with the current picture';
   $('colorTarget').onchange=e=>{

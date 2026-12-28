@@ -18,6 +18,7 @@
   },
   "directions": ["right", "left", "up", "down"],
   "moods": { "calm": "Slow chords, soft plucks, little rhythm", "bright": "Major key, light and steady", "bold": "Driving, with weight on the beat", "tense": "Minor key, low pulse, few notes", "wonder": "Wide chords that open out" },
+  "finishes": { "none": "Clean sRGB output", "filmic": "Hable filmic curve with subtle vignette and static grain", "warm": "Filmic curve with warm print tone", "cool": "Filmic curve with cool daylight tone" },
   "recipes": {
     "type": {
       "about": "Words that carry the shot, each line on its own beat",
@@ -100,6 +101,16 @@
         "picture": { "type": "picture" },
         "cutout": { "type": "picture", "default": null, "about": "The same picture with everything but the subject removed" },
         "focus": { "type": "list", "min": 2, "max": 2, "of": { "type": "number", "low": 0, "high": 1 }, "default": [0.5, 0.5] },
+        "caption": { "type": "text", "max": 48, "default": "" },
+        "note": { "type": "text", "max": 60, "default": "" }
+      }
+    },
+    "shader": {
+      "about": "A procedural WGSL shader field colored from the film theme",
+      "settings": {
+        "style": { "type": "choice", "of": ["aurora", "contour", "horizon", "prism"], "default": "aurora" },
+        "energy": { "type": "number", "low": 0, "high": 2, "default": 1 },
+        "scale": { "type": "number", "low": 0.25, "high": 4, "default": 1 },
         "caption": { "type": "text", "max": 48, "default": "" },
         "note": { "type": "text", "max": 60, "default": "" }
       }

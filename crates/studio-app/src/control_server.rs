@@ -365,6 +365,8 @@ static_assets! {
     "/settings-page.css" => ("settings-page.css", "text/css; charset=utf-8"),
     "/live-board.css" => ("live-board.css", "text/css; charset=utf-8"),
     "/devices.js" => ("devices.js", "text/javascript; charset=utf-8"),
+    "/vgpu-grade.min.js" => ("vgpu-grade.min.js", "text/javascript; charset=utf-8"),
+    "/color-gpu.js" => ("color-gpu.js", "text/javascript; charset=utf-8"),
     "/color.js" => ("color.js", "text/javascript; charset=utf-8"),
     "/live.js" => ("live.js", "text/javascript; charset=utf-8"),
     "/plugins.js" => ("plugins.js", "text/javascript; charset=utf-8"),
@@ -405,6 +407,8 @@ static_assets! {
     "/scopes/scopes.js" => ("scopes/scopes.js", "text/javascript; charset=utf-8"),
     "/scopes/maths.js" => ("scopes/maths.js", "text/javascript; charset=utf-8"),
     "/scopes/gpu.js" => ("scopes/gpu.js", "text/javascript; charset=utf-8"),
+    "/scopes/webgpu.js" => ("scopes/webgpu.js", "text/javascript; charset=utf-8"),
+    "/scopes/vgpu-scopes.min.js" => ("scopes/vgpu-scopes.min.js", "text/javascript; charset=utf-8"),
     "/scopes/cpu.js" => ("scopes/cpu.js", "text/javascript; charset=utf-8"),
     "/scopes/scopes.css" => ("scopes/scopes.css", "text/css; charset=utf-8"),
     "/captions.js" => ("captions.js", "text/javascript; charset=utf-8"),
@@ -1403,6 +1407,14 @@ mod tests {
                 include_bytes!("../../../studio-ui/color.js"),
             ),
             (
+                "/vgpu-grade.min.js",
+                include_bytes!("../../../studio-ui/vgpu-grade.min.js"),
+            ),
+            (
+                "/color-gpu.js",
+                include_bytes!("../../../studio-ui/color-gpu.js"),
+            ),
+            (
                 "/live.js",
                 include_bytes!("../../../studio-ui/live.js"),
             ),
@@ -1557,6 +1569,14 @@ mod tests {
             (
                 "/scopes/gpu.js",
                 include_bytes!("../../../studio-ui/scopes/gpu.js"),
+            ),
+            (
+                "/scopes/webgpu.js",
+                include_bytes!("../../../studio-ui/scopes/webgpu.js"),
+            ),
+            (
+                "/scopes/vgpu-scopes.min.js",
+                include_bytes!("../../../studio-ui/scopes/vgpu-scopes.min.js"),
             ),
             (
                 "/scopes/cpu.js",

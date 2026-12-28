@@ -1,6 +1,7 @@
 // Runs inside the hidden browser that a film job starts. Draws the frames it is asked for and hands them back.
 import { createFilm } from './film.js';
 import { device } from './space.js';
+import { shaderDevice } from './vgpu.js';
 import { inspect } from './inspect.js';
 
 const at = new URLSearchParams(location.search).get('key');
@@ -34,7 +35,9 @@ try {
     await sent;
     await send(`part/${id}`, JSON.stringify({ words: seen.result() }));
   }
-  await send('done', JSON.stringify({ spent, drawn_by: device(), browser: navigator.userAgent.match(/(?:Edg|Chrome)\/[\d.]+/g)?.at(-1) ?? null }));
+  const drawnBy = device() || shaderDevice();
+  made.dispose?.();
+  await send('done', JSON.stringify({ spent, drawn_by: drawnBy, browser: navigator.userAgent.match(/(?:Edg|Chrome)\/[\d.]+/g)?.at(-1) ?? null }));
 } catch (error) {
   await send('failed', String(error?.stack ?? error)).catch(() => {});
 }

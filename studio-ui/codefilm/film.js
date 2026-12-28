@@ -11,9 +11,53 @@ import chart from './recipes/chart.js';
 import particles from './recipes/particles.js';
 import paper from './recipes/paper.js';
 import photo from './recipes/photo.js';
+import shader from './recipes/shader.js';
 import end from './recipes/end.js';
+import { initCodefilmGpu } from './vgpu.js';
 
-const RECIPES = { type, title, product, device, map, chart, particles, paper, photo, end };
+const RECIPES = { type, title, product, device, map, chart, particles, paper, photo, shader, end };
+const FINISH_MODES = { filmic: 1, warm: 2, cool: 3 };
+
+function buildFilmicLut(strength = 0.65) {
+  const partial = (x) => ((x * (0.15 * x + 0.05) + 0.004) / (x * (0.15 * x + 0.5) + 0.06)) - 0.02 / 0.3;
+  const white = partial(11.2);
+  const lut = new Uint8ClampedArray(256);
+  for (let i = 0; i < 256; i++) {
+    const s = i / 255;
+    const lin = s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+    const mapped = clamp(partial(lin * 2.3) / white, 0, 1);
+    const outLin = lin + (mapped - lin) * strength * 0.65;
+    const outSrgb = outLin <= 0.0031308 ? outLin * 12.92 : 1.055 * outLin ** (1 / 2.4) - 0.055;
+    lut[i] = Math.round(clamp(outSrgb, 0, 1) * 255);
+  }
+  return lut;
+}
+
+function applyCpuFinish(g, W, H, modeIndex, lut, vignetteAmt, grainData) {
+  const img = g.getImageData(0, 0, W, H);
+  const px = img.data;
+  const rGain = modeIndex === 2 ? 1.014 : modeIndex === 3 ? 0.96 : 1;
+  const gGain = modeIndex === 2 ? 0.996 : modeIndex === 3 ? 0.993 : 1;
+  const bGain = modeIndex === 2 ? 0.955 : modeIndex === 3 ? 1.018 : 1;
+  const hw = W / 2;
+  const hh = H / 2;
+  let gi = 0;
+  for (let y = 0; y < H; y++) {
+    const ny = (y - hh) / hh;
+    for (let x = 0; x < W; x++) {
+      const nx = (x - hw) / hw;
+      const d = Math.hypot(nx, ny);
+      const t = clamp((d - 0.55) / 0.9, 0, 1);
+      const vig = 1 - t * t * (3 - 2 * t) * vignetteAmt;
+      const i = (y * W + x) * 4;
+      const n = grainData[gi++];
+      px[i] = lut[px[i]] * rGain * vig + n;
+      px[i + 1] = lut[px[i + 1]] * gGain * vig + n;
+      px[i + 2] = lut[px[i + 2]] * bGain * vig + n;
+    }
+  }
+  g.putImageData(img, 0, 0);
+}
 
 const faces = base => [
   new FontFace('Film Sans', `url(${base}Inter.woff2)`, { weight: '100 900' }),
@@ -156,7 +200,17 @@ export async function createFilm(given, { base = './', picture } = {}) {
     if (Math.abs(a / b - 1) > .01) throw new Error(`plain:Shot "${id}": the cut-out must be the same shape as the picture. Export both from the same file without cropping`);
   }
   const { width: W, height: H } = film, text = new Text(Math.min(film.width, film.height) / 1080), pattern = grain(film.seed);
-  const shots = film.shots.map(shot => ({ shot, s: context(film, shot, text, pictures), draw: null }));
+  const finishMode = FINISH_MODES[film.finish] ?? 0;
+  const needsGpu = film.shots.some(x => x.recipe === 'shader') || finishMode > 0;
+  const vgpu = needsGpu ? await initCodefilmGpu(W, H) : null;
+  const finishLut = finishMode > 0 && !vgpu ? buildFilmicLut(0.65) : null;
+  const finishGrain = finishMode > 0 && !vgpu ? (() => {
+    const next = random(film.seed ^ 0x5f3759df);
+    const arr = new Int8Array(W * H);
+    for (let i = 0; i < arr.length; i++) arr[i] = Math.round((next() - 0.5) * 4.5);
+    return arr;
+  })() : null;
+  const shots = film.shots.map(shot => ({ shot, s: Object.assign(context(film, shot, text, pictures), { vgpu }), draw: null }));
   const main = board(W, H), layers = [board(W, H), board(W, H)], halves = [];
 
   function paint(g, index, t) {
@@ -193,6 +247,10 @@ export async function createFilm(given, { base = './', picture } = {}) {
       const x = film.shots.find(x => x.join && x.join.kind !== 'dissolve' && x.join.kind !== 'iris' && frame >= x.join.from && frame < x.join.to);
       if (!x) {
         moment(main.g, frame);
+        if (finishMode > 0) {
+          if (vgpu) vgpu.renderFinish(main.canvas, main.g, { modeIndex: finishMode, seed: film.seed % 10000, vignette: 0.18, grain: 0.018, strength: 0.65 });
+          else applyCpuFinish(main.g, W, H, finishMode, finishLut, 0.18, finishGrain);
+        }
         // While two shots share the frame, words are on their way in or out and are not there to be read.
         if (film.shots.some(x => x.join && frame >= x.join.from && frame < x.join.to)) text.items = [];
         return text.items;
@@ -211,8 +269,15 @@ export async function createFilm(given, { base = './', picture } = {}) {
         target.globalAlpha = 1;
       };
       average(main.g, 0, depth);
+      if (finishMode > 0) {
+        if (vgpu) vgpu.renderFinish(main.canvas, main.g, { modeIndex: finishMode, seed: film.seed % 10000, vignette: 0.18, grain: 0.018, strength: 0.65 });
+        else applyCpuFinish(main.g, W, H, finishMode, finishLut, 0.18, finishGrain);
+      }
       text.items = [];
       return text.items;
+    },
+    dispose() {
+      vgpu?.dispose();
     },
   };
 }

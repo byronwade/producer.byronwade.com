@@ -94,6 +94,12 @@ pub fn hits(shot: &Value, count: f64) -> Value {
                 add("caption", caption.min(1.), "", 0.);
             }
         }
+        "shader" => {
+            add("shader", 0., "swell", 0.7);
+            if said("caption") {
+                add("caption", caption.min(1.), "", 0.);
+            }
+        }
         _ => {
             add("name", 0., "thud", 1.);
             add("line", 1f64.min(count * 0.35), "", 0.);

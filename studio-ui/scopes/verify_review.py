@@ -262,7 +262,7 @@ def exports(page, tmp):
         r = page.evaluate("() => { const p = s.counts().then(() => 'ok', e => 'rejected'); s.destroy(); return Promise.race([p, new Promise(r => setTimeout(() => r('never settles'), 1500))]); }")
         check(f'{engine}: counts() settles when the scopes are destroyed', r != 'never settles', r)
         for name, act in (('stopped', 's.stop()'), ('given another picture', 's.setSource(A)'), ('hidden', "host.style.display = 'none'"),
-                          ('cut off from the graphics card', "document.querySelector('.scopes-trace').getContext('webgl2')?.getExtension('WEBGL_lose_context').loseContext()")):
+                          ('cut off from the graphics card', "s.api === 'webgpu' ? window.__lastGpuDevice?.deref()?.destroy() : document.querySelector('.scopes-trace').getContext('webgl2')?.getExtension('WEBGL_lose_context').loseContext()")):
             setup(page, renderer=engine); use(page, solid((200, 100, 50)), 'A'); page.evaluate("s.setSource(A)"); until(page, 's.readings')
             r = page.evaluate(f"() => {{ const p = s.counts().then(() => 'ok', e => 'rejected: ' + e.message); {act}; return Promise.race([p, new Promise(r => setTimeout(() => r('never settles'), 1500))]); }}")
             check(f'{engine}: counts() settles when the scopes are {name}', r != 'never settles', r)
@@ -552,7 +552,16 @@ def main():
                                     args=['--headless=new', '--use-angle=d3d11', '--force-color-profile=srgb', '--js-flags=--expose-gc', '--enable-precise-memory-info'])
         for name in names:
             print('\n' + name, flush=True)
-            page = browser.new_page(viewport={'width': 1280, 'height': 800}); page.goto(url + '/scopes/demo.html'); page.wait_for_timeout(300)
+            page = browser.new_page(viewport={'width': 1280, 'height': 800})
+            page.add_init_script("""if (window.GPUAdapter) {
+              const orig = GPUAdapter.prototype.requestDevice;
+              GPUAdapter.prototype.requestDevice = async function (...args) {
+                const dev = await orig.apply(this, args);
+                window.__lastGpuDevice = new WeakRef(dev);
+                return dev;
+              };
+            }""")
+            page.goto(url + '/scopes/demo.html'); page.wait_for_timeout(300)
             try:
                 CASES[name](page, pathlib.Path(folder))
             except Exception as e:

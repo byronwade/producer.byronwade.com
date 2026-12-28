@@ -53,6 +53,34 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
+## vgpu 0.7.1
+
+The local WebGPU shader bundles (`studio-ui/scopes/vgpu-scopes.min.js`, `studio-ui/vgpu-grade.min.js`, and `studio-ui/codefilm/vgpu-codefilm.min.js`) include `vgpu` and compiled WGSL shader artifacts. Build inputs and the pinned lockfile live in `scripts/shaders`. [Source and license](https://github.com/vercel-labs/vgpu).
+
+The MIT License
+
+Copyright (c) 2025 Vercel, Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+OKLab color conversion matrices M1, M2 and their inverses in `scripts/shaders/wgsl/common/color.wgsl`: Copyright (c) 2020 Björn Ottosson, used under the MIT License ([source](https://bottosson.github.io/posts/oklab/)).
+
 ## Desktop movie tools
 
 The Windows preview includes the [CPython 3.14.11 embeddable package](https://www.python.org/downloads/release/python-31411/). The unmodified distribution includes its license in `bin/python/LICENSE.txt`.
