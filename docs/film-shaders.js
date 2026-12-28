@@ -21,6 +21,7 @@ void show(vec3 c, float a) {
   c += (hash(gl_FragCoord.xy + fract(T) * 61.) - .5) * .018 * step(y, 1.); a *= alpha; o = vec4(max(c, 0.) * a, a);
 }
 vec3 stars(vec2 q, float amount) {
+  if (amount <= .001) return vec3(0.);
   vec3 c = vec3(0.);
   for (int i = 0; i < 2; i++) { float s = i == 0 ? 21. : 47.; vec2 g = floor(q / s), f = q - g * s; float h = hash(g + float(i) * 19.7); vec2 w = vec2(hash(g + 3.1), hash(g + 7.7)) * (s - 6.) + 3.; float r = length(f - w), k = pow(h, 9.) * (.75 + .25 * sin(T * (1. + h * 2.) + h * 90.)); c += mix(vec3(1., .86, .72), vec3(.78, .88, 1.), hash(g + 1.3)) * k * exp(-r * r / (.55 + h * .9)); }
   return c * amount;
@@ -51,7 +52,11 @@ vec3 space(vec2 s, float starry) {
     float cl = smoothstep(.47, .80, fb(g * 2.6 + w * 2.4)) * .95 + smoothstep(.55, .8, fb(g * 11. + w * 3.)) * .25;
     vec3 L = max(mu + .015, 0.) * 2.1 * mix(vec3(1., .40, .14), vec3(1., .97, .92), smoothstep(.0, .24, mu)), base = mix(vec3(.004, .020, .058), mix(vec3(.13, .10, .055), vec3(.045, .07, .03), rough), land);
     c = mix(base, vec3(.82, .85, .9), clamp(cl, 0., 1.)) * L; c += pow(max(dot(reflect(d, n), sd), 0.), 42.) * (1. - land) * (1. - clamp(cl * 1.3, 0., 1.)) * L * 1.6;
-    float dark = 1. - smoothstep(-.10, .03, mu), town = smoothstep(.56, .80, fb(g * 5. + 40.)) * pow(vn(g * 61.), 3.) * (.25 + pow(vn(g * 173.), 4.) * 5.); c += town * land * dark * vec3(1., .60, .26) * (1. - .85 * clamp(cl, 0., 1.)) * .9; c += clamp(cl, 0., 1.) * dark * vec3(.010, .014, .026);
+    float dark = 1. - smoothstep(-.10, .03, mu);
+    if (dark > .001) {
+      if (land > .001) { float town = smoothstep(.56, .80, fb(g * 5. + 40.)) * pow(vn(g * 61.), 3.) * (.25 + pow(vn(g * 173.), 4.) * 5.); c += town * land * dark * vec3(1., .60, .26) * (1. - .85 * clamp(cl, 0., 1.)) * .9; }
+      c += clamp(cl, 0., 1.) * dark * vec3(.010, .014, .026);
+    }
     float haze = pow(1. - max(dot(n, -d), 0.), 4.5), lit = smoothstep(-.14, .20, mu), low = exp(-pow((mu - .01) / .11, 2.)); c += haze * (blue * lit * .85 + fire * low * .75 * exp(-ang * 1.4));
     c += haze * haze * vec3(.012, .035, .07);
   } else {
@@ -62,9 +67,12 @@ vec3 space(vec2 s, float starry) {
     c += (1. - lit) * vec3(.020, .034, .016) * exp(-pow((h - .0155) / .0022, 2.));
     c += up * warm * 34. / (1. + exp((ang - .0105) * 900.));
   }
-  vec3 r0 = normalize(cross(sd, vec3(0., 0., 1.))); vec2 v = vec2(dot(d, r0), dot(d, cross(r0, sd))); float rays = 0.; // Thin rays, like a lens makes around the sun.
-  if (dot(d, sd) > 0.) for (int i = 0; i < 6; i++) { float a = .30 + float(i) * .5236, odd = float(i % 2), off = dot(v, vec2(-sin(a), cos(a))); rays += exp(-pow(off / (.0012 + ang * .0030), 2.)) * exp(-ang * (17. + odd * 13.)) * (1. - odd * .4); }
-  rays *= smoothstep(0., .09, sunAt.y);
+  float rays = 0.; // Thin rays, like a lens makes around the sun.
+  if (sunAt.y > .001 && dot(d, sd) > 0.) {
+    vec3 r0 = normalize(cross(sd, vec3(0., 0., 1.))); vec2 v = vec2(dot(d, r0), dot(d, cross(r0, sd)));
+    for (int i = 0; i < 6; i++) { float a = .30 + float(i) * .5236, odd = float(i % 2), off = dot(v, vec2(-sin(a), cos(a))); rays += exp(-pow(off / (.0012 + ang * .0030), 2.)) * exp(-ang * (17. + odd * 13.)) * (1. - odd * .4); }
+    rays *= smoothstep(0., .09, sunAt.y);
+  }
   c += up * (warm * (.00080 / (ang * ang + .0006) * exp(-ang * 11.) + exp(-ang * 26.) * 1.5 + rays * .9) + vec3(.30, .46, 1.) * .012 * exp(-ang * 4.)); return c;
 }`;
 
@@ -81,20 +89,26 @@ float ridge(int i, float x) { float u = x * 2560. - .5; int a = int(floor(u)); v
 float spot(vec2 d) { float r = length(d); return exp(-r * r / 9.) * 7. + exp(-r / 9.) * .55 + exp(-r / 42.) * .05; }
 void main() {
   vec2 p = at(), w = p; w.x += sin(T * 1.1 + p.x * 46. + p.y * 30.) * .00045 * smoothstep(.70, .92, p.y);
+  vec2 wuv = vec2((w.x - crop.x) / (crop.y - crop.x), w.y), wdx = dFdx(wuv), wdy = dFdy(wuv);
+  vec4 h = textureGrad(sunA, wuv, wdx, wdy); float solid = p.y < 0. ? 0. : h.a;
   vec2 X = vec2(p.x * 2400., (HZ - p.y) * 1350.); float Y = X.y / 1080., e = clamp(X.y / 778., 0., 1.);
-  vec3 c = grad(e) / (1. + max(0., X.y / 778. - 1.) * .55); vec2 sun = vec2(1507., sunh * 1080.); float r = length(X - sun) / 1080.;
-  c += G * (exp(-r * 6.5) * .9 + exp(-r * 2.) * .20); c += stars(X * vec2(1., 1.) + 4000., star * smoothstep(.12, .7, e) * .55);
-  vec3 k = texture(clouds, vec2((X.x + 80.) / 2560. + T * .00020 * (.3 + e * 1.7), 1. - X.y / 1400.)).rgb; float a = k.b * clamp(Y * 30., 0., 1.) * step(X.y, 1400.);
-  c = c * (1. - a) + (pow(k.r, 2.2) * 2.6 * S * (.32 + 1.15 * exp(-r * 1.4)) + pow(k.g, 2.2) * K) * step(X.y, 1400.) * step(0., X.y);
-  c += disc * vec3(10., 5.6, 2.3) / (1. + exp((r - .030) * 420.)) * (1. - a * .72);
-  for (int i = 0; i < 6; i++) {
-    float f = float(i) / 5., g = ridge(i, (X.x + 80.) / 2560.), m = 1. / (1. + exp((Y + g) * 950.)), t = pow(1. - f, 1.2), depth = clamp((-Y - g) / (.05 + .02 * float(i)), 0., 1.);
-    vec3 q = (far * t + near * (1. - t)) * (1. - .55 * depth) + mist * (1. - f * .8) * .75 * (.55 * depth) * (1. - f * .5); q *= 1. + .55 * exp(-r * 2.2) * disc; c = mix(c, q, m);
+  vec2 cuv = vec2((X.x + 80.) / 2560. + T * .00020 * (.3 + e * 1.7), 1. - X.y / 1400.), cdx = dFdx(cuv), cdy = dFdy(cuv);
+  vec3 c = vec3(0.);
+  if (solid < .999) {
+    c = grad(e) / (1. + max(0., X.y / 778. - 1.) * .55); vec2 sun = vec2(1507., sunh * 1080.); float r = length(X - sun) / 1080.;
+    c += G * (exp(-r * 6.5) * .9 + exp(-r * 2.) * .20); c += stars(X * vec2(1., 1.) + 4000., star * smoothstep(.12, .7, e) * .55);
+    vec3 k = textureGrad(clouds, cuv, cdx, cdy).rgb; float a = k.b * clamp(Y * 30., 0., 1.) * step(X.y, 1400.);
+    c = c * (1. - a) + (pow(k.r, 2.2) * 2.6 * S * (.32 + 1.15 * exp(-r * 1.4)) + pow(k.g, 2.2) * K) * step(X.y, 1400.) * step(0., X.y);
+    c += disc * vec3(10., 5.6, 2.3) / (1. + exp((r - .030) * 420.)) * (1. - a * .72);
+    for (int i = 0; i < 6; i++) {
+      float f = float(i) / 5., g = ridge(i, (X.x + 80.) / 2560.), m = 1. / (1. + exp((Y + g) * 950.)), t = pow(1. - f, 1.2), depth = clamp((-Y - g) / (.05 + .02 * float(i)), 0., 1.);
+      vec3 q = (far * t + near * (1. - t)) * (1. - .55 * depth) + mist * (1. - f * .8) * .75 * (.55 * depth) * (1. - f * .5); q *= 1. + .55 * exp(-r * 2.2) * disc; c = mix(c, q, m);
+    }
+    if (craft.z > .001) c += vec3(.93, .96, 1.) * spot((p - craft.xy) * vec2(2400., 1350.)) * craft.z;
+    if (spark.z > .001) { vec2 v = (p - spark.xy) * vec2(2400., 1350.); c += vec3(1., .80, .52) * spark.z * (spot(v) + exp(-abs(v.x) / 1.6) * smoothstep(0., 5., v.y) * exp(-v.y / 240.) * .8); }
   }
-  c += vec3(.93, .96, 1.) * spot((p - craft.xy) * vec2(2400., 1350.)) * craft.z;
-  vec2 v = (p - spark.xy) * vec2(2400., 1350.); c += vec3(1., .80, .52) * spark.z * (spot(v) + exp(-abs(v.x) / 1.6) * smoothstep(0., 5., v.y) * exp(-v.y / 240.) * .8);
-  vec4 h = tx(sunA, w); vec3 g = dec(h.rgb, 4.) * hs + dec(tx(skyA, w).rgb, 2.) * hk + dec(tx(lampA, w).rgb, 4.) * hl * glow; float solid = p.y < 0. ? 0. : h.a;
-  show(agx((g * step(0., p.y) + c * (1. - solid)) * 1.1, 1.14, 1.18), 1.);
+  vec3 g = p.y < 0. ? vec3(0.) : dec(h.rgb, 4.) * hs + dec(textureGrad(skyA, wuv, wdx, wdy).rgb, 2.) * hk + dec(textureGrad(lampA, wuv, wdx, wdy).rgb, 4.) * hl * glow;
+  show(agx((g + c * (1. - solid)) * 1.1, 1.14, 1.18), 1.);
 }`,
 
 /* The room as a phone would measure it: edges and a grid, uncovered as a wave leaves the phone. */
@@ -128,11 +142,15 @@ vec3 flame(vec2 f, float w, float len) {
   return c * smoothstep(-.012, .006, f.y) + vec3(1., .40, .11) * exp(-length(vec2(f.x, f.y - len * .22) * vec2(1., f.y < len * .22 ? 1.5 : .8)) / (w * 1.7)) * .5;
 }
 void main() {
-  vec2 p = at(); vec3 c = stars(p * vec2(1920., 1080.) + 3000., .8); vec2 e = (p - vec2(.309, .284)) * vec2(16. / 9., 1.) / .038; float r2 = dot(e, e);
-  if (r2 < 1.) { vec3 n = vec3(e, sqrt(1. - r2)); float l = max(dot(n, normalize(vec3(-.62, -.30, .55))), 0.); float f = fb(n.xy * 4. + 5.), cl = smoothstep(.48, .75, fb(n.xy * 7. + vec2(fb(n.xy * 3.), 2.) * 2.)); c = (mix(vec3(.02, .07, .22), vec3(.10, .12, .05), smoothstep(.52, .58, f)) * (1. - cl) + cl * .85) * l * 1.5 + vec3(.15, .4, 1.) * pow(1. - n.z, 2.5) * l * 1.4; } else c += vec3(.12, .32, .9) * exp(-(sqrt(r2) - 1.) * 14.) * .28 * smoothstep(.9, -.6, e.x);
-  if (fly < .5) { vec4 a = tx(still, p); c = dec(a.rgb, 2.) + c * (1. - a.a); }
+  vec2 p = at(); vec4 a = fly < .5 ? tx(still, p) : tx(empty, p); float solid = fly < .5 ? a.a : (p.y < 0. ? 0. : a.a);
+  vec3 c = vec3(0.);
+  if (solid < .999) {
+    c = stars(p * vec2(1920., 1080.) + 3000., .8); vec2 e = (p - vec2(.309, .284)) * vec2(16. / 9., 1.) / .038; float r2 = dot(e, e);
+    if (r2 < 1.) { vec3 n = vec3(e, sqrt(1. - r2)); float l = max(dot(n, normalize(vec3(-.62, -.30, .55))), 0.); float f = fb(n.xy * 4. + 5.), cl = smoothstep(.48, .75, fb(n.xy * 7. + vec2(fb(n.xy * 3.), 2.) * 2.)); c = (mix(vec3(.02, .07, .22), vec3(.10, .12, .05), smoothstep(.52, .58, f)) * (1. - cl) + cl * .85) * l * 1.5 + vec3(.15, .4, 1.) * pow(1. - n.z, 2.5) * l * 1.4; } else c += vec3(.12, .32, .9) * exp(-(sqrt(r2) - 1.) * 14.) * .28 * smoothstep(.9, -.6, e.x);
+  }
+  if (fly < .5) { c = dec(a.rgb, 2.) + c * (1. - solid); }
   else {
-    float beat = .86 + .14 * sin(T * 57.) * sin(T * 23.); vec4 a = tx(empty, p); float solid = p.y < 0. ? 0. : a.a; c = dec(a.rgb, 2.) * step(0., p.y) + dec(tx(fireA, p).rgb, 3.) * fire * beat * 1.5 * exp(-lift * 3.2) + c * (1. - solid);
+    float beat = .86 + .14 * sin(T * 57.) * sin(T * 23.); c = dec(a.rgb, 2.) * step(0., p.y) + dec(tx(fireA, p).rgb, 3.) * fire * beat * 1.5 * exp(-lift * 3.2) + c * (1. - solid);
     c += flame(vec2((p.x - .6417) * 16. / 9., p.y - (.732 - lift)), .048, .20 + .16 * dust) * fire * beat;
     float spread = dust * .62, dx = (p.x - .6417) * 16. / 9., dd = fb(vec2(abs(dx) * 7. - dust * 7., p.y * 15. + dust * 3.) + T * .25), puff = smoothstep(.34, .74, dd) * exp(-pow((p.y - .822 + dust * .035) / (.030 + .05 * dust), 2.)) * smoothstep(spread + .06, spread * .35, abs(dx)) * smoothstep(0., .12, dust);
     c = mix(c, vec3(.40, .38, .36) * (.35 + dd * .9) + vec3(1.5, .58, .16) * fire * exp(-abs(dx) * 7.) * exp(-lift * 2.6), puff * .86);
@@ -162,10 +180,13 @@ void main() {
 
 window: EARTH + `uniform sampler2D sunA, earthA, inside, twinSun, twinEarth, twinInside; uniform vec4 box; uniform vec3 floaty; uniform vec2 home; uniform float warm, day, blink;
 void main() {
-  vec2 p = at(), s = (p - .5) * vec2(16. / 9., 1.); vec3 c = space(s, .35);
-  vec2 d = (p - home) * vec2(1920., 1080.); float r = length(d); c += vec3(1., .72, .38) * blink * (exp(-r * r / 9.) * 16. + exp(-r / 9.) * 1.6 + exp(-r / 40.) * .16);
+  vec2 p = at(); vec4 k = tx(sunA, p); vec3 c = vec3(0.);
+  if (k.a < .999) {
+    vec2 s = (p - .5) * vec2(16. / 9., 1.); c = space(s, .35);
+    if (blink > .001) { vec2 d = (p - home) * vec2(1920., 1080.); float r = length(d); c += vec3(1., .72, .38) * blink * (exp(-r * r / 9.) * 16. + exp(-r / 9.) * 1.6 + exp(-r / 40.) * .16); }
+  }
   vec3 S = mix(vec3(1., .93, .84), vec3(1., .40, .12), warm) * (day * .75 + warm * 1.15), E = vec3(.45, .68, 1.15) * (day * .85 + .05), I = vec3(1.);
-  vec4 k = tx(sunA, p); c = dec(k.rgb, 3.) * S + dec(tx(earthA, p).rgb, 2.) * E + dec(tx(inside, p).rgb, 2.) * I + c * (1. - k.a);
+  c = dec(k.rgb, 3.) * S + dec(tx(earthA, p).rgb, 2.) * E + dec(tx(inside, p).rgb, 2.) * I + c * (1. - k.a);
   vec2 m = (box.xy + box.zw) * .5, q = (p - m - floaty.xy) * vec2(16. / 9., 1.); float a = floaty.z; q = mat2(cos(a), sin(a), -sin(a), cos(a)) * q / vec2(16. / 9., 1.) + m; vec2 b = (q - box.xy) / (box.zw - box.xy);
   if (b.x > 0. && b.x < 1. && b.y > 0. && b.y < 1.) { vec4 t = texture(twinSun, b); c = c * (1. - t.a) + dec(t.rgb, 3.) * S + dec(texture(twinEarth, b).rgb, 2.) * E + dec(texture(twinInside, b).rgb, 2.) * I; }
   show(agx(c * 1.1, 1.18, 1.12), 1.);

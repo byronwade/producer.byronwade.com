@@ -142,7 +142,7 @@ fn run_child(task: &Task, cmd: &mut Command, timeout: u64, failure: &str) -> Res
         thread::sleep(Duration::from_millis(88));
     }
 }
-fn direct(base: &Path, p: &Path, folder: bool) -> bool {
+pub(self) fn direct_canon(base_canon: &Path, p: &Path, folder: bool) -> bool {
     let Ok(meta) = fs::symlink_metadata(p) else {
         return false;
     };
@@ -164,8 +164,12 @@ fn direct(base: &Path, p: &Path, folder: bool) -> bool {
     }
     p.canonicalize()
         .ok()
-        .zip(base.canonicalize().ok())
-        .is_some_and(|(v, dir)| v.parent() == Some(dir.as_path()))
+        .is_some_and(|v| v.parent() == Some(base_canon))
+}
+fn direct(base: &Path, p: &Path, folder: bool) -> bool {
+    base.canonicalize()
+        .ok()
+        .is_some_and(|dir| direct_canon(&dir, p, folder))
 }
 fn safe_dir(base: &Path, name: &str) -> Result<PathBuf> {
     let p = base.join(name);
@@ -179,12 +183,16 @@ fn safe_dir(base: &Path, name: &str) -> Result<PathBuf> {
     }
     Ok(p)
 }
-fn plain_file(base: &Path, name: &str) -> Result<PathBuf> {
+pub(self) fn plain_file_canon(base: &Path, base_canon: &Path, name: &str) -> Result<PathBuf> {
     let p = base.join(name);
-    if !direct(base, &p, false) {
+    if !direct_canon(base_canon, &p, false) {
         return Err(SOURCE.into());
     }
     Ok(p)
+}
+fn plain_file(base: &Path, name: &str) -> Result<PathBuf> {
+    let base_canon = base.canonicalize().map_err(|_| SOURCE)?;
+    plain_file_canon(base, &base_canon, name)
 }
 fn save(base: &Path, name: &str, v: &Value) -> Result<()> {
     let bytes = serde_json::to_vec(v).map_err(|_| STORAGE)?;
@@ -193,13 +201,17 @@ fn save(base: &Path, name: &str, v: &Value) -> Result<()> {
     }
     crate::productions::atomic(&base.join(name), &bytes).map_err(|_| STORAGE.into())
 }
-fn read(base: &Path, name: &str) -> Result<Value> {
-    let p = plain_file(base, name)?;
+fn read_canon(base: &Path, base_canon: &Path, name: &str) -> Result<Value> {
+    let p = plain_file_canon(base, base_canon, name)?;
     if fs::metadata(&p).map_err(|_| SOURCE)?.len() > metadata_limit(name) {
         return Err(SOURCE.into());
     }
     let bytes = fs::read(p).map_err(|_| SOURCE)?;
     serde_json::from_slice(&bytes).map_err(|_| SOURCE.into())
+}
+fn read(base: &Path, name: &str) -> Result<Value> {
+    let base_canon = base.canonicalize().map_err(|_| SOURCE)?;
+    read_canon(base, &base_canon, name)
 }
 fn id(v: &Value) -> Result<Uuid> {
     v.as_str()
@@ -223,9 +235,13 @@ fn capabilities(root: &Path, storage: &Path) -> Value {
     caps["running"] = json!(active());
     caps
 }
-fn status(library: &Path, k: Uuid) -> Result<Value> {
-    let dir = path(library, k)?;
-    let mut job = read(&dir, "job.json")?;
+fn status_canon(library: &Path, library_canon: &Path, k: Uuid) -> Result<Value> {
+    let dir = library.join(k.to_string());
+    if !direct_canon(library_canon, &dir, true) {
+        return Err(OPEN.into());
+    }
+    let dir_canon = dir.canonicalize().map_err(|_| OPEN)?;
+    let mut job = read_canon(&dir, &dir_canon, "job.json")?;
     if job["id"] != json!(k) || !job.is_object() {
         return Err(OPEN.into());
     }
@@ -233,19 +249,20 @@ fn status(library: &Path, k: Uuid) -> Result<Value> {
         if active() != Some(k) {
             job["state"] = json!("interrupted");
             job["issue"] = json!("Studio closed before this render finished.");
-        } else if let Ok(p) = read(&dir, "progress.json") {
+        } else if let Ok(p) = read_canon(&dir, &dir_canon, "progress.json") {
             job["stage"] = p["stage"].clone();
             job["frame"] = p["frame"].clone();
             job["frames"] = p["frames"].clone();
         }
     }
     if job["type"] == "render" {
-        job["working"] = json!(plain_file(&dir, "working.blend").is_ok());
-        job["voice"] = json!(plain_file(&dir, "dialogue.wav").is_ok());
+        job["working"] = json!(plain_file_canon(&dir, &dir_canon, "working.blend").is_ok());
+        job["voice"] = json!(plain_file_canon(&dir, &dir_canon, "dialogue.wav").is_ok());
         if job["state"] == "ready" {
-            let media = plain_file(&dir, render::output_name(&job["recipe"]));
-            let source = plain_file(
+            let media = plain_file_canon(&dir, &dir_canon, render::output_name(&job["recipe"]));
+            let source = plain_file_canon(
                 &dir,
+                &dir_canon,
                 if job["artist"] == true && !job["retarget"].is_object() {
                     "artist.blend"
                 } else {
@@ -263,7 +280,12 @@ fn status(library: &Path, k: Uuid) -> Result<Value> {
     }
     Ok(job)
 }
+fn status(library: &Path, k: Uuid) -> Result<Value> {
+    let library_canon = library.canonicalize().map_err(|_| OPEN)?;
+    status_canon(library, &library_canon, k)
+}
 fn index(library: &Path) -> Result<Value> {
+    let library_canon = library.canonicalize().map_err(|_| STORAGE)?;
     let mut entries = fs::read_dir(library)
         .map_err(|_| STORAGE)?
         .filter_map(|entry| {
@@ -277,7 +299,9 @@ fn index(library: &Path) -> Result<Value> {
     entries.sort_unstable_by(|a, b| b.0.cmp(&a.0));
     let mut rows = Vec::new();
     for (_, k) in entries.into_iter().take(120) {
-        let Ok(r) = status(library, k) else { continue };
+        let Ok(r) = status_canon(library, &library_canon, k) else {
+            continue;
+        };
         if r["type"] != "render" {
             continue;
         }

@@ -42,11 +42,37 @@ mod vault;
 mod words;
 pub use problem::{Code, Problem};
 static ACCOUNT_EPOCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+static SUB_STATE_EPOCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+#[derive(Clone, PartialEq, Eq)]
+struct SubCacheKey {
+    path: PathBuf,
+    stamp: Option<(std::time::SystemTime, u64)>,
+    pending: bool,
+    offer: bool,
+    login_failed: bool,
+    state_epoch: u64,
+}
+struct SubCacheEntry {
+    key: SubCacheKey,
+    expires: Option<i64>,
+    value: Value,
+}
+static SUBSCRIPTION_CACHE: std::sync::Mutex<Option<SubCacheEntry>> = std::sync::Mutex::new(None);
+
+fn bump_subscription_cache() {
+    SUB_STATE_EPOCH.fetch_add(1, Ordering::AcqRel);
+    if let Ok(mut slot) = SUBSCRIPTION_CACHE.lock() {
+        *slot = None;
+    }
+}
+
 fn changed_account() {
     ACCOUNT_EPOCH.fetch_add(1, Ordering::AcqRel);
     if let Ok(mut cache) = ACCOUNT.lock() {
         *cache = None
     }
+    bump_subscription_cache();
 }
 fn ensure_current(generation: Option<u64>) -> Result<(), String> {
     if generation.is_some_and(|n| n != ACCOUNT_EPOCH.load(Ordering::Acquire)) {
@@ -129,12 +155,66 @@ pub fn subscription(path: &Path) -> Value {
     let folder = path
         .parent()
         .filter(|p| p.is_absolute() && path.ends_with(vault::SESSION));
+    let offer = vault::source().is_some();
+    let login_failed = LOGIN_FAILED.load(Ordering::Acquire);
+    let cache_key = folder.and_then(|dir| {
+        let stamp = match std::fs::symlink_metadata(path) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Ok(m) if m.is_file() && !m.is_symlink() => {
+                #[cfg(windows)]
+                {
+                    use std::os::windows::fs::MetadataExt;
+                    if m.file_attributes() & 0x400 != 0 {
+                        return None;
+                    }
+                }
+                Some((m.modified().ok()?, m.len()))
+            }
+            _ => return None,
+        };
+        if stamp.is_none() && path.exists() {
+            return None;
+        }
+        Some(SubCacheKey {
+            path: path.to_path_buf(),
+            stamp,
+            pending: dir.join("previous-sign-in.dpapi").is_file(),
+            offer,
+            login_failed,
+            state_epoch: SUB_STATE_EPOCH.load(Ordering::Acquire),
+        })
+    });
+    if let Some(ref key) = cache_key {
+        let hit = SUBSCRIPTION_CACHE.lock().ok().and_then(|guard| {
+            let entry = guard.as_ref()?;
+            let not_expired = entry
+                .expires
+                .is_none_or(|exp| exp > chrono::Utc::now().timestamp());
+            (entry.key == *key && not_expired).then(|| entry.value.clone())
+        });
+        if let Some(mut cached) = hit {
+            let account = ACCOUNT.lock().unwrap();
+            let known = account
+                .as_ref()
+                .filter(|a| cached["connected"] == true && a.path == path);
+            cached["limit"] = known
+                .and_then(|a| a.limit.as_ref())
+                .map_or(Value::Null, Problem::limit);
+            return cached;
+        }
+    }
     let current = folder
         // Say what is wrong when the account folder itself is unusable.
         .ok_or_else(|| home().err().unwrap_or_else(|| vault::DENIED.into()))
         .and_then(vault::session);
-    let mut result = vault::status(folder, current, vault::source().is_some());
-    if result["connected"] != true && LOGIN_FAILED.load(Ordering::Acquire) {
+    let expires = current
+        .as_ref()
+        .ok()
+        .and_then(|opt| opt.as_ref())
+        .and_then(|v| v["expires"].as_i64());
+    let cacheable = current.is_ok();
+    let mut result = vault::status(folder, current, offer);
+    if result["connected"] != true && login_failed {
         result["issue"]=json!("Studio could not complete secure sign-in. Retry with your system credential store unlocked, or use an existing Codex sign-in.");
     }
     // This only reports. Looking for Codex starts programs, so that waits for
@@ -155,6 +235,18 @@ pub fn subscription(path: &Path) -> Value {
     );
     if let (Some(all), Value::Object(list)) = (result.as_object_mut(), list) {
         all.extend(list);
+    }
+    drop(account);
+    if cacheable {
+        if let Some(key) = cache_key {
+            if let Ok(mut guard) = SUBSCRIPTION_CACHE.lock() {
+                *guard = Some(SubCacheEntry {
+                    key,
+                    expires,
+                    value: result.clone(),
+                });
+            }
+        }
     }
     result
 }
@@ -249,6 +341,7 @@ fn codex_command() -> Result<(Command, locate::Runtime), String> {
     // A copy that hangs is still installed, so what was known about it stays.
     if !matches!(&found, Err(e) if e == locate::NOT_ANSWERING) {
         *RUNTIME.lock().unwrap() = Some(found.clone().ok());
+        bump_subscription_cache();
     }
     let found = found?;
     let mut c = private_command(&found.path)?;
@@ -845,6 +938,7 @@ fn probe(mut rpc: Rpc, path: PathBuf) -> Result<Value, String> {
             stale: false,
             limit,
         });
+        bump_subscription_cache();
     }
     let mut status = subscription(&path);
     ensure_current(rpc.generation)?;
@@ -903,6 +997,7 @@ fn message(
 ) -> Result<(Value, Value), Problem> {
     let list = turn_models(rpc, path)?;
     let result = run_turn(rpc, &list, ask, prompt, tools, context, progress);
+    let mut updated_account = false;
     if let Some(known) = ACCOUNT.lock().unwrap().as_mut().filter(|a| a.path == path) {
         match &result {
             Ok(_) => known.limit = None,
@@ -910,6 +1005,10 @@ fn message(
             Err(e) if e.code == Some(Code::ModelGone) => known.stale = true,
             Err(_) => {}
         }
+        updated_account = true;
+    }
+    if updated_account {
+        bump_subscription_cache();
     }
     result
 }
@@ -941,6 +1040,8 @@ fn turn_models(rpc: &mut Rpc, path: &Path) -> Result<Vec<models::Model>, String>
         stale: false,
         limit,
     });
+    drop(account);
+    bump_subscription_cache();
     Ok(list)
 }
 /// Deeper thinking takes longer. Stop works at any moment.
@@ -999,6 +1100,16 @@ fn ask_limits(rpc: &mut Rpc, problem: Problem) -> Problem {
         _ => problem,
     }
 }
+fn output_schema() -> Result<&'static Value, Code> {
+    static OUTPUT_SCHEMA: std::sync::OnceLock<Option<Value>> = std::sync::OnceLock::new();
+    OUTPUT_SCHEMA
+        .get_or_init(|| {
+            serde_json::from_str(include_str!("../../../studio-ui/ai-response.schema.json")).ok()
+        })
+        .as_ref()
+        .ok_or(Code::Other)
+}
+
 fn turn(
     rpc: &mut Rpc,
     used: &models::Used,
@@ -1019,15 +1130,14 @@ fn turn(
     let thread = thread.map_err(|e| refused(rpc, &e, used))?;
     let tools = if editor { tools } else { compact(tools) };
     let input = thread::message(&tools, &obs_bridge::redact_outgoing(context), prompt);
-    let schema: Value =
-        serde_json::from_str(include_str!("../../../studio-ui/ai-response.schema.json"))
-            .map_err(|_| Code::Other)?;
+    let schema = output_schema()?;
     let mut params = json!({"threadId":thread,"input":input,"model":used.id,"outputSchema":schema});
     if let Some(effort) = &used.effort {
         params["effort"] = json!(effort);
     }
     rpc.send(json!({"id":3,"method":"turn/start","params":params}))?;
     let mut text = String::new();
+    let mut total_chars = 0usize;
     let mut words = words::Words::default();
     let mut lost: Option<Lost> = None;
     loop {
@@ -1062,6 +1172,7 @@ fn turn(
                 lost = Some(Lost { since, times: times + 1, why });
                 // The next attempt writes the whole answer again.
                 text.clear();
+                total_chars = 0;
                 progress(json!({"type":"progress","stage":"retrying","message":message}));
             }
             "item/agentMessage/delta" => {
@@ -1070,10 +1181,12 @@ fn turn(
                         return Err(Code::Other.into());
                     }
                     text.push_str(delta);
+                    let delta_chars = delta.chars().count();
+                    total_chars += delta_chars;
                     // Report actual provider output arrival without exposing raw
                     // structured arguments or credential-like content mid-token.
                     progress(
-                        json!({"type":"model_delta","characters":delta.chars().count(),"total_characters":text.chars().count()}),
+                        json!({"type":"model_delta","characters":delta_chars,"total_characters":total_chars}),
                     );
                     if let Some(event) = words.more(&thread::answer(&text), |_| false) {
                         progress(event);
@@ -1084,6 +1197,7 @@ fn turn(
                 if v["params"]["item"]["type"] == "agentMessage" {
                     if let Some(s) = v["params"]["item"]["text"].as_str() {
                         text = s.to_owned();
+                        total_chars = text.chars().count();
                     }
                 }
             }

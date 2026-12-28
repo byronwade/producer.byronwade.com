@@ -229,49 +229,85 @@ impl<B: StudioBackend> ObsController<B> {
         }
     }
     pub(crate) fn sync_new_source(&mut self, scene_id: &str, item: &SceneItem) {
-        if self.features.collection.is_none(){return;}
-        let generated = self.generated_scene_collection();
-        let scene_name = self
-            .scenes
+        if self.features.collection.is_none() {
+            return;
+        }
+        let Some(scene_info) = self.scenes.iter().find(|s| s.id == scene_id) else {
+            return;
+        };
+        let scene_name = scene_info.name.as_str();
+        let item_num = scene_info
+            .items
             .iter()
-            .find(|s| s.id == scene_id)
-            .map(|s| s.name.clone())
-            .unwrap_or_default();
+            .filter(|other| other.transform.order < item.transform.order)
+            .count()
+            + scene_info
+                .items
+                .iter()
+                .take_while(|other| other.id != item.id)
+                .filter(|other| other.transform.order == item.transform.order)
+                .count()
+            + 1;
+        let align = self
+            .features
+            .item_state
+            .get(&item.id)
+            .and_then(|state| state.alignment)
+            .unwrap_or(5);
+        let t = &item.transform;
+        let new_item = json!({
+            "id": item_num,
+            "name": item.source.name,
+            "source_uuid": export_uuid(&item.source.id),
+            "visible": t.visible,
+            "pos": {"x": t.pos[0], "y": t.pos[1]},
+            "scale": {"x": t.scale[0], "y": t.scale[1]},
+            "rot": t.rot,
+            "align": align,
+            "bounds": {"x": t.bounds[0], "y": t.bounds[1]},
+            "bounds_type": t.bounds_type.obs_value(),
+            "bounds_align": 0,
+            "crop_left": t.crop.left,
+            "crop_top": t.crop.top,
+            "crop_right": t.crop.right,
+            "crop_bottom": t.crop.bottom,
+        });
         if let Some(raw) = &mut self.features.collection {
             if item.source.kind.obs_id() != "scene"
                 && !raw["sources"]
                     .as_array()
                     .is_some_and(|all| all.iter().any(|s| s["name"] == item.source.name))
             {
-                if let Some(source) = generated["sources"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .find(|s| s["name"] == item.source.name)
-                {
-                    raw["sources"].as_array_mut().unwrap().push(source.clone());
-                }
+                let source_def = json!({
+                    "name": item.source.name,
+                    "uuid": export_uuid(&item.source.id),
+                    "id": item.source.kind.obs_id(),
+                    "versioned_id": item.source.kind.obs_id(),
+                    "settings": item.source.settings,
+                    "mixers": tracks_to_mask(&item.source.audio.tracks).unwrap(),
+                    "volume": item.source.audio.linear_volume(),
+                    "muted": item.source.audio.muted,
+                    "sync": item.source.audio.sync_offset_ms * 1_000_000,
+                    "filters": item.source.filters.iter().map(|f| json!({
+                        "name": f.name,
+                        "id": f.kind.obs_id(),
+                        "versioned_id": f.kind.obs_id(),
+                        "settings": f.settings,
+                        "enabled": true,
+                    })).collect::<Vec<_>>(),
+                });
+                raw["sources"].as_array_mut().unwrap().push(source_def);
             }
-            let new_item = generated["sources"]
-                .as_array()
+            if let Some(scene) = raw["sources"]
+                .as_array_mut()
                 .unwrap()
-                .iter()
+                .iter_mut()
                 .find(|s| s["name"] == scene_name && s["id"] == "scene")
-                .and_then(|s| s["settings"]["items"].as_array())
-                .and_then(|a| a.iter().find(|i| i["name"] == item.source.name))
-                .cloned();
-            if let Some(new_item) = new_item {
-                if let Some(scene) = raw["sources"]
+            {
+                scene["settings"]["items"]
                     .as_array_mut()
                     .unwrap()
-                    .iter_mut()
-                    .find(|s| s["name"] == scene_name)
-                {
-                    scene["settings"]["items"]
-                        .as_array_mut()
-                        .unwrap()
-                        .push(new_item);
-                }
+                    .push(new_item);
             }
         }
     }
@@ -296,25 +332,18 @@ impl<B: StudioBackend> ObsController<B> {
         Ok(())
     }
     pub(crate) fn sync_item_transform(&mut self, id: &str) -> Result<()> {
-        if self.features.collection.is_none(){return Ok(())}
-        let scene = self
+        let Some(raw) = &mut self.features.collection else {
+            return Ok(());
+        };
+        let (scene, item) = self
             .scenes
             .iter()
-            .find(|s| items_ref(&s.items).any(|i| i.id == id))
-            .cloned()
+            .find_map(|s| items_ref(&s.items).find(|i| i.id == id).map(|i| (s, i)))
             .ok_or_else(|| Error::NotFound(id.into()))?;
-        let item = items_ref(&scene.items).find(|i| i.id == id).unwrap();
         let t = &item.transform;
-        let owner = item_owner(&scene.items, id, &scene.name).unwrap_or_else(|| scene.name.clone());
-        if let Some(raw) = &mut self.features.collection {
-            patch_item(
-                raw,
-                &owner,
-                &item.source.name,
-                &json!({"pos":{"x":t.pos[0],"y":t.pos[1]},"scale":{"x":t.scale[0],"y":t.scale[1]},"rot":t.rot,"visible":t.visible,"bounds":{"x":t.bounds[0],"y":t.bounds[1]},"bounds_type":t.bounds_type.obs_value(),"crop_left":t.crop.left,"crop_top":t.crop.top,"crop_right":t.crop.right,"crop_bottom":t.crop.bottom}),
-            );
-            reorder_raw(raw, &owner, &item.source.name, t.order as usize);
-        }
+        let owner = item_owner(&scene.items, id, &scene.name).unwrap_or(&scene.name);
+        patch_item(raw, owner, &item.source.name, &transform_patch(t));
+        reorder_raw(raw, owner, &item.source.name, t.order as usize);
         Ok(())
     }
     /// Every source once, in the order of its identifier.
@@ -337,28 +366,30 @@ impl<B: StudioBackend> ObsController<B> {
         self.features.streaming || self.backend.places_busy()
     }
     pub fn feature_status(&self) -> Value {
+        // Detached sources first, then scene sources: a later insert of the same id
+        // overwrites the earlier one (used wins) and the map keeps identifier order.
         let mut mixers = serde_json::Map::new();
-        for source in self.sources().into_values() {
-            let raw = self
-                .features
-                .collection
-                .as_ref()
-                .and_then(|v| raw_source(v, &source.name));
+        let detached = self.features.detached_sources.values();
+        let used = self
+            .scenes
+            .iter()
+            .flat_map(|s| items_ref(&s.items))
+            .map(|i| &i.source);
+        for source in detached.chain(used) {
+            let imported = self.features.imported_mixers.get(&source.id);
             let patch = self.features.audio_state.get(&source.id);
             let mono = patch
                 .and_then(|p| p.mono)
-                .unwrap_or_else(|| raw.and_then(|v| v["flags"].as_u64()).unwrap_or(0) & 2 != 0);
-            let monitoring =
-                patch.and_then(|p| p.monitoring.clone()).unwrap_or_else(|| {
-                    match raw.and_then(|v| v["monitoring_type"].as_u64()).unwrap_or(0) {
-                        1 => Monitoring::MonitorOnly,
-                        2 => Monitoring::MonitorAndOutput,
-                        _ => Monitoring::None,
-                    }
-                });
-            mixers.insert(source.id.clone(),json!({"mono":mono,"monitoring":monitoring,"monitoring_device":patch.and_then(|p|p.monitoring_device.clone()),"gain_db":source.audio.volume_db,"muted":source.audio.muted,"sync_offset_ms":source.audio.sync_offset_ms,"tracks":source.audio.tracks}));
+                .unwrap_or_else(|| imported.is_some_and(|(mono, _)| *mono));
+            let monitoring = patch
+                .and_then(|p| p.monitoring.as_ref())
+                .or_else(|| imported.map(|(_, mode)| mode))
+                .unwrap_or(&Monitoring::None);
+            mixers.insert(source.id.clone(),json!({"mono":mono,"monitoring":monitoring,"monitoring_device":patch.and_then(|p|p.monitoring_device.as_deref()),"gain_db":source.audio.volume_db,"muted":source.audio.muted,"sync_offset_ms":source.audio.sync_offset_ms,"tracks":source.audio.tracks}));
         }
-        json!({"stream":{"active":self.streaming(),"config":self.features.stream},"virtual_cam":{"active":self.features.virtual_cam},"replay_buffer":{"active":self.features.replay_active,"config":self.features.replay.map(|(seconds,mb)|json!({"max_seconds":seconds,"max_mb":mb}))},"video":self.features.video,"encoder":self.features.encoder,"recording_container":self.studio_container(),"profile":self.features.profile,"hotkeys":self.features.hotkeys,"mixers":mixers,"scene_items":self.features.item_state,"filter_enabled":self.features.filter_enabled,"simulated":self.backend.name()=="mock"})
+        let mut status = json!({"stream":{"active":self.streaming(),"config":self.features.stream},"virtual_cam":{"active":self.features.virtual_cam},"replay_buffer":{"active":self.features.replay_active,"config":self.features.replay.map(|(seconds,mb)|json!({"max_seconds":seconds,"max_mb":mb}))},"video":self.features.video,"encoder":self.features.encoder,"recording_container":self.studio_container(),"profile":self.features.profile,"hotkeys":self.features.hotkeys,"scene_items":self.features.item_state,"filter_enabled":self.features.filter_enabled,"simulated":self.backend.name()=="mock"});
+        status["mixers"] = Value::Object(mixers);
+        status
     }
     /// Looks through the plugin folders on the disk again.
     pub fn list_plugins(&self) -> Vec<libobs_sys::ObsPluginDescriptor> {
@@ -389,16 +420,17 @@ impl<B: StudioBackend> ObsController<B> {
     }
     fn find_item(&self, scene: &str, source: &str) -> Result<SceneItem> {
         let id = self.scene_id(scene)?;
-        self.scenes
-            .iter()
-            .find(|s| s.id == id)
-            .unwrap()
-            .items
-            .iter()
-            .flat_map(|i| std::iter::once(i).chain(items_ref(&i.children)))
-            .find(|i| i.id == source || i.source.id == source || i.source.name == source)
-            .cloned()
-            .ok_or_else(|| Error::NotFound(source.into()))
+        items_ref(
+            &self
+                .scenes
+                .iter()
+                .find(|s| s.id == id)
+                .unwrap()
+                .items,
+        )
+        .find(|i| i.id == source || i.source.id == source || i.source.name == source)
+        .cloned()
+        .ok_or_else(|| Error::NotFound(source.into()))
     }
     fn find_source(&self, source: &str) -> Result<SourceInfo> {
         self.scenes
@@ -744,6 +776,21 @@ impl<B: StudioBackend> ObsController<B> {
             .filter_map(|s| source_from_raw(s).ok())
             .map(|s| (s.id.clone(), s))
             .collect();
+        // Index only non-default settings once, after the import succeeds.
+        // Source ids survive scene removal and undo, unlike array positions.
+        self.features.imported_mixers.clear();
+        for (name, def) in &definitions {
+            let mono = def["flags"].as_u64().unwrap_or(0) & 2 != 0;
+            let monitoring = match def["monitoring_type"].as_u64() {
+                Some(1) => Monitoring::MonitorOnly,
+                Some(2) => Monitoring::MonitorAndOutput,
+                _ if !mono => continue,
+                _ => Monitoring::None,
+            };
+            let id = def["uuid"].as_str().map(str::to_owned)
+                .unwrap_or_else(|| format!("import-source-{name}"));
+            self.features.imported_mixers.insert(id, (mono, monitoring));
+        }
         self.features.audio_state.clear();
         self.features.item_state = imported_item_state;
         self.features.filter_enabled.clear();
@@ -1242,8 +1289,8 @@ impl<B: StudioBackend> ObsController<B> {
             .item_state
             .insert(item.id.clone(), meta.clone());
         let parent = self.scenes.iter().find(|s| s.id == scene_id).unwrap();
-        let scene_name = item_owner(&parent.items, &item.id, &parent.name)
-            .unwrap_or_else(|| parent.name.clone());
+        let scene_name =
+            item_owner(&parent.items, &item.id, &parent.name).unwrap_or(&parent.name);
         if let Some(raw) = &mut self.features.collection {
             let mut patch = json!({"visible":t.visible,"crop_left":t.crop.left,"crop_top":t.crop.top,"crop_right":t.crop.right,"crop_bottom":t.crop.bottom,"bounds":{"x":t.bounds[0],"y":t.bounds[1]}});
             if let Some(v) = meta.locked {
@@ -1252,9 +1299,9 @@ impl<B: StudioBackend> ObsController<B> {
             if let Some(v) = meta.alignment {
                 patch["align"] = json!(v);
             }
-            patch_item(raw, &scene_name, &item.source.name, &patch);
+            patch_item(raw, scene_name, &item.source.name, &patch);
             if state.order_position.is_some() {
-                reorder_raw(raw, &scene_name, &item.source.name, t.order as usize);
+                reorder_raw(raw, scene_name, &item.source.name, t.order as usize);
             }
         }
         self.find_item(scene, source)
@@ -2062,10 +2109,10 @@ fn raw_source<'a>(raw: &'a Value, name: &str) -> Option<&'a Value> {
     })
 }
 
-fn item_owner(items: &[SceneItem], id: &str, parent: &str) -> Option<String> {
+fn item_owner<'a>(items: &'a [SceneItem], id: &str, parent: &'a str) -> Option<&'a str> {
     for item in items {
         if item.id == id {
-            return Some(parent.into());
+            return Some(parent);
         }
         if let Some(owner) = item_owner(&item.children, id, &item.source.name) {
             return Some(owner);
@@ -2124,4 +2171,32 @@ fn transform_from_raw(raw: &Value, index: usize) -> TransformSpec {
 
 fn transform_patch(t: &TransformSpec) -> Value {
     json!({"pos":{"x":t.pos[0],"y":t.pos[1]},"scale":{"x":t.scale[0],"y":t.scale[1]},"rot":t.rot,"visible":t.visible,"bounds":{"x":t.bounds[0],"y":t.bounds[1]},"bounds_type":t.bounds_type.obs_value(),"crop_left":t.crop.left,"crop_top":t.crop.top,"crop_right":t.crop.right,"crop_bottom":t.crop.bottom})
+}
+
+#[test]
+fn imported_mixer_defaults_follow_overrides_and_reimports() {
+    let mut studio = ObsController::new(MockBackend::default());
+    let mut raw = json!({"sources":[
+        {"id":"scene","name":"Main","settings":{"items":[{"name":"Mic"}]}},
+        {"id":"wasapi_input_capture","name":"Mic","flags":2,"monitoring_type":1}
+    ]});
+    studio.import_scene_collection(raw.clone()).unwrap();
+    let status = studio.feature_status();
+    let mic = &status["mixers"]["import-source-Mic"];
+    assert_eq!(mic["mono"], true);
+    assert_eq!(mic["monitoring"], "monitor_only");
+    studio.set_audio_mixer("Mic", AudioMixerPatch {
+        mono: Some(false),
+        ..Default::default()
+    }).unwrap();
+    let status = studio.feature_status();
+    let mic = &status["mixers"]["import-source-Mic"];
+    assert_eq!(mic["mono"], false);
+    assert_eq!(mic["monitoring"], "monitor_only");
+    raw["sources"][1]["monitoring_type"] = json!(0);
+    studio.import_scene_collection(raw).unwrap();
+    let status = studio.feature_status();
+    let mic = &status["mixers"]["import-source-Mic"];
+    assert_eq!(mic["mono"], true);
+    assert_eq!(mic["monitoring"], "none");
 }

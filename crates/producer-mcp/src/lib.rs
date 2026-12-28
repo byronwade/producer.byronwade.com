@@ -169,6 +169,12 @@ pub fn tools() -> Vec<Value> {
     list
 }
 
+// The catalogue is fixed for the lifetime of this process.
+fn tools_list_json() -> &'static str {
+    static JSON: OnceLock<String> = OnceLock::new();
+    JSON.get_or_init(|| Value::Array(tools()).to_string())
+}
+
 pub struct McpServer<B: StudioBackend = MockBackend, R: ProducerRunner = MockProducerRunner> {
     pub controller: ObsController<B>,
     pub runner: R,
@@ -208,6 +214,21 @@ impl<B: StudioBackend, R: ProducerRunner> McpServer<B, R> {
         }
         let notification = value.get("id").is_none();
         let method = value["method"].as_str().unwrap();
+        if method == "tools/list" && value.get("params").is_none_or(Value::is_object) {
+            if notification {
+                return None;
+            }
+            // Same bytes as serializing `{"id","jsonrpc","result":{"tools":[..]}}` (keys sort
+            // alphabetically), without cloning the tool list into a `Value`.
+            let tools = tools_list_json();
+            let mut out = String::with_capacity(tools.len() + 64);
+            out.push_str("{\"id\":");
+            out.push_str(&id.to_string());
+            out.push_str(",\"jsonrpc\":\"2.0\",\"result\":{\"tools\":");
+            out.push_str(tools);
+            out.push_str("}}");
+            return Some(out);
+        }
         let params = value.get("params").cloned().unwrap_or_else(object);
         let response = if !params.is_object() {
             Err((-32602, "params must be an object".into()))
@@ -260,7 +281,6 @@ impl<B: StudioBackend, R: ProducerRunner> McpServer<B, R> {
                 Ok(json!({}))
             }
             "ping" => Ok(json!({})),
-            "tools/list" => Ok(json!({"tools":tools()})),
             "tools/call" => {
                 #[derive(Deserialize)]
                 #[serde(deny_unknown_fields)]
@@ -281,6 +301,15 @@ impl<B: StudioBackend, R: ProducerRunner> McpServer<B, R> {
         }
     }
     fn call(&mut self, name: &str, args: Value) -> std::result::Result<Value, (i32, String)> {
+        let (data, is_error) = self.call_value(name, args)?;
+        Ok(tool_result(data, is_error))
+    }
+    /// Return the tool data and its isError flag without encoding an MCP response.
+    pub fn call_value(
+        &mut self,
+        name: &str,
+        args: Value,
+    ) -> std::result::Result<(Value, bool), (i32, String)> {
         let result: obs_bridge::Result<Value> = match name {
             "obs_select_scene" => {
                 let p: SelectScene = decode(args)?;
@@ -348,11 +377,11 @@ impl<B: StudioBackend, R: ProducerRunner> McpServer<B, R> {
             "producer_dispatch" => {
                 let p: DispatchRequest = decode(args.clone())?;
                 if let Err(error) = self.controller.check_recording_handoff(&args) {
-                    return Ok(tool_result(json!({"error":error.to_string()}), true));
+                    return Ok((json!({"error":error.to_string()}), true));
                 }
                 return Ok(match self.runner.run(p) {
-                    Ok(value) => tool_result(value, false),
-                    Err(message) => tool_result(json!({"error":message}), true),
+                    Ok(value) => (value, false),
+                    Err(message) => (json!({"error":message}), true),
                 });
             }
             _ => {
@@ -372,9 +401,9 @@ impl<B: StudioBackend, R: ProducerRunner> McpServer<B, R> {
             }
         };
         match result {
-            Ok(value) => Ok(tool_result(value, false)),
+            Ok(value) => Ok((value, false)),
             Err(Error::Invalid(message)) => Err((-32602, message)),
-            Err(error) => Ok(tool_result(json!({"error":error.to_string()}), true)),
+            Err(error) => Ok((json!({"error":error.to_string()}), true)),
         }
     }
 }
@@ -418,5 +447,99 @@ mod recording_handoff_tests {
         server.controller.stop_recording().unwrap();
         assert_eq!(server.call("producer_dispatch", args).unwrap()["isError"], false);
         assert_eq!(server.runner.calls.len(), 1);
+    }
+}
+
+#[cfg(test)]
+mod call_value_tests {
+    use super::*;
+
+    #[test]
+    fn tools_list_fast_path_matches_the_generic_response_bytes() {
+        let mut server = McpServer::default();
+        for id in [json!(1), json!("a\"b"), Value::Null, json!(2.5)] {
+            let request = json!({"jsonrpc":"2.0","id":id,"method":"tools/list"}).to_string();
+            let expected =
+                json!({"jsonrpc":"2.0","id":id,"result":{"tools":tools()}}).to_string();
+            assert_eq!(server.handle_request(&request).unwrap(), expected);
+        }
+        let with_params =
+            json!({"jsonrpc":"2.0","id":7,"method":"tools/list","params":{}}).to_string();
+        assert!(server.handle_request(&with_params).unwrap().contains("\"tools\":["));
+        let bad_params =
+            json!({"jsonrpc":"2.0","id":8,"method":"tools/list","params":[]}).to_string();
+        assert!(server.handle_request(&bad_params).unwrap().contains("-32602"));
+        let notification = json!({"jsonrpc":"2.0","method":"tools/list"}).to_string();
+        assert!(server.handle_request(&notification).is_none());
+    }
+
+    #[test]
+    fn call_value_returns_raw_data_and_precompiled_validator_errors() {
+        let mut server = McpServer::default();
+        let (scene, is_err) = server
+            .call_value("obs_create_scene", json!({"name": "Fast"}))
+            .unwrap();
+        assert!(!is_err);
+        assert_eq!(scene["name"], "Fast");
+
+        let (stats, is_err) = server.call_value("obs_get_stats", json!({})).unwrap();
+        assert!(!is_err);
+        assert!(stats["fps"].is_number());
+
+        let (stop_err, is_err) = server.call_value("obs_stop_recording", json!({})).unwrap();
+        assert!(is_err);
+        assert!(stop_err["error"].is_string());
+
+        assert_eq!(
+            server
+                .call_value("obs_set_transition", json!({"name": "Fade"}))
+                .unwrap_err()
+                .0,
+            -32602
+        );
+        assert_eq!(
+            server.call_value("obs_unknown", json!({})).unwrap_err().0,
+            -32602
+        );
+    }
+}
+
+#[cfg(test)]
+mod perf_bench {
+    use super::*;
+    use std::time::Instant;
+
+    #[test]
+    #[ignore]
+    fn bench_mcp_dispatch() {
+        let mut server = McpServer::default();
+        server.controller.create_scene("Bench").unwrap();
+        let list_req = json!({"jsonrpc":"2.0","id":0,"method":"tools/list"}).to_string();
+        let _ = server.handle_request(&list_req);
+        let t0 = Instant::now();
+        for _ in 0..50 {
+            std::hint::black_box(server.handle_request(&list_req));
+        }
+        let tools_us = t0.elapsed().as_secs_f64() * 1e6 / 50.0;
+
+        let stats_req = json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"obs_get_stats","arguments":{}}}).to_string();
+        let _ = server.handle_request(&stats_req);
+        let t0 = Instant::now();
+        for _ in 0..200 {
+            std::hint::black_box(server.handle_request(&stats_req));
+        }
+        let stats_us = t0.elapsed().as_secs_f64() * 1e6 / 200.0;
+
+        let tr_req = json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"obs_set_transition","arguments":{"name":"Fade","duration_ms":300}}}).to_string();
+        let _ = server.handle_request(&tr_req);
+        let t0 = Instant::now();
+        for _ in 0..200 {
+            std::hint::black_box(server.handle_request(&tr_req));
+        }
+        let tr_us = t0.elapsed().as_secs_f64() * 1e6 / 200.0;
+
+        println!(
+            "PERF_BENCH_MCP={{\"tools_list_rpc_us\":{tools_us:.2},\"obs_get_stats_rpc_us\":{stats_us:.2},\"obs_set_transition_rpc_us\":{tr_us:.2}}}"
+        );
     }
 }

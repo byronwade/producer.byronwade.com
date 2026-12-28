@@ -25,7 +25,10 @@ fn main() {
         serde_json::to_vec(&snapshot).unwrap(),
     )
     .unwrap();
-    println!("cargo:rerun-if-changed=../../studio-ui");
+    println!("cargo:rerun-if-env-changed=PRODUCER_DEV_PAGES");
+    if std::env::var_os("PRODUCER_DEV_PAGES").is_none() {
+        println!("cargo:rerun-if-changed=../../studio-ui");
+    }
     println!("cargo:rerun-if-changed=icons");
     tauri_build::build()
 }

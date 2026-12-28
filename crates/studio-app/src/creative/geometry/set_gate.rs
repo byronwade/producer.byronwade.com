@@ -572,14 +572,15 @@ impl ViewRequest {
     }
 }
 
-fn run(
+fn run_with_digest(
     root: &Path,
     library: &Path,
     original: Vec<u8>,
+    known_digest: Option<String>,
     edits: Option<&Value>,
     query: Option<&Selection>,
     view: Option<ViewRequest>,
-) -> Result<(Vec<u8>, Value)> {
+) -> Result<(Vec<u8>, String, Value)> {
     let request = match (query, edits, view) {
         (Some(q), None, None) => q.request()?,
         (None, None, Some(v)) => v.request()?,
@@ -590,7 +591,7 @@ fn run(
     let work = Workspace::new(library)?;
     store_blob(&work.dir.join("source.glb"), &original)?;
     store_blob(&work.dir.join("proposal.json"), &request)?;
-    let source = sha(&original);
+    let source = known_digest.unwrap_or_else(|| sha(&original));
     let mut cmd = Command::new(worker);
     cmd.env_clear()
         .current_dir(&work.dir)
@@ -624,18 +625,33 @@ fn run(
         let current = req.read(report["view"].take(), &summary)?;
         summary["view"] = current;
     }
-    let output = if edits.is_some() {
-        bounded(&plain_file(&work.dir, "branch.glb")?, LIMIT)?
+    let (output, out_digest) = if edits.is_some() {
+        let out = bounded(&plain_file(&work.dir, "branch.glb")?, LIMIT)?;
+        let digest = sha(&out);
+        (out, digest)
     } else {
-        original
+        (original, source)
     };
     if output.len() < 28
         || report["size"] != json!(output.len())
-        || report["sha256"] != sha(&output)
+        || report["sha256"] != out_digest
     {
         return Err(UNAVAILABLE.into());
     }
-    Ok((output, summary))
+    Ok((output, out_digest, summary))
+}
+
+#[cfg(test)]
+fn run(
+    root: &Path,
+    library: &Path,
+    original: Vec<u8>,
+    edits: Option<&Value>,
+    query: Option<&Selection>,
+    view: Option<ViewRequest>,
+) -> Result<(Vec<u8>, Value)> {
+    run_with_digest(root, library, original, None, edits, query, view)
+        .map(|(output, _, summary)| (output, summary))
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -695,17 +711,22 @@ impl Document {
         data.check(id)?;
         Ok(data)
     }
-    fn head(&self, dir: &Path, revision: Uuid) -> Result<Vec<u8>> {
+    fn head_with_digest(&self, dir: &Path, revision: Uuid) -> Result<(Vec<u8>, String)> {
         let v = self
             .history
             .iter()
             .find(|v| v.revision == revision)
             .ok_or(STALE)?;
         let bytes = bounded(&plain_file(dir, &format!("{revision}.glb"))?, LIMIT)?;
-        if v.bytes != bytes.len() as u64 || v.digest != sha(&bytes) {
+        let digest = sha(&bytes);
+        if v.bytes != bytes.len() as u64 || v.digest != digest {
             return Err(STALE.into());
         }
-        Ok(bytes)
+        Ok((bytes, digest))
+    }
+    #[cfg(test)]
+    fn head(&self, dir: &Path, revision: Uuid) -> Result<Vec<u8>> {
+        self.head_with_digest(dir, revision).map(|(bytes, _)| bytes)
     }
     fn set_active(&mut self, dir: &Path, revision: Uuid) -> Result<()> {
         self.active = revision;
@@ -714,7 +735,12 @@ impl Document {
         let state = serde_json::to_value(&*self).map_err(|_| STORAGE)?;
         save(dir, "set.json", &state)
     }
-    fn append(&mut self, dir: &Path, data: &[u8]) -> Result<()> {
+    fn append_with_digest(
+        &mut self,
+        dir: &Path,
+        data: &[u8],
+        digest: Option<String>,
+    ) -> Result<()> {
         let used: u64 = self.history.iter().map(|v| v.bytes).sum();
         if data.len() < 28
             || data.len() > LIMIT
@@ -723,7 +749,7 @@ impl Document {
         {
             return Err(FULL.into());
         }
-        let digest = sha(data);
+        let digest = digest.unwrap_or_else(|| sha(data));
         let revision = Uuid::new_v4();
         let parent = (!self.history.is_empty()).then_some(self.active);
         let filename = format!("{revision}.glb");
@@ -735,13 +761,21 @@ impl Document {
             digest,
             bytes: data.len() as u64,
         });
-        let result = self
-            .head(dir, revision)
-            .and_then(|_| self.set_active(dir, revision));
+        let valid_file = direct(dir, &file, false)
+            && fs::metadata(&file).is_ok_and(|m| m.len() == data.len() as u64);
+        let result = if valid_file {
+            self.set_active(dir, revision)
+        } else {
+            Err(STALE.into())
+        };
         if result.is_err() && direct(dir, &file, false) {
             let _ = fs::remove_file(file);
         }
         result
+    }
+    #[cfg(test)]
+    fn append(&mut self, dir: &Path, data: &[u8]) -> Result<()> {
+        self.append_with_digest(dir, data, None)
     }
     /// Changes that still fit, counting each as a full copy with a little growth.
     fn room(&self) -> usize {
@@ -795,13 +829,13 @@ fn copy_new(file: &Path, storage: &Path, data: &[u8]) -> Result<Value> {
     copy_with(file, storage, data, |part, file| fs::hard_link(part, file))
 }
 
-fn write_new(dir: &Path, file: &Path, data: &[u8]) -> Result<()> {
+fn write_new(dir: &Path, file: &Path, data: &[u8], expected_sha: &str) -> Result<()> {
     let mut out = fs::File::create_new(file).map_err(|_| COPY)?;
     let written = out.write_all(data).and_then(|_| out.sync_all());
     drop(out);
     let good = written.is_ok()
         && direct(dir, file, false)
-        && bounded(file, LIMIT).is_ok_and(|saved| sha(&saved) == sha(data));
+        && bounded(file, LIMIT).is_ok_and(|saved| sha(&saved) == expected_sha);
     if !good {
         let _ = fs::remove_file(file);
         return Err(COPY.into());
@@ -829,6 +863,7 @@ fn copy_with(
     {
         return Err(COPY.into());
     }
+    let expected_sha = sha(data);
     let part = dir.join(format!(".studio-{}.part", Uuid::new_v4()));
     let mut tmp = fs::File::create_new(&part).map_err(|_| COPY)?;
     let result = (|| -> Result<Value> {
@@ -836,13 +871,13 @@ fn copy_with(
             .and_then(|_| tmp.sync_all())
             .map_err(|_| COPY)?;
         drop(tmp);
-        if !direct(dir, &part, false) || sha(&bounded(&part, LIMIT)?) != sha(data) {
+        if !direct(dir, &part, false) || sha(&bounded(&part, LIMIT)?) != expected_sha {
             return Err(COPY.into());
         }
         match link(&part, file) {
             Ok(()) => {}
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return Err(COPY.into()),
-            Err(_) => write_new(dir, file, data)?,
+            Err(_) => write_new(dir, file, data, &expected_sha)?,
         }
         Ok(json!({"saved":true,"bytes":data.len()}))
     })();
@@ -858,14 +893,20 @@ fn import(root: &Path, library: &Path, bytes: Vec<u8>) -> Result<Value> {
         clip: 0,
         geometry: true,
     };
-    let (data, mut report) = run(root, library, bytes, None, None, Some(first))?;
+    let (data, digest, mut report) =
+        run_with_digest(root, library, bytes, None, None, None, Some(first))?;
     if let Some(fields) = report.as_object_mut() {
         fields.remove("view");
     }
-    create_document(library, &data, report)
+    create_document(library, &data, Some(digest), report)
 }
 
-fn create_document(library: &Path, data: &[u8], report: Value) -> Result<Value> {
+fn create_document(
+    library: &Path,
+    data: &[u8],
+    digest: Option<String>,
+    report: Value,
+) -> Result<Value> {
     let new = Uuid::new_v4();
     let dir = library.join(new.to_string());
     fs::create_dir(&dir).map_err(|_| STORAGE)?;
@@ -880,7 +921,7 @@ fn create_document(library: &Path, data: &[u8], report: Value) -> Result<Value> 
         active: new,
         history: vec![],
     };
-    if let Err(e) = doc.append(&dir, data) {
+    if let Err(e) = doc.append_with_digest(&dir, data, digest) {
         // A failed import leaves no files. This removes only an empty folder.
         let _ = fs::remove_dir(&dir);
         return Err(e);
@@ -935,7 +976,7 @@ pub(in super::super) fn route(
     } else {
         doc.active
     };
-    let original = doc.head(&dir, revision)?;
+    let (original, known_digest) = doc.head_with_digest(&dir, revision)?;
     let changes = (action == "edit_glb_set").then_some(&args["changes"]);
     let query = if action == "read_glb_layer" {
         Some(
@@ -950,10 +991,18 @@ pub(in super::super) fn route(
     } else {
         None
     };
-    let (data, report) = run(root, &library, original, changes, query.as_ref(), view)?;
+    let (data, out_digest, report) = run_with_digest(
+        root,
+        &library,
+        original,
+        Some(known_digest),
+        changes,
+        query.as_ref(),
+        view,
+    )?;
     match action {
-        "fork_glb_set" => return create_document(&library, &data, report),
-        "edit_glb_set" => doc.append(&dir, &data)?,
+        "fork_glb_set" => return create_document(&library, &data, Some(out_digest), report),
+        "edit_glb_set" => doc.append_with_digest(&dir, &data, Some(out_digest))?,
         "restore_glb_set" => doc.set_active(&dir, revision)?,
         "save_glb_copy" => {
             let file = if fixture {

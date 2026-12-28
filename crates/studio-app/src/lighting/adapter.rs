@@ -91,6 +91,23 @@ fn private_address(input: &str) -> Result<Ipv4Addr> {
         .ok_or("Enter a private IPv4 address on your trusted network.")
 }
 
+fn read_key_light_at(
+    client: &Client,
+    ip: Ipv4Addr,
+    port: u16,
+    guard: &Guard,
+) -> Result<((String, String), Reading)> {
+    check(guard)?;
+    let (acc, lights) = std::thread::scope(|scope| {
+        let acc_job = scope.spawn(|| request_at(client, ip, port, ACCESSORY, None, guard));
+        let lights_job = scope.spawn(|| request_at(client, ip, port, LIGHTS, None, guard));
+        let acc = acc_job.join().map_err(|_| UNREACHABLE)?;
+        let lights = lights_job.join().map_err(|_| UNREACHABLE)?;
+        Ok::<_, &'static str>((acc?, lights?))
+    })?;
+    Ok((identity(&acc)?, unpack(&lights)?))
+}
+
 fn request(
     client: &Client,
     ip: Ipv4Addr,
@@ -98,7 +115,18 @@ fn request(
     body: Option<Reading>,
     guard: &Guard,
 ) -> Result<Value> {
-    let address = format!("http://{ip}:9123/elgato/{path}");
+    request_at(client, ip, 9123, path, body, guard)
+}
+
+fn request_at(
+    client: &Client,
+    ip: Ipv4Addr,
+    port: u16,
+    path: &'static str,
+    body: Option<Reading>,
+    guard: &Guard,
+) -> Result<Value> {
+    let address = format!("http://{ip}:{port}/elgato/{path}");
     let request = match body {
         None => client.get(address),
         Some(v) if path == LIGHTS => client.put(address).json(&pack(v)),
@@ -157,8 +185,7 @@ impl Device {
             .timeout(TIMEOUT)
             .build()
             .map_err(|_| UNREACHABLE)?;
-        let (model, serial) = identity(&request(&client, ip, ACCESSORY, None, guard)?)?;
-        let current = unpack(&request(&client, ip, LIGHTS, None, guard)?)?;
+        let ((model, serial), current) = read_key_light_at(&client, ip, 9123, guard)?;
         Ok((
             Self {
                 model,
@@ -208,11 +235,11 @@ impl Device {
                 }
             }
             Link::KeyLight { ip, client } => {
-                let (name, serial) = identity(&request(client, *ip, ACCESSORY, None, guard)?)?;
+                let ((name, serial), current) = read_key_light_at(client, *ip, 9123, guard)?;
                 if self.serial != serial || self.model != name {
                     return Err(UNEXPECTED);
                 }
-                unpack(&request(client, *ip, LIGHTS, None, guard)?)
+                Ok(current)
             }
         }
     }
@@ -292,5 +319,56 @@ mod tests {
         light["lights"][0]["on"] = json!(1);
         light["lights"][0]["temperature"] = json!(600);
         assert!(unpack(&light).is_err());
+    }
+    #[test]
+    fn parallel_panel_queries_overlap_via_thread_scope() {
+        use std::io::Write;
+        use std::net::TcpListener;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let inflight = Arc::new(AtomicUsize::new(0));
+        let peak = Arc::new(AtomicUsize::new(0));
+        let (inflight_srv, peak_srv) = (inflight.clone(), peak.clone());
+        let server = std::thread::spawn(move || {
+            std::thread::scope(|s| {
+                for stream in listener.incoming().take(2).flatten() {
+                    let (inflight_srv, peak_srv) = (inflight_srv.clone(), peak_srv.clone());
+                    s.spawn(move || {
+                        let mut stream = stream;
+                        let mut buf = [0u8; 512];
+                        let n = stream.read(&mut buf).unwrap_or(0);
+                        let req = String::from_utf8_lossy(&buf[..n]);
+                        let now = inflight_srv.fetch_add(1, Ordering::SeqCst) + 1;
+                        peak_srv.fetch_max(now, Ordering::SeqCst);
+                        std::thread::sleep(Duration::from_millis(80));
+                        inflight_srv.fetch_sub(1, Ordering::SeqCst);
+                        let body = if req.contains("accessory-info") {
+                            r#"{"serialNumber":"KL1234","productName":"Elgato Key Light"}"#
+                        } else {
+                            r#"{"numberOfLights":1,"lights":[{"on":1,"brightness":42,"temperature":200}]}"#
+                        };
+                        let resp = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                            body.len()
+                        );
+                        let _ = stream.write_all(resp.as_bytes());
+                    });
+                }
+            });
+        });
+        let client = Client::builder()
+            .no_proxy()
+            .redirect(Policy::none())
+            .timeout(TIMEOUT)
+            .build()
+            .unwrap();
+        let ((model, serial), reading) =
+            read_key_light_at(&client, Ipv4Addr::LOCALHOST, port, &Guard::default()).unwrap();
+        server.join().unwrap();
+        assert_eq!(model, "Elgato Key Light");
+        assert_eq!(serial, "KL1234");
+        assert_eq!(reading, Reading { level: 42, mired: 200 });
+        assert_eq!(peak.load(Ordering::SeqCst), 2);
     }
 }
