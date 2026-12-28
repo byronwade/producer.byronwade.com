@@ -1279,14 +1279,22 @@ def main():
                 }''')
             page.evaluate('''() => {
                 window.__origFetch = window.fetch;
-                window.__g2RestoreFailed = false;
+                window.__g2RestoreFailedBefore = false;
+                window.__g2RestoreDroppedAfter = false;
                 window.fetch = async (url, opts) => {
                     if (url === '/api' && opts?.body) {
                         try {
                             const body = JSON.parse(opts.body);
-                            if (!window.__g2RestoreFailed && body.op === 'harness' && body.args?.domain === 'conversations' && body.args?.action === 'restore') {
-                                window.__g2RestoreFailed = true;
-                                throw new TypeError('Simulated G2 restore failure');
+                            if (body.op === 'harness' && body.args?.domain === 'conversations' && body.args?.action === 'restore') {
+                                if (!window.__g2RestoreFailedBefore) {
+                                    window.__g2RestoreFailedBefore = true;
+                                    throw new TypeError('Simulated G2 pre-commit restore failure');
+                                }
+                                if (!window.__g2RestoreDroppedAfter) {
+                                    await window.__origFetch(url, opts);
+                                    window.__g2RestoreDroppedAfter = true;
+                                    throw new TypeError('Simulated G2 dropped restore response');
+                                }
                             }
                         } catch (err) {
                             if (err instanceof TypeError && err.message.startsWith('Simulated G2 ')) throw err;
@@ -1297,18 +1305,24 @@ def main():
             }''')
             try:
                 page.locator('#undoBar:not([hidden]) button').click()
-                wait_for(page, 'window.__g2RestoreFailed === true && !document.getElementById("undoBar").hidden')
+                wait_for(page, 'window.__g2RestoreFailedBefore === true && !document.getElementById("undoBar").hidden')
                 check(not page.evaluate(f'conversations.some(c => c._persistedId === "{g2_id}")'), 'Failed atomic restore keeps chat hidden and re-offers Undo')
                 g2_list_while_failed = page.evaluate('harnessClient.call("conversations","list",{})')
                 check(g2_id not in [c['id'] for c in g2_list_while_failed.get('conversations', [])], 'Failed atomic restore exposes no incomplete chat in backend list')
                 g2_get_failed = page.evaluate('harnessClient.call("conversations","get",{id:"' + g2_id + '"}).then(() => false, () => true)')
                 check(g2_get_failed, 'Failed atomic restore leaves no incomplete live chat on disk')
                 page.locator('#undoBar:not([hidden]) button').click()
+                wait_for(page, 'window.__g2RestoreDroppedAfter === true && !document.getElementById("undoBar").hidden')
+                g2_mid = page.evaluate('harnessClient.call("conversations","get",{id:"' + g2_id + '"}).then(r => ({ title: r.conversation?.title, texts: (r.conversation?.messages || []).map(m => m.text) }))')
+                check(g2_mid['title'] == 'G2 Kept After Retry' and 'G2 reply queued before delete' in g2_mid['texts'], 'Committed atomic restore holds full chat even when response is dropped')
+                page.locator('#undoBar:not([hidden]) button').click()
                 wait_for(page, f'harnessClient.state.conversations.some(c => c.id === "{g2_id}") && conversations.some(c => c._persistedId === "{g2_id}")')
+                check(page.evaluate(f'conversations.filter(c => c._persistedId === "{g2_id}").length') == 1, 'Third Undo after dropped restore response restores exactly one entry')
             finally:
                 page.evaluate('''() => {
                     if (window.__origFetch) { window.fetch = window.__origFetch; delete window.__origFetch; }
-                    delete window.__g2RestoreFailed;
+                    delete window.__g2RestoreFailedBefore;
+                    delete window.__g2RestoreDroppedAfter;
                     delete window.__g2Target;
                 }''')
             g2_saved = page.evaluate('harnessClient.call("conversations","get",{id:"' + g2_id + '"}).then(r => ({ title: r.conversation?.title, texts: (r.conversation?.messages || []).map(m => m.text) }))')

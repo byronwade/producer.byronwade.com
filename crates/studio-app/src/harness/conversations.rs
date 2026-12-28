@@ -565,14 +565,13 @@ pub(crate) fn handle(base: &Path, action: &str, args: &Value) -> StudioResult<Va
                             if load_all(base)?.len() >= MAX_CONVERSATIONS {
                                 return Err("Maximum of 200 saved conversations reached. Delete an older chat first.".into());
                             }
-                            if extra_messages.is_empty() && new_title.is_none() {
-                                fs::rename(&tpath, &path)
-                                    .map_err(|e| format!("Could not restore conversation. {e}"))?;
-                                return Ok(json!({ "conversation": conv, "restored": true }));
+                            if !extra_messages.is_empty() || new_title.is_some() {
+                                if merge_pending(&mut conv, extra_messages, new_title, &now) {
+                                    atomic_json_write(&tpath, &conv)?;
+                                }
                             }
-                            merge_pending(&mut conv, extra_messages, new_title, &now);
-                            save_one(base, &conv)?;
-                            let _ = fs::remove_file(&tpath);
+                            fs::rename(&tpath, &path)
+                                .map_err(|e| format!("Could not restore conversation. {e}"))?;
                             Ok(json!({ "conversation": conv, "restored": true }))
                         }
                         (true, false) => {
