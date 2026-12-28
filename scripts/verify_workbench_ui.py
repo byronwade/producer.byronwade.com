@@ -80,6 +80,11 @@ FRAME = """() => {
 }"""
 
 
+def places(page):
+    assert page.locator('#rooms button').all_inner_texts() == ['Record & live', 'Scenes', 'Edit', 'Film', 'Animate']
+    assert page.locator('#side .side-foot').get_by_role('button', name='Plugins', exact=True).is_visible()
+
+
 def film(page):
     page.locator('#filmRow').click()
     wait_for(page, "editorDesk.active() && document.querySelector('#filmRow').ariaCurrent==='page'")
@@ -104,6 +109,23 @@ def film(page):
     assert page.evaluate('editorDesk.serialize()') == movie, 'Film command created or reset a movie'
 
 
+def edited_film(page):
+    # A blank timeline could be silently replaced with a similar-looking blank one.
+    page.locator('#filmRow').click()
+    page.locator('.movie-intro button').filter(has_text='Title').click()
+    wait_for(page, "document.activeElement.matches('.movie-text[contenteditable]')")
+    page.keyboard.press('Control+a')
+    page.keyboard.insert_text('Producer preview')
+    page.locator('#titlebar .titleSpace').click()
+    wait_for(page, "JSON.stringify(editorDesk.serialize()).includes('Producer preview')")
+    edited = page.evaluate('editorDesk.serialize()')
+    page.locator('#rooms [data-room=edit]').click()
+    wait_for(page, '!editorDesk.active()')
+    film(page)
+    assert page.evaluate('editorDesk.serialize()') == edited, 'Navigation changed the edited timeline'
+    page.screenshot(path=OUT / 'film-title.png')
+
+
 def layouts():
     OUT.mkdir(parents=True, exist_ok=True)
     results = {}
@@ -111,6 +133,8 @@ def layouts():
         for width, height in ((1440, 900), (960, 540), (940, 500), (390, 844)):
             with studio(browser, url, (width, height), reduced_motion='reduce') as page:
                 page.evaluate('studio.toggleAI(false)')
+                if width == 1440:
+                    places(page)
                 page.locator('#animateRow').click()
                 wait_for(page, "animationDesk.active() && document.querySelector('#animateRow').ariaCurrent==='page'")
                 results[f'animate-{width}'] = page.evaluate(FRAME)
@@ -155,6 +179,8 @@ def layouts():
                         page.screenshot(path=OUT / f'{theme}-{width}.png')
                 page.keyboard.press('Escape')
                 page.locator('#settingsPage').wait_for(state='hidden')
+                if width == 1440:
+                    edited_film(page)
     (OUT / 'layout.json').write_text(json.dumps(results, indent=2))
     failures = {k: v['problems'] for k, v in results.items() if v['problems']}
     assert not failures, failures
@@ -239,6 +265,7 @@ def native():
             page.evaluate('studio.toggleAI(false)')
             page.locator('#windowMaximize[data-maximized]').wait_for()
             maximized(False)
+            places(page)
             frame = page.evaluate(FRAME)
             assert not frame['problems'], frame
             page.screenshot(path=OUT/'native.png')
