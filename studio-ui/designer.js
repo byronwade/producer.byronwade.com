@@ -1238,6 +1238,7 @@ const sceneDesk=(()=>{
    if(img.getAttribute('src')!==v.preview_url)img.src=v.preview_url;
    img.hidden=false;
   }else{img.hidden=true;img.removeAttribute('src');}
+  if(typeof scopesDesk!=='undefined')scopesDesk.sync();
  }
  async function pull(force=false){
   if(!visible()||!sid||gesture||pump||ink||dragging||!force&&(listBusy||refreshing||performance.now()-lastSync<1600))return;

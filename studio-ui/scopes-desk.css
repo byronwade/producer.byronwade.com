@@ -1,0 +1,77 @@
+/* Real-time video scopes docks (Movie Editor, Color Room, and right-column panel). */
+#movieDesk.with-scopes:not([hidden]){grid-template-rows:minmax(200px,1fr) 0 43px minmax(143px,var(--movie-height,264px))}
+#movieDesk.with-scopes .movie-viewer{grid-template-columns:264px minmax(260px,1fr) 5px var(--scopes-width,380px)}
+#movieDesk.hide-media.with-scopes .movie-viewer{grid-template-columns:minmax(260px,1fr) 5px var(--scopes-width,380px)}
+@container movie (max-width:740px){
+ #movieDesk.with-scopes .movie-viewer{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(150px,1fr) 5px var(--scopes-height,44%)}
+ #movieDesk.with-scopes .scopes-resizer{cursor:ns-resize}
+ #movieDesk.with-scopes .scopes-resizer::after{inset:2px 0;width:auto;height:1px}
+ #movieDesk.with-scopes .scopes-dock{border-left:0;border-top:1px solid var(--rim)}
+}
+:root.cinema #movieDesk.with-scopes .movie-viewer{grid-template-columns:minmax(0,1fr)}
+:root.cinema #movieDesk.with-scopes :is(#movieScopes,#movieScopesResize){display:none!important}
+
+.color-stage{flex:1;min-height:0;min-width:0;display:grid;grid-template-columns:minmax(0,1fr);overflow:hidden;container:color-stage/inline-size}
+.color-stage.with-scopes{grid-template-columns:minmax(260px,1fr) 5px var(--scopes-width,400px)}
+@container color-stage (max-width:720px){
+ .color-stage.with-scopes{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(150px,1fr) 5px var(--scopes-height,45%)}
+ .color-stage.with-scopes .scopes-resizer{cursor:ns-resize}
+ .color-stage.with-scopes .scopes-resizer::after{inset:2px 0;width:auto;height:1px}
+ .color-stage.with-scopes .scopes-dock{border-left:0;border-top:1px solid var(--rim)}
+}
+:root.cinema .color-stage.with-scopes{grid-template-columns:minmax(0,1fr)}
+:root.cinema .color-stage.with-scopes :is(#colorScopes,#colorScopesResize){display:none!important}
+
+.scopes-dock{display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--rail);border-left:1px solid var(--rim);overflow:hidden}
+.scopes-dock[hidden],.scopes-resizer[hidden]{display:none!important}
+.scopes-dock-head{display:flex;align-items:center;gap:8px;height:32px;flex:none;padding:0 6px 0 12px;border-bottom:1px solid var(--rim);background:var(--rail)}
+.scopes-dock-title{font-size:12px;font-weight:560;color:var(--fg);flex:none}
+.scopes-target{font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
+
+.scopes-resizer{position:relative;z-index:6;background:var(--rail);cursor:ew-resize;touch-action:none}
+.scopes-resizer::after{content:"";position:absolute;inset:0 2px;background:var(--rim);transition:background-color 140ms var(--ease)}
+.scopes-resizer:is(:hover,:focus-visible,.dragging)::after{background:var(--accent)}
+.scopes-resizer:focus-visible{outline:none}
+
+#utility[data-panel=scopes] #panelContent{padding:0;overflow:hidden;display:flex;flex-direction:column}
+.scopes-panel-body{display:flex;flex-direction:column;flex:1;min-height:0;min-width:0}
+.scopes-target-bar{flex:none;padding:5px 12px;border-bottom:1px solid var(--rim);font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.scopes-mount{flex:1;min-height:0;min-width:0;display:flex}
+
+/* Blend scopes bar with Studio rail while keeping plots inset on --field. */
+:is(.scopes-dock,.scopes-panel-body) .scopes{--panel:var(--rail)}
+
+/* Override higher-specificity button/select rules from movie.css and control-room.css. */
+:root :is(#movieDesk,#utility,[data-view=color]) .scopes button{min-height:26px;padding:2px 8px;border:1px solid transparent;border-radius:5px;font-size:12px;font-weight:460;background:transparent;color:var(--muted);box-shadow:none;line-height:1.3}
+:root :is(#movieDesk,#utility,[data-view=color]) .scopes button:hover{background:var(--hover);color:var(--fg)}
+:root :is(#movieDesk,#utility,[data-view=color]) .scopes .scopes-bar{gap:4px 6px;padding:5px 8px}
+:root :is(#movieDesk,#utility,[data-view=color]) .scopes .scopes-bar select{max-width:170px}
+:root :is(#movieDesk,#utility,[data-view=color]) .scopes .scopes-layout button[aria-pressed=true]{background:var(--selected);color:var(--accent)}
+:root :is(#movieDesk,#utility,[data-view=color]) .scopes .scopes-about-button[aria-expanded=true]{background:var(--hover);color:var(--fg)}
+:root :is(#movieDesk,#utility,[data-view=color]) .scopes select{min-height:26px;padding:2px 6px;border:1px solid transparent;border-radius:5px;font-size:12px;background:var(--panel);color:var(--fg);width:auto;max-width:100%}
+:root :is(#movieDesk,#utility,[data-view=color]) .scopes .scope-head select{min-height:24px;padding:1px 4px;background:var(--field);font-weight:550}
+:root :is(#movieDesk,#utility,[data-view=color]) .scopes-dock-head .scopes-close{display:grid;place-items:center;width:26px;height:26px;min-width:26px;min-height:26px;padding:0;border-radius:6px;background:transparent;color:var(--muted);flex:none}
+:root :is(#movieDesk,#utility,[data-view=color]) .scopes-dock-head .scopes-close:hover{background:var(--hover);color:var(--fg)}
+:root :is(#movieDesk,#utility,[data-view=color]) .scopes-dock-head .scopes-close .glyph{width:14px;height:14px;stroke-width:1.8}
+
+@container scopes (max-width:680px){
+ :root :is(#movieDesk,#utility,[data-view=color]) .scopes .scopes-foot{flex-wrap:wrap;gap:2px 12px;padding:6px 10px;white-space:normal}
+ :root :is(#movieDesk,#utility,[data-view=color]) .scopes .scopes-clip{gap:5px;white-space:nowrap}
+ :root :is(#movieDesk,#utility,[data-view=color]) .scopes .scopes-sampled{margin-left:0;flex:1 1 100%;font-size:11px}
+}
+@container scopes (max-height:280px){
+ :root :is(#movieDesk,#utility,[data-view=color]) .scopes .scopes-bar{flex-wrap:nowrap;overflow-x:auto;gap:4px;padding:3px 6px}
+ :root :is(#movieDesk,#utility,[data-view=color]) .scopes .scopes-bar button{min-height:22px;padding:1px 6px;font-size:11px}
+ :root :is(#movieDesk,#utility,[data-view=color]) .scopes .scopes-bar select{min-height:22px;padding:1px 4px;font-size:11px;max-width:140px}
+ :root :is(#movieDesk,#utility,[data-view=color]) .scopes .scopes-glow{font-size:0;gap:0}
+ :root :is(#movieDesk,#utility,[data-view=color]) .scopes .scopes-glow input{width:54px}
+ :root :is(#movieDesk,#utility,[data-view=color]) .scopes .scopes-about-button{display:none}
+ :root :is(#movieDesk,#utility,[data-view=color]) .scopes .scope-head{height:24px;padding:0 6px 0 2px}
+ :root :is(#movieDesk,#utility,[data-view=color]) .scopes .scope-head select{min-height:20px;font-size:11px}
+ :root :is(#movieDesk,#utility,[data-view=color]) .scopes .scopes-foot{padding:3px 8px;gap:1px 10px;font-size:11px}
+}
+@media (max-height:560px){
+ .scopes-dock-head{height:26px;padding:0 4px 0 10px}
+ :root :is(#movieDesk,#utility,[data-view=color]) .scopes-dock-head .scopes-close{width:22px;height:22px;min-width:22px;min-height:22px}
+}
+@media (prefers-reduced-motion:reduce){.scopes-resizer::after{transition:none}}

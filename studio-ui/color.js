@@ -44,6 +44,10 @@ const grading=(()=>{
   $(key).firstChild.setAttribute('values',matrix(v).join(' '));
   el.style.filter='url(#'+key+')';
  }
+ function currentMatrix(){
+  const v=currentGrade?.values;
+  return v&&!Object.keys(defaults).every(k=>defaults[k]===v[k])?matrix(v):null;
+ }
  function output(file){
   const values=fileGrade(file);
   filter($('outputVideo'),values);
@@ -69,6 +73,7 @@ const grading=(()=>{
    input.style.setProperty('--value',100*(n-Number(input.min))/(input.max-input.min)+'%');
   }
   $('gradeLook').disabled=!currentGrade;$('gradeLook').value=v.look;buttonState();filterSync();
+  if(typeof scopesDesk!=='undefined')scopesDesk.sync();
  }
  function compareEnd(){
   beforeKey='';$('beforeLayer').hidden=true;$('beforeImg').removeAttribute('src');
@@ -159,7 +164,7 @@ const grading=(()=>{
  }
  function room(){
   unsavedEdits.paint();
-  if(!active()){compareEnd();filterSync();return;}
+  if(!active()){compareEnd();filterSync();if(typeof scopesDesk!=='undefined')scopesDesk.sync();return;}
   refreshTargets();paint();
  }
  function prepare(previous){
@@ -288,5 +293,5 @@ const grading=(()=>{
    if(s&&JSON.stringify(getInitial(s))!==JSON.stringify(g.base))rebase(s);
   }
  }
- return {getInitial,rebase,recheck,install,drain,resetProject,tick,room,prepare,target,onFile,window:separate,detached,output,fileGrade,restore,matrix,change,undo};
+ return {getInitial,rebase,recheck,install,drain,resetProject,tick,room,prepare,target,onFile,window:separate,detached,output,currentMatrix,fileGrade,restore,matrix,change,undo};
 })();

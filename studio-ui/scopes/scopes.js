@@ -81,7 +81,8 @@ export function createScopes(host, options = {}) {
   const firstMode = readMode(options.mode || 'all'), firstSource = readSource(options.source);
   let range = readRange(options.range || 'full'), brightness = readBrightness(options.brightness ?? 1), grade = checkGrade(options.grade);
   const fps = options.fps > 0 ? Math.min(60, options.fps) : 30;
-  const {everyPixel = false, live = false, renderer = 'auto', controls = true, timing = false, onchange} = options;
+  const {everyPixel = false, renderer = 'auto', controls = true, timing = false, onchange} = options;
+  let live = !!options.live;
   let source = null, order = [...SCOPES], count = 4;
   let running = false, visible = false, destroyed = false, state = 'empty';
   let engine, gpu, cpu, info = null, results = null, age = 0, dueAt = 0, cost = 0, statsDue = false, probing = false, probeAgain = false;
@@ -526,8 +527,9 @@ export function createScopes(host, options = {}) {
     setBrightness(next) { setBrightness(next); return api; },
     // 20 feColorMatrix numbers, their text, null, or a function that returns one of these for each picture.
     setGrade(next) { grade = checkGrade(next); soon(); return api; },
-    setSource(next) {
+    setSource(next, opts) {
       next = readSource(next);
+      if (opts && typeof opts.live === 'boolean') live = opts.live;
       disarm(); listeners?.abort(); listeners = null; source = next; dueAt = colorTries = 0;
       info = results = null; engine.clear(); reset(); draw(); drawHistogram(); showNumbers();
       if (source && !(source instanceof HTMLCanvasElement)) {

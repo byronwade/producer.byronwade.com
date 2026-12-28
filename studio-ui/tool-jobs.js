@@ -28,7 +28,7 @@ const toolDesk=(()=>{
   }
   for(const j of list)jobs.set(j.id,j);
  }
- function leave(){starts.clear();closeBar(false);captionDesk.reset();if(view?.wrap.isConnected)ui.close();view=null;}
+ function leave(){starts.clear();closeBar(false);captionDesk.reset();colorAssist.reset();voiceAssist.reset();syncAssist.reset();steadyAssist.reset();reframeAssist.reset();speakersAssist.reset();proxyAssist.reset();thumbsAssist.reset();musicAssist.reset();libraryAssist.reset();checkAssist.reset();assembleAssist.reset();notesAssist.reset();masterAssist.reset();if(view?.wrap.isConnected)ui.close();view=null;}
  async function refresh(){
   const project=who();
   if(!project.id){keep([],project);return;}
@@ -38,14 +38,14 @@ const toolDesk=(()=>{
   jobs=new Map();keep(list.jobs.reverse(),project);lost=list.lost||lost;
   for(const j of all())if(open(before.get(j.id))&&!open(j)&&!showing(j))tell(j);
  }
- const showing=j=>!!(view?.wrap.getClientRects().length&&view.tool===j.tool&&view.subject===j.subject||bar?.box.getClientRects().length&&j.tool==='shots'&&bar.asset===j.subject||j.tool==='words'&&captionDesk.shows(j.subject));
+ const showing=j=>!!(view?.wrap.getClientRects().length&&view.tool===j.tool&&view.subject===j.subject||bar?.box.getClientRects().length&&j.tool==='shots'&&bar.asset===j.subject||j.tool==='words'&&captionDesk.shows(j.subject)||['auto-color','match-color','copy-look'].includes(j.tool)&&colorAssist.shows(j.subject)||['voice-cleanup','voice-mix'].includes(j.tool)&&voiceAssist.shows(j.subject,j.tool)||['sync-cameras','beat-detect'].includes(j.tool)&&syncAssist.shows(j.subject,j.tool)||['stabilize-video','take-check'].includes(j.tool)&&steadyAssist.shows(j.subject,j.tool)||['track-subject','reframe-video'].includes(j.tool)&&reframeAssist.shows(j.subject,j.tool)||j.tool==='find-speakers'&&speakersAssist.shows(j.subject,j.tool)||j.tool==='make-proxy'&&proxyAssist.shows(j.subject,j.tool)||['pick-thumbs','design-thumbs'].includes(j.tool)&&thumbsAssist.shows(j.subject,j.tool)||['retime-music','beat-detect'].includes(j.tool)&&musicAssist.shows(j.subject,j.tool)||['master-inspect','master-build','master-review'].includes(j.tool)&&masterAssist.shows(j.subject,j.tool));
  // How many of the versions that were asked for exist.
  function count(j){
   const made=files(j).length,all=j.status==='done'?made+(j.result.failed?.length||0):j.asked?.places?.length||made;
   return {made,all,text:made<all?made+' of '+all+' versions made':plural(made,'version')+' ready'};
  }
  function tell(j){
-  const words=j.tool==='shots'?'Cuts in '+j.title+' are ready':j.tool==='words'?'The words in '+j.title+' are ready':j.tool==='check'?'The check of '+j.title+' is ready':j.title+': '+count(j).text;
+  const words=j.tool==='shots'?'Cuts in '+j.title+' are ready':j.tool==='words'?'The words in '+j.title+' are ready':j.tool==='check'?'The check of '+j.title+' is ready':j.tool==='auto-color'?'Auto color for '+j.title+' is ready':j.tool==='match-color'?'Shot match for '+j.title+' is ready':j.tool==='copy-look'?'Look for '+j.title+' is ready':j.tool==='voice-cleanup'?'Voice cleanup for '+j.title+' is ready':j.tool==='voice-mix'?'Mix assistant for '+j.title+' is ready':j.tool==='sync-cameras'?'Camera sync for '+j.title+' is ready':j.tool==='beat-detect'?'Beats for '+j.title+' are ready':j.tool==='stabilize-video'?'Stabilized video for '+j.title+' is ready':j.tool==='take-check'?'Take check for '+j.title+' is ready':j.tool==='track-subject'?'Subject track for '+j.title+' is ready':j.tool==='reframe-video'?'Reframed video for '+j.title+' is ready':j.tool==='find-speakers'?'Speakers in '+j.title+' are ready':j.tool==='make-proxy'?'Proxy for '+j.title+' is ready':j.tool==='pick-thumbs'?'Best frames for '+j.title+' are ready':j.tool==='design-thumbs'?'Thumbnails for '+j.title+' are ready':j.tool==='retime-music'?'Fitted music for '+j.title+' is ready':j.tool==='master-inspect'?'Color & light inspection for '+j.title+' is ready':j.tool==='master-build'?'Master for '+j.title+' is ready':j.tool==='master-review'?'Review copy for '+j.title+' is ready':j.title+': '+count(j).text;
   if(j.status==='done')toast(words);
   else if(j.status==='failed')toast(j.title+': '+j.error+(files(j).length?' '+count(j).text+'.':''));
   else return;
@@ -57,13 +57,23 @@ const toolDesk=(()=>{
  function reveal(j){
   if(j.tool==='check')return openCheck(j.subject,j.title);
   if(j.tool==='versions')return openVersions(j.subject,j.title);
+  if(j.tool==='voice-mix')return voiceAssist.openMix();
+  if(j.tool==='sync-cameras')return syncAssist.open(null,'sync');
+  if(j.tool==='make-proxy')return proxyAssist.open(j.subject,'proxy');
+  if(j.tool==='pick-thumbs')return thumbsAssist.open(j.subject,'pick');
+  if(j.tool==='design-thumbs')return thumbsAssist.open(j.subject,'design');
+  if(j.tool==='retime-music')return musicAssist.open(j.subject,'retime');
+  if(j.tool==='master-inspect')return masterAssist.open(j.subject,'inspect');
+  if(j.tool==='master-build')return masterAssist.open(j.subject,'build');
+  if(j.tool==='master-review')return masterAssist.open(j.subject,'review');
   // First a clip that can show this result, then any other one of the recording, which says itself why it cannot.
+  const colorMode={'auto-color':'auto','match-color':'match','copy-look':'look'}[j.tool];
   const own=c=>j.tool==='words'?c.asset+(c.audioTrack?'#'+c.audioTrack:'')===about(j):c.asset===j.subject;
-  const c=ui.reach((c,a)=>own(c)&&(j.tool==='words'?c.speed!==0&&!c.reverse&&!c.detached:searchable(c,a)))||ui.reach(own);
+  const c=ui.reach((c,a)=>own(c)&&(colorMode?['video','image'].includes(c.kind)&&a&&!a.offline:j.tool==='voice-cleanup'?voiceAssist.model.isAudioClip(c,a):j.tool==='beat-detect'?syncAssist.model.isAudioClip(c,a):['stabilize-video','take-check'].includes(j.tool)?steadyAssist.model.isVideoClip(c,a):['track-subject','reframe-video'].includes(j.tool)?reframeAssist.model.isVideoClip(c,a):j.tool==='find-speakers'?speakersAssist.model.isAudioClip(c,a):j.tool==='words'?c.speed!==0&&!c.reverse&&!c.detached:searchable(c,a)))||ui.reach(own);
   if(!c)throw Error('That clip is no longer in this movie. Its result is kept.');
-  ui.select(c.id);return j.tool==='words'?captionDesk.open(c.id):findCuts(c.id);
+  ui.select(c.id);return colorMode?colorAssist.open(c.id,colorMode):j.tool==='voice-cleanup'?voiceAssist.open(c.id,'cleanup'):j.tool==='beat-detect'?syncAssist.open(c.id,'beats'):j.tool==='stabilize-video'?steadyAssist.open(c.id,'stabilize'):j.tool==='take-check'?steadyAssist.open(c.id,'check'):j.tool==='track-subject'?reframeAssist.open(c.id,'track'):j.tool==='reframe-video'?reframeAssist.open(c.id,'reframe'):j.tool==='find-speakers'?speakersAssist.open(c.id):j.tool==='words'?captionDesk.open(c.id):findCuts(c.id);
  }
- function changed(){captionDesk.draw();view?.draw();bar?.draw();ui?.queueChanged();}
+ function changed(){captionDesk.draw();colorAssist.draw();voiceAssist.draw();syncAssist.draw();steadyAssist.draw();reframeAssist.draw();speakersAssist.draw();proxyAssist.draw();thumbsAssist.draw();musicAssist.draw();libraryAssist.draw();checkAssist.draw();assembleAssist.draw();notesAssist.draw();masterAssist.draw();view?.draw();bar?.draw();ui?.queueChanged();}
  async function poll(){
   const mine=++polling;
   for(let quiet=0;mine===polling;){
@@ -115,7 +125,7 @@ const toolDesk=(()=>{
   const s=starts.get(slot(tool,subject)),j=s?null:latest(tool,subject),front=j?.status==='queued'&&j.behind;
   if(s?.stop)return {line:'Cancelling',time:''};
   if(front){
-   const names={words:'the words in ',shots:'cuts in ',check:'the check of ',versions:'versions of '};
+   const names={words:'the words in ',shots:'cuts in ',check:'the check of ',versions:'versions of ','auto-color':'auto color for ','match-color':'shot match for ','copy-look':'the look for ','voice-cleanup':'voice cleanup for ','voice-mix':'the mix for ','sync-cameras':'camera sync for ','beat-detect':'beats for ','stabilize-video':'stabilization for ','take-check':'the take check of ','track-subject':'subject tracking for ','reframe-video':'reframing for ','find-speakers':'speakers in ','make-proxy':'a proxy for ','pick-thumbs':'best frames for ','design-thumbs':'thumbnails for ','retime-music':'music fitting for ','master-inspect':'color inspection for ','master-build':'the master for ','master-review':'the review copy for '};
    return {line:'Waiting for '+(front.own?(names[front.tool]||'')+front.title:'a job in another project'),time:'',front:front.own&&jobs.get(front.id)};
   }
   if(!j||j.status==='queued')return {line:'Starting',time:''};
@@ -561,7 +571,7 @@ const toolDesk=(()=>{
  // Checks and versions whose export is no longer here, and folders that can only be removed.
  function earlier(known){
   const old=new Map();
-  for(const j of all().filter(j=>!['shots','words'].includes(j.tool)&&!known.has(j.subject)&&(open(j)||files(j).length)))old.set(j.subject,j);
+  for(const j of all().filter(j=>['check','versions'].includes(j.tool)&&!known.has(j.subject)&&(open(j)||files(j).length)))old.set(j.subject,j);
   if(!old.size&&!lost.count)return null;
   const box=ui.el('section','tool-earlier');
   if(old.size)box.append(ui.el('h3','','Versions of exports that are gone'));
@@ -596,6 +606,36 @@ const toolDesk=(()=>{
  function commands(add){
   if(!ui)return;
   add('Find cuts in this clip','Edit',()=>{editorDesk.open();return cutsHere();},'find cuts|scene detection|split at cuts|shots');
+  add('Auto color this clip','Edit',()=>{editorDesk.open();return colorAssist.openHere('auto');},'auto color|white balance|exposure|color correction|grade');
+  add('Match shot color','Edit',()=>{editorDesk.open();return colorAssist.openHere('match');},'match color|shot match|color match|camera match');
+  add('Copy look from reference','Edit',()=>{editorDesk.open();return colorAssist.openHere('look');},'copy look|color look|reference look|grade from image');
+  add('Clean voice in this clip','Edit',()=>{editorDesk.open();return voiceAssist.openHere('cleanup');},'clean voice|denoise|noise reduction|hum|echo|deverb|audio cleanup');
+  add('Mix assistant','Edit',()=>{editorDesk.open();return voiceAssist.openMix();},'mix assistant|auto mix|ducking|loudness|lufs|balance audio');
+  add('Sync cameras by sound or timecode','Edit',()=>{editorDesk.open();return syncAssist.openHere('sync');},'sync cameras|multicam sync|timecode|audio sync|align cameras|drift');
+  add('Find beats and add markers','Edit',()=>{editorDesk.open();return syncAssist.openHere('beats');},'beat detection|beats|tempo|bpm|beat markers|music markers');
+  add('Stabilize shaky video','Edit',()=>{editorDesk.open();return steadyAssist.openHere('stabilize');},'stabilize|shaky|steady|deshake|rolling shutter|warp stabilizer');
+  add('Check take for technical faults','Edit',()=>{editorDesk.open();return steadyAssist.openHere('check');},'take check|blur|focus|shake|exposure|blown out|clipping|qc clip');
+  add('Auto reframe video','Edit',()=>{editorDesk.open();return reframeAssist.openHere('reframe');},'auto reframe|reframe|vertical|9:16|1:1|4:5|smart crop|aspect ratio');
+  add('Track subject in clip','Edit',()=>{editorDesk.open();return reframeAssist.openHere('track');},'track subject|object tracking|follow person|moving crop');
+  add('Find speakers in clip','Edit',()=>{editorDesk.open();return speakersAssist.openHere();},'speakers|diarize|who spoke|speaker labels|rttm|turns');
+  add('Make editing proxy','Edit',()=>{editorDesk.open();return proxyAssist.openHere('proxy');},'proxy|proxies|light copy|smooth playback|scrubbing');
+  add('Find and relink moved media','Edit',()=>{editorDesk.open();return proxyAssist.openHere('relink');},'relink|missing media|offline|moved files|reconnect');
+  add('Pick best thumbnail frames','Edit',()=>{editorDesk.open();return thumbsAssist.openHere('pick');},'thumbnails|best frame|poster|cover|pick frame');
+  add('Design video thumbnails & key art','Edit',()=>{editorDesk.open();return thumbsAssist.openHere('design');},'thumbnail designer|key art|youtube thumbnail|cover art');
+  add('Export timeline interchange (OTIO, EDL, XML, FCPXML)','Edit',()=>{editorDesk.open();return interchangeAssist.open('export');},'interchange|otio|edl|fcpxml|fcp7|xml|export timeline|roundtrip|davinci|premiere');
+  add('Import or convert timeline (OTIO, EDL, XML, FCPXML)','Edit',()=>{editorDesk.open();return interchangeAssist.open('import');},'interchange|import timeline|convert timeline|otio|edl|fcpxml|fcp7|xml|roundtrip');
+  add('Fit music to length','Edit',()=>{editorDesk.open();return musicAssist.openHere('retime');},'music|retime|remix|fit music|shorten music|extend music|ending');
+  add('Align cuts to music beats','Edit',()=>{editorDesk.open();return musicAssist.openHere('align');},'music|align cuts|beat align|cut to beat|snap cuts|rhythm');
+  add('Media library — browse, tag & search','Edit',()=>{editorDesk.open();return libraryAssist.open('browse');},'library|media library|catalog|tags|bins|saved search|scan folder');
+  add('Find duplicate clips in media library','Edit',()=>{editorDesk.open();return libraryAssist.open('dupes');},'library|duplicates|exact copy|near match|dedupe|media library');
+  add('Pre-flight frame & media check','Deliver',()=>{editorDesk.open();return checkAssist.open('frame');},'preflight|frame check|media check|export check|verify frame');
+  add('Check edit against script or brief','Deliver',()=>{editorDesk.open();return checkAssist.open('story');},'preflight|story check|script check|continuity|repeated shots|misspelled title');
+  add('Rough assembly from script or takes','Edit',()=>{editorDesk.open();return assembleAssist.open('script-assembly');},'assemble|rough cut|script assembly|selects|highlights|social');
+  add('Multicam speaker-switched assembly','Edit',()=>{editorDesk.open();return assembleAssist.open('multicam');},'assemble|multicam|speaker switch|cut cameras|rough cut');
+  add('Review notes — propose & approve edits','Edit',()=>{editorDesk.open();return notesAssist.open('notes');},'review notes|notes|feedback|comments|approve edits|csv notes');
+  add('Review notes change report','Deliver',()=>{editorDesk.open();return notesAssist.open('report');},'review notes|change report|audit report|notes report');
+  add('HDR & wide-color master / inspect','Deliver',()=>{editorDesk.open();return masterAssist.openHere('inspect');},'master|hdr|prores|dnxhr|hevc|av1|pq|hlg|bt2020|maxcll|manifest|inspect color');
+  add('Make watermarked review copy','Deliver',()=>{editorDesk.open();return masterAssist.openHere('review');},'review copy|watermark|timecode|burn in|screener|client review|master');
   add('Make captions from speech','Edit',()=>{editorDesk.open();return captionDesk.open();},'captions|subtitles|transcript|transcribe|srt|speech to text|words');
   add('Check this file','Deliver',()=>newest(checkFile),'check export|problems|quality|silence|black frames');
   add('Make versions','Deliver',()=>newest(makeVersions),'versions|vertical|square|youtube|podcast|shorts|reels');
@@ -608,17 +648,38 @@ const toolDesk=(()=>{
    e.preventDefault();e.stopImmediatePropagation();guarded(view.back)();
   },true);
   editorDesk.toolBridge(api=>{ui=api;
-   captionDesk.install({ask,start,stop,busy,latest,of,progress,look,keep,who,same,plural,span,fits,alone:()=>{keep([],who());closeBar(false);},
-    problem:(tool,subject)=>starts.get(slot(tool,subject))?.error||'',titleOf:id=>{const c=ui.clip(id);return c?.name||ui.media(c)?.name||'Clip';}},ui);return {
+   const shared={ask,start,stop,busy,latest,of,byTool:t=>all().filter(j=>j.tool===t),remove:async j=>{await remove(j);await refresh();changed();},progress,look,keep,who,same,plural,span,fits,matches,stamp,reveal,alone:()=>{keep([],who());closeBar(false);},
+    problem:(tool,subject)=>starts.get(slot(tool,subject))?.error||'',titleOf:id=>{const c=ui.clip(id);return c?.name||ui.media(c)?.name||'Clip';}};
+   captionDesk.install(shared,ui);colorAssist.install(shared,ui);voiceAssist.install(shared,ui);syncAssist.install(shared,ui);steadyAssist.install(shared,ui);reframeAssist.install(shared,ui);speakersAssist.install(shared,ui);proxyAssist.install(shared,ui);thumbsAssist.install(shared,ui);interchangeAssist.install(shared,ui);musicAssist.install(shared,ui);libraryAssist.install(shared,ui);checkAssist.install(shared,ui);assembleAssist.install(shared,ui);notesAssist.install(shared,ui);masterAssist.install(shared,ui);return {
    captions:()=>captionDesk.open(),canCaption:()=>captionDesk.model.heard(ui.data(),ui.media).length>0,resized:captionDesk.resized,
-   clip:(c,a)=>[...captionDesk.menu(c,a),...(searchable(c,a)?[['Find cuts','cuts',()=>findCuts(c.id)]]:[])],
+   colorAssist:(id,mode)=>colorAssist.open(id,mode),
+   voiceAssist:(id,mode)=>voiceAssist.open(id,mode),
+   mixAssist:()=>voiceAssist.openMix(),
+   syncAssist:(id,mode)=>syncAssist.open(id,mode),
+   beatsAssist:id=>syncAssist.open(id,'beats'),
+   steadyAssist:(id,mode)=>steadyAssist.open(id,mode),
+   takeCheck:id=>steadyAssist.open(id,'check'),
+   reframeAssist:(id,mode)=>reframeAssist.open(id,mode),
+   trackSubject:id=>reframeAssist.open(id,'track'),
+   speakersAssist:id=>speakersAssist.open(id),
+   proxyAssist:(id,tab)=>proxyAssist.open(id,tab),
+   relinkAssist:()=>proxyAssist.open(null,'relink'),
+   thumbsAssist:(id,tab)=>thumbsAssist.open(id,tab),
+   interchangeAssist:(tab,tl)=>interchangeAssist.open(tab,tl),
+   musicAssist:(id,tab)=>musicAssist.open(id,tab),
+   libraryAssist:tab=>libraryAssist.open(tab),
+   preflightAssist:tab=>checkAssist.open(tab),
+   assembleAssist:preset=>assembleAssist.open(preset),
+   notesAssist:tab=>notesAssist.open(tab),
+   masterAssist:(id,tab)=>masterAssist.open(id,tab),
+   clip:(c,a)=>[...captionDesk.menu(c,a),...(['video','image'].includes(c?.kind)&&a&&!a.offline?[['Auto color & match','controls',()=>colorAssist.open(c.id)],['Thumbnails & key art','media',()=>thumbsAssist.open(c.id,'pick')]]:[]),...(steadyAssist.model.isVideoClip(c,a)?[['Stabilize & check','video',()=>steadyAssist.open(c.id,'stabilize')],['Auto reframe & track','video',()=>reframeAssist.open(c.id,'reframe')]]:[]),...(a&&c?.kind==='video'?[['Proxies & relink','film',()=>proxyAssist.open(c.id,a.offline?'relink':'proxy')]]:[]),...(voiceAssist.model.isAudioClip(c,a)?[['Clean voice','audio',()=>voiceAssist.open(c.id,'cleanup')],['Find beats','music',()=>syncAssist.open(c.id,'beats')],['Fit music & align cuts','music',()=>musicAssist.open(c.id,'retime')],['Find speakers','audio',()=>speakersAssist.open(c.id)]]:[]),...(syncAssist.model.isSyncCandidate(c,a)?[['Sync cameras','video',()=>syncAssist.open(c.id,'sync')]]:[]),...(searchable(c,a)?[['Find cuts','cuts',()=>findCuts(c.id)]]:[]),...(masterAssist.model.isVideoClip(c,a)?[['Master & review copy','export',()=>masterAssist.open(c.id,'inspect')]]:[])],
    exported,earlier,cutsHere,canCut:()=>!!target(),
-   edited:()=>{bar?.read();captionDesk.edited();},reset:()=>{starts.clear();closeBar(false);captionDesk.reset();},
+   edited:()=>{bar?.read();captionDesk.edited();colorAssist.edited();voiceAssist.edited();syncAssist.edited();steadyAssist.edited();reframeAssist.edited();speakersAssist.edited();proxyAssist.edited();thumbsAssist.edited();interchangeAssist.edited();musicAssist.edited();libraryAssist.edited();checkAssist.edited();assembleAssist.edited();notesAssist.edited();masterAssist.edited();},reset:()=>{starts.clear();closeBar(false);captionDesk.reset();colorAssist.reset();voiceAssist.reset();syncAssist.reset();steadyAssist.reset();reframeAssist.reset();speakersAssist.reset();proxyAssist.reset();thumbsAssist.reset();interchangeAssist.reset();musicAssist.reset();libraryAssist.reset();checkAssist.reset();assembleAssist.reset();notesAssist.reset();masterAssist.reset();},
    marks:c=>bar?.byClip.get(c.id)?.map(m=>({at:m.frame-c.at,index:m.index,sure:m.cut.sure,on:bar.selected()===m.index}))||[],
-   mark:i=>bar?.pick(i),keys:e=>!!bar?.keys(e)||captionDesk.keys(e),
+   mark:i=>bar?.pick(i),keys:e=>!!colorAssist.keys(e)||!!voiceAssist.keys(e)||!!syncAssist.keys(e)||!!steadyAssist.keys(e)||!!reframeAssist.keys(e)||!!speakersAssist.keys(e)||!!proxyAssist.keys(e)||!!thumbsAssist.keys(e)||!!interchangeAssist.keys(e)||!!musicAssist.keys(e)||!!libraryAssist.keys(e)||!!checkAssist.keys(e)||!!assembleAssist.keys(e)||!!notesAssist.keys(e)||!!masterAssist.keys(e)||!!bar?.keys(e)||captionDesk.keys(e),
    // Exports still open when the tools cannot answer yet.
    opened:()=>look().then(()=>ui.queueChanged()).catch(()=>{}),
   };});
  }
- return {install,findCuts,checkFile,makeVersions,jobs:all,refresh:look,commands,model:{frameOf,splitAll}};
+ return {install,findCuts,checkFile,makeVersions,openColor:(id,mode)=>colorAssist.open(id,mode),openVoice:(id,mode)=>voiceAssist.open(id,mode),openMix:()=>voiceAssist.openMix(),openSync:(id,mode)=>syncAssist.open(id,mode),openBeats:id=>syncAssist.open(id,'beats'),openSteady:(id,mode)=>steadyAssist.open(id,mode),openCheckTake:id=>steadyAssist.open(id,'check'),openReframe:(id,mode)=>reframeAssist.open(id,mode),openTrack:id=>reframeAssist.open(id,'track'),openSpeakers:id=>speakersAssist.open(id),openProxy:(id,tab)=>proxyAssist.open(id,tab),openRelink:()=>proxyAssist.open(null,'relink'),openThumbs:(id,tab)=>thumbsAssist.open(id,tab),openInterchange:(tab,tl)=>interchangeAssist.open(tab,tl),openMusic:(id,tab)=>musicAssist.open(id,tab),openLibrary:tab=>libraryAssist.open(tab),openPreflight:tab=>checkAssist.open(tab),openAssemble:preset=>assembleAssist.open(preset),openNotes:tab=>notesAssist.open(tab),openMaster:(id,tab)=>masterAssist.open(id,tab),jobs:all,refresh:look,commands,model:{frameOf,splitAll}};
 })();

@@ -225,7 +225,7 @@ function applyPreview(p){
  $('monitorHint').hidden=live&&!hint;
  $('monitorStatusText').title=live?status:'';
  const secondary=state.room==='live'?p.scene_preview:null,image2=$('scenePreviewImg');if(secondary?.preview_url&&!document.hidden){if(image2.dataset.url!==secondary.preview_url||!image2.getAttribute('src')){image2.dataset.url=secondary.preview_url;image2.src=secondary.preview_url;}}else{image2.removeAttribute('src');delete image2.dataset.url;}const secondaryLive=secondary?.has_non_black_frame&&image2.naturalWidth>0;image2.hidden=!secondaryLive;$('previewSceneInfo').hidden=!!secondaryLive;updateMeters(p.source_levels_db||[]);
- if(!state.sceneTick)renderScenes();setText('activeSceneName',state.clipPath?baseName(state.clipPath):p.scene||'No scene');}
+ if(!state.sceneTick)renderScenes();setText('activeSceneName',state.clipPath?baseName(state.clipPath):p.scene||'No scene');scopesDesk.sync();}
 $('livePreviewImg').onload=()=>{pendingFrame=false;lastDecoded=performance.now();};$('livePreviewImg').onerror=()=>{pendingFrame=false;previewMode='jpeg';};
 function renderDestinations(v){liveDesk.destinations(v);}
 function producerHealth(v){
@@ -838,7 +838,7 @@ function showRoom(name,persist=true,editor=''){
  if(!hosts[name]){$('livePreviewImg').removeAttribute('src');$('scenePreviewImg').removeAttribute('src');}
  if(name==='deliver')refreshDelivery().catch(toast);
  if(name==='design')$('outputVideo')?.pause();
- renderStudio();syncClip();timeline.room();workspaceUI.room(name);grading.room();liveDesk.room();studioHeader.enter(name);sceneDesk.room(name,previous);streamer.update();layerMotion.room(name);editorDesk.room();animationDesk.toolbar();
+ renderStudio();syncClip();timeline.room();workspaceUI.room(name);grading.room();liveDesk.room();studioHeader.enter(name);sceneDesk.room(name,previous);streamer.update();layerMotion.room(name);editorDesk.room();animationDesk.toolbar();scopesDesk.room(name);
  if(name==='plugins')pluginsPage.enter(persist?previous:'design',persist&&animated);
  state.settings.appearance.room=name;if(persist)saveSettings();
  requestAnimationFrame(()=>{sources.draw(true);mixer.draw(true);fitPicture();});
@@ -1053,7 +1053,7 @@ async function syncClip(force=false){
  well.dataset.sugg=path?'Describe this shot|Suggest a composition|Plan an edit':'Describe this shot|Suggest a composition|Inspect current scene';
  setText('monitorKind',path?'Clip':state.room==='color'?'Compare':state.room==='live'?'Studio':'Monitor');
  setText('activeSceneName',path?baseName(path):state.studio?.active_scene||'No scene');
- clipMessage(path?'Opening preview…':'');updateGuides();timeline.updateFileStatus();
+ clipMessage(path?'Opening preview…':'');updateGuides();timeline.updateFileStatus();scopesDesk.sync();
  if(!path)return;
  try{
   // A path pasted into a text field does not grant the webview filesystem access.
@@ -1076,12 +1076,12 @@ function installClipControls(){
   if(!state.clipPath||!player.hasAttribute('src'))return;
   player.hidden=!player.videoHeight;
   $('clipTransport').hidden=false;player.playbackRate=Number($('clipSpeed').value);
-  timeline.load();clipMessage('');clipState();clipPosition();updateGuides();
+  timeline.load();clipMessage('');clipState();clipPosition();updateGuides();scopesDesk.sync();
  };
  player.onerror=()=>{
   if(!state.clipPath||!player.hasAttribute('src'))return;
   timeline.detach();player.hidden=true;$('clipTransport').hidden=true;
-  clipMessage('This format could not be previewed. You can still queue processing.');
+  clipMessage('This format could not be previewed. You can still queue processing.');scopesDesk.sync();
  };
  player.ontimeupdate=player.ondurationchange=clipPosition;
  player.onplay=player.onpause=()=>{clipState();wake();};
@@ -1340,7 +1340,7 @@ bind('replayButton',async()=>{if(!state.replay){await layerMotion.stop();await t
  const s=settingsPage.replay().max_seconds;toast(state.replay?'Instant replay is on. Save replay keeps the last '+(s%60?s+' seconds':s===60?'minute':s/60+' minutes')+'.':'Instant replay is off');});bind('saveReplay',saveReplay);
 windowFrame.install();
 $('modalBackdrop').onclick=e=>{if(e.target===$('modalBackdrop'))closeModal();};
-let resizeFrame=0;window.addEventListener('resize',()=>{if(resizeFrame)return;resizeFrame=requestAnimationFrame(()=>{resizeFrame=0;if(!openAt.held($('contextPop')))closeContext();applyLayout();});});document.addEventListener('visibilitychange',()=>{if(document.hidden){$('livePreviewImg').removeAttribute('src');$('scenePreviewImg').removeAttribute('src');}else if(pollReady&&!panels.mode)schedulePoll(0);else refreshStudio().catch(toast);});window.addEventListener('pagehide',()=>{state.closed=true;$('livePreviewImg').removeAttribute('src');$('scenePreviewImg').removeAttribute('src');sources.destroy();mixer.destroy();});
+let resizeFrame=0;window.addEventListener('resize',()=>{if(resizeFrame)return;resizeFrame=requestAnimationFrame(()=>{resizeFrame=0;if(!openAt.held($('contextPop')))closeContext();applyLayout();});});document.addEventListener('visibilitychange',()=>{if(document.hidden){$('livePreviewImg').removeAttribute('src');$('scenePreviewImg').removeAttribute('src');}else if(pollReady&&!panels.mode)schedulePoll(0);else refreshStudio().catch(toast);});window.addEventListener('pagehide',()=>{state.closed=true;$('livePreviewImg').removeAttribute('src');$('scenePreviewImg').removeAttribute('src');sources.destroy();mixer.destroy();scopesDesk.destroy();});
 let pollCount=0,pollTimer=0,polling=false,pollReady=false;
 // Only a stream, a replay or a recording needs the picture while the window is hidden. Nothing else needs the check often.
 function awake(){return !document.hidden||state.streaming||state.replay||state.studio?.recording?.active;}
@@ -1360,7 +1360,7 @@ const presets={
  'Audio & Color':{left:264,right:360,mixer:240,left_open:true,right_open:false,bottom_open:true},
  'AI-First':{left:264,right:360,mixer:140,left_open:false,right_open:true,bottom_open:false}
 };
-function toggleCinema(force){const a=state.settings.appearance;if(!['inputs','design','edit','live','color'].includes(state.room)&&force!==false)showRoom('inputs');a.cinema=force??!a.cinema;applyLayout();saveSettings();}
+function toggleCinema(force){const a=state.settings.appearance;if(!['inputs','design','edit','live','color'].includes(state.room)&&force!==false)showRoom('inputs');a.cinema=force??!a.cinema;applyLayout();saveSettings();scopesDesk.sync();}
 function applyPreset(name){state.settings.layout={...presets[name],frame:1,side_open:state.settings.layout.side_open!==false};state.settings.appearance.preset=name;state.settings.appearance.cinema=false;if(name==='Live Switcher')showRoom('live');else if(name==='Audio & Color')showRoom('color');applyLayout();saveSettings();}
 function appearanceSettings(){settingsPage.open();}
 // Selectors that ask the whole page with :has() are checked again after every change anywhere. These classes say the same, once, when it changes.
@@ -2074,4 +2074,4 @@ function assistantReply(turn){
 chatUI.install();
 modelDesk.install();
 says.install();
-studioSidebar.install();rightColumn.install();studioTabs.install();
+studioSidebar.install();rightColumn.install();studioTabs.install();scopesDesk.install();
