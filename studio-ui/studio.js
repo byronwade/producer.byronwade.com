@@ -757,11 +757,11 @@ function applyLayout(){
  $('sendChat').title=a.sendMode==='modified'?'Send · Ctrl+Enter':'Send · Enter';
  $('chatPrompt').placeholder=a.sendMode==='modified'?'@ for context · Ctrl+Enter to send':'Ask or describe a change';
  commandDesk.bindings();
- for(const swatch of document.querySelectorAll('[data-swatch]'))swatch.setAttribute('aria-pressed',String(swatch.dataset.swatch===(a.accent||'amber')));
+ for(const swatch of document.querySelectorAll('[data-swatch]'))swatch.setAttribute('aria-pressed',String(swatch.dataset.swatch===(a.accent||'cobalt')));
  root.dataset.scenery=a.scenery||'dusk';
  root.dataset.chrome=a.chrome||'auto';
  updateGuides();
- root.dataset.theme=a.theme||'dark';root.dataset.accent=a.accent||'amber';root.dataset.density=a.density||'comfortable';root.dataset.preset=a.preset||'Director';root.classList.toggle('cinema',a.cinema===true);
+ root.dataset.theme=a.theme||'dark';root.dataset.accent=a.accent||'cobalt';root.dataset.density=a.density||'comfortable';root.dataset.preset=a.preset||'Director';root.classList.toggle('cinema',a.cinema===true);
  const chatHome=!panels.mode&&typeof harnessClient!=='undefined'&&harnessClient.state.activeView==='chat';
  const isHub=!panels.mode&&typeof harnessClient!=='undefined'&&['activity','productions','library','team','automations','workspaces','connections'].includes(harnessClient.state.activeView);
  const open=chatHome||(!isHub&&((l.right_open===true&&!panels.has('chat')&&panels.mode!=='chat')||(panels.mode==='chat'&&l.right_open===true)));
@@ -862,7 +862,7 @@ async function switchScene(name){
  if(!panels.mode&&panels.current()!=='live'&&!rightColumn.following())panels.hide(false);
  return director.go(name);
 }
-function renderStudio(){if(!state.studio)return;studioHeader.title();renderScenes();setText('activeSceneName',state.clipPath?baseName(state.clipPath):state.studio.active_scene);setText('inputTitle',state.studio.active_scene||'Inputs');$('inputTitle').title=state.studio.active_scene||'Inputs';setText('sourceCount',state.scale?'240':liveSources().length);setText('micCount',state.scale?'120 test microphones':liveMics().length?liveMics().length+(liveMics().length===1?' input':' inputs')+' · 6 tracks':'No inputs');sources.draw();mixer.draw();roomTools.follow();const dual=state.room==='live'&&state.studio.studio.transitions.studio_mode===true;$('studioMode').setAttribute('aria-pressed',String(state.studio.studio.transitions.studio_mode===true));$('previewStage').hidden=!dual;$('programStageLabel').hidden=!dual;setText('monitorKind',state.clipPath?'CLIP':state.room==='color'?'COMPARE':state.room==='live'?'STUDIO':'MONITOR');setText('previewSceneInfo',state.studio.studio.transitions.preview?'Waiting for the picture…':'Choose the next scene');}
+function renderStudio(){if(!state.studio)return;studioHeader.title();renderScenes();setText('activeSceneName',state.clipPath?baseName(state.clipPath):state.studio.active_scene);setText('inputTitle',state.studio.active_scene||'Inputs');$('inputTitle').title=state.studio.active_scene||'Inputs';setText('sourceCount',state.scale?'240':liveSources().length);setText('micCount',state.scale?'120 test microphones':liveMics().length?liveMics().length+(liveMics().length===1?' input':' inputs')+' · 6 tracks':'No inputs');sources.draw();mixer.draw();roomTools.follow();const dual=state.room==='live'&&state.studio.studio.transitions.studio_mode===true;$('studioMode').setAttribute('aria-pressed',String(state.studio.studio.transitions.studio_mode===true));$('previewStage').hidden=!dual;$('programStageLabel').hidden=!dual;setText('monitorKind',state.clipPath?'Clip':state.room==='color'?'Compare':state.room==='live'?'Studio':'Monitor');setText('previewSceneInfo',state.studio.studio.transitions.preview?'Waiting for the picture…':'Choose the next scene');}
 function updateMeters(levels){const readings=new Map(levels.map(s=>[s.id,s])),measured=new Map(levels.filter(s=>s.available).map(s=>[s.id,s.db]));const muted=new Set(liveMics().filter(m=>m.muted).map(m=>m.id));sceneBoard.meters(readings);for(const meter of $('mixerList').querySelectorAll('[data-meter]')){const id=meter.dataset.meter,value=muted.has(id)?-96:measured.get(id);const reading=readings.get(id),smooth=muted.has(id)?-96:reading?.smooth_db??value;if(soundIsLive()){meter.parentElement.title=reading?.device_state||'Unavailable';continue;}meter.style.width=smooth===undefined?'0%':Math.max(0,Math.min(100,(smooth+60)/60*100))+'%';const well=meter.parentElement;well.classList.toggle('clipping',reading?.clipping===true&&!muted.has(id));well.title=(reading?.device_state||'Unavailable')+' · A/V compensation '+(reading?.av_sync_offset_ms??0)+' ms';const hold=well.querySelector('[data-hold]');if(hold)hold.style.left=Math.max(0,Math.min(99,((muted.has(id)?-96:reading?.peak_hold_db??-96)+60)/60*100))+'%';const peak=meter.closest('.mixer-row').querySelector('[data-peak]');const text=value===undefined?'— dBFS':value.toFixed(1)+' dBFS';if(peak.textContent!==text)peak.textContent=text;}if(state.room==='audio'){const mic=audioTarget(),value=mic?measured.get(mic.id):undefined;
  if(state.historyTarget!==mic?.id){state.history=[];state.historyTarget=mic?.id;setHistoryPaused(false);}
  $('historyControls').hidden=!mic;if($('audioHistory').dataset.liveSound!==(mic?.id||''))$('audioHistory').dataset.liveSound=mic?.id||'';
@@ -1046,7 +1046,7 @@ async function syncClip(force=false){
  well.dataset.ai=path?baseName(path):'Program picture';
  if(path)well.dataset.contextKind='clip';else delete well.dataset.contextKind;
  well.dataset.sugg=path?'Describe this shot|Suggest a composition|Plan an edit':'Describe this shot|Suggest a composition|Inspect current scene';
- setText('monitorKind',path?'CLIP':state.room==='color'?'COMPARE':state.room==='live'?'STUDIO':'MONITOR');
+ setText('monitorKind',path?'Clip':state.room==='color'?'Compare':state.room==='live'?'Studio':'Monitor');
  setText('activeSceneName',path?baseName(path):state.studio?.active_scene||'No scene');
  clipMessage(path?'Opening preview…':'');updateGuides();timeline.updateFileStatus();
  if(!path)return;
