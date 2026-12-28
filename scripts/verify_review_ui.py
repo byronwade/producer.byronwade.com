@@ -80,7 +80,7 @@ def studio(browser, url, size, **options):
         route.fulfill(status=200, headers=headers, body=file.read_bytes())
     if pages:
         page.route('**/*', local)
-    page.goto(url, wait_until='domcontentloaded')
+    page.goto(url, wait_until='domcontentloaded', timeout=45000)
     wait_for(page, 'window.studio?.state?.studio&&window.studio.state.settings', 60)
     page.wait_for_timeout(600)
     try:
@@ -128,7 +128,7 @@ def list_keys(browser, url):
 
         found = press('Select Blueprint backdrop', 'Shift+F10')
         check(found['menu'] == 'Blueprint backdrop' and found['picked'] == ['Blueprint backdrop'], 'The menu names the focused layer: '+str(found))
-        page.get_by_role('menuitem', name='Hide layer').press('Enter')
+        page.locator('#contextPop').get_by_role('menuitem', name='Hide', exact=True).press('Enter')
         page.wait_for_timeout(800)
         check(not page.evaluate(shown, 'Blueprint backdrop') and page.evaluate(shown, 'Presenter'), 'Hide changes only the focused layer')
         page.evaluate(FOCUS, 'Show Blueprint backdrop')
@@ -247,6 +247,9 @@ def notice(browser, url):
         send, no = box(page, CARD+' .commit'), box(page, CARD+' .safety-actions button')
         check(all(b[1] >= thread[1]-1 and b[3] <= thread[3]+1 for b in (title, words, send, no)),
               'Title, main sentence and both buttons are in view: '+str((thread, title, words, send, no)))
+        jump = box(page, '#chatLatest')
+        check(not jump or all(jump[2] <= b[0] or jump[0] >= b[2] or jump[3] <= b[1] or jump[1] >= b[3]
+                              for b in (send, no)), 'Jump to latest leaves both choices clear')
 
     # The same notice as a dialog, for fields that ask without the chat.
     with studio(browser, url, (1440, 900)) as page:
@@ -310,12 +313,14 @@ def small_window(browser, url):
             page.wait_for_timeout(700)
             check(page.evaluate("studio.state.studio.studio.audio_sources.find(s=>s.name==='Intro media').audio.muted"), f'Mute all works at {height}')
             page.locator('#liveMore').click()
-            mixer = page.locator('.stream-controls').get_by_role('button', name='Full mixer')
+            mixer = page.get_by_role('menuitemcheckbox', name='Mixer', exact=True)
+            check(mixer.get_attribute('aria-checked') == 'false', 'More shows the mixer is closed')
             mixer.click()
             page.wait_for_timeout(500)
             check(page.locator('#liveMixer').is_visible(), f'More opens the full mixer at {height}')
             page.wait_for_timeout(1200)
-            check(mixer.get_attribute('aria-pressed') == 'true', 'More shows that the mixer is open')
+            page.locator('#liveMore').click()
+            check(mixer.get_attribute('aria-checked') == 'true', 'More shows that the mixer is open')
             # With the chat open there is no space for the panel. Mute all is then one press away.
             page.keyboard.press('Escape')
             room(page, 'live')
@@ -333,9 +338,10 @@ def small_window(browser, url):
             page.wait_for_timeout(700)
             check(page.evaluate("studio.state.studio.studio.audio_sources.find(s=>s.name==='Intro media').audio.muted"), f'Mute all works beside the chat at {height}')
     with studio(browser, url, (1440, 900)) as page:
+        page.evaluate('studio.toggleAI(false)')
         room(page, 'live')
-        names = page.evaluate("[...document.querySelectorAll('#liveAudio button')].filter(b=>b.checkVisibility()&&/Mute all/.test(b.getAttribute('aria-label'))).length")
-        check(names == 1, 'A tall window has one Mute all')
+        mute = page.get_by_role('button', name='Mute all capture audio', exact=True)
+        check(mute.count() == 1 and mute.is_visible(), 'A tall window has one Mute all')
     with studio(browser, url, (960, 540)) as page:
         page.locator('#goLive').click()
         page.locator('#airReason').wait_for()
@@ -375,9 +381,11 @@ def details(browser, url):
         page.keyboard.press('Escape')
         page.wait_for_timeout(200)
         room(page, 'plugins')
-        page.locator('#pluginHome :is(h2,h3)').nth(2).wait_for()
-        sizes = page.evaluate("[...document.querySelectorAll('#pluginHome :is(h2,h3)')].filter(h=>h.checkVisibility()).map(h=>getComputedStyle(h).fontSize)")
-        check(len(sizes) >= 3 and set(sizes) == {'14px'}, 'Plugin headings share a size: '+str(sizes))
+        page.get_by_role('heading', name='Plugins', level=1, exact=True).wait_for()
+        names = page.locator('#pluginList b:visible')
+        names.nth(2).wait_for()
+        sizes = names.evaluate_all("items=>items.map(item=>getComputedStyle(item).fontSize)")
+        check(len(sizes) >= 3 and set(sizes) == {'13px'}, 'Plugin names share a size: '+str(sizes))
         room(page, 'color')
         heights = page.evaluate("[...document.querySelectorAll('.grade-value')].filter(b=>b.checkVisibility()).map(b=>b.getBoundingClientRect().height)")
         check(heights and min(heights) >= 24, 'Reset values are 24 px targets: '+str(heights[:3]))

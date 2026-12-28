@@ -121,8 +121,8 @@ def main():
             check(focused() == 'aiToggle', 'Closing the assistant returns the focus: '+focused())
             page.locator('#aiToggle').focus()
             page.evaluate('appearanceSettings()')
-            page.locator('.preference-content').wait_for()
-            check(page.locator('.preference-menu [aria-current=location]').inner_text().strip() == 'Appearance', 'Settings starts on its first section')
+            page.locator('#settingsPage').wait_for()
+            check(page.locator('#settingsNav [aria-current=page]').inner_text().strip() == 'Look', 'Settings starts on its first section')
             page.keyboard.press('Escape')
             check(focused() == 'aiToggle', 'Closing Settings returns the focus: '+focused())
             page.evaluate("document.activeElement.blur();appearanceSettings();document.getElementById('modalClose')?.focus()")
@@ -235,7 +235,10 @@ def main():
             check(page.locator('#publishNow').is_enabled() and page.locator('#publishNow').inner_text() == 'End stream', 'End stream stays available')
             page.screenshot(path=out/'live-on.png')
             page.locator('#publishNow').click()
-            page.locator('.air-review .danger-commit').click()
+            if page.evaluate("settingsPage.countdown('end')"):
+                page.locator('#endCard').get_by_role('button', name='End the stream now').click()
+            else:
+                page.get_by_role('dialog').get_by_role('button', name='End stream everywhere').click()
             wait_for(page, 'studio.state.streaming===false', 15)
             check(True, 'End stream ends it')
 
@@ -247,6 +250,8 @@ def main():
                     cut = page.evaluate("""()=>[...document.querySelectorAll('.titlebar button,#side :is(.side-nav,#rooms,.side-foot) button,.transition-row button,.transition-row select')].filter(b=>b.checkVisibility()).filter(b=>{const r=b.getBoundingClientRect();return r.left<-1||r.right>innerWidth+1||r.bottom>innerHeight+1}).map(b=>b.id||b.textContent)""")
                     check(not cut and page.evaluate('document.documentElement.scrollWidth<=innerWidth'), f'{name} is cut off at {width}x{height}: {cut}')
                     page.screenshot(path=out/f'{name}-{width}x{height}.png')
+            # Plugins has its own full-page toolbar. Return to the workbench.
+            room('design')
             page.locator('#projectButton').click()
             check(page.locator('#appMenu button').count() >= 6, 'The project menu opens in a small window')
             spill = page.evaluate("[...document.querySelectorAll('#appMenu small,#appMenu span')].filter(e=>e.checkVisibility()&&e.scrollWidth>e.clientWidth+1&&getComputedStyle(e).display!=='inline').map(e=>e.textContent)")
