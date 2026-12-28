@@ -9,6 +9,8 @@ build = "build.rs"
 serde.workspace = true
 libloading.workspace = true
 thiserror.workspace = true
+
+[target.'cfg(not(windows))'.dependencies]
 jpeg-encoder = { version = "0.6", features = ["simd"] }
 
 [target.'cfg(windows)'.dependencies]
@@ -19,3 +21,4 @@ bindgen = "0.72"
 
 [dev-dependencies]
 tempfile.workspace = true
+jpeg-encoder = { version = "0.6", features = ["simd"] }

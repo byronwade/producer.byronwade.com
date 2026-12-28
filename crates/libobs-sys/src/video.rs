@@ -960,7 +960,7 @@ unsafe fn pack_bgra_half_avx2<const SWAP: bool>(
         while x + 32 <= dw {
             let p = src.add(8 * x);
             let q = dst.add(3 * x);
-            if x + 64 <= dw {
+            if x + 96 <= dw {
                 // Two iterations ahead, still inside this row; hints never fault anyway.
                 for line in 0..4 {
                     _mm_prefetch::<_MM_HINT_T0>(p.add(512 + 64 * line).cast());

@@ -7,7 +7,7 @@ use windows::{
         Graphics::Imaging::*,
         System::{
             Com::{StructuredStorage::*, *},
-            Memory::{GlobalLock, GlobalUnlock},
+            Memory::{GlobalLock, GlobalSize, GlobalUnlock},
             Variant::{VARIANT, VT_R4, VT_UI1},
         },
     },
@@ -205,6 +205,11 @@ impl Encoder {
                 ));
             }
             let _unlock = GlobalGuard(hglobal);
+            if GlobalSize(hglobal) < len {
+                return Err(windows::core::Error::from_hresult(
+                    windows::Win32::Foundation::E_FAIL,
+                ));
+            }
             out.clear();
             out.reserve(len);
             std::ptr::copy_nonoverlapping(src.cast::<u8>(), out.as_mut_ptr(), len);
