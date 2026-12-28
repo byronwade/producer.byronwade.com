@@ -8,7 +8,7 @@ use super::{
 use crate::StudioResult;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::{fs, path::Path};
+use std::{collections::HashSet, fs, path::Path};
 
 const FORMAT: &str = "producer-conversation/1";
 const MAX_CONVERSATIONS: usize = 200;
@@ -151,6 +151,7 @@ fn auto_title(text: &str) -> String {
 
 fn parse_stored_messages(items: &[Value], now: &str) -> StudioResult<Vec<StoredMessage>> {
     let mut messages = Vec::new();
+    let mut seen = HashSet::new();
     for m in items {
         let role = match m["role"].as_str() {
             Some("user") => "user",
@@ -162,12 +163,22 @@ fn parse_stored_messages(items: &[Value], now: &str) -> StudioResult<Vec<StoredM
         if text.is_empty() {
             continue;
         }
+        let id = m["message_id"]
+            .as_str()
+            .or_else(|| m["id"].as_str())
+            .and_then(|s| uuid::Uuid::parse_str(s).ok())
+            .map(|u| u.to_string())
+            .unwrap_or_else(new_id);
+        if !seen.insert(id.clone()) {
+            continue;
+        }
+        let created_at = m["created_at"]
+            .as_str()
+            .map(|s| clean_single_line(s, 64))
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| now.to_owned());
         messages.push(StoredMessage {
-            id: m["message_id"]
-                .as_str()
-                .and_then(|s| uuid::Uuid::parse_str(s).ok())
-                .map(|u| u.to_string())
-                .unwrap_or_else(new_id),
+            id,
             role: role.into(),
             text,
             engine: m["engine"]
@@ -176,7 +187,7 @@ fn parse_stored_messages(items: &[Value], now: &str) -> StudioResult<Vec<StoredM
                 .filter(|s| !s.is_empty()),
             artifact_id: optional_uuid(&m["artifact_id"], "artifact")?,
             meta: m.get("meta").cloned().unwrap_or_else(|| json!({})),
-            created_at: now.to_owned(),
+            created_at,
         });
     }
     if messages.len() > MAX_MESSAGES {
@@ -216,16 +227,6 @@ pub(crate) fn handle(base: &Path, action: &str, args: &Value) -> StudioResult<Va
             Ok(json!({ "conversation": load_one(base, &id)? }))
         }
         "create" => {
-            let all = load_all(base)?;
-            if all.len() >= MAX_CONVERSATIONS {
-                return Err("Maximum of 200 saved conversations reached. Delete an older chat first.".into());
-            }
-            let title = clean_single_line(args["title"].as_str().unwrap_or("New chat"), 80);
-            let title = if title.is_empty() {
-                "New chat".into()
-            } else {
-                title
-            };
             let id = args["id"]
                 .as_str()
                 .and_then(|s| uuid::Uuid::parse_str(s).ok())
@@ -235,6 +236,35 @@ pub(crate) fn handle(base: &Path, action: &str, args: &Value) -> StudioResult<Va
             let initial_messages = match args["messages"].as_array() {
                 Some(items) => parse_stored_messages(items, &now)?,
                 None => Vec::new(),
+            };
+            if path_for(base, &id)?.exists() {
+                let mut existing = load_one(base, &id)?;
+                let existing_ids: HashSet<String> =
+                    existing.messages.iter().map(|m| m.id.clone()).collect();
+                let unseen: Vec<StoredMessage> = initial_messages
+                    .into_iter()
+                    .filter(|m| !existing_ids.contains(&m.id))
+                    .collect();
+                if !unseen.is_empty() {
+                    existing.messages.extend(unseen);
+                    if existing.messages.len() > MAX_MESSAGES {
+                        let extra = existing.messages.len() - MAX_MESSAGES;
+                        existing.messages.drain(..extra);
+                    }
+                    existing.updated_at = now;
+                    save_one(base, &existing)?;
+                }
+                return Ok(json!({ "conversation": existing }));
+            }
+            let all = load_all(base)?;
+            if all.len() >= MAX_CONVERSATIONS {
+                return Err("Maximum of 200 saved conversations reached. Delete an older chat first.".into());
+            }
+            let title = clean_single_line(args["title"].as_str().unwrap_or("New chat"), 80);
+            let title = if title.is_empty() {
+                "New chat".into()
+            } else {
+                title
             };
             let conv = Conversation {
                 format: FORMAT.into(),
@@ -292,15 +322,19 @@ pub(crate) fn handle(base: &Path, action: &str, args: &Value) -> StudioResult<Va
                 return Err("Message cannot be empty.".into());
             }
             let mut conv = load_one(base, &id)?;
+            let message_id = args["message_id"]
+                .as_str()
+                .and_then(|s| uuid::Uuid::parse_str(s).ok())
+                .map(|u| u.to_string())
+                .unwrap_or_else(new_id);
+            if let Some(existing) = conv.messages.iter().find(|m| m.id == message_id) {
+                return Ok(json!({ "conversation": conv.summary(), "message": existing.clone() }));
+            }
             if role == "user" && conv.messages.is_empty() && conv.title == "New chat" {
                 conv.title = auto_title(&text);
             }
             let message = StoredMessage {
-                id: args["message_id"]
-                    .as_str()
-                    .and_then(|s| uuid::Uuid::parse_str(s).ok())
-                    .map(|u| u.to_string())
-                    .unwrap_or_else(new_id),
+                id: message_id,
                 role: role.into(),
                 text,
                 engine: args["engine"]
@@ -331,13 +365,22 @@ pub(crate) fn handle(base: &Path, action: &str, args: &Value) -> StudioResult<Va
             if added.is_empty() {
                 return Err("Messages cannot be empty.".into());
             }
+            let existing_ids: HashSet<String> =
+                conv.messages.iter().map(|m| m.id.clone()).collect();
+            let unseen: Vec<StoredMessage> = added
+                .into_iter()
+                .filter(|m| !existing_ids.contains(&m.id))
+                .collect();
+            if unseen.is_empty() {
+                return Ok(json!({ "conversation": conv.summary(), "appended": 0 }));
+            }
             if conv.messages.is_empty() && conv.title == "New chat" {
-                if let Some(first_user) = added.iter().find(|m| m.role == "user") {
+                if let Some(first_user) = unseen.iter().find(|m| m.role == "user") {
                     conv.title = auto_title(&first_user.text);
                 }
             }
-            let appended = added.len();
-            conv.messages.extend(added);
+            let appended = unseen.len();
+            conv.messages.extend(unseen);
             if conv.messages.len() > MAX_MESSAGES {
                 let extra = conv.messages.len() - MAX_MESSAGES;
                 conv.messages.drain(..extra);
@@ -423,6 +466,7 @@ pub(crate) fn handle(base: &Path, action: &str, args: &Value) -> StudioResult<Va
                 .take(32)
                 .collect();
             let mut clean_msgs = Vec::new();
+            let mut seen_ids = HashSet::new();
             for mut m in conv.messages.into_iter().take(MAX_MESSAGES) {
                 if !matches!(m.role.as_str(), "user" | "assistant" | "system") {
                     continue;
@@ -434,6 +478,9 @@ pub(crate) fn handle(base: &Path, action: &str, args: &Value) -> StudioResult<Va
                 m.id = uuid::Uuid::parse_str(&m.id)
                     .map(|u| u.to_string())
                     .unwrap_or_else(|_| new_id());
+                if !seen_ids.insert(m.id.clone()) {
+                    continue;
+                }
                 m.text = text;
                 m.engine = m
                     .engine
@@ -607,5 +654,105 @@ mod tests {
         assert_eq!(msgs.len(), MAX_MESSAGES);
         assert_eq!(msgs[0]["text"], "msg-10");
         assert_eq!(msgs[MAX_MESSAGES - 1]["text"], format!("msg-{}", MAX_MESSAGES + 9));
+    }
+
+    #[test]
+    fn conversation_retries_are_idempotent_by_id_and_message_id() {
+        let dir = tempfile::tempdir().unwrap();
+        let conv_id = new_id();
+        let m1 = new_id();
+        let m2 = new_id();
+        let m3 = new_id();
+        let m4 = new_id();
+        let ts1 = "2026-12-28T01:02:03Z";
+        let ts2 = "2026-12-28T01:02:04Z";
+
+        // Retrying create with same id and message_ids must not duplicate or fail.
+        let payload = json!({
+            "id": conv_id,
+            "title": "Branch · Retry Test",
+            "messages": [
+                {"message_id": m1, "role": "user", "text": "First prompt", "created_at": ts1},
+                {"message_id": m2, "role": "assistant", "text": "First reply", "engine": "Local", "created_at": ts2},
+            ]
+        });
+        handle(dir.path(), "create", &payload).unwrap();
+        let retried = handle(dir.path(), "create", &payload).unwrap();
+        assert_eq!(retried["conversation"]["messages"].as_array().unwrap().len(), 2);
+
+        // Retrying append_message with same message_id leaves history untouched.
+        handle(
+            dir.path(),
+            "append_message",
+            &json!({"id": conv_id, "message_id": m3, "role": "user", "text": "Follow-up"}),
+        )
+        .unwrap();
+        handle(
+            dir.path(),
+            "append_message",
+            &json!({"id": conv_id, "message_id": m3, "role": "user", "text": "Follow-up"}),
+        )
+        .unwrap();
+        let after_single = handle(dir.path(), "get", &json!({"id": conv_id})).unwrap();
+        assert_eq!(after_single["conversation"]["messages"].as_array().unwrap().len(), 3);
+
+        // Fill to MAX_MESSAGES and confirm retrying an existing batch causes 0 appends and 0 evictions.
+        let mut filler = Vec::new();
+        for i in 3..MAX_MESSAGES {
+            filler.push(json!({
+                "message_id": if i == 3 { m4.clone() } else { new_id() },
+                "role": if i % 2 == 0 { "user" } else { "assistant" },
+                "text": format!("fill-{i}"),
+            }));
+        }
+        let filled = handle(dir.path(), "append_messages", &json!({"id": conv_id, "messages": filler})).unwrap();
+        assert_eq!(filled["appended"], MAX_MESSAGES - 3);
+        let dup_batch = handle(
+            dir.path(),
+            "append_messages",
+            &json!({
+                "id": conv_id,
+                "messages": [
+                    {"message_id": m1, "role": "user", "text": "First prompt"},
+                    {"message_id": m4, "role": "assistant", "text": "fill-3"},
+                ]
+            }),
+        )
+        .unwrap();
+        assert_eq!(dup_batch["appended"], 0);
+        let intact = handle(dir.path(), "get", &json!({"id": conv_id})).unwrap();
+        let msgs = intact["conversation"]["messages"].as_array().unwrap();
+        assert_eq!(msgs.len(), MAX_MESSAGES);
+        assert_eq!(msgs[0]["id"], m1);
+
+        // Chunked restore preserves exact original ids and created_at timestamps.
+        let deleted = handle(dir.path(), "delete", &json!({"id": conv_id})).unwrap();
+        let mut snap = deleted["conversation"].clone();
+        let all_msgs = snap["messages"].as_array().unwrap().clone();
+        let (first_slice, rest_slice) = all_msgs.split_at(2);
+        snap["messages"] = Value::Array(first_slice.to_vec());
+        handle(dir.path(), "restore", &json!({"conversation": snap})).unwrap();
+        let rest_wire: Vec<Value> = rest_slice
+            .iter()
+            .map(|m| json!({
+                "message_id": m["id"],
+                "role": m["role"],
+                "text": m["text"],
+                "engine": m["engine"],
+                "artifact_id": m["artifact_id"],
+                "meta": m["meta"],
+                "created_at": m["created_at"],
+            }))
+            .collect();
+        let restored_tail = handle(dir.path(), "append_messages", &json!({"id": conv_id, "messages": rest_wire})).unwrap();
+        assert_eq!(restored_tail["appended"], rest_slice.len());
+        let restored = handle(dir.path(), "get", &json!({"id": conv_id})).unwrap();
+        let restored_msgs = restored["conversation"]["messages"].as_array().unwrap();
+        assert_eq!(restored_msgs.len(), MAX_MESSAGES);
+        assert_eq!(restored_msgs[0]["id"], m1);
+        assert_eq!(restored_msgs[0]["created_at"], ts1);
+        assert_eq!(restored_msgs[1]["id"], m2);
+        assert_eq!(restored_msgs[1]["created_at"], ts2);
+        assert_eq!(restored_msgs[2]["id"], m3);
     }
 }

@@ -748,7 +748,7 @@ def main():
                     studioChats.remove(target);
                     await harnessClient.refreshConversations();
                 }''')
-                ghost_while_paused = page.evaluate(f'conversations.some(c => c._persistedId === "{delayed_id}" || c._pendingPersistId === "{delayed_id}")')
+                ghost_while_paused = page.evaluate(f'conversations.some(c => c._persistedId === "{delayed_id}" || c._storageId === "{delayed_id}")')
                 check(not ghost_while_paused, 'Concurrent refresh during in-flight branch create creates no ghost chat')
                 page.evaluate('''async () => {
                     window.__releaseBranchCreate();
@@ -758,7 +758,7 @@ def main():
                     delete window.__deletedTarget;
                 }''')
                 wait_for(page, f'!harnessClient.state.conversations.some(c => c.id === "{delayed_id}")')
-                in_memory_ghost = page.evaluate(f'conversations.some(c => c._persistedId === "{delayed_id}" || c._pendingPersistId === "{delayed_id}")')
+                in_memory_ghost = page.evaluate(f'conversations.some(c => c._persistedId === "{delayed_id}" || c._storageId === "{delayed_id}")')
                 check(not in_memory_ghost, 'Deleted in-flight branch leaves no stale sidebar entry after create resolves')
                 backend_after_race = page.evaluate('harnessClient.call("conversations","list",{})')
                 check(delayed_id not in [c['id'] for c in backend_after_race.get('conversations', [])], 'Deleted in-flight branch is absent from backend disk storage')
@@ -805,6 +805,126 @@ def main():
             for i in range(6):
                 check(reloaded_long[i]['head'] == f'LONG_MSG_{i}_' and reloaded_long[i]['len'] == 12000, f'Reloaded chunked branch renders message {i} intact')
             check('Show the library' in reloaded_long[6]['text'], 'Reloaded chunked branch renders follow-up in order')
+
+            # Regression A: deleting and undoing an oversized (>65 KB) branch restores all 8 messages across chunks and survives reload.
+            page.evaluate('studioChats.remove(studioChats.active())')
+            wait_for(page, f'!harnessClient.state.conversations.some(c => c.id === "{long_branch_id}")')
+            page.locator('#undoBar button').click()
+            wait_for(page, f'harnessClient.state.conversations.some(c => c.id === "{long_branch_id}")')
+            restored_long_msgs = page.evaluate('harnessClient.call("conversations","get",{id:"' + long_branch_id + '"}).then(r => (r.conversation?.messages || []).map(m => ({role:m.role,len:m.text.length,head:m.text.slice(0,11),text:m.text.slice(0,64)})))')
+            check(len(restored_long_msgs) == 8, f'Chunked Undo restored all 8 messages of oversized branch (got {len(restored_long_msgs)})')
+            for i in range(6):
+                check(restored_long_msgs[i]['head'] == f'LONG_MSG_{i}_' and restored_long_msgs[i]['len'] == 12000, f'Restored oversized branch message {i} kept exact prefix and 12,000-char length')
+            check('Show the library' in restored_long_msgs[6]['text'], 'Restored oversized branch kept follow-up message')
+            page.reload(wait_until='domcontentloaded')
+            wait_for(page, 'window.studio?.state?.studio && harnessClient.state.ready')
+            wait_for(page, f'conversations.some(c => c._persistedId === "{long_branch_id}")')
+            page.locator('#sideChats button', has_text=long_branch_title).first.click()
+            wait_for(page, f'studioChats.active()._persistedId === "{long_branch_id}" && document.querySelectorAll("#chatThread .chat-message").length === 8')
+            reloaded_restored = page.evaluate('[...document.querySelectorAll("#chatThread .chat-message")].map(m => ({head:(m._entry?.text||"").slice(0,11),len:(m._entry?.text||"").length,text:(m._entry?.text||"").slice(0,64)}))')
+            for i in range(6):
+                check(reloaded_restored[i]['head'] == f'LONG_MSG_{i}_' and reloaded_restored[i]['len'] == 12000, f'Reloaded restored branch renders message {i} intact')
+            check('Show the library' in reloaded_restored[6]['text'], 'Reloaded restored branch renders follow-up in order')
+
+            # Regression B: deleting a branch after create commits on disk but its HTTP response is lost removes the disk orphan.
+            page.evaluate('''() => {
+                window.__origFetch = window.fetch;
+                window.__lostCreateId = null;
+                window.__lostCreateCommitted = false;
+                window.__droppedCreateOnce = false;
+                window.fetch = async (url, opts) => {
+                    if (!window.__droppedCreateOnce && url === '/api' && opts?.body) {
+                        try {
+                            const body = JSON.parse(opts.body);
+                            if (body.op === 'harness' && body.args?.domain === 'conversations' && body.args?.action === 'create') {
+                                window.__droppedCreateOnce = true;
+                                window.__lostCreateId = body.args.args.id;
+                                await window.__origFetch(url, opts);
+                                window.__lostCreateCommitted = true;
+                                throw new TypeError('Simulated dropped create response');
+                            }
+                        } catch (err) {
+                            if (err instanceof TypeError && err.message === 'Simulated dropped create response') throw err;
+                        }
+                    }
+                    return window.__origFetch(url, opts);
+                };
+            }''')
+            try:
+                page.locator('#chatThread .branch-response').first.click()
+                wait_for(page, '!!window.__lostCreateId && window.__lostCreateCommitted === true')
+                page.evaluate('async () => { await Promise.resolve(studioChats.active()._persistQueue).catch(() => {}); }')
+                lost_id = page.evaluate('window.__lostCreateId')
+                lost_state = page.evaluate('({persisted: studioChats.active()._persistedId || null, storage: studioChats.active()._storageId || null})')
+                check(not lost_state['persisted'] and lost_state['storage'] == lost_id, f'Lost create response keeps _storageId without _persistedId ({lost_state})')
+                page.evaluate('''async () => {
+                    const t = studioChats.active();
+                    studioChats.remove(t);
+                    await Promise.resolve(t._deleteOp).catch(() => {});
+                }''')
+                backend_after_lost = page.evaluate('harnessClient.call("conversations","list",{})')
+                check(lost_id not in [c['id'] for c in backend_after_lost.get('conversations', [])], 'Deleting branch after lost create response removes committed disk orphan')
+                orphan_in_mem = page.evaluate(f'conversations.some(c => c._persistedId === "{lost_id}" || c._storageId === "{lost_id}")')
+                check(not orphan_in_mem, 'Deleted lost-create branch leaves no entry in memory')
+            finally:
+                page.evaluate('''() => {
+                    if (window.__origFetch) { window.fetch = window.__origFetch; delete window.__origFetch; }
+                    delete window.__lostCreateId;
+                    delete window.__lostCreateCommitted;
+                    delete window.__droppedCreateOnce;
+                }''')
+
+            # Regression C: retrying a committed append_messages batch after a dropped response produces zero duplicates.
+            page.evaluate('studioChats.create()')
+            page.evaluate('''() => {
+                for (let i = 0; i < 6; i++) {
+                    const role = i % 2 === 0 ? 'user' : 'assistant';
+                    const prefix = `RETRY_MSG_${i}_`;
+                    chatMessage(role, prefix + 'b'.repeat(12000 - prefix.length), role === 'user' ? '' : 'Local');
+                }
+            }''')
+            wait_for(page, 'document.querySelectorAll("#chatThread .branch-response").length === 3')
+            page.evaluate('''() => {
+                window.__origFetch = window.fetch;
+                window.__lostAppendCommitted = false;
+                window.__droppedAppendOnce = false;
+                window.fetch = async (url, opts) => {
+                    if (!window.__droppedAppendOnce && url === '/api' && opts?.body) {
+                        try {
+                            const body = JSON.parse(opts.body);
+                            if (body.op === 'harness' && body.args?.domain === 'conversations' && body.args?.action === 'append_messages') {
+                                window.__droppedAppendOnce = true;
+                                await window.__origFetch(url, opts);
+                                window.__lostAppendCommitted = true;
+                                throw new TypeError('Simulated dropped append_messages response');
+                            }
+                        } catch (err) {
+                            if (err instanceof TypeError && err.message === 'Simulated dropped append_messages response') throw err;
+                        }
+                    }
+                    return window.__origFetch(url, opts);
+                };
+            }''')
+            try:
+                page.locator('#chatThread .branch-response').last.click()
+                wait_for(page, 'window.__lostAppendCommitted === true')
+                page.evaluate('async () => { await Promise.resolve(studioChats.active()._persistQueue).catch(() => {}); }')
+                retry_branch_id = page.evaluate('studioChats.active()._persistedId')
+                check(bool(retry_branch_id), 'First chunk committed before dropped append_messages response')
+            finally:
+                page.evaluate('''() => {
+                    if (window.__origFetch) { window.fetch = window.__origFetch; delete window.__origFetch; }
+                    delete window.__lostAppendCommitted;
+                    delete window.__droppedAppendOnce;
+                }''')
+            page.evaluate('studio.sendChat("Show the library")')
+            wait_for(page, f'studioChats.active()._persistedId === "{retry_branch_id}" && document.querySelectorAll("#chatThread .chat-message").length === 8')
+            page.evaluate('async () => { await Promise.resolve(studioChats.active()._persistQueue).catch(() => {}); }')
+            retry_msgs = page.evaluate('harnessClient.call("conversations","get",{id:"' + retry_branch_id + '"}).then(r => (r.conversation?.messages || []).map(m => ({role:m.role,len:m.text.length,head:m.text.slice(0,12),text:m.text.slice(0,64)})))')
+            check(len(retry_msgs) == 8, f'Retried append_messages batch produced zero duplicates (got {len(retry_msgs)})')
+            for i in range(6):
+                check(retry_msgs[i]['head'] == f'RETRY_MSG_{i}_' and retry_msgs[i]['len'] == 12000, f'Retried branch message {i} matches exact prefix and length')
+            check('Show the library' in retry_msgs[6]['text'], 'Follow-up after deduplicated retry persisted cleanly')
 
             page.evaluate('harnessShell.setView("chat")')
             wait_for(page, 'document.documentElement.dataset.harnessView === "chat"')
