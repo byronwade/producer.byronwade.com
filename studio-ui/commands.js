@@ -372,6 +372,28 @@ const commandDesk = (() => {
 function installComposerTools(){
  const input=$('chatPrompt'),options=$('contextMatches'),wrap=$('contextPicker');
  let hits=[],cursor=0,token=null,history=null;
+ // A shortcut only fills the box. It cannot execute a tool or send a prompt.
+ const ideas=[
+  {name:'Plan a shot list',shortcut:'shot-list',draft:'Make a shot list with time, camera and action for '},
+  {name:'Write an opening',shortcut:'intro',draft:'Write a short spoken opening for '},
+  {name:'Review the framing',shortcut:'framing',draft:'Review the framing of this scene and suggest improvements. Do not make changes.'},
+  {name:'Check audio',shortcut:'audio',draft:'Check the audio setup and suggest what to adjust before recording. Do not change any settings.'},
+  {name:'List my scenes',shortcut:'scenes',draft:'List my scenes'},
+  {name:'Add a name tag',shortcut:'name-tag',draft:'Add a name tag for '},
+  {name:'Add a stream chat box',shortcut:'chat-box',draft:'Add a stream chat box'}
+ ];
+ const pencil='M4 16l11-11 4 4L8 20H4zM13 7l4 4';
+ const welcome=$('chatWelcome');
+ for(const [shortcut,path] of [
+  ['scenes','M3 8l9-5 9 5-9 5zM3 13l9 5 9-5M3 17.5l9 5 9-5'],
+  ['shot-list','M4 4h16v16H4zM4 9h16M9 9v11M4 14h16'],
+  ['intro',pencil]
+ ]){
+  const idea=ideas.find(i=>i.shortcut===shortcut);
+  const b=button('',idea.name,()=>chatUI.draft(idea.draft));b.title='Insert as a draft';
+  b.append(roomTools.icon(path),node('span','',idea.name),roomTools.icon('M6 18 18 6M7 6h11v11'));
+  welcome.append(b);
+ }
  function dismiss(){
   if(!wrap.hidden){wrap.hidden=true;input.removeAttribute('aria-activedescendant');}
   token=null;hits=[];
@@ -389,9 +411,9 @@ function installComposerTools(){
  }
  function pick(i){
   const match=hits[i];if(!match||!token)return;
-  input.setRangeText('',token.start,token.end,'end');
-  selectContext(match.kind,match.name,match.id);
-  dismiss();input.oninput();input.focus();
+  input.setRangeText(match.draft||'',token.start,token.end,'end');
+  if(!match.draft)selectContext(match.kind,match.name,match.id);
+  dismiss();input.dispatchEvent(new Event('input'));input.focus();
  }
  function highlight(){
   for(let i=0;i<options.children.length;i++)options.children[i].setAttribute('aria-selected',String(i===cursor));
@@ -403,21 +425,26 @@ function installComposerTools(){
  function refresh(){
   if(document.activeElement!==input||input.selectionStart!==input.selectionEnd||!state.studio)return dismiss();
   const before=input.value.slice(0,input.selectionStart);
-  const match=before.match(/(?:^|\s)@([^@\n]{0,48})$/);
+  const shortcut=before.length===input.value.length&&before.match(/^\/([a-z-]*)$/i);
+  const match=shortcut||before.match(/(?:^|\s)@([^@\n]{0,48})$/);
   if(!match)return dismiss();
   const query=match[1].trim().toLocaleLowerCase();
-  const start=before.lastIndexOf('@');
-  hits=contextList().filter(c=>(c.name+' '+c.kind.replaceAll('_',' ')).toLocaleLowerCase().includes(query)).slice(0,30);
+  const start=shortcut?0:before.lastIndexOf('@');
+  hits=shortcut?ideas.filter(i=>i.shortcut.startsWith(query)):
+   contextList().filter(c=>(c.name+' '+c.kind.replaceAll('_',' ')).toLocaleLowerCase().includes(query)).slice(0,30);
   if(!hits.length)return dismiss();
   token={start,end:before.length};
   setChatIdeas(false);
   cursor=0;
+  const heading=shortcut?'Insert a draft':'Use as context';
+  wrap.querySelector('.muted').textContent=heading;
+  options.setAttribute('aria-label',heading);
   wrap.hidden=false;
   options.replaceChildren(...hits.map((hit,index)=>{
    const b=button('',hit.name,()=>pick(index));
    b.id='context-match-'+index;b.tabIndex=-1;b.setAttribute('role','option');
    const name=node('span','',hit.name);name.title=hit.name;
-   b.append(sign(hit),name,node('small','',hit.kind.replaceAll('_',' ')));
+   b.append(shortcut?roomTools.icon(pencil):sign(hit),name,node('small','',shortcut?'/'+hit.shortcut:hit.kind.replaceAll('_',' ')));
    b.onpointerdown=e=>e.preventDefault();return b;
   }));
   highlight();
@@ -444,16 +471,16 @@ function installComposerTools(){
   const rows=[...is('clip').map(about),...group('Scenes',is('scene')),...group('In this scene',is('source')),...group('Microphones',is('mic'))];
   return rows.length?rows:[{text:'New scene',run:()=>roomTools.createScene()}];
  }
- function ideas(){
-  const own=$('roomIdea'),put=text=>()=>{input.value=text;input.oninput();input.focus();input.setSelectionRange(text.length,text.length);};
-  return [[own.textContent.trim(),own.dataset.draft],['List my scenes','List my scenes'],['Add a name tag','Add a name tag for '],['Add a stream chat box','Add a stream chat box']].map(([text,draft])=>({text,run:put(draft)}));
+ function draftMenu(){
+  const own=$('roomIdea'),first={name:own.textContent.trim(),draft:own.dataset.draft};
+  return [first,...ideas.filter(i=>i.draft!==first.draft)].map(i=>({text:i.name,run:()=>chatUI.draft(i.draft)}));
  }
  function plus(){
   dismiss();
   const here=!panels.mode;
   appMenu.open($('suggestChat'),[
    {text:'Scene or source',key:'@',icon:roomTools.icon('M12 3 3 8l9 5 9-5zM3 12.5l9 5 9-5'),more:things},
-   {text:'Ideas',icon:roomTools.icon('M9 18h6M10 21h4M8.5 14.5a6 6 0 1 1 7 0c-.7.6-1 1.200-1 2h-5c0-.8-.3-1.400-1-2z'),more:ideas},
+   {text:'Ideas',icon:roomTools.icon('M9 18h6M10 21h4M8.5 14.5a6 6 0 1 1 7 0c-.7.6-1 1.200-1 2h-5c0-.8-.3-1.400-1-2z'),more:draftMenu},
    null,
    ...(here?[{text:'Plugins',icon:roomTools.icon('M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM17 14v6M14 17h6'),run:()=>showRoom('plugins')}]:[]),
    {text:'Connected apps',icon:roomTools.icon('M9 14a4 4 0 0 0 6 0l5-5a4 4 0 0 0-6-6l-3 3M15 10a4 4 0 0 0-6 0l-5 5a4 4 0 0 0 6 6l3-3'),run:()=>settingsPage.open('apps')},
@@ -468,12 +495,15 @@ function installComposerTools(){
  input.addEventListener('click',()=>{history=null;refresh();});
  input.onkeydown=e=>{
   if(e.isComposing)return;
+  // Holding Enter to pick a draft must not submit it on the next key repeat.
+  if(e.repeat&&e.key==='Enter'&&!e.shiftKey){e.preventDefault();return;}
   if(!wrap.hidden){
    if(e.key==='Escape'){e.preventDefault();dismiss();return;}
    if(['ArrowUp','ArrowDown'].includes(e.key)){
     e.preventDefault();cursor=(cursor+(e.key==='ArrowUp'?-1:1)+hits.length)%hits.length;highlight();return;
    }
-   if(e.key==='Enter'||e.key==='Tab'&&!e.shiftKey){e.preventDefault();pick(cursor);return;}
+   if((e.key==='Enter'||e.key==='Tab')&&!e.shiftKey&&!e.altKey){e.preventDefault();pick(cursor);return;}
+   if(e.key==='Enter'||e.key==='Tab')dismiss();
    if(['ArrowLeft','ArrowRight','Home','End'].includes(e.key))dismiss();
   }else recall(e);
   if(e.key==='Enter'&&!e.shiftKey&&!e.altKey&&(state.settings?.appearance?.sendMode!=='modified'||e.ctrlKey||e.metaKey)){

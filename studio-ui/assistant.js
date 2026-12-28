@@ -10,7 +10,10 @@ const chatUI=(()=>{
   add:'M12 6H5v13h13v-6m-9 2 1-4 9-9 3 3-9 9z',layer:'M3 8l9-5 9 5-9 5zM3 13l9 5 9-5M3 17.5l9 5 9-5',
   thread:'M4 5h16v11H9l-5 4zM8 9h8m-8 3h5', context:'M10 8a4 4 0 1 0 6 3.5V8m0 4q0 4 3 3t2-5A9 9 0 1 0 17 20',
   more:'M12 5h.05M12 12h.05M12 19h.05',move:'M5 5h4M5 5v4m10-4h4v4M5 15v4h4m6 0h4v-4M9 12h6m-3-3v6',
-  warn:'M12 8v5m0 3v.3M3 12a9 9 0 1 1 18 0 9 9 0 1 1-18 0'
+  warn:'M12 8v5m0 3v.3M3 12a9 9 0 1 1 18 0 9 9 0 1 1-18 0',
+  edit:'M4 16l11-11 4 4L8 20H4zM13 7l4 4',
+  branch:'M6 4v12m0 0a2.5 2.5 0 1 0 0 5 2.5 2.5 0 1 0 0-5zm0 0c0-6 11-1 11-9m0 0a2.5 2.5 0 1 0 0-5 2.5 2.5 0 1 0 0 5z',
+  bookmark:'M6 4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17l-6-4-6 4z'
  };
  const icon=key=>deskGlyph(icons[key]||key);
  const label=s=>String(s||'').replace(/[\r\n\t]/g,' ').trim().slice(0,92);
@@ -20,35 +23,71 @@ const chatUI=(()=>{
   const el=button('',title,fn);el.title=title;el.className=cl;
   el.append(icon(key));if(text)el.append(document.createTextNode(text));return el;
  }
+ function copyButton(text,title,cl){
+  let reset;
+  const copy=action('copy',title,async()=>{
+   try{await navigator.clipboard.writeText(text);}
+   catch{return toast('Couldn’t copy. Select the text and copy it manually.');}
+   clearTimeout(reset);copy.replaceChildren(icon('check'));copy.title='Copied';
+   copy.setAttribute('aria-label','Copied');
+   reset=setTimeout(()=>{
+    copy.replaceChildren(icon('copy'));copy.title=title;copy.setAttribute('aria-label',title);
+   },1500);
+  },cl);
+  return copy;
+ }
  function draft(text,quoted=false){
   const field=$('chatPrompt');
   field.value+=(field.value?quoted?'\n\n':'\n':'')+text;
-  field.oninput();field.dispatchEvent(new Event('input'));field.focus();
+  field.dispatchEvent(new Event('input'));field.focus();
   field.setSelectionRange(field.value.length,field.value.length);field.scrollTop=field.scrollHeight;
  }
- function message(role,text,context,meta={}){
+ function quoteButton(body,text){
+  const selection=()=>{
+   const s=getSelection();
+   return s&&!s.isCollapsed&&body.contains(s.anchorNode)&&body.contains(s.focusNode)?s.toString().trim():'';
+  };
+  const quote=action('quote','Quote this response in the draft',()=>{
+   const words=selection()||String(text);
+   draft(words.split('\n').map(line=>'> '+line).join('\n')+'\n\n',true);
+  },'quote-response');
+  // A press must not collapse the selection before the click reads it.
+  quote.onpointerdown=e=>{if(selection())e.preventDefault();};
+  quote.onpointerenter=()=>{quote.title=selection()?'Quote selection in the draft':'Quote this response in the draft';};
+  return quote;
+ }
+ function message(role,text,context,meta={},key=id(),saved=false){
+  const m=messageRow(role,text,context,meta,key,saved);
+  append(m);if(role==='user'||activeChat.follow)jumpToLatest();
+  return m;
+ }
+ function messageRow(role,text,context,meta={},key=id(),saved=false){
   const user=role==='user',m=node('div','chat-message '+role);
-  m._entry={role,text,context,meta};
-  if(meta.say){m.setAttribute('aria-live','off');m.append(node('small','sr-only','Producer'),says.row(meta.say));append(m);if(activeChat.follow)jumpToLatest();return;}
+  m._entry={role,text,context,meta,key,saved};
+  if(meta.say){m.setAttribute('aria-live','off');m.append(node('small','sr-only','Producer'),says.row(meta.say));return m;}
   const head=node('small','sr-only',(user?'You':'Producer')+(context?' · '+engine(context):''));
   m.append(head,user?node('div','question-body',text):formatReply(text));
+  const actions=node('div',user?'prompt-actions message-actions':'reply-actions message-actions');
+  actions.setAttribute('role','group');actions.setAttribute('aria-label',user?'Message actions':'Response actions');
+  const bookmark=action('bookmark','Bookmark message',()=>act('bookmark',key),'bookmark-message');
+  bookmark.setAttribute('aria-pressed',String(saved));
+  bookmark.title=saved?'Remove bookmark':'Bookmark message';
+  m.append(actions);
   if(user){
    if(context)m.title='Asked about '+context;
-   m.append(action('reuse','Reuse this prompt',()=>draft(text),'reuse-prompt'));
+   actions.append(copyButton(text,'Copy prompt','copy-prompt'),
+    action('reuse','Reuse this prompt',()=>draft(text),'reuse-prompt'),
+    action('edit','Edit in a new chat',()=>act('branch',key),'edit-prompt'),bookmark);
   }else{
-   const actions=node('div','reply-actions');
-   const copy=action('copy','Copy response',async()=>{
-    await navigator.clipboard.writeText(text);copy.replaceChildren(icon('check'));
-    copy.title='Copied';setTimeout(()=>{copy.replaceChildren(icon('copy'));copy.title='Copy response';},1500);
-   },'copy-response');
-   actions.append(copy,action('quote','Quote this response in the draft',()=>draft(String(text).split('\n').map(line=>'> '+line).join('\n')+'\n\n',true),'quote-response'));
+   actions.append(copyButton(text,'Copy response','copy-response'),
+    quoteButton(m.querySelector('.reply-body'),text),
+    action('branch','Branch from this response',()=>act('branch',key),'branch-response'),bookmark);
    if(meta.target)actions.append(action('eye','Reveal '+meta.target.name,()=>act('reveal',meta.target),'show-change','Show'));
    if(meta.record){
     const revert=action(meta.undone?'redo':'back',meta.undone?'Redo change':'Undo change',()=>act('undo',meta.record),'revert-change',meta.undone?'Redo':'Undo');
     revert.dataset.record=meta.record;actions.append(revert);
    }
    if(context)actions.append(node('span','engine-label',engine(context)));
-   m.append(actions);
    if(meta.options?.length){
     const options=node('div','answer-options');
     for(const {title,value,swatch} of meta.options.slice(0,6)){
@@ -59,7 +98,96 @@ const chatUI=(()=>{
     m.append(options);
    }
   }
-  append(m);if(user||activeChat.follow)jumpToLatest();
+  return m;
+ }
+ // The main window owns session state. Only a key travels back from a detached
+ // window, so a delayed click can never apply to a different chat or message.
+ function findRow(key){
+  return [...$('chatThread').children].find(m=>m._entry?.role&&m._entry.key===key);
+ }
+ function setBookmark(key,saved){
+  const m=findRow(key),b=m?.querySelector('.bookmark-message');if(!b)return;
+  m._entry.saved=saved;
+  b.setAttribute('aria-pressed',String(saved));b.title=saved?'Remove bookmark':'Bookmark message';
+ }
+ function toggleBookmark(key){
+  const row=findRow(key);if(!row)return;
+  setBookmark(key,!row._entry.saved);
+  panels.syncChat(true);
+ }
+ function bookmarks(){
+  const rows=[...$('chatThread').children].filter(m=>m._entry?.saved);
+  if(!rows.length)return;
+  appMenu.open($('chatBookmarks'),rows.map(m=>({
+   text:label(m._entry.text).replace(/^[#>*\s]+/,'')||'Message',
+   icon:icon(m._entry.role==='user'?'edit':'thread'),
+   run:()=>{
+    if(!m.isConnected)return;
+    setChatSearch(false);
+    m.scrollIntoView({block:'center'});
+    m.querySelector('.bookmark-message').focus({preventScroll:true});
+    updateChatScroll();
+   }
+  })),'Bookmarks in this chat','end');
+ }
+ // Keep the link out of the conversation sent to a model. Only exchanges
+ // still present in recent are eligible. Clearing context severs this link.
+ const completed=new WeakMap();
+ function branch(key){
+  const row=findRow(key);if(!row)return;
+  if(conversations.length>=maxChats)return toast('Remove a chat to start another.');
+  const original=activeChat,next=conversation(),edit=row._entry.role==='user';
+  const title=(original.title||'New chat').replace(/^Branch(?: \d+)? · /,'');
+  let number=1;
+  do{
+   next.title=((number===1?'Branch':'Branch '+number)+' · '+title).slice(0,80);
+   number++;
+  }while(conversations.some(c=>c.title===next.title));
+  next.origin=key;
+  next.choice=original.choice&&{...original.choice};
+  next.include=original.include;next.remember=original.remember;
+  if(edit)next.draft=row._entry.text;
+  const rows=[...$('chatThread').children];
+  const source=rows.slice(0,rows.indexOf(row)+(edit?0:1));
+  // Rebuild inert history from the visible words. Never clone undo handles,
+  // tool results, choices, error retries, pending questions or scene targets.
+  const copies=new Map();
+  for(const m of source){
+   const entry=m._entry;
+   if(!entry?.role||entry.meta?.say)continue;
+   const copy=messageRow(entry.role,entry.text,entry.context);
+   next.messages.append(copy);copies.set(m,copy);
+  }
+  if(next.include)for(const turn of original.recent){
+   const copy=copies.get(completed.get(turn));
+   if(copy){
+    const exchange={...turn};next.recent.push(exchange);completed.set(exchange,copy);
+   }
+  }
+  conversations.unshift(next);switchConversation(next);panels.syncChat(true);
+  toast(edit?'Edit the draft here. The original chat is unchanged.':'Branched into a new chat.');
+ }
+ function originalChat(){
+  if(!activeChat.origin)return;
+  for(const chat of conversations){
+   const row=[...chat.messages.children].find(m=>m._entry?.key===activeChat.origin);
+   if(row)return {chat,row};
+  }
+ }
+ function focusOriginal(key){
+  const row=findRow(key);if(!row)return;
+  setChatSearch(false);
+  row.scrollIntoView({block:'center'});
+  row.querySelector('.branch-response,.edit-prompt')?.focus({preventScroll:true});
+  updateChatScroll();
+ }
+ function showOriginal(){
+  const source=originalChat();if(!source)return;
+  const key=source.row._entry.key;
+  switchConversation(source.chat);
+  if(panels.has('chat')){
+   panels.syncChat(true);panels.post('chat-focus',{key},'chat');
+  }else focusOriginal(key);
  }
  // The first message waits here. Nothing is sent until Send is pressed.
  // Send takes the words in the box, so an edit made here counts. A message
@@ -75,7 +203,9 @@ const chatUI=(()=>{
   send.className='commit';studioSafety.readFirst(m,send);
   row.append(button('Not now','Do not send this message',()=>act('notice','')),send);
   const heading=node('strong','','Before your first message');heading.tabIndex=-1;
-  m.append(heading,studioSafety.noticeBody());
+  const body=studioSafety.noticeBody();
+  body.tabIndex=0;body.setAttribute('role','region');body.setAttribute('aria-label','What is shared');
+  m.append(heading,body);
   if(!boxed)m.append(node('p','notice-words','Your message: '+prompt));
   m.append(row);
   return m;
@@ -102,7 +232,10 @@ const chatUI=(()=>{
  function act(kind,value){
   if(panels.mode==='chat')return panels.post('chat-action',{action:'turn',kind,value});
   if(kind==='say')return says.run(value.act,value.id);
+  if(kind==='bookmark')return toggleBookmark(value);
   if($('sendChat').disabled)throw Error('Let the current change finish first.');
+  if(kind==='branch')return branch(value);
+  if(kind==='original'&&value===activeChat.origin)return showOriginal();
   if(kind==='notice')return answerNotice(value);
   if(kind==='undo')return studioCopilot.undo(value);
   if(kind==='reveal')return studioCopilot.reveal(value);
@@ -183,9 +316,11 @@ const chatUI=(()=>{
   if(!values?.length)return;
   steps(activeChat.turn||values[0].id,values.map(step));
  }
- function remember(prompt,reply){
+ function remember(prompt,reply,row){
   if(!activeChat.include)return syncRecent();
-  activeChat.recent.push({user:shortMessage(prompt),assistant:shortMessage(reply)});
+  const turn={user:shortMessage(prompt),assistant:shortMessage(reply)};
+  activeChat.recent.push(turn);
+  if(row)completed.set(turn,row);
   if(activeChat.recent.length>12)activeChat.recent.shift();
   syncRecent();
  }
@@ -210,7 +345,9 @@ const chatUI=(()=>{
   const row=$('chatForm').querySelector('.model-row');
   $('chatContext').prepend(icon('layer'));row.append($('recentScope'));sync();
   const quick=action('add','New chat',()=>panels.mode==='chat'?panels.post('chat-action',{action:'new'}):newConversation(),'quick-chat');
-  $('findChat').before(quick);
+  const marked=action('bookmark','Bookmarks in this chat',bookmarks);
+  marked.id='chatBookmarks';marked.setAttribute('aria-haspopup','menu');marked.setAttribute('aria-expanded','false');
+  $('findChat').before(quick,marked);
   const menu=node('div','chat-tools');menu.id='chatToolsMenu';menu.hidden=true;
   const more=action('more','Conversation options',()=>open(menu.hidden),'chat-more');
   more.setAttribute('aria-expanded','false');more.setAttribute('aria-controls',menu.id);
@@ -222,12 +359,17 @@ const chatUI=(()=>{
   }
   const toggle=menu.querySelector('#chatMode');
   toggle.querySelector('span').textContent='Return to Studio';toggle.hidden=panels.mode!=='chat';
+  const original=action('back','Go to original message',()=>{open(false);act('original',activeChat.origin);});
+  original.id='chatOriginal';original.append(node('span','','Go to original message'));
+  original.hidden=true;menu.prepend(original);
   $('aiClose').before(more);bar.after(menu);
   function open(show){
    menu.hidden=!show;more.setAttribute('aria-expanded',String(show));
    if(show){
     if(!$('chatList').hidden)showChatList(false);
-    menu.querySelector('button')?.focus({preventScroll:true});
+    original.hidden=panels.mode==='chat'?!activeChat.origin:!originalChat();
+    original.disabled=$('sendChat').disabled;
+    [...menu.querySelectorAll('button:enabled')].find(b=>b.getClientRects().length)?.focus({preventScroll:true});
    }
   }
   document.addEventListener('pointerdown',e=>{if(!menu.hidden&&!menu.contains(e.target)&&!more.contains(e.target))open(false);},true);
@@ -236,5 +378,5 @@ const chatUI=(()=>{
   },true);
   $('aiPanel').addEventListener('focusout',e=>{if(!menu.hidden&&e.relatedTarget&&!menu.contains(e.relatedTarget)&&!more.contains(e.relatedTarget))open(false);});
  }
- return {install,notice,noticeCard,message,cards,steps,act,toggleUndo,remember,memory,sync,id};
+ return {install,notice,noticeCard,message,cards,steps,act,toggleUndo,remember,memory,sync,id,copyButton,draft,originalChat,focusOriginal,setBookmark};
 })();
