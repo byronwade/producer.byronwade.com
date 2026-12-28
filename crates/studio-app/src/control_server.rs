@@ -385,6 +385,28 @@ static_assets! {
     "/movie-model.js" => ("movie-model.js", "text/javascript; charset=utf-8"),
     "/movie.js" => ("movie.js", "text/javascript; charset=utf-8"),
     "/tool-jobs.js" => ("tool-jobs.js", "text/javascript; charset=utf-8"),
+    "/color-assist.js" => ("color-assist.js", "text/javascript; charset=utf-8"),
+    "/voice-assist.js" => ("voice-assist.js", "text/javascript; charset=utf-8"),
+    "/sync-assist.js" => ("sync-assist.js", "text/javascript; charset=utf-8"),
+    "/steady-assist.js" => ("steady-assist.js", "text/javascript; charset=utf-8"),
+    "/reframe-assist.js" => ("reframe-assist.js", "text/javascript; charset=utf-8"),
+    "/speakers-assist.js" => ("speakers-assist.js", "text/javascript; charset=utf-8"),
+    "/proxy-assist.js" => ("proxy-assist.js", "text/javascript; charset=utf-8"),
+    "/thumbs-assist.js" => ("thumbs-assist.js", "text/javascript; charset=utf-8"),
+    "/interchange-assist.js" => ("interchange-assist.js", "text/javascript; charset=utf-8"),
+    "/music-assist.js" => ("music-assist.js", "text/javascript; charset=utf-8"),
+    "/library-assist.js" => ("library-assist.js", "text/javascript; charset=utf-8"),
+    "/check-assist.js" => ("check-assist.js", "text/javascript; charset=utf-8"),
+    "/assemble-assist.js" => ("assemble-assist.js", "text/javascript; charset=utf-8"),
+    "/notes-assist.js" => ("notes-assist.js", "text/javascript; charset=utf-8"),
+    "/master-assist.js" => ("master-assist.js", "text/javascript; charset=utf-8"),
+    "/scopes-desk.js" => ("scopes-desk.js", "text/javascript; charset=utf-8"),
+    "/scopes-desk.css" => ("scopes-desk.css", "text/css; charset=utf-8"),
+    "/scopes/scopes.js" => ("scopes/scopes.js", "text/javascript; charset=utf-8"),
+    "/scopes/maths.js" => ("scopes/maths.js", "text/javascript; charset=utf-8"),
+    "/scopes/gpu.js" => ("scopes/gpu.js", "text/javascript; charset=utf-8"),
+    "/scopes/cpu.js" => ("scopes/cpu.js", "text/javascript; charset=utf-8"),
+    "/scopes/scopes.css" => ("scopes/scopes.css", "text/css; charset=utf-8"),
     "/captions.js" => ("captions.js", "text/javascript; charset=utf-8"),
     "/caption-words.js" => ("caption-words.js", "text/javascript; charset=utf-8"),
     "/cuts.js" => ("cuts.js", "text/javascript; charset=utf-8"),
@@ -467,11 +489,6 @@ static_assets! {
     "/harness-editors.js" => ("harness-editors.js", "text/javascript; charset=utf-8"),
     "/harness-artifacts.js" => ("harness-artifacts.js", "text/javascript; charset=utf-8"),
     "/harness-shell.js" => ("harness-shell.js", "text/javascript; charset=utf-8"),
-    "/scopes/scopes.js" => ("scopes/scopes.js", "text/javascript; charset=utf-8"),
-    "/scopes/maths.js" => ("scopes/maths.js", "text/javascript; charset=utf-8"),
-    "/scopes/cpu.js" => ("scopes/cpu.js", "text/javascript; charset=utf-8"),
-    "/scopes/gpu.js" => ("scopes/gpu.js", "text/javascript; charset=utf-8"),
-    "/scopes/scopes.css" => ("scopes/scopes.css", "text/css; charset=utf-8"),
     "/studio.js" => ("studio.js", "text/javascript; charset=utf-8"),
     "/logo-mark.svg" => ("logo-mark.svg", "image/svg+xml"),
     "/studio.css" => ("studio.css", "text/css; charset=utf-8"),
@@ -1462,6 +1479,94 @@ mod tests {
                 include_bytes!("../../../studio-ui/tool-jobs.js"),
             ),
             (
+                "/color-assist.js",
+                include_bytes!("../../../studio-ui/color-assist.js"),
+            ),
+            (
+                "/voice-assist.js",
+                include_bytes!("../../../studio-ui/voice-assist.js"),
+            ),
+            (
+                "/sync-assist.js",
+                include_bytes!("../../../studio-ui/sync-assist.js"),
+            ),
+            (
+                "/steady-assist.js",
+                include_bytes!("../../../studio-ui/steady-assist.js"),
+            ),
+            (
+                "/reframe-assist.js",
+                include_bytes!("../../../studio-ui/reframe-assist.js"),
+            ),
+            (
+                "/speakers-assist.js",
+                include_bytes!("../../../studio-ui/speakers-assist.js"),
+            ),
+            (
+                "/proxy-assist.js",
+                include_bytes!("../../../studio-ui/proxy-assist.js"),
+            ),
+            (
+                "/thumbs-assist.js",
+                include_bytes!("../../../studio-ui/thumbs-assist.js"),
+            ),
+            (
+                "/interchange-assist.js",
+                include_bytes!("../../../studio-ui/interchange-assist.js"),
+            ),
+            (
+                "/music-assist.js",
+                include_bytes!("../../../studio-ui/music-assist.js"),
+            ),
+            (
+                "/library-assist.js",
+                include_bytes!("../../../studio-ui/library-assist.js"),
+            ),
+            (
+                "/check-assist.js",
+                include_bytes!("../../../studio-ui/check-assist.js"),
+            ),
+            (
+                "/assemble-assist.js",
+                include_bytes!("../../../studio-ui/assemble-assist.js"),
+            ),
+            (
+                "/notes-assist.js",
+                include_bytes!("../../../studio-ui/notes-assist.js"),
+            ),
+            (
+                "/master-assist.js",
+                include_bytes!("../../../studio-ui/master-assist.js"),
+            ),
+            (
+                "/scopes-desk.js",
+                include_bytes!("../../../studio-ui/scopes-desk.js"),
+            ),
+            (
+                "/scopes-desk.css",
+                include_bytes!("../../../studio-ui/scopes-desk.css"),
+            ),
+            (
+                "/scopes/scopes.js",
+                include_bytes!("../../../studio-ui/scopes/scopes.js"),
+            ),
+            (
+                "/scopes/maths.js",
+                include_bytes!("../../../studio-ui/scopes/maths.js"),
+            ),
+            (
+                "/scopes/gpu.js",
+                include_bytes!("../../../studio-ui/scopes/gpu.js"),
+            ),
+            (
+                "/scopes/cpu.js",
+                include_bytes!("../../../studio-ui/scopes/cpu.js"),
+            ),
+            (
+                "/scopes/scopes.css",
+                include_bytes!("../../../studio-ui/scopes/scopes.css"),
+            ),
+            (
                 "/captions.js",
                 include_bytes!("../../../studio-ui/captions.js"),
             ),
@@ -1779,26 +1884,6 @@ mod tests {
             (
                 "/harness-shell.js",
                 include_bytes!("../../../studio-ui/harness-shell.js"),
-            ),
-            (
-                "/scopes/scopes.js",
-                include_bytes!("../../../studio-ui/scopes/scopes.js"),
-            ),
-            (
-                "/scopes/maths.js",
-                include_bytes!("../../../studio-ui/scopes/maths.js"),
-            ),
-            (
-                "/scopes/cpu.js",
-                include_bytes!("../../../studio-ui/scopes/cpu.js"),
-            ),
-            (
-                "/scopes/gpu.js",
-                include_bytes!("../../../studio-ui/scopes/gpu.js"),
-            ),
-            (
-                "/scopes/scopes.css",
-                include_bytes!("../../../studio-ui/scopes/scopes.css"),
             ),
             ("/studio.js", include_bytes!("../../../studio-ui/studio.js")),
             (

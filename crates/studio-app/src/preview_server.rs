@@ -2487,4 +2487,95 @@ mod tests {
         finish(dripping, "The server never cut off the client");
         assert_eq!(s.http_clients.load(Ordering::Acquire), 0);
     }
+
+    #[test]
+    fn preview_cors_allows_only_known_origins() {
+        let s = Arc::new(Shared::new(json!({}), 16, 16));
+        let jpeg = ffi::encode_preview_jpeg(&vec![180; 768], 16, 16).unwrap();
+        s.frames.lock().unwrap().jpeg = Arc::new(jpeg.clone());
+        let cases = [
+            (
+                "/frame.jpg",
+                Some("http://tauri.localhost"),
+                "200 OK",
+                Some("Access-Control-Allow-Origin: http://tauri.localhost\r\n"),
+                true,
+            ),
+            (
+                "/frame.jpg",
+                Some("https://evil.test"),
+                "403 Forbidden",
+                None,
+                false,
+            ),
+            ("/frame.jpg", None, "200 OK", None, false),
+        ];
+        for (path, origin, status, expected_acao, expect_vary) in cases {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let mut extra = format!("X-Studio-Token: {}\r\n", s.token);
+            if let Some(o) = origin {
+                extra.push_str(&format!("Origin: {o}\r\n"));
+            }
+            let mut client = open(listener.local_addr().unwrap(), path, &extra);
+            let shared = s.clone();
+            let w = thread::spawn(move || {
+                let (stream, _) = listener.accept().unwrap();
+                serve(stream, shared, "http://localhost/preview.mjpg".into());
+            });
+            let mut raw = vec![];
+            client.read_to_end(&mut raw).unwrap();
+            w.join().unwrap();
+            let text = String::from_utf8_lossy(&raw);
+            assert!(
+                text.starts_with(&format!("HTTP/1.1 {status}")),
+                "path={path} origin={origin:?}: {text}"
+            );
+            if let Some(acao) = expected_acao {
+                assert!(text.contains(acao), "missing ACAO header: {text}");
+            } else {
+                assert!(
+                    !text.contains("Access-Control-Allow-Origin"),
+                    "unexpected ACAO header: {text}"
+                );
+            }
+            assert_eq!(
+                text.contains("Vary: Origin\r\n"),
+                expect_vary,
+                "Vary header mismatch: {text}"
+            );
+        }
+        // Check /preview.mjpg echoes exact validated Origin and Vary: Origin.
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut client = open(
+            listener.local_addr().unwrap(),
+            "/preview.mjpg",
+            &format!(
+                "X-Studio-Token: {}\r\nOrigin: http://tauri.localhost\r\n",
+                s.token
+            ),
+        );
+        let shared = s.clone();
+        let w = thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            serve(stream, shared, "http://localhost/preview.mjpg".into());
+        });
+        let mut head = Vec::new();
+        let mut buf = [0u8; 256];
+        while !head.windows(4).any(|w| w == b"\r\n\r\n") {
+            let n = client.read(&mut buf).unwrap();
+            if n == 0 {
+                break;
+            }
+            head.extend_from_slice(&buf[..n]);
+        }
+        drop(client);
+        finish(w, "mjpg cors worker did not exit");
+        let head_text = String::from_utf8_lossy(&head);
+        assert!(head_text.starts_with("HTTP/1.1 200 OK"), "{head_text}");
+        assert!(
+            head_text.contains("Access-Control-Allow-Origin: http://tauri.localhost\r\n"),
+            "{head_text}"
+        );
+        assert!(head_text.contains("Vary: Origin\r\n"), "{head_text}");
+    }
 }

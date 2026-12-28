@@ -67,7 +67,7 @@ The `main` branch (workspace version 1.1.0-preview.2) holds development source t
 
 ## What's Inside the Repo
 
-The repository has three layers: the root Rust workspace that builds the desktop app, a small set of standalone media tool crates that Studio runs, and 34 standalone experimental crates that are not connected to the app yet.
+The repository has three layers: the root Rust workspace that builds the desktop app, a small set of standalone media tool crates that Studio runs, and 19 standalone experimental crates that are not connected to the app yet.
 
 ### Root workspace (the desktop app)
 
@@ -93,6 +93,21 @@ These crates are standalone (each has its own `Cargo.toml`) but are the tools St
 | `crates/media-transcript` | Offline transcription and transcript search. |
 | `crates/media-captions` | Read, write, fit, attach, and burn in timed text. |
 | `crates/media-textedit` | Edit a recording through its words: cuts, moves, silence and filler suggestions, with exact previews. |
+| `crates/media-color` | Automatic correction, shot matching, and looks mapped onto Studio's five color sliders and built-in look. |
+| `crates/media-voice` | Offline voice cleanup for noise, hum, and echo (with loudness-matched audition clips) and a mix assistant. |
+| `crates/media-sync` | Camera and recorder sync by sound or timecode, and music beat detection. |
+| `crates/media-steady` | Stabilization and technical take checks for blur, shake, exposure, and sound faults. |
+| `crates/media-reframe` | Subject tracking and automatic reframing (`9:16`, `1:1`, `4:5`, `16:9`) with moving crops. |
+| `crates/media-speakers` | Offline speaker diarization, turn corrections, naming, and speaker exports. |
+| `crates/media-proxy` | Frame-exact editing proxies and moved-media relinking. |
+| `crates/media-thumbs` | Best-frame thumbnail picker and key-art designer/renderer from real footage. |
+| `crates/media-interchange` | Move a cut to and from other editors through OTIO, EDL, FCP7 XML, and FCPXML with explicit loss reporting. |
+| `crates/media-music` | Beat-aligned cuts with dialogue protection and seamless music retiming to a target length. |
+| `crates/media-library` | Per-project persistent SQLite media catalog: scan, tags, bins, saved searches, health checks, backups, and duplicate suggestions. |
+| `crates/media-check` | Pre-flight exact-frame + media check using Studio's own renderer, and edit-vs-script/brief quality & continuity auditing. |
+| `crates/media-assemble` | Rough assemblies: script to timeline, selects, speaker-switched multicam, highlights, and short social versions. |
+| `crates/media-notes` | Turn review notes into proposed edits that a person approves one by one, with reversible history and change reports. |
+| `crates/media-master` | HDR and wide-color inspection, 10-bit professional masters with verifiable manifests, and watermarked/timecoded review copies. |
 
 ### Experimental crates from the private development backup
 
@@ -102,38 +117,23 @@ On December 26, 2026, source that existed only in the private safety copy `produ
 | --- | --- |
 | `crates/camera-link` | Pairs phones and tablets with a PC over the local network and tests what they can record. Its own notes say no phone or tablet has been tried; tests used a browser and a fake camera. |
 | `crates/studio-room` | Describes a physical studio as data: devices and what each can do, the saved room, switches, locks, and limits. |
-| `crates/media-assemble` | Rough assemblies: script to timeline, selects, speaker switching, highlights, and short versions. |
 | `crates/media-camera` | Camera path, lens, and 3D points from a moving shot. |
-| `crates/media-check` | Checks around a long export: one exact frame with its media, and the edit against its script. |
 | `crates/media-codefilm` | Films drawn by code: typed plans, frames, scores, and picture checks. |
-| `crates/media-color` | Automatic correction, shot matching, and looks from a picture. |
 | `crates/media-find` | Find footage by describing it, and suggest supporting shots. |
 | `crates/media-flow` | Guided workflows that run media engines in order, with approval, resume, and a receipt. |
 | `crates/media-foley` | Room tone, ambience, foley, and replacement dialogue timing. |
 | `crates/media-generate` | Story files, shot requests, and kept versions for generated shots. Opens no network connection. |
 | `crates/media-index` | One index over a production: search, related items, context packs, and string-outs. |
-| `crates/media-interchange` | Move a cut to and from other editors through OTIO, EDL, FCP7 XML, and FCPXML. |
 | `crates/media-jobs` | Background job queue and result cache for the media engines. |
-| `crates/media-library` | Scan, tags, bins, saved searches, and duplicate suggestions. |
-| `crates/media-master` | HDR and wide color conversion, masters, and review copies. |
 | `crates/media-matte` | Tracked masks and object selection. |
 | `crates/media-models` | Video model plugins, keys, prices, limits, and jobs. The crate that connects to the internet. |
-| `crates/media-music` | Cuts aligned to the beat, and music fitted to a length. |
-| `crates/media-notes` | Turn review notes into proposed edits that a person approves. |
 | `crates/media-plate` | Object removal from real frames of the same shot, and matte refinement. |
 | `crates/media-preprod` | Shooting schedule, call sheet, animatic, and scratch narration. |
-| `crates/media-proxy` | Proxies and media relinking. |
 | `crates/media-read` | Read slates and on-screen text, and find which source clips a finished video was cut from. |
-| `crates/media-reframe` | Object tracking and automatic reframing. |
 | `crates/media-restore` | Noise reduction, sharpening, upscaling, and frame interpolation. |
 | `crates/media-script` | Read a script, break it down, compare versions, and draft shots. |
-| `crates/media-speakers` | Speaker turns, corrections, and names. |
-| `crates/media-steady` | Stabilization and technical take checks. |
-| `crates/media-sync` | Camera and recorder sync, and music beat detection. |
-| `crates/media-thumbs` | Thumbnails and key art from your own footage. |
 | `crates/media-trust` | Permissions, consent, and content credentials (C2PA). |
 | `crates/media-update` | Signed app updates: check, download, stage, start, and return to the previous version. |
-| `crates/media-voice` | Voice cleanup for noise, hum, and echo, and a mix assistant. |
 
 Each standalone crate builds on its own, for example:
 
@@ -141,7 +141,7 @@ Each standalone crate builds on its own, for example:
 cargo test --manifest-path crates/media-assemble/Cargo.toml --locked
 ```
 
-Related experimental pages and scripts came with them: `studio-ui/media`, `studio-ui/story`, `studio-ui/codefilm`, `studio-ui/scopes`, the creature, look, portrait, and world scripts in `scripts/`, and the notes `docs/Building.md`, `docs/Camera-setup.md`, and `docs/Reality-engine-design.md`.
+Related experimental pages and scripts came with them: `studio-ui/media`, `studio-ui/story`, `studio-ui/codefilm`, the creature, look, portrait, and world scripts in `scripts/`, and the notes `docs/Building.md`, `docs/Camera-setup.md`, and `docs/Reality-engine-design.md`. Real-time video scopes (`studio-ui/scopes`) are now integrated into Studio across the Movie Editor, Color room, and monitor panels.
 
 ## Getting Started
 
@@ -189,7 +189,7 @@ Check that both names appear and both pass. A stale filter can match nothing and
 
 ## Status
 
-Producer is in active development. The latest published release is 1.0.1 for Windows, with the limits listed above. `main` is newer development source, and the 34 experimental crates are research and development code that is not yet connected to the app. No benchmark results are claimed for this project.
+Producer is in active development. The latest published release is 1.0.1 for Windows, with the limits listed above. `main` is newer development source, and the 32 experimental crates are research and development code that is not yet connected to the app. No benchmark results are claimed for this project.
 
 ## Research, Governance & License
 

@@ -47,7 +47,9 @@ Classification categories: **Production ready**, **Working but incomplete**, **E
 | `crates/producer-mcp` | **Production ready** | Stdio JSON-RPC 2.0 MCP server (12 core + 31 OBS feature tools) and `--studio` relay to desktop Connected Apps bridge | Standalone mock/real modes separate from live desktop session |
 | `crates/studio-app` | **Production ready** | Tauri v2 desktop host (`producer`), single-owner OBS thread, `Phase6` gateway, loopback `--serve-ui` server, DPAPI vault, `.lcs` projects, movie editor service, tool job runner, AI chat (Codex/BYOK/Ollama/Claude), Channels, Lighting, Creative 3D/GLB, Connected Apps MCP (14 tools), and **Phase 1 `harness` subsystem** | `media-captions` CLI not yet registered in `tool_jobs::TOOLS` |
 
-### 3.2 Connected Media Crates (8 Crates — Invoked via `tool_jobs`)
+### 3.2 Connected Media Crates (21 Crates / 20 Executables — Invoked via `tool_jobs`)
+
+PR #19 connected 15 additional offline media crates alongside the original 6 (`media-core` shared library + 5 tool binaries), leaving 19 standalone experimental crates documented in [README.md](../README.md) and [crates/CONNECTED.md](../crates/CONNECTED.md).
 
 | Crate | Classification | Wired Tool ID / Preset | Notes |
 | --- | --- | --- | --- |
@@ -57,10 +59,23 @@ Classification categories: **Production ready**, **Working but incomplete**, **E
 | `crates/media-transcript` | **Production ready** | `words` (`transcribe`) | Requires user-installed Python + `faster-whisper` + speech model |
 | `crates/media-captions` | **Production ready** | `captions-fit` (via `tool_jobs/speech.rs`) | Verified through caption pipeline in `speech.rs` |
 | `crates/media-textedit` | **Production ready** | `pauses` (`silence`) | Also offers `fillers`, `edit`, `preview` CLIs |
-| `crates/media-color` | **Production ready** | `auto_color` (`auto_color`) | Phase 2A Movie Editor clip bar; also offers `match_color`, `look` |
-| `crates/media-sync` | **Production ready** | `beats` (`beats`) | Phase 2A Movie Editor clip bar; also offers `sync` |
+| `crates/media-color` | **Production ready** | `auto-color`, `match-color`, `copy-look` | Integrated via `color-assist.js` + `tool_jobs/color.rs` (PR #19) |
+| `crates/media-voice` | **Production ready** | `voice-cleanup`, `voice-mix` | Integrated via `voice-assist.js` + `tool_jobs/voice.rs` (PR #19) |
+| `crates/media-sync` | **Production ready** | `sync-cameras`, `beat-detect` | Integrated via `sync-assist.js` + `tool_jobs/sync.rs` (PR #19) |
+| `crates/media-steady` | **Production ready** | `stabilize-video`, `take-check` | Integrated via `steady-assist.js` + `tool_jobs/steady.rs` (PR #19) |
+| `crates/media-reframe` | **Production ready** | `track-subject`, `reframe-video` | Integrated via `reframe-assist.js` + `tool_jobs/reframe.rs` (PR #19) |
+| `crates/media-speakers` | **Production ready** | `find-speakers` | Integrated via `speakers-assist.js` + `tool_jobs/speakers.rs` (PR #19) |
+| `crates/media-proxy` | **Production ready** | `make-proxy` | Integrated via `proxy-assist.js` + `tool_jobs/proxy.rs` (PR #19) |
+| `crates/media-thumbs` | **Production ready** | `pick-thumbs`, `design-thumbs` | Integrated via `thumbs-assist.js` + `tool_jobs/thumbs.rs` (PR #19) |
+| `crates/media-interchange` | **Production ready** | OTIO/EDL/FCP7 XML/FCPXML | Integrated via `interchange-assist.js` + `tool_jobs/interchange.rs` (PR #19) |
+| `crates/media-music` | **Production ready** | `retime-music` | Integrated via `music-assist.js` + `tool_jobs/music.rs` (PR #19) |
+| `crates/media-library` | **Production ready** | SQLite catalog | Integrated via `library-assist.js` + `tool_jobs/library.rs` (PR #19) |
+| `crates/media-check` | **Production ready** | Frame/story QC | Integrated via `check-assist.js` + `tool_jobs/check.rs` (PR #19) |
+| `crates/media-assemble` | **Production ready** | Rough assembly | Integrated via `assemble-assist.js` + `tool_jobs/assemble.rs` (PR #19) |
+| `crates/media-notes` | **Production ready** | Review notes apply/undo | Integrated via `notes-assist.js` + `tool_jobs/notes.rs` (PR #19) |
+| `crates/media-master` | **Production ready** | `master-inspect`, `master-build`, `master-review` | Integrated via `master-assist.js` + `tool_jobs/master.rs` (PR #19) |
 
-### 3.3 Experimental Standalone Crates (32 Remaining — Not Wired Into `studio-app` Yet)
+### 3.3 Experimental Standalone Crates (19 Remaining — Not Wired Into `studio-app` Yet)
 
 | Crate | Classification | Core Capability | Readiness / Blocker |
 | --- | --- | --- | --- |
@@ -154,7 +169,7 @@ Zero-bundler vanilla JS/CSS modules respecting strict CSP (`script-src 'self'`, 
 | Phase | Scope | Key Existing Assets / Crates | Acceptance Gate |
 | --- | --- | --- | --- |
 | **Phase 1 — Unified shell** *(completed)* | Conversation-first home, ChatGPT-inspired sidebar, Productions vs. Workspaces, persistent conversations, dynamic artifact tabs/split/arrangements, universal Library index, temporal-spatial scene graph foundation, AI typed orchestration, structured Phase 1 illustration/script/storyboard/node artifacts, existing Producer integration | `studio-app/src/harness/`, `studio-ui/harness-*.{js,css}`, all existing Producer rooms & MCP | Completed on `9f6319b` (Codex-approved, 114/114 Playwright checks) |
-| **Phase 2 — Professional editing** *(active — Phase 2A complete)* | **2A (landed):** Live `studio-ui/scopes` WebGL2/CPU Video Scopes artifact, `media-color` (`auto_color`) and `media-sync` (`beats`) Movie Editor clip bars. **2B (next):** `media-proxy`, multicam `media-sync`, `media-interchange`, `media-voice`, `media-check`, `media-notes`, `media-master`, `media-library`, `media-index` | Connected crates + `media-color` + `media-sync` + remaining Phase 2B crates | Phase 2A: `tool_jobs` tests + CLI smoke tests + embedded scopes Playwright check; Phase 2B: OTIO/EDL/FCPXML round-trip, proxy workflow, multicam sync |
+| **Phase 2 — Professional editing** *(active — Phase 2A & PR #19 offline tool stack landed)* | **2A (landed):** Live `studio-ui/scopes` WebGL2/CPU Video Scopes artifact and Movie Editor clip integration. **PR #19 (integrated):** 15 newly wired offline media crates (20 tool binaries total: color, voice, sync, steady, reframe, speakers, proxy, thumbs, interchange, music, library, check, assemble, notes, master) + real-time Color/Monitor scopes desk | 20 connected binaries + `scopes-desk.js` + `studio-ui/*-assist.js` | Phase 2A + PR #19 Node/Rust/Playwright suites green |
 | **Phase 3 — Illustration & animation** | Deeper raster/brush painting, perspective guides, style palettes, layer-aware generative edit slots, 2D keyframe/rigging timeline, `media-codefilm` headless bridge, `media-generate` + `story` UI integration | `harness-editors.js`, `shotDesk`, `layerMotion`, `media-codefilm`, `media-generate`, `studio-ui/story/` | Editable layered vector/raster SVG round-trip, animated 2D character timeline, reproducible asset lineage |
 | **Phase 4 — Unified spatial scenes** | Connect `studio-room` into `studio-app`, live 3D viewport bound to `CreativeSceneGraph`, camera intrinsics/transforms, lighting sync, `media-camera` tracking experiments, optional `dits` asset versioning hooks | `studio-room`, `editableSet`, `stage3d`, `media-camera` | Persistent room/device registry with measured error bounds, `judge`/`refuse` safety checks, source-linked camera solve |
 | **Phase 5 — Advanced live production** | Harden `camera-link` with real iOS/Android hardware, multi-camera isolated recording reliability, deterministic AI studio-operator policy engine, DMX/Art-Net/ONVIF lighting adapter boundary, stream health validation | `obs-bridge`, `camera-link`, `studio-room`, `lighting/`, `feeds.rs` | Real-phone capture verification, isolated clip editing while Program runs untouched, bounded policy execution |
