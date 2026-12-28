@@ -26,19 +26,21 @@ const harnessArtifacts=(()=>{
   const view=harnessClient.state.activeView;
   const activeDoc=openDocs.get(harnessClient.state.activeArtifactId);
   const isHarnessEditor=view==='artifact'&&!!activeDoc&&harnessClient.kindMeta(activeDoc.kind).editor==='harness';
+  if(harnessClient.state.split&&!harnessClient.state.secondaryArtifactId)harnessClient.state.split=false;
+  const hasSplit=view==='artifact'&&!!harnessClient.state.split&&!!harnessClient.state.secondaryArtifactId&&openDocs.has(harnessClient.state.secondaryArtifactId);
   root.dataset.harnessView=view;
   root.classList.toggle('harness-artifact-custom',isHarnessEditor);
-  root.classList.toggle('harness-split',view==='artifact'&&harnessClient.state.split&&!!harnessClient.state.secondaryArtifactId);
+  root.classList.toggle('harness-split',hasSplit);
   root.classList.toggle('harness-artifact-full',full&&view==='artifact');
   const ratio=harnessClient.state.splitRatio||0.54;
   root.style.setProperty('--artifact-split',(ratio*100).toFixed(1)+'%');
   const sec=secondaryEl();
-  if(sec&&view!=='artifact')sec.hidden=true;
+  if(sec)sec.hidden=!hasSplit;
   const host=hostEl();
-  if(host&&view!=='artifact')host.hidden=true;
+  if(host)host.hidden=!isHarnessEditor;
   const splitBtn=$('artifactSplitToggle');
   if(splitBtn){
-   splitBtn.setAttribute('aria-pressed',String(harnessClient.state.split));
+   splitBtn.setAttribute('aria-pressed',String(hasSplit));
    splitBtn.hidden=view!=='artifact';
   }
   const arrBtn=$('artifactArrangeBtn');
@@ -65,7 +67,12 @@ const harnessArtifacts=(()=>{
    button('Swap','Swap split panes',()=>{
     const p=harnessClient.state.activeArtifactId;
     harnessClient.state.activeArtifactId=doc.id;
-    harnessClient.state.secondaryArtifactId=p;
+    if(p&&openDocs.has(p)){
+     harnessClient.state.secondaryArtifactId=p;
+    }else{
+     harnessClient.state.split=false;
+     harnessClient.state.secondaryArtifactId=null;
+    }
     mountActive();
    }),
    button('Close','Close split pane',closeSplit)
@@ -113,6 +120,10 @@ const harnessArtifacts=(()=>{
    harnessClient.state.split=true;
    harnessClient.state.secondaryArtifactId=doc.id;
   }else{
+   if(harnessClient.state.secondaryArtifactId===doc.id){
+    harnessClient.state.split=false;
+    harnessClient.state.secondaryArtifactId=null;
+   }
    harnessClient.state.activeArtifactId=doc.id;
   }
   harnessClient.state.activeView='artifact';
@@ -136,6 +147,7 @@ const harnessArtifacts=(()=>{
    if(meta.studio_room)showRoom(meta.studio_room,true);
    if(typeof harnessShell!=='undefined')harnessShell.dockChatForArtifact();
    syncLayoutFlags();
+   renderSecondary();
    return {kind,title:meta.label,native:true};
   }
   if(meta.editor==='native-animation'&&!state){
@@ -147,6 +159,7 @@ const harnessArtifacts=(()=>{
    if(typeof animationDesk!=='undefined')animationDesk.open?.();
    if(typeof harnessShell!=='undefined')harnessShell.dockChatForArtifact();
    syncLayoutFlags();
+   renderSecondary();
    return {kind,title:meta.label,native:true};
   }
   const prodId=typeof projectDesk!=='undefined'?projectDesk.summary?.()?.id||null:null;
@@ -178,6 +191,7 @@ const harnessArtifacts=(()=>{
    }
    if(typeof harnessShell!=='undefined')harnessShell.dockChatForArtifact();
    syncLayoutFlags();
+   renderSecondary();
    return {kind,native:true};
   }
   const existing=harnessClient.state.artifacts.find(a=>a.kind===kind);
@@ -191,6 +205,7 @@ const harnessArtifacts=(()=>{
   if(cleanupPrimary){cleanupPrimary();cleanupPrimary=null;}
   const el=hostEl();if(el)el.hidden=true;
   syncLayoutFlags();
+  renderSecondary();
   if(typeof harnessShell!=='undefined')harnessShell.dockChatForArtifact();
   if(typeof studioTabs!=='undefined')studioTabs.sync();
  }

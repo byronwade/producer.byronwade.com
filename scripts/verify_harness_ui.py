@@ -541,11 +541,31 @@ def main():
                   delete window.__verifyMidGray;
                 }''')
 
+            # Returning to Edit after leaving for chat must restore and remount the split scopes pane.
+            page.evaluate('harnessShell.setView("chat")')
+            wait_for(page, 'document.documentElement.dataset.harnessView === "chat" && document.getElementById("artifactSecondary").hidden')
+            page.evaluate('showRoom("edit", true); harnessArtifacts.openForRoom("edit");')
+            wait_for(page, '!document.getElementById("artifactSecondary").hidden && document.querySelectorAll("#artifactSecondary .he-scopes-mount .scope").length === 4 && document.documentElement.classList.contains("harness-split") && document.getElementById("artifactSplitToggle").getAttribute("aria-pressed") === "true"')
+            check(True, 'Returning to Edit restores and remounts secondary scopes split pane')
+
             # Escape dismissal must run full cleanup just like Close.
             page.evaluate('document.activeElement?.blur?.()')
             page.keyboard.press('Escape')
             wait_for(page, 'document.getElementById("artifactSecondary").hidden && document.querySelectorAll("#artifactSecondary .scopes").length === 0 && !harnessClient.state.split')
             check(True, 'Escape closes secondary scopes pane and destroys scope instance')
+
+            # Swapping when primary is a native room promotes scopes and clears split state cleanly.
+            page.evaluate(f'harnessArtifacts.openForRoom("edit"); harnessArtifacts.openArtifact("{scopes_id}", {{ split: true }});')
+            wait_for(page, 'document.querySelectorAll("#artifactSecondary .he-scopes-mount .scope").length === 4')
+            page.locator('#artifactSecondary button[aria-label="Swap split panes"]').click()
+            wait_for(page, f'harnessArtifacts.activeDoc()?.id === "{scopes_id}" && document.querySelectorAll("#artifactHost .he-scopes-mount .scope").length === 4 && document.getElementById("artifactSecondary").hidden && document.querySelectorAll("#artifactSecondary .scopes").length === 0 && !harnessClient.state.split && harnessClient.state.secondaryArtifactId === null && document.getElementById("artifactSplitToggle").getAttribute("aria-pressed") === "false"')
+            check(True, 'Swap from native Edit promotes scopes and clears split state')
+            page.locator('#artifactSplitToggle').click()
+            wait_for(page, 'harnessClient.state.split === true && !document.getElementById("artifactSecondary").hidden')
+            check(True, 'Split toggle opens a split pane on the first click after native Swap')
+            page.evaluate('document.activeElement?.blur?.()')
+            page.keyboard.press('Escape')
+            wait_for(page, 'document.getElementById("artifactSecondary").hidden && !harnessClient.state.split')
 
             # Reopen and confirm explicit Close button cleans up identically.
             page.evaluate(f'harnessArtifacts.openForRoom("edit"); harnessArtifacts.openArtifact("{scopes_id}", {{ split: true }});')
