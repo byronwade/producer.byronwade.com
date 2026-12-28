@@ -60,7 +60,7 @@ const shotDesk=(()=>{
  // The viewport uses small shared meshes, no external libraries, no textures,
  // no frame allocations on an idle panel and no GPU context after closing.
  function viewport(canvas,overlay,interactive=null){
-  let kit=null,space=false,kitBlocked=false;
+  let kit=null,space=false,needKit=false,attachFailed=false,loadFailed=false,loadPending=false;
   const gl=canvas.getContext('webgl2',{alpha:true,antialias:true,premultipliedAlpha:true,powerPreference:'low-power',preserveDrawingBuffer:false});
   const ctx=overlay.getContext('2d');
   const zero=[0,0,0],white='#fdf1dc',teal='#d1f8ee',ink='#142332';
@@ -336,16 +336,26 @@ const shotDesk=(()=>{
    if(v.track?.length)target=center.map((q,i)=>sample(v.track.map(x=>({frame:x.frame,v:x.target[i]})),'v',f,q));
    front=norm(sub(target,eye));right=norm(cross(front,[0,0,1]));up=cross(right,front);
    const wantKit=!!(gpu&&(v.objects?.length||v.actors?.length||v.subject==='objects'));
+   needKit=wantKit;
    let useKit=wantKit;
-   if(!wantKit)kitBlocked=false; // Leaving 3D and coming back tries the renderer again.
+   if(!wantKit){attachFailed=false;loadFailed=false;loadPending=false;} // Leaving 3D and coming back tries the renderer again.
    if(useKit&&!kit){
-    if(kitBlocked)useKit=false;
-    else try{kit=stage3D.attach(canvas,overlay,gl,interactive);}
-    catch{
-     // Space turns on only once the renderer is attached, so the flat preview and its controls keep working.
-     useKit=false;kitBlocked=true;kit=null;
-     interactive?.error?.(Error('3D rendering is unavailable. Showing the flat preview.'));
-     if(typeof sceneKit==='undefined')stage3D.ensureKit().then(()=>{kitBlocked=false;interactive?.refresh?.();},()=>{});
+    if(typeof sceneKit==='undefined'){
+     useKit=false;
+     if(!loadPending&&!loadFailed){
+      loadPending=true;
+      interactive?.error?.(Error('3D rendering is unavailable. Showing the flat preview.'));
+      stage3D.ensureKit().then(()=>{loadPending=false;loadFailed=false;interactive?.refresh?.();},()=>{loadPending=false;loadFailed=true;});
+     }
+    }else{
+     loadFailed=false;loadPending=false;
+     if(attachFailed)useKit=false;
+     else try{kit=stage3D.attach(canvas,overlay,gl,interactive);}
+     catch{
+      // Space turns on only once the renderer is attached, so the flat preview and its controls keep working.
+      useKit=false;attachFailed=true;kit=null;
+      interactive?.error?.(Error('3D rendering is unavailable. Showing the flat preview.'));
+     }
     }
    }
    if(!useKit&&space){kit?.suspend();gl.useProgram(shader);gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);}
@@ -426,7 +436,7 @@ const shotDesk=(()=>{
    return {object:point?{index:point.i,unit:point.size/scale}:null,
     joint:joint&&Math.hypot(joint.end.x-x,joint.end.y-y)<17*scale?{name:joint.name,start:[joint.start.x/scale,joint.start.y/scale]}:null};
   }
-  return {draw,dispose,hit,ready:()=>!!gpu&&!gl.isContextLost()&&(!space||!!kit?.ready()),three:()=>space?kit:null};
+  return {draw,dispose,hit,ready:()=>!!gpu&&!gl.isContextLost()&&(!needKit||(space&&!!kit?.ready())),three:()=>space?kit:null};
  }
 
  const call=(action,args={})=>native?native('studio_shot',{action,args}):Promise.reject(Error('Open Animation in the Windows app.'));

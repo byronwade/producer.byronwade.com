@@ -261,6 +261,7 @@ if (stage) {
     queued = true;
     requestAnimationFrame(() => {
       queued = false;
+      if (!ready || !gl) return;
       const cw = stageW || stage.clientWidth, ch = stageH || stage.clientHeight;
       const scale = Math.min(devicePixelRatio || 1, 2), w = Math.round(cw * scale), h = Math.round(ch * scale);
       if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
