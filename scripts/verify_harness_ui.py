@@ -410,7 +410,12 @@ def main():
             # 8b. Live WebGL2/CPU Video Scopes dynamic artifact check
             page.evaluate('harnessArtifacts.openKind("video_scopes")')
             wait_for(page, 'document.querySelectorAll("#artifactHost .he-scopes-mount .scope").length === 4')
-            page.wait_for_timeout(350)
+            wait_for(page, 'document.querySelector("#artifactHost .he-scopes-mount .scopes")?.dataset.state === "empty"')
+            check(page.locator('#artifactHost .he-scope-source-badge').inner_text().strip() == 'No active preview', 'Active preview shows No active preview badge when empty')
+            check(page.locator('#artifactHost .scopes-message').is_visible(), 'Empty Active preview displays waiting/empty message instead of test bars')
+            page.locator('#artifactHost select[aria-label="Scope signal source"]').select_option('bars75')
+            wait_for(page, 'document.querySelector("#artifactHost .he-scopes-mount .scopes")?.dataset.state === "ready" && document.querySelector("#artifactHost .he-scope-source-badge")?.textContent === "Test signal · SMPTE 75%"')
+            page.wait_for_timeout(300)
             check(page.locator('#artifactHost .he-scopes-mount .scopes canvas').count() >= 4, 'Live scopes renders 4 trace canvases')
             audit_scopes = page.evaluate(AUDIT)
             report['layouts'].append({'view': 'video-scopes-1440-dark', **audit_scopes})
@@ -490,6 +495,7 @@ def main():
             }''')
             try:
                 wait_for(page, 'document.querySelector("#artifactSecondary .scopes-grade")?.textContent === "With color grade" && !document.querySelector("#artifactSecondary .scopes-grade").hidden')
+                check(page.locator('#artifactSecondary .he-scope-source-badge').inner_text().strip() == 'Timeline layer', 'Source badge labels [data-layer] as Timeline layer')
                 hi_graded = page.evaluate('document.querySelectorAll("#artifactSecondary .scopes-clip b")[1]?.textContent || ""')
                 check('100' not in hi_graded, f'Graded white layer is darkened by SVG feColorMatrix ({hi_graded})')
 
@@ -510,9 +516,11 @@ def main():
                 }''')
                 wait_for(page, '''(() => {
                   const bs = [...document.querySelectorAll('#artifactSecondary .scopes-clip b')].map(b => b.textContent || '');
-                  const zero = t => t.includes('0.00%') || t.includes('None');
+                  const zero = t => t === 'Any 0.00%' || t.includes('None');
                   return bs.length === 2 && zero(bs[0]) && zero(bs[1]);
                 })()''')
+                actual_badge = page.locator('#artifactSecondary .he-scope-source-badge').inner_text().strip()
+                check(actual_badge == 'Rendered preview', f'Source badge labels .movie-proof-content as Rendered preview (got {actual_badge!r})')
                 check(True, 'Rendered .movie-proof-content takes precedence over [data-layer]')
 
                 # Appending a visible .movie-compare overlay must NOT replace the rendered proof as scope source.
@@ -528,7 +536,7 @@ def main():
                 }''')
                 page.wait_for_timeout(650)
                 cmp_clips = page.evaluate('[...document.querySelectorAll("#artifactSecondary .scopes-clip b")].map(b => b.textContent || "")')
-                check(len(cmp_clips) == 2 and all('0.00%' in t or 'None' in t for t in cmp_clips), f'Proof comparison .movie-compare overlay is ignored by scopes ({cmp_clips})')
+                check(len(cmp_clips) == 2 and all(t == 'Any 0.00%' or 'None' in t for t in cmp_clips), f'Proof comparison .movie-compare overlay is ignored by scopes ({cmp_clips})')
             finally:
                 page.evaluate('''() => {
                   document.getElementById('verifyScopeProof')?.remove();

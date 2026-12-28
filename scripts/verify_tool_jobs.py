@@ -800,7 +800,7 @@ def color_and_beats(app, shots, dual_beats, still_png):
     app.ev("async()=>{harnessArtifacts.openForRoom('edit');await harnessArtifacts.openKind('video_scopes',{split:true});}")
     app.wait("()=>document.querySelector('#artifactSecondary .scopes')?.dataset.state==='ready'&&(document.querySelector('#artifactSecondary .scopes-sampled')?.textContent||'').includes('320 × 180')", 30)
     still_clips = app.ev("()=>[...document.querySelectorAll('#artifactSecondary .scopes-clip b')].map(b=>b.textContent||'')")
-    check(len(still_clips) == 2 and all("0.00%" in t or "None" in t for t in still_clips), ("Expected mid-gray still scopes", still_clips))
+    check(len(still_clips) == 2 and all(t == "Any 0.00%" or "None" in t for t in still_clips), ("Expected mid-gray still scopes", still_clips))
     app.ev("()=>document.activeElement?.blur?.()")
     p.keyboard.press("Escape")
     app.wait("()=>document.getElementById('artifactSecondary').hidden&&document.querySelectorAll('#artifactSecondary .scopes').length===0", 15)

@@ -584,7 +584,8 @@ const harnessEditors=(()=>{
  }
 
  function resolveScopeSource(mode,fallbackCanvas){
-  if(mode==='bars75'||mode==='ramp')return {el:fallbackCanvas,pattern:mode};
+  if(mode==='bars75')return {el:fallbackCanvas,pattern:'bars75',label:'Test signal · SMPTE 75%'};
+  if(mode==='ramp')return {el:fallbackCanvas,pattern:'ramp',label:'Test signal · Gray ramp'};
   const visible=el=>!!el&&!el.hidden&&!el.closest('[hidden]');
   const readableMedia=el=>{
    const src=el.currentSrc||el.getAttribute('src')||'';
@@ -598,7 +599,7 @@ const harnessEditors=(()=>{
   const plane=$('moviePlane');
   if(visible(plane)){
    const proofs=[...plane.querySelectorAll('.movie-proof-content video:not(.movie-compare), .movie-proof-content img:not(.movie-compare)')].filter(el=>el.tagName==='VIDEO'?readyVideo(el):readyImg(el));
-   if(proofs.length)return {el:proofs.at(-1),pattern:''};
+   if(proofs.length)return {el:proofs.at(-1),pattern:'',label:'Rendered preview'};
    const layers=[...plane.querySelectorAll('[data-layer] video, [data-layer] img')].filter(el=>el.tagName==='VIDEO'?readyVideo(el):readyImg(el));
    if(layers.length){
     const layerZ=el=>{
@@ -609,22 +610,24 @@ const harnessEditors=(()=>{
     };
     const ranked=layers.map((el,order)=>({el,z:layerZ(el),order}));
     ranked.sort((a,b)=>b.z-a.z||b.order-a.order);
-    return {el:ranked[0].el,pattern:''};
+    return {el:ranked[0].el,pattern:'',label:'Timeline layer'};
    }
   }
-  for(const id of ['clipPlayer','outputVideo']){
+  for(const [id,label] of [['clipPlayer','Clip preview'],['outputVideo','Export preview']]){
    const v=$(id);
-   if(readyVideo(v))return {el:v,pattern:''};
+   if(readyVideo(v))return {el:v,pattern:'',label};
   }
-  for(const [id,check] of [['livePreviewImg',readyImg],['previewHold',readyCanvas],['scenePreviewImg',readyImg],['designStream',readyImg]]){
+  for(const [id,check,label] of [['livePreviewImg',readyImg,'Live program'],['previewHold',readyCanvas,'Live program'],['scenePreviewImg',readyImg,'Scene preview'],['designStream',readyImg,'Design canvas']]){
    const el=$(id);
-   if(check(el))return {el,pattern:''};
+   if(check(el))return {el,pattern:'',label};
   }
-  return {el:fallbackCanvas,pattern:'bars75'};
+  return {el:null,pattern:'',label:'No active preview'};
  }
 
  function mountScopes(host,doc){
   const wrap=node('div','he-shell');
+  const sourceBadge=node('span','he-scope-source-badge','Checking source…');
+  sourceBadge.setAttribute('role','status');
   const modeSel=node('select','hh-select');
   modeSel.setAttribute('aria-label','Scope signal source');
   for(const [val,label] of [['auto','Active preview'],['bars75','SMPTE 75% bars'],['ramp','Gray ramp']]){
@@ -632,18 +635,26 @@ const harnessEditors=(()=>{
   }
   let mode=['auto','bars75','ramp'].includes(doc.state?.source)?doc.state.source:'auto';
   modeSel.value=mode;
-  const {head,ver}=makeHeader(doc,[modeSel]);
+  const {head,ver}=makeHeader(doc,[sourceBadge,modeSel]);
   const mount=node('div','he-scopes-mount');
   wrap.append(head,mount);
   host.replaceChildren(wrap);
 
   const fallback=document.createElement('canvas');
   fallback.width=640;fallback.height=360;
-  let cancelled=false,instance=null,currentEl=null,currentPattern='',currentGrade=null,timer=0;
+  let cancelled=false,instance=null,currentEl=undefined,currentPattern='',currentLabel='',currentGrade=null,timer=0;
+
+  const setBadge=src=>{
+   if(sourceBadge.textContent!==src.label)sourceBadge.textContent=src.label;
+   const state=src.el?(src.el===fallback?'test':'live'):'empty';
+   if(sourceBadge.dataset.state!==state)sourceBadge.dataset.state=state;
+   currentLabel=src.label;
+  };
 
   const syncSource=()=>{
    if(cancelled||!instance||!mount.isConnected||document.hidden||mount.closest('[hidden]'))return;
    const next=resolveScopeSource(mode,fallback);
+   if(next.label!==currentLabel)setBadge(next);
    if(next.el!==currentEl||(next.el===fallback&&next.pattern!==currentPattern)){
     if(next.el===fallback)paintScopePattern(fallback,next.pattern);
     currentEl=next.el;
@@ -675,6 +686,7 @@ const harnessEditors=(()=>{
    currentEl=initial.el;
    currentPattern=initial.pattern;
    currentGrade=readElementGrade(currentEl);
+   setBadge(initial);
    instance=createScopes(mount,{source:initial.el,mode:'all',fps:15,live:true,grade:()=>readElementGrade(currentEl)});
    instance.start();
    timer=setInterval(()=>{if(mode==='auto')syncSource();},400);
