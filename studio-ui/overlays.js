@@ -3,7 +3,44 @@
 // is never interpreted as HTML, CSS, a URL, a plugin or a Studio command.
 const feedDesk=(()=>{
  const schema='producer/overlay/v1',key='producer.overlay.library.v1',sources=new Map();
- let pending=false,received=0,templates=[],revision=0,rerender=null;
+ let pending=false,received=0,templates=[],loaded=false,revision=0,rerender=null;
+ // Studio values are only refreshed while a graphic reads them. Timers pause when the window is hidden and nothing is live.
+ let tickTimer=0,sampleTimer=0,lastUse=0,refreshing=0,booted=false,lastStudio=null,watching=()=>false;
+ const used=new Map();
+ const outputLive=()=>!!(state.streaming||state.studio?.recording?.active||(native&&state.preview?.obs_live));
+ const hasLocal=()=>{for(const v of sources.values())if(v.local)return true;return false;};
+ const studioWanted=()=>!booted||Date.now()-lastUse<2500||watching();
+ function tick(){
+  tickTimer=0;if(state.closed)return;
+  if(document.hidden&&!outputLive()){tickTimer=setTimeout(tick,5000);return;}
+  if(!state.studio){tickTimer=setTimeout(tick,1000);return;}
+  updateStudio();rerender?.();
+  if(studioWanted())tickTimer=setTimeout(tick,1000);
+ }
+ function pulse(ms=1000){if(!tickTimer&&!state.closed)tickTimer=setTimeout(tick,ms);}
+ function sample(){
+  sampleTimer=0;if(state.closed)return;
+  if(document.hidden&&!outputLive()){sampleTimer=setTimeout(sample,5000);return;}
+  guarded(samples)();
+  if(hasLocal())sampleTimer=setTimeout(sample,300);
+ }
+ function pulseSamples(ms=300){if(!sampleTimer&&!state.closed)sampleTimer=setTimeout(sample,ms);}
+ function touch(list){
+  const now=Date.now();let stale=false;lastUse=now;
+  for(const e of list.slice(0,8)){const k=e?.field;if(!k)continue;if(now-(used.get(k)||0)>3000)stale=true;used.set(k,now);}
+  if(stale&&!refreshing)refreshing=setTimeout(()=>{refreshing=0;updateStudio();},0);
+  pulse();
+ }
+ function publishStudio(v){
+  const now=Date.now();
+  if(lastStudio)for(const k of Object.keys(v))if(k in lastStudio&&now-(used.get(k)||0)>3000)v[k]=lastStudio[k];
+  lastStudio=v;booted=true;publish('studio','Studio',v);
+ }
+ function load(){
+  if(loaded)return;loaded=true;
+  try{templates=JSON.parse(localStorage.getItem(key)||'[]').slice(0,120).map(validate);}catch{templates=[];}
+ }
+ const lib=()=>{load();return templates;};
  const scalar=value=>value!=null&&['string','boolean','number'].includes(typeof value);
  const display=(v,format)=>{
   if(!scalar(v))return '';
@@ -34,7 +71,7 @@ const feedDesk=(()=>{
   if(!state.studio)return;
   const rec=state.studio.recording||{};
   const elapsed=rec.active?Math.max(0,Date.now()-Date.parse(rec.started_utc)):rec.duration_ms||0;
-  publish('studio','Studio',{
+  publishStudio({
    scene:current()?.name||'',resolution:liveDesk.format(),status:state.streaming?'Live':rec.active?'Recording':'Standby',
    recordingTime:new Date(Number.isFinite(elapsed)?elapsed:0).toISOString().slice(11,19),
    clock:new Date().toLocaleTimeString(),framerate:Math.round(state.preview?.fps||0),layers:current()?.items.length||0,
@@ -46,6 +83,7 @@ const feedDesk=(()=>{
   if(!link?.id||!Array.isArray(link.fields))return s;
   const source=sources.get(link.id);
   if(!source?.fields||link.paused)return s;
+  if(link.id==='studio')touch(link.fields);
   const out={...s};
   for(const entry of link.fields.slice(0,8)){
    const {slot,field,format,prefix,suffix}=entry;
@@ -85,7 +123,7 @@ const feedDesk=(()=>{
   if(!native)throw Error('Live data is available in the desktop app.');
   const next=await native('studio_data_channel',{action});if(!next)return null;
   if(action==='listen')next.name+=' '+([...sources.values()].filter(v=>v.address).length+1);
-  const feed={...next,local:true,fields:{}};sources.set(feed.id,feed);
+  const feed={...next,local:true,fields:{}};sources.set(feed.id,feed);pulseSamples();
   await samples();pluginsPage.sync();return feed;
  }
  async function remove(id){
@@ -187,9 +225,9 @@ const feedDesk=(()=>{
    const result=resolve(get());
    for(const row of rows.querySelectorAll('[data-feed-value]'))row.textContent=result[row.dataset.feedValue]??'';
   }
-  wrap.addEventListener('toggle',()=>{if(wrap.open)draw();});
+  wrap.addEventListener('toggle',()=>{if(wrap.open){draw();pulse();}});
   const refresh=(changed=false)=>{if(wrap.isConnected&&wrap.open){if(changed)draw();else health();}};
-  rerender=refresh;return refresh;
+  rerender=refresh;watching=()=>wrap.isConnected&&wrap.open;pulse();return refresh;
  }
  function validate(data){
   if(!data||data.schema!==schema||!data.name?.trim||data.name.length>80||!data.name.trim())throw Error('Choose a Producer overlay plugin.');
@@ -211,6 +249,7 @@ const feedDesk=(()=>{
   return {schema,name:data.name.trim(),graphic:out};
  }
  function store(next){
+  load();
   if(next.length>120)throw Error('Export older overlays first. Studio keeps 120 of them.');
   localStorage.setItem(key,JSON.stringify(next));templates=next;pluginsPage.changed();
  }
@@ -223,7 +262,7 @@ const feedDesk=(()=>{
   f.onsubmit=guarded(e=>{
    e.preventDefault();if(!name.value.trim())return;
    const next=validate({...safe,name:name.value.trim()});
-   if(templates.some(x=>x.name===next.name))return toast('Use a different name for this version.');
+   if(lib().some(x=>x.name===next.name))return toast('Use a different name for this version.');
    store([...templates,next]);closeModal();toast('Saved to Plugins');
   });
   modal(importing?'Review overlay':'Save overlay',f,{width:460});name.focus();name.select();
@@ -252,12 +291,12 @@ const feedDesk=(()=>{
   },'commit');w.append(b);modal(data.name,w);
  }
  // What the Plugins page shows of the saved graphics.
- const saved=()=>templates.map(p=>({id:'overlay '+p.name,name:p.name,line:p.graphic.dataLink?.fields?.length?'Overlay with live data':'Overlay',
+ const saved=()=>lib().map(p=>({id:'overlay '+p.name,name:p.name,line:p.graphic.dataLink?.fields?.length?'Overlay with live data':'Overlay',
   verb:'Insert',run:()=>previewTemplate(p),menu:()=>[{text:'Export',run:()=>exportFile(p)},null,{text:'Remove',danger:true,run:()=>forget(p)}]}));
  // Graphics that are already in a scene stay there.
  function forget(p){
-  const at=templates.indexOf(p);store(templates.filter(x=>x!==p));
-  studioSidebar.undo('Removed '+p.name,()=>{const next=[...templates];next.splice(Math.min(at,next.length),0,{...p,name:pluginsPage.freeName(p.name,templates)});store(next);},{stays:true});
+  const at=lib().indexOf(p);store(lib().filter(x=>x!==p));
+  studioSidebar.undo('Removed '+p.name,()=>{const next=[...lib()];next.splice(Math.min(at,next.length),0,{...p,name:pluginsPage.freeName(p.name,lib())});store(next);},{stays:true});
  }
  async function design(){
   const target=sceneDesk.scene()||current();
@@ -283,11 +322,16 @@ const feedDesk=(()=>{
  }
  function install(){
   if(panels.mode)return;
-  try{templates=JSON.parse(localStorage.getItem(key)||'[]').slice(0,120).map(validate);}catch{templates=[];}
-  setInterval(()=>{if(!state.studio||state.closed)return;updateStudio();rerender?.();},1000);
-  setInterval(()=>{if(!state.closed)guarded(samples)();},300);
+  // Validating saved overlays rasterizes each one, so it waits for an idle moment. Every reader goes through lib().
+  if(window.requestIdleCallback)requestIdleCallback(load,{timeout:5000});else setTimeout(load,400);
+  document.addEventListener('visibilitychange',()=>{
+   if(document.hidden)return;
+   clearTimeout(tickTimer);tickTimer=0;clearTimeout(sampleTimer);sampleTimer=0;
+   pulse(0);if(hasLocal())pulseSamples(0);
+  });
+  pulse();
  }
- return {install,saved,design,connected,settings,save,schema,apply,validate,publish,add,remove,samples,resolve,binding,revision:()=>revision,templates:()=>templates,
+ return {install,saved,design,connected,settings,save,schema,apply,validate,publish,add,remove,samples,resolve,binding,revision:()=>revision,templates:lib,
   importFile(data){const p=validate(data);save(p.graphic,p.name,true);},
-  commands(add){add('Manage live data','Plugins',settings,'data|plugin|csv|feed|score');for(const p of templates)add('Insert '+p.name,'Plugins',()=>previewTemplate(p),'overlay|graphic');}};
+  commands(add){add('Manage live data','Plugins',settings,'data|plugin|csv|feed|score');for(const p of lib())add('Insert '+p.name,'Plugins',()=>previewTemplate(p),'overlay|graphic');}};
 })();

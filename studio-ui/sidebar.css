@@ -8,17 +8,18 @@
 
 /* At the start the frame waits for the saved layout, and the work for its project. Nothing moves once it is drawn. */
 :root[data-start] * {transition:none!important}
-:root[data-start=frame] #app,:root[data-start=project] :is(#workspace>*,#aiPanel>*,:is(#titlebar,#docbar)>:is(#drawerOpen,#projectButton,.crumb-slash,#documentButton,#saveState,.bar-rule,#workspaceTools)) {visibility:hidden}
+/* Only what depends on the saved layout waits. The frame, the title bar and the status bar paint at once. */
+:root[data-start=frame] :is(#side,#workspace,#aiPanel,:is(#titlebar,#docbar)>:is(#drawerOpen,#projectButton,.crumb-slash,#documentButton,#saveState,.bar-rule,#workspaceTools)),:root[data-start=project] :is(#workspace>*,#aiPanel>*,:is(#titlebar,#docbar)>:is(#drawerOpen,#projectButton,.crumb-slash,#documentButton,#saveState,.bar-rule,#workspaceTools)) {visibility:hidden}
 :root[data-start=project] #workspace:before {content:"Opening your project…";position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);font-size:var(--ui-text);animation:start-note .2s .3s both}
 :root[data-start=project] #workspace.right-open:before {right:var(--right)}
 @keyframes start-note {from {opacity:0}}
 /* If the scripts can't start, the window still shows. */
-:root[data-start=frame] #app {animation:start-show 0s 5s forwards!important}
+:root[data-start=frame] :is(#side,#workspace,#aiPanel,:is(#titlebar,#docbar)>:is(#drawerOpen,#projectButton,.crumb-slash,#documentButton,#saveState,.bar-rule,#workspaceTools)) {animation:start-show 0s 5s forwards!important}
 @keyframes start-show {to {visibility:visible}}
 
 #side {grid-area:1/1/-1/2;position:relative;z-index:9;display:flex;flex-direction:column;width:var(--side,240px);min-width:0;min-height:0;padding:0 8px 8px;background:var(--rail);border-right:1px solid var(--rim);user-select:none;box-sizing:border-box}
 :root[data-side=over] #side {position:absolute;inset:0 auto 0 0;width:240px;z-index:40;box-shadow:var(--menu-shadow)}
-:root[data-side=over]:has(#askMenu:not([hidden])) #side {z-index:9}
+:root[data-side=over].ask-open:not(#askFlag) #side {z-index:9}
 /* Everything stands on steps of 8. The places begin at the same height in the wide and in the folded sidebar. */
 #side .side-top {display:flex;align-items:center;gap:4px;flex:none;height:44px;margin-bottom:8px;padding:0 0 0 8px}
 #sideSign {width:24px;height:24px;margin-right:auto;pointer-events:none}
@@ -356,7 +357,7 @@
 .side-notice p {margin:0 0 16px}
 
 @media(prefers-reduced-motion:no-preference){
- :root:not(:has(:is(#recordQuick,#goLive).on)) :is(#side button,#titlebar button,#appMenu button) {transition:background-color .12s,color .12s}
+ :root:not(.air-on):not(#airFlag) :is(#side button,#titlebar button,#appMenu button) {transition:background-color .12s,color .12s}
 }
 /* Large rows would push Settings out of a short window. */
 @media(max-height:640px){:root:root:root #side {--row:32px}}
