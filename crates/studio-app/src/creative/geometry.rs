@@ -66,32 +66,38 @@ impl Hasher for FxHasher {
 // Defer other forms (including exponents) to the format's standard parser.
 #[inline]
 fn decimal(token: &[u8]) -> Option<f64> {
+    let (value, rest) = decimal_prefix(token)?;
+    rest.is_empty().then_some(value)
+}
+
+#[inline]
+fn decimal_prefix(input: &[u8]) -> Option<(f64, &[u8])> {
     const POW10_F64: [f64; 10] = [1., 10., 100., 1000., 1e4, 1e5, 1e6, 1e7, 1e8, 1e9];
-    let (negative, digits) = match token {
+    let (negative, digits) = match input {
         [b'-', rest @ ..] => (true, rest),
         [b'+', rest @ ..] => (false, rest),
-        _ => (false, token),
+        _ => (false, input),
     };
-    if digits.is_empty() || digits.len() > 10 {
-        return None;
-    }
     let mut value = 0u64;
-    let mut fraction = 0;
-    for (i, &byte) in digits.iter().enumerate() {
+    let mut len = 0;
+    let mut point = 0;
+    for &byte in digits.iter().take(10) {
         let digit = byte.wrapping_sub(b'0');
         if digit <= 9 {
             value = value * 10 + digit as u64;
-        } else if byte == b'.' && fraction == 0 && i != 0 && i + 1 < digits.len() {
-            fraction = digits.len() - i - 1;
+        } else if byte == b'.' && point == 0 && len != 0 {
+            point = len + 1;
         } else {
-            return None;
+            break;
         }
+        len += 1;
     }
-    if value >= 1_000_000_000 {
+    if len == point || value >= 1_000_000_000 {
         return None;
     }
+    let fraction = if point == 0 { 0 } else { len - point };
     let value = value as f64 / POW10_F64[fraction];
-    Some(if negative { -value } else { value })
+    Some((if negative { -value } else { value }, &digits[len..]))
 }
 
 fn sub(a: Point, b: Point) -> Point {

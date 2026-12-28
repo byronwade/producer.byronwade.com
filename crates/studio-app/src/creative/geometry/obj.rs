@@ -55,6 +55,42 @@ fn parse_f32_fast(token: &[u8]) -> Result<f32> {
         .ok_or_else(|| BAD.into())
 }
 
+// Read the common three-field records in one pass, without scanning each
+// byte separately for newlines, comments, whitespace and then digits. Only
+// consume a complete, short, newline-terminated record. All other syntax
+// goes through the general reader, including colors and split normals.
+#[inline]
+fn plain_vertex(input: &[u8]) -> Option<(Point, &[u8])> {
+    let (x, rest) = decimal_prefix(input)?;
+    let (y, rest) = decimal_prefix(rest.strip_prefix(b" ")?)?;
+    let (z, rest) = decimal_prefix(rest.strip_prefix(b" ")?)?;
+    Some(([x as f32, y as f32, z as f32], rest.strip_prefix(b"\n")?))
+}
+
+#[inline]
+fn plain_triangle<'a>(mut input: &'a [u8], original: &[u32]) -> Option<([u32; 3], &'a [u8])> {
+    let mut face = [0; 3];
+    for (id, separator) in face.iter_mut().zip(*b"  \n") {
+        let mut number = 0usize;
+        let mut len = 0;
+        // VERTICES fits in seven digits.
+        for &byte in input.iter().take(7) {
+            let digit = byte.wrapping_sub(b'0');
+            if digit > 9 {
+                break;
+            }
+            number = number * 10 + digit as usize;
+            len += 1;
+        }
+        if input.get(len) != Some(&separator) {
+            return None;
+        }
+        *id = *original.get(number.checked_sub(1)?)?;
+        input = &input[len + 1..];
+    }
+    Some((face, input))
+}
+
 pub(super) fn parse(mut bytes: &[u8]) -> Result<Mesh> {
     if !bytes.is_ascii() {
         std::str::from_utf8(bytes).map_err(|_| BAD)?;
@@ -76,8 +112,27 @@ pub(super) fn parse(mut bytes: &[u8]) -> Result<Mesh> {
     let mut ids = Vec::with_capacity(16);
     let mut original = Vec::with_capacity(est_v);
     let mut corners = HashMap::<u64, u32, BuildFxHasher>::default();
-    for line in bytes.split(|&b| b == b'\n') {
-        let line = line.strip_suffix(b"\r").unwrap_or(line);
+    while !bytes.is_empty() {
+        if let Some(input) = bytes.strip_prefix(b"v ") {
+            if let Some((point, rest)) = plain_vertex(input) {
+                original.push(model.point(point, EMPTY, WHITE)?);
+                bytes = rest;
+                continue;
+            }
+        } else if let Some(input) = bytes.strip_prefix(b"f ") {
+            if let Some(([a, b, c], rest)) = plain_triangle(input, &original) {
+                model.tri(a, b, c)?;
+                bytes = rest;
+                continue;
+            }
+        }
+        let line = if let Some(end) = bytes.iter().position(|&b| b == b'\n') {
+            let line = &bytes[..end];
+            bytes = &bytes[end + 1..];
+            line.strip_suffix(b"\r").unwrap_or(line)
+        } else {
+            std::mem::take(&mut bytes)
+        };
         if line.len() > 1024 * 1024 {
             return Err(BAD.into());
         }
@@ -203,6 +258,18 @@ mod tests {
                 text.parse::<i64>().ok()
             );
         }
+    }
+
+    #[test]
+    fn plain_records_match_general_reader_and_fall_back_for_extra_fields() {
+        let input = "v -0.5 0 0\nv +1.0 0 0\nv 0 1 0\nv 1 1 1 1 0 0\nf 1 2 3\nf 1 2 3 4\n";
+        let general = input.replace(' ', "\t");
+        let mesh = parse(input.as_bytes()).unwrap();
+        assert_eq!(mesh.pack(), parse(general.as_bytes()).unwrap().pack());
+        assert_eq!(mesh.t.len(), 3);
+        assert_eq!(mesh.c[3], [1., 0., 0.]);
+        assert!(parse(b"v 0 0 0\nf 1 1 2\n").is_err());
+        assert!(parse(b"v 100000001 0 0\nv 200000000 0 0\n").is_err());
     }
 
     #[test]
