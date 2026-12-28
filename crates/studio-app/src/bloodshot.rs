@@ -207,19 +207,89 @@ fn validate_output_name(name: &str) -> StudioResult<&str> {
     Ok(name)
 }
 
+pub(crate) fn is_reparse_or_symlink(meta: &fs::Metadata) -> bool {
+    if meta.is_symlink() {
+        return true;
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if meta.file_attributes() & 0x400 != 0 {
+            return true;
+        }
+    }
+    false
+}
+
+/// Checks `<artifact_dir>/<child>` without creating it. Returns `Ok(None)` when absent.
+pub(crate) fn check_safe_child_dir(root: &Path, child: &str) -> StudioResult<Option<PathBuf>> {
+    let base = artifact_dir(root);
+    if let Ok(bm) = fs::symlink_metadata(&base) {
+        if is_reparse_or_symlink(&bm) || !bm.is_dir() {
+            return Err("Studio library folder cannot be a link.".into());
+        }
+    } else {
+        return Ok(None);
+    }
+    let dir = base.join(child);
+    let dm = match fs::symlink_metadata(&dir) {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e.to_string()),
+    };
+    if is_reparse_or_symlink(&dm) || !dm.is_dir() {
+        return Err(format!("Studio {child} folder cannot be a link."));
+    }
+    let base_real = base.canonicalize().map_err(|e| e.to_string())?;
+    let dir_real = dir.canonicalize().map_err(|e| e.to_string())?;
+    if dir_real.parent() != Some(base_real.as_path()) {
+        return Err(format!("Studio {child} folder escapes the library."));
+    }
+    Ok(Some(dir_real))
+}
+
+/// Creates `<artifact_dir>/<child>` safely, rejecting symlinks and NTFS junctions/reparse points.
+pub(crate) fn ensure_safe_child_dir(root: &Path, child: &str) -> StudioResult<PathBuf> {
+    let base = artifact_dir(root);
+    fs::create_dir_all(&base).map_err(|e| e.to_string())?;
+    let bm = fs::symlink_metadata(&base).map_err(|e| e.to_string())?;
+    if is_reparse_or_symlink(&bm) || !bm.is_dir() {
+        return Err("Studio library folder cannot be a link.".into());
+    }
+    let dir = base.join(child);
+    if let Ok(dm) = fs::symlink_metadata(&dir) {
+        if is_reparse_or_symlink(&dm) || !dm.is_dir() {
+            return Err(format!("Studio {child} folder cannot be a link."));
+        }
+    } else {
+        fs::create_dir(&dir).map_err(|e| e.to_string())?;
+    }
+    let base_real = base.canonicalize().map_err(|e| e.to_string())?;
+    let dir_real = dir.canonicalize().map_err(|e| e.to_string())?;
+    if dir_real.parent() != Some(base_real.as_path()) {
+        return Err(format!("Studio {child} folder escapes the library."));
+    }
+    Ok(dir_real)
+}
+
 fn safe_output_path(dir: &Path, name: &str) -> StudioResult<PathBuf> {
     validate_output_name(name)?;
-    if dir
-        .ancestors()
-        .take(3)
-        .any(|p| fs::symlink_metadata(p).is_ok_and(|m| m.is_symlink()))
-    {
-        return Err("Bloodshot output folder cannot be a symlink.".into());
+    if let Ok(dm) = fs::symlink_metadata(dir) {
+        if is_reparse_or_symlink(&dm) || !dm.is_dir() {
+            return Err("Bloodshot output folder cannot be a link.".into());
+        }
+    }
+    if let Some(parent) = dir.parent() {
+        if let Ok(pm) = fs::symlink_metadata(parent) {
+            if is_reparse_or_symlink(&pm) {
+                return Err("Bloodshot library folder cannot be a link.".into());
+            }
+        }
     }
     let candidate = dir.join(name);
     let meta = fs::symlink_metadata(&candidate).map_err(|_| "Output file was not found.")?;
-    if meta.is_symlink() || !meta.is_file() {
-        return Err("Output file cannot be a symlink or directory.".into());
+    if is_reparse_or_symlink(&meta) || !meta.is_file() {
+        return Err("Output file cannot be a link or directory.".into());
     }
     let base = dir.canonicalize().map_err(|e| e.to_string())?;
     let real = candidate.canonicalize().map_err(|e| e.to_string())?;
@@ -350,15 +420,14 @@ fn status_payload(bin: Option<&Path>, root: &Path) -> Value {
 }
 
 fn library_payload(root: &Path) -> StudioResult<Value> {
-    let dir = bloodshot_dir(root);
-    if !dir.exists() {
+    let Some(dir) = check_safe_child_dir(root, "bloodshot")? else {
         return Ok(json!({ "items": [] }));
-    }
+    };
     let mut items = Vec::new();
     for entry in fs::read_dir(&dir).map_err(|e| e.to_string())? {
         let Ok(entry) = entry else { continue };
         let Ok(meta) = fs::symlink_metadata(entry.path()) else { continue };
-        if meta.is_symlink() || !meta.is_file() {
+        if is_reparse_or_symlink(&meta) || !meta.is_file() {
             continue;
         }
         let name = entry.file_name().to_string_lossy().into_owned();
@@ -398,7 +467,8 @@ fn poster_payload(root: &Path, name: &str) -> StudioResult<Value> {
     if !name.to_ascii_lowercase().ends_with(".png") {
         return Err("Only PNG stills can be previewed directly.".into());
     }
-    let path = safe_output_path(&bloodshot_dir(root), name)?;
+    let dir = check_safe_child_dir(root, "bloodshot")?.ok_or("Output file was not found.")?;
+    let path = safe_output_path(&dir, name)?;
     let meta = fs::metadata(&path).map_err(|e| e.to_string())?;
     if meta.len() > MAX_POSTER_BYTES {
         return Err("Preview image exceeds 12 MB limit.".into());
@@ -428,8 +498,7 @@ impl BloodshotHub {
                 return Err("Wait for the current Bloodshot render to finish or cancel it first.".into());
             }
         }
-        let dir = bloodshot_dir(&root);
-        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let dir = ensure_safe_child_dir(&root, "bloodshot")?;
         let id = uuid::Uuid::new_v4().to_string();
         let short = &id[..8];
         let (output_name, cli_args) = match kind {
@@ -573,6 +642,18 @@ impl BloodshotHub {
                 job.error = error;
                 job.log_tail = log_tail;
             }
+            if map.len() > 100 {
+                let mut finished: Vec<(String, String)> = map
+                    .iter()
+                    .filter(|(_, j)| j.status != "running")
+                    .map(|(k, j)| (j.started_at.clone(), k.clone()))
+                    .collect();
+                finished.sort_by(|a, b| a.0.cmp(&b.0));
+                let drop_n = map.len() - 100;
+                for (_, key) in finished.into_iter().take(drop_n) {
+                    map.remove(&key);
+                }
+            }
         }
         if let Ok(mut active) = self.running.lock() {
             if active.as_deref() == Some(id) {
@@ -638,15 +719,15 @@ impl BloodshotHub {
                 let id = args["id"].as_str().ok_or("Missing job id.")?;
                 self.cancel(id)
             }
-            "track_subject" => tools::track_subject(&bloodshot_dir(root), &args),
-            "contact_sheet" => tools::contact_sheet(&bloodshot_dir(root), &args),
-            "pick_thumbnails" => tools::pick_thumbnails(&bloodshot_dir(root), &args),
-            "match_color" => tools::match_color(&args),
-            "project_tool" => tools::project_tool(bin.as_deref(), &bloodshot_dir(root), &args),
-            "project_title_plate" => tools::project_title_plate(&bloodshot_dir(root), &args),
-            "loudness_check" => tools::loudness_check(&args),
-            "master_audio" => tools::master_audio(&bloodshot_dir(root), &args),
-            "duck_bed" => tools::duck_bed(&bloodshot_dir(root), &args),
+            "track_subject" => tools::track_subject(root, &ensure_safe_child_dir(root, "bloodshot")?, &args),
+            "contact_sheet" => tools::contact_sheet(root, &ensure_safe_child_dir(root, "bloodshot")?, &args),
+            "pick_thumbnails" => tools::pick_thumbnails(root, &ensure_safe_child_dir(root, "bloodshot")?, &args),
+            "match_color" => tools::match_color(root, &args),
+            "project_tool" => tools::project_tool(root, bin.as_deref(), &ensure_safe_child_dir(root, "bloodshot")?, &args),
+            "project_title_plate" => tools::project_title_plate(&ensure_safe_child_dir(root, "bloodshot")?, &args),
+            "loudness_check" => tools::loudness_check(root, &args),
+            "master_audio" => tools::master_audio(root, &ensure_safe_child_dir(root, "bloodshot")?, &args),
+            "duck_bed" => tools::duck_bed(root, &ensure_safe_child_dir(root, "bloodshot")?, &args),
             "lipsync" => tools::lipsync(&args),
             _ => Err("Unknown Bloodshot action.".into()),
         }

@@ -39,7 +39,7 @@ fn spawn_raw(
     args: &[String],
     timeout: Duration,
     byte_cap: usize,
-) -> StudioResult<(bool, Vec<u8>, String)> {
+) -> StudioResult<(bool, bool, Vec<u8>, String)> {
     let mut cmd = Command::new(program);
     cmd.args(args)
         .stdin(Stdio::null())
@@ -56,6 +56,7 @@ fn spawn_raw(
     let err = child.stderr.take();
     let t_out = std::thread::spawn(move || {
         let mut buf = Vec::new();
+        let mut truncated = false;
         if let Some(mut r) = out {
             let mut chunk = [0u8; 16 * 1024];
             loop {
@@ -67,6 +68,7 @@ fn spawn_raw(
                             buf.extend_from_slice(&chunk[..keep]);
                         }
                         if buf.len() >= byte_cap {
+                            truncated = true;
                             break;
                         }
                     }
@@ -75,7 +77,7 @@ fn spawn_raw(
                 }
             }
         }
-        buf
+        (buf, truncated)
     });
     let t_err = std::thread::spawn(move || {
         let mut buf = Vec::new();
@@ -111,12 +113,12 @@ fn spawn_raw(
             None => std::thread::sleep(Duration::from_millis(40)),
         }
     };
-    let stdout = t_out.join().unwrap_or_default();
+    let (stdout, truncated) = t_out.join().unwrap_or_default();
     let stderr = t_err.join().unwrap_or_default();
-    Ok((status.success(), stdout, stderr))
+    Ok((status.success(), truncated, stdout, stderr))
 }
 
-pub(super) fn validate_media_input(raw: &Value) -> StudioResult<PathBuf> {
+pub(super) fn validate_media_input(root: &Path, raw: &Value) -> StudioResult<PathBuf> {
     let text = raw
         .as_str()
         .map(str::trim)
@@ -127,15 +129,8 @@ pub(super) fn validate_media_input(raw: &Value) -> StudioResult<PathBuf> {
         return Err("Media path must be absolute.".into());
     }
     let meta = fs::symlink_metadata(&path).map_err(|_| "Media file was not found.")?;
-    if meta.is_symlink() || !meta.is_file() {
-        return Err("Choose a regular file (symlinks and folders are not allowed).".into());
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        if meta.file_attributes() & 0x400 != 0 {
-            return Err("Reparse points are not allowed.".into());
-        }
+    if super::is_reparse_or_symlink(&meta) || !meta.is_file() {
+        return Err("Choose a regular file (links and folders are not allowed).".into());
     }
     let ext = path
         .extension()
@@ -145,7 +140,17 @@ pub(super) fn validate_media_input(raw: &Value) -> StudioResult<PathBuf> {
     if !ALLOWED_MEDIA_EXTS.contains(&ext.as_str()) {
         return Err("Unsupported media file type.".into());
     }
-    path.canonicalize().map_err(|e| e.to_string())
+    let real = path.canonicalize().map_err(|e| e.to_string())?;
+    let art = crate::artifact_dir(root);
+    for private in ["codex", "webview"] {
+        let p = art.join(private);
+        if let Ok(pr) = p.canonicalize() {
+            if real.starts_with(&pr) {
+                return Err("That private Studio folder cannot be used as media input.".into());
+            }
+        }
+    }
+    Ok(real)
 }
 
 fn sanitize_stem(path: &Path) -> String {
@@ -202,7 +207,7 @@ fn probe_video_info(file: &Path) -> (u32, u32, f64, f64) {
         "json".into(),
         file.to_string_lossy().into_owned(),
     ];
-    let Ok((ok, bytes, _)) = spawn_raw(&ffprobe, &args, Duration::from_secs(15), 64 * 1024) else {
+    let Ok((ok, _, bytes, _)) = spawn_raw(&ffprobe, &args, Duration::from_secs(15), 64 * 1024) else {
         return (1920, 1080, 30.0, 0.0);
     };
     if !ok {
@@ -246,7 +251,7 @@ fn decode_frame_rgb24(file: &Path, time_s: f64, w: u32, h: u32) -> StudioResult<
         "pipe:1".into(),
     ]);
     let expected = (w as usize) * (h as usize) * 3;
-    let (ok, bytes, err) = spawn_raw(&ffmpeg, &args, Duration::from_secs(20), expected.min(MAX_FRAME_BYTES))?;
+    let (ok, _, bytes, err) = spawn_raw(&ffmpeg, &args, Duration::from_secs(20), expected.min(MAX_FRAME_BYTES))?;
     if !ok || bytes.len() < expected {
         return Err(format!("Could not read video frame ({}).", err.trim()));
     }
@@ -277,8 +282,8 @@ fn decode_audio_stereo_f32(file: &Path, max_frames: usize) -> StudioResult<Vec<f
         "pipe:1".into(),
     ];
     let byte_cap = max_frames.saturating_mul(8);
-    let (ok, bytes, err) = spawn_raw(&ffmpeg, &args, Duration::from_secs(60), byte_cap)?;
-    if !ok && bytes.is_empty() {
+    let (ok, truncated, bytes, err) = spawn_raw(&ffmpeg, &args, Duration::from_secs(60), byte_cap)?;
+    if !ok && !truncated {
         return Err(format!("Could not decode audio ({}).", err.trim()));
     }
     let full = (bytes.len() / 8) * 8;
@@ -401,8 +406,8 @@ fn smooth_series(vals: &[f64], radius: usize) -> Vec<f64> {
         .collect()
 }
 
-pub(super) fn track_subject(dir: &Path, args: &Value) -> StudioResult<Value> {
-    let file = validate_media_input(&args["file"])?;
+pub(super) fn track_subject(root: &Path, dir: &Path, args: &Value) -> StudioResult<Value> {
+    let file = validate_media_input(root, &args["file"])?;
     let from = args["from"].as_u64().unwrap_or(0);
     let to = args["to"].as_u64().unwrap_or(from + 90);
     if to <= from || to - from > 900 {
@@ -417,13 +422,13 @@ pub(super) fn track_subject(dir: &Path, args: &Value) -> StudioResult<Value> {
     let rw = roi_arr[2].as_u64().filter(|&v| v > 0).ok_or("ROI width must be positive.")?.min(16384);
     let rh = roi_arr[3].as_u64().filter(|&v| v > 0).ok_or("ROI height must be positive.")?.min(16384);
     let (probed_w, probed_h, _, _) = probe_video_info(&file);
-    let frame_w = args["frame_w"].as_u64().unwrap_or(probed_w as u64).max(8) as f64;
-    let frame_h = args["frame_h"].as_u64().unwrap_or(probed_h as u64).max(8) as f64;
+    let frame_w = args["frame_w"].as_u64().unwrap_or(probed_w as u64).clamp(8, 16384) as f64;
+    let frame_h = args["frame_h"].as_u64().unwrap_or(probed_h as u64).clamp(8, 16384) as f64;
 
-    // Decode grayscale frames bounded to <= 480 px wide for fast pure-Rust NCC tracking.
-    let scale = (480.0 / frame_w).min(1.0);
-    let work_w = (((frame_w * scale).round() as usize) & !1).max(16);
-    let work_h = (((frame_h * scale).round() as usize) & !1).max(16);
+    // Decode grayscale frames bounded to <= 480 px on both axes for fast pure-Rust NCC tracking.
+    let scale = (480.0 / frame_w).min(480.0 / frame_h).min(1.0);
+    let work_w = (((frame_w * scale).round() as usize) & !1).clamp(16, 480);
+    let work_h = (((frame_h * scale).round() as usize) & !1).clamp(16, 480);
     let sx = work_w as f64 / frame_w;
     let sy = work_h as f64 / frame_h;
     let frame_bytes = work_w * work_h;
@@ -451,7 +456,7 @@ pub(super) fn track_subject(dir: &Path, args: &Value) -> StudioResult<Value> {
         "pipe:1".into(),
     ];
     let byte_cap = max_frames.saturating_mul(frame_bytes).min(128 * 1024 * 1024);
-    let (ok, raw_bytes, stderr) = spawn_raw(&ffmpeg, &cli_args, Duration::from_secs(90), byte_cap)?;
+    let (ok, _, raw_bytes, stderr) = spawn_raw(&ffmpeg, &cli_args, Duration::from_secs(90), byte_cap)?;
     if !ok || raw_bytes.len() < frame_bytes {
         return Err(format!("Could not decode frames for tracking ({}).", stderr.trim()));
     }
@@ -549,24 +554,64 @@ fn encode_rgb24_png(out_path: &Path, w: u32, h: u32, rgb: &[u8]) -> StudioResult
     #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000);
     let (mut child, _job) = ProcessJob::spawn_limited(&mut cmd, "Could not start FFmpeg PNG encoder.", PROBE_LIMIT)?;
-    if let Some(mut stdin) = child.stdin.take() {
-        stdin.write_all(rgb).map_err(|e| format!("Failed writing contact sheet pixels: {e}"))?;
+    let err = child.stderr.take();
+    let t_err = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(mut r) = err {
+            let mut chunk = [0u8; 4096];
+            loop {
+                match r.read(&mut chunk) {
+                    Ok(0) => break,
+                    Ok(n) => {
+                        let keep = MAX_CAPTURE_BYTES.saturating_sub(buf.len()).min(n);
+                        if keep > 0 {
+                            buf.extend_from_slice(&chunk[..keep]);
+                        }
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                    Err(_) => break,
+                }
+            }
+        }
+        String::from_utf8_lossy(&buf).into_owned()
+    });
+    let write_res = if let Some(mut stdin) = child.stdin.take() {
+        stdin.write_all(rgb)
+    } else {
+        Ok(())
+    };
+    let start = Instant::now();
+    let timeout = Duration::from_secs(30);
+    let status = loop {
+        match child.try_wait().map_err(|e| e.to_string())? {
+            Some(s) => break s,
+            None if start.elapsed() > timeout => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = t_err.join();
+                return Err("Contact sheet PNG encoder timed out.".into());
+            }
+            None => std::thread::sleep(Duration::from_millis(40)),
+        }
+    };
+    let stderr = t_err.join().unwrap_or_default();
+    if let Err(e) = write_res {
+        return Err(format!("Failed writing contact sheet pixels: {e} {}", stderr.trim()));
     }
-    let status = child.wait().map_err(|e| e.to_string())?;
     if !status.success() || !out_path.is_file() {
-        return Err("Could not encode contact sheet PNG.".into());
+        return Err(format!("Could not encode contact sheet PNG ({}).", stderr.trim()));
     }
     Ok(())
 }
 
-pub(super) fn contact_sheet(dir: &Path, args: &Value) -> StudioResult<Value> {
-    let file = validate_media_input(&args["file"])?;
+pub(super) fn contact_sheet(root: &Path, dir: &Path, args: &Value) -> StudioResult<Value> {
+    let file = validate_media_input(root, &args["file"])?;
     let count = args["count"].as_u64().unwrap_or(12).clamp(4, 36) as usize;
     let cols = args["cols"].as_u64().unwrap_or(4).clamp(2, 6) as usize;
     let tile_w = (args["tile_w"].as_u64().unwrap_or(320).clamp(160, 640) as usize) & !1;
     let labels = args["labels"].as_bool().unwrap_or(true);
     let (vw, vh, fps, dur) = probe_video_info(&file);
-    let tile_h = (((tile_w as f64 * vh as f64 / vw.max(2) as f64).round() as usize) & !1).max(16);
+    let tile_h = (((tile_w as f64 * vh as f64 / vw.max(2) as f64).round() as usize) & !1).clamp(16, 640);
 
     let mut owned_frames = Vec::with_capacity(count);
     let mut tile_labels = Vec::with_capacity(count);
@@ -611,8 +656,8 @@ pub(super) fn contact_sheet(dir: &Path, args: &Value) -> StudioResult<Value> {
     }))
 }
 
-pub(super) fn pick_thumbnails(dir: &Path, args: &Value) -> StudioResult<Value> {
-    let file = validate_media_input(&args["file"])?;
+pub(super) fn pick_thumbnails(root: &Path, dir: &Path, args: &Value) -> StudioResult<Value> {
+    let file = validate_media_input(root, &args["file"])?;
     let (_, _, _, dur) = probe_video_info(&file);
     if dur <= 0.1 {
         return Err("Could not read video duration for thumbnail selection.".into());
@@ -658,7 +703,7 @@ pub(super) fn pick_thumbnails(dir: &Path, args: &Value) -> StudioResult<Value> {
             "1".into(),
             out_path.to_string_lossy().into_owned(),
         ];
-        let (ok, _, _) = spawn_raw(&ffmpeg, &ff_args, Duration::from_secs(20), 64 * 1024)?;
+        let (ok, _, _, _) = spawn_raw(&ffmpeg, &ff_args, Duration::from_secs(20), 64 * 1024)?;
         if ok && out_path.is_file() {
             candidates.push(json!({
                 "name": fname,
@@ -672,9 +717,9 @@ pub(super) fn pick_thumbnails(dir: &Path, args: &Value) -> StudioResult<Value> {
     Ok(json!({ "candidates": candidates }))
 }
 
-pub(super) fn match_color(args: &Value) -> StudioResult<Value> {
-    let ref_file = validate_media_input(&args["reference_file"])?;
-    let tgt_file = validate_media_input(&args["target_file"])?;
+pub(super) fn match_color(root: &Path, args: &Value) -> StudioResult<Value> {
+    let ref_file = validate_media_input(root, &args["reference_file"])?;
+    let tgt_file = validate_media_input(root, &args["target_file"])?;
     let ref_t = args["ref_time_s"].as_f64().unwrap_or(0.0).clamp(0.0, 86_400.0);
     let tgt_t = args["target_time_s"].as_f64().unwrap_or(0.0).clamp(0.0, 86_400.0);
     let ref_rgb = decode_frame_rgb24(&ref_file, ref_t, 160, 90)?;
@@ -693,11 +738,11 @@ pub(super) fn match_color(args: &Value) -> StudioResult<Value> {
     }))
 }
 
-pub(super) fn project_tool(bin: Option<&Path>, dir: &Path, args: &Value) -> StudioResult<Value> {
+pub(super) fn project_tool(root: &Path, bin: Option<&Path>, dir: &Path, args: &Value) -> StudioResult<Value> {
     let verb = args["verb"].as_str().unwrap_or("");
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     if verb == "probe" {
-        let file = validate_media_input(&args["file"])?;
+        let file = validate_media_input(root, &args["file"])?;
         let ffprobe = tool_bin("ffprobe");
         let ff_args = vec![
             "-v".into(),
@@ -708,7 +753,7 @@ pub(super) fn project_tool(bin: Option<&Path>, dir: &Path, args: &Value) -> Stud
             "json".into(),
             file.to_string_lossy().into_owned(),
         ];
-        let (ok, bytes, stderr) = spawn_raw(&ffprobe, &ff_args, Duration::from_secs(15), 256 * 1024)?;
+        let (ok, _, bytes, stderr) = spawn_raw(&ffprobe, &ff_args, Duration::from_secs(15), 256 * 1024)?;
         if !ok {
             return Err(format!("Media probe failed: {}", stderr.trim()));
         }
@@ -716,7 +761,7 @@ pub(super) fn project_tool(bin: Option<&Path>, dir: &Path, args: &Value) -> Stud
         return Ok(json!({ "engine": "native", "probe": parsed }));
     }
     if verb == "landmarks" {
-        let file = validate_media_input(&args["file"])?;
+        let file = validate_media_input(root, &args["file"])?;
         let rate = args["rate"].as_u64().unwrap_or(30).clamp(12, 120) as f64;
         let pcm = decode_audio_stereo_f32(&file, MAX_AUDIO_FRAMES)?;
         let marks = bloodshot_core::landmarks::extract_audio_landmarks(
@@ -746,7 +791,7 @@ pub(super) fn project_tool(bin: Option<&Path>, dir: &Path, args: &Value) -> Stud
             ]
         }
         "init" => {
-            let file = validate_media_input(&args["file"])?;
+            let file = validate_media_input(root, &args["file"])?;
             let rate = args["rate"].as_u64().unwrap_or(30).clamp(12, 120);
             let short = &uuid::Uuid::new_v4().to_string()[..8];
             let fname = format!("proj-{}-{short}.json", sanitize_stem(&file));
@@ -799,16 +844,27 @@ pub(super) fn project_title_plate(dir: &Path, args: &Value) -> StudioResult<Valu
         s @ ("lower_third" | "title_card" | "kinetic_badge") => s,
         _ => return Err("Choose lower_third, title_card, or kinetic_badge.".into()),
     };
-    let ink_hex = args["ink"].as_str().unwrap_or("#faf9f6");
-    let bg_hex = args["background"].as_str().unwrap_or("#14171c");
-    let accent_hex = args["accent"].as_str().unwrap_or("#48b8b1");
+    let valid_hex = |raw: &Value, default: &'static str| -> StudioResult<String> {
+        let Some(s) = raw.as_str() else {
+            return if raw.is_null() { Ok(default.into()) } else { Err("Use a #rrggbb hex color.".into()) };
+        };
+        let t = s.trim();
+        if t.len() == 7 && t.starts_with('#') && t.as_bytes()[1..].iter().all(u8::is_ascii_hexdigit) {
+            Ok(t.to_ascii_lowercase())
+        } else {
+            Err("Use a #rrggbb hex color.".into())
+        }
+    };
+    let ink_hex = valid_hex(&args["ink"], "#faf9f6")?;
+    let bg_hex = valid_hex(&args["background"], "#14171c")?;
+    let accent_hex = valid_hex(&args["accent"], "#48b8b1")?;
     let width = args["width"].as_u64().unwrap_or(1920).clamp(320, 3840);
     let height = args["height"].as_u64().unwrap_or(1080).clamp(240, 2160);
     let fps = args["fps"].as_u64().unwrap_or(30).clamp(12, 120);
     let duration_s = args["duration_s"].as_f64().unwrap_or(4.0).clamp(1.0, 30.0);
 
-    let fg = parse_hex_rgb(ink_hex, [250, 249, 246]);
-    let bg = parse_hex_rgb(bg_hex, [20, 23, 28]);
+    let fg = parse_hex_rgb(&ink_hex, [250, 249, 246]);
+    let bg = parse_hex_rgb(&bg_hex, [20, 23, 28]);
     let ratio = bloodshot_core::verify::wcag_contrast_ratio(fg, bg);
     let level = if ratio >= 7.0 {
         "AAA"
@@ -845,8 +901,8 @@ pub(super) fn project_title_plate(dir: &Path, args: &Value) -> StudioResult<Valu
     }))
 }
 
-pub(super) fn loudness_check(args: &Value) -> StudioResult<Value> {
-    let file = validate_media_input(&args["file"])?;
+pub(super) fn loudness_check(root: &Path, args: &Value) -> StudioResult<Value> {
+    let file = validate_media_input(root, &args["file"])?;
     let pcm = decode_audio_stereo_f32(&file, MAX_AUDIO_FRAMES)?;
     let stats = bloodshot_core::loudness::measure_lufs(&pcm, AUDIO_RATE);
     let delta = |target: f32| ((target - stats.integrated_lufs) * 10.0).round() / 10.0;
@@ -860,8 +916,8 @@ pub(super) fn loudness_check(args: &Value) -> StudioResult<Value> {
     }))
 }
 
-pub(super) fn master_audio(dir: &Path, args: &Value) -> StudioResult<Value> {
-    let file = validate_media_input(&args["file"])?;
+pub(super) fn master_audio(root: &Path, dir: &Path, args: &Value) -> StudioResult<Value> {
+    let file = validate_media_input(root, &args["file"])?;
     let target_lufs = args["target_lufs"].as_f64().unwrap_or(-16.0).clamp(-30.0, -8.0) as f32;
     let ceiling_dbtp = args["ceiling_dbtp"].as_f64().unwrap_or(-1.0).clamp(-6.0, -0.1) as f32;
     let pcm = decode_audio_stereo_f32(&file, MAX_AUDIO_FRAMES)?;
@@ -881,9 +937,9 @@ pub(super) fn master_audio(dir: &Path, args: &Value) -> StudioResult<Value> {
     }))
 }
 
-pub(super) fn duck_bed(dir: &Path, args: &Value) -> StudioResult<Value> {
-    let bed_file = validate_media_input(&args["bed_file"])?;
-    let guide_file = validate_media_input(&args["guide_file"])?;
+pub(super) fn duck_bed(root: &Path, dir: &Path, args: &Value) -> StudioResult<Value> {
+    let bed_file = validate_media_input(root, &args["bed_file"])?;
+    let guide_file = validate_media_input(root, &args["guide_file"])?;
     let depth_db = args["depth_db"].as_f64().unwrap_or(-12.0).clamp(-24.0, -2.0) as f32;
     let mut bed = decode_audio_stereo_f32(&bed_file, MAX_AUDIO_FRAMES)?;
     let guide = decode_audio_stereo_f32(&guide_file, MAX_AUDIO_FRAMES)?;

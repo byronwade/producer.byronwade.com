@@ -163,6 +163,12 @@ const colorGpu = (() => {
       entry.frameW = 0;
       entry.frameH = 0;
       entry.active = false;
+      if (entry.onEvent) {
+        for (const type of ['play', 'pause', 'ended', 'seeked', 'loadeddata', 'resize']) {
+          entry.video.removeEventListener(type, entry.onEvent);
+        }
+        entry.onEvent = null;
+      }
       entry.canvas.remove();
       entry.fallback?.();
     }

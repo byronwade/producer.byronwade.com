@@ -538,13 +538,23 @@ fn lut_preview_rgb(parsed: &bloodshot_core::cube::CubeLut) -> [f32; 3] {
 }
 
 fn safe_looks_dir(root: &std::path::Path) -> StudioResult<PathBuf> {
-    let directory = crate::artifact_dir(root).join("looks");
-    if directory
-        .ancestors()
-        .take(3)
-        .any(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_symlink()))
-    {
-        return Err("Looks folder cannot be a symlink.".into());
+    let base = crate::artifact_dir(root);
+    if let Ok(bm) = std::fs::symlink_metadata(&base) {
+        if crate::bloodshot::is_reparse_or_symlink(&bm) || !bm.is_dir() {
+            return Err("Studio library folder cannot be a link.".into());
+        }
+    }
+    let directory = base.join("looks");
+    if let Ok(dm) = std::fs::symlink_metadata(&directory) {
+        if crate::bloodshot::is_reparse_or_symlink(&dm) || !dm.is_dir() {
+            return Err("Looks folder cannot be a link.".into());
+        }
+        let base_real = base.canonicalize().map_err(|e| e.to_string())?;
+        let dir_real = directory.canonicalize().map_err(|e| e.to_string())?;
+        if dir_real.parent() != Some(base_real.as_path()) {
+            return Err("Looks folder escapes the Studio library.".into());
+        }
+        return Ok(dir_real);
     }
     Ok(directory)
 }
@@ -552,8 +562,9 @@ fn safe_looks_dir(root: &std::path::Path) -> StudioResult<PathBuf> {
 /// Validates an external `.cube` LUT with `bloodshot-core` and stores an immutable copy
 /// under `<artifact_dir>/looks/custom_<slug>-v1.cube`.
 pub fn import_custom_lut(root: &std::path::Path, source: &std::path::Path) -> StudioResult<Value> {
+    use std::io::Read;
     let meta = std::fs::symlink_metadata(source).map_err(|_| "Could not read that .cube file.")?;
-    if meta.is_symlink() || !meta.is_file() {
+    if crate::bloodshot::is_reparse_or_symlink(&meta) || !meta.is_file() {
         return Err("Choose a regular .cube LUT file.".into());
     }
     if meta.len() == 0 || meta.len() > MAX_CUSTOM_LUT_BYTES {
@@ -566,9 +577,20 @@ pub fn import_custom_lut(root: &std::path::Path, source: &std::path::Path) -> St
     {
         return Err("Choose a .cube LUT file.".into());
     }
-    let text = std::fs::read_to_string(source).map_err(|_| "The .cube file must be UTF-8 text.")?;
+    let file = std::fs::File::open(source).map_err(|_| "Could not read that .cube file.")?;
+    let mut bytes = Vec::new();
+    file.take(MAX_CUSTOM_LUT_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| "Could not read that .cube file.")?;
+    if bytes.is_empty() || bytes.len() as u64 > MAX_CUSTOM_LUT_BYTES {
+        return Err("Custom .cube LUT files must be between 1 byte and 8 MB.".into());
+    }
+    let text = String::from_utf8(bytes).map_err(|_| "The .cube file must be UTF-8 text.")?;
     let parsed = bloodshot_core::cube::CubeLut::parse(&text)
         .map_err(|e| format!("Invalid .cube LUT file ({e})."))?;
+    if !parsed.is_3d() || parsed.size() > 65 {
+        return Err("Choose a 3D .cube LUT with size up to 65.".into());
+    }
     let fallback_name = source
         .file_stem()
         .and_then(|s| s.to_str())
@@ -587,8 +609,7 @@ pub fn import_custom_lut(root: &std::path::Path, source: &std::path::Path) -> St
     if !is_custom_lut_id(&id) {
         return Err("Could not derive a safe LUT identifier.".into());
     }
-    let directory = safe_looks_dir(root)?;
-    std::fs::create_dir_all(&directory).map_err(|e| e.to_string())?;
+    let directory = crate::bloodshot::ensure_safe_child_dir(root, "looks")?;
     let dest = directory.join(format!("{id}-v1.cube"));
     let temporary = dest.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
     let result = std::fs::write(&temporary, &text).and_then(|_| std::fs::rename(&temporary, &dest));
@@ -605,15 +626,14 @@ pub fn import_custom_lut(root: &std::path::Path, source: &std::path::Path) -> St
 }
 
 fn list_custom_luts(root: &std::path::Path) -> StudioResult<Value> {
-    let directory = safe_looks_dir(root)?;
-    if !directory.exists() {
+    let Some(directory) = crate::bloodshot::check_safe_child_dir(root, "looks")? else {
         return Ok(json!({ "items": [] }));
-    }
+    };
     let mut items = Vec::new();
     for entry in std::fs::read_dir(&directory).map_err(|e| e.to_string())? {
         let Ok(entry) = entry else { continue };
         let Ok(meta) = std::fs::symlink_metadata(entry.path()) else { continue };
-        if meta.is_symlink() || !meta.is_file() || meta.len() > MAX_CUSTOM_LUT_BYTES {
+        if crate::bloodshot::is_reparse_or_symlink(&meta) || !meta.is_file() || meta.len() > MAX_CUSTOM_LUT_BYTES {
             continue;
         }
         let name = entry.file_name().to_string_lossy().into_owned();
@@ -622,6 +642,9 @@ fn list_custom_luts(root: &std::path::Path) -> StudioResult<Value> {
         };
         let Ok(text) = std::fs::read_to_string(entry.path()) else { continue };
         let Ok(parsed) = bloodshot_core::cube::CubeLut::parse(&text) else { continue };
+        if !parsed.is_3d() || parsed.size() > 65 {
+            continue;
+        }
         let label = if !parsed.title().trim().is_empty() {
             parsed.title().trim().chars().filter(|c| !c.is_control()).take(48).collect::<String>()
         } else {
@@ -645,7 +668,7 @@ fn delete_custom_lut(root: &std::path::Path, id: &str) -> StudioResult<Value> {
     let directory = safe_looks_dir(root)?;
     let path = directory.join(format!("{id}-v1.cube"));
     let meta = std::fs::symlink_metadata(&path).map_err(|_| "Custom LUT was not found.")?;
-    if meta.is_symlink() || !meta.is_file() {
+    if crate::bloodshot::is_reparse_or_symlink(&meta) || !meta.is_file() {
         return Err("Custom LUT path is not allowed.".into());
     }
     std::fs::remove_file(&path).map_err(|e| e.to_string())?;
@@ -660,17 +683,22 @@ fn lut(root: &std::path::Path, look: &str) -> StudioResult<PathBuf> {
     if is_custom_lut_id(look) {
         let path = directory.join(format!("{look}-v1.cube"));
         let meta = std::fs::symlink_metadata(&path).map_err(|_| "Imported LUT was not found.")?;
-        if meta.is_symlink() || !meta.is_file() {
-            return Err("Imported LUT cannot be a symlink.".into());
+        if crate::bloodshot::is_reparse_or_symlink(&meta) || !meta.is_file() {
+            return Err("Imported LUT cannot be a link.".into());
         }
         return Ok(path);
     }
     let path = directory.join(format!("{look}-17-v1.cube"));
+    let cached = |p: &std::path::Path| -> bool {
+        std::fs::symlink_metadata(p)
+            .is_ok_and(|m| !crate::bloodshot::is_reparse_or_symlink(&m) && m.is_file() && m.len() > 100_000)
+    };
     if let Some(stock) = bloodshot_core::cinema::stock_by_id(look) {
-        if std::fs::metadata(&path).is_ok_and(|m| m.len() > 100_000) {
+        if cached(&path) {
             return Ok(path);
         }
-        std::fs::create_dir_all(directory).map_err(|e| e.to_string())?;
+        let directory = crate::bloodshot::ensure_safe_child_dir(root, "looks")?;
+        let path = directory.join(format!("{look}-17-v1.cube"));
         let cube = bloodshot_core::cinema::generate_stock_cube(stock, 17);
         let temporary = path.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
         let result = std::fs::write(&temporary, cube).and_then(|_| std::fs::rename(&temporary, &path));
@@ -686,10 +714,11 @@ fn lut(root: &std::path::Path, look: &str) -> StudioResult<PathBuf> {
         "cool" => [0.9, 0.98, 1.],
         _ => return Err("Unknown LUT preset".into()),
     };
-    if std::fs::metadata(&path).is_ok_and(|m| m.len() > 100_000) {
+    if cached(&path) {
         return Ok(path);
     }
-    std::fs::create_dir_all(directory).map_err(|e| e.to_string())?;
+    let directory = crate::bloodshot::ensure_safe_child_dir(root, "looks")?;
+    let path = directory.join(format!("{look}-17-v1.cube"));
     let mut cube = String::with_capacity(140_000);
     writeln!(
         cube,

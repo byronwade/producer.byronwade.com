@@ -362,6 +362,8 @@ export async function createWebGpu(canvas, timing, onLost, isCancelled) {
       const nextGrid = sampling(width, height, everyPixel);
       const levelsCount = nextGrid.columns * CODES * 4;
       const mask = channels.reduce((m, c) => m | (1 << c), 0);
+      // copyExternalImageToTexture already converts tagged video frames (e.g. BT.601) into
+      // the destination sRGB/BT.709 texture space; re-applying TO_709 double-converts (20-code error).
       const convert = 0;
       const [to0, to1, to2] = matRows(null);
       const [g0, g1, g2] = gradeRows(grade);

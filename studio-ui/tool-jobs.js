@@ -45,7 +45,7 @@ const toolDesk=(()=>{
   return {made,all,text:made<all?made+' of '+all+' versions made':plural(made,'version')+' ready'};
  }
  function tell(j){
-  const words=j.tool==='shots'?'Cuts in '+j.title+' are ready':j.tool==='words'?'The words in '+j.title+' are ready':j.tool==='check'?'The check of '+j.title+' is ready':j.tool==='auto-color'?'Auto color for '+j.title+' is ready':j.tool==='match-color'?'Shot match for '+j.title+' is ready':j.tool==='copy-look'?'Look for '+j.title+' is ready':j.tool==='voice-cleanup'?'Voice cleanup for '+j.title+' is ready':j.tool==='voice-mix'?'Mix assistant for '+j.title+' is ready':j.tool==='sync-cameras'?'Camera sync for '+j.title+' is ready':j.tool==='beat-detect'?'Beats for '+j.title+' are ready':j.tool==='stabilize-video'?'Stabilized video for '+j.title+' is ready':j.tool==='take-check'?'Take check for '+j.title+' is ready':j.tool==='track-subject'?'Subject track for '+j.title+' is ready':j.tool==='reframe-video'?'Reframed video for '+j.title+' is ready':j.tool==='find-speakers'?'Speakers in '+j.title+' are ready':j.tool==='make-proxy'?'Proxy for '+j.title+' is ready':j.tool==='pick-thumbs'?'Best frames for '+j.title+' are ready':j.tool==='design-thumbs'?'Thumbnails for '+j.title+' are ready':j.tool==='retime-music'?'Fitted music for '+j.title+' is ready':j.tool==='master-inspect'?'Color & light inspection for '+j.title+' is ready':j.tool==='master-build'?'Master for '+j.title+' is ready':j.tool==='master-review'?'Review copy for '+j.title+' is ready':j.title+': '+count(j).text;
+  const words=j.tool==='shots'?'Cuts in '+j.title+' are ready':j.tool==='words'?'The words in '+j.title+' are ready':j.tool==='check'?'The check of '+j.title+' is ready':j.tool==='broadcast_qa'?'Flash & Signal QA for '+j.title+' is ready':j.tool==='auto-color'?'Auto color for '+j.title+' is ready':j.tool==='match-color'?'Shot match for '+j.title+' is ready':j.tool==='copy-look'?'Look for '+j.title+' is ready':j.tool==='voice-cleanup'?'Voice cleanup for '+j.title+' is ready':j.tool==='voice-mix'?'Mix assistant for '+j.title+' is ready':j.tool==='sync-cameras'?'Camera sync for '+j.title+' is ready':j.tool==='beat-detect'?'Beats for '+j.title+' are ready':j.tool==='stabilize-video'?'Stabilized video for '+j.title+' is ready':j.tool==='take-check'?'Take check for '+j.title+' is ready':j.tool==='track-subject'?'Subject track for '+j.title+' is ready':j.tool==='reframe-video'?'Reframed video for '+j.title+' is ready':j.tool==='find-speakers'?'Speakers in '+j.title+' are ready':j.tool==='make-proxy'?'Proxy for '+j.title+' is ready':j.tool==='pick-thumbs'?'Best frames for '+j.title+' are ready':j.tool==='design-thumbs'?'Thumbnails for '+j.title+' are ready':j.tool==='retime-music'?'Fitted music for '+j.title+' is ready':j.tool==='master-inspect'?'Color & light inspection for '+j.title+' is ready':j.tool==='master-build'?'Master for '+j.title+' is ready':j.tool==='master-review'?'Review copy for '+j.title+' is ready':j.title+': '+count(j).text;
   if(j.status==='done')toast(words);
   else if(j.status==='failed')toast(j.title+': '+j.error+(files(j).length?' '+count(j).text+'.':''));
   else return;
@@ -56,6 +56,7 @@ const toolDesk=(()=>{
  }
  function reveal(j){
   if(j.tool==='check')return openCheck(j.subject,j.title);
+  if(j.tool==='broadcast_qa')return openBroadcastQa(j.subject,j.title);
   if(j.tool==='versions')return openVersions(j.subject,j.title);
   if(j.tool==='voice-mix')return voiceAssist.openMix();
   if(j.tool==='sync-cameras')return syncAssist.open(null,'sync');
@@ -125,7 +126,7 @@ const toolDesk=(()=>{
   const s=starts.get(slot(tool,subject)),j=s?null:latest(tool,subject),front=j?.status==='queued'&&j.behind;
   if(s?.stop)return {line:'Cancelling',time:''};
   if(front){
-   const names={words:'the words in ',shots:'cuts in ',check:'the check of ',versions:'versions of ','auto-color':'auto color for ','match-color':'shot match for ','copy-look':'the look for ','voice-cleanup':'voice cleanup for ','voice-mix':'the mix for ','sync-cameras':'camera sync for ','beat-detect':'beats for ','stabilize-video':'stabilization for ','take-check':'the take check of ','track-subject':'subject tracking for ','reframe-video':'reframing for ','find-speakers':'speakers in ','make-proxy':'a proxy for ','pick-thumbs':'best frames for ','design-thumbs':'thumbnails for ','retime-music':'music fitting for ','master-inspect':'color inspection for ','master-build':'the master for ','master-review':'the review copy for '};
+   const names={words:'the words in ',shots:'cuts in ',check:'the check of ',broadcast_qa:'Flash & Signal QA for ',versions:'versions of ','auto-color':'auto color for ','match-color':'shot match for ','copy-look':'the look for ','voice-cleanup':'voice cleanup for ','voice-mix':'the mix for ','sync-cameras':'camera sync for ','beat-detect':'beats for ','stabilize-video':'stabilization for ','take-check':'the take check of ','track-subject':'subject tracking for ','reframe-video':'reframing for ','find-speakers':'speakers in ','make-proxy':'a proxy for ','pick-thumbs':'best frames for ','design-thumbs':'thumbnails for ','retime-music':'music fitting for ','master-inspect':'color inspection for ','master-build':'the master for ','master-review':'the review copy for '};
    return {line:'Waiting for '+(front.own?(names[front.tool]||'')+front.title:'a job in another project'),time:'',front:front.own&&jobs.get(front.id)};
   }
   if(!j||j.status==='queued')return {line:'Starting',time:''};
@@ -627,7 +628,7 @@ const toolDesk=(()=>{
  // Checks and versions whose export is no longer here, and folders that can only be removed.
  function earlier(known){
   const old=new Map();
-  for(const j of all().filter(j=>['check','versions'].includes(j.tool)&&!known.has(j.subject)&&(open(j)||files(j).length)))old.set(j.subject,j);
+  for(const j of all().filter(j=>['check','versions','broadcast_qa'].includes(j.tool)&&!known.has(j.subject)&&(open(j)||files(j).length)))old.set(j.subject,j);
   if(!old.size&&!lost.count)return null;
   const box=ui.el('section','tool-earlier');
   if(old.size)box.append(ui.el('h3','','Versions of exports that are gone'));

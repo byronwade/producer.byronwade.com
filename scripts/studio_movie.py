@@ -836,9 +836,20 @@ def look_filter(settings, work):
     if isinstance(look_id, str) and re.fullmatch(r"custom_[a-z0-9_-]{1,48}", look_id):
         looks_dir = os.environ.get("PRODUCER_LOOKS_DIR") or os.environ.get("LOGICCUT_LOOKS_DIR", "")
         require(looks_dir, "Custom LUT folder is not available.")
-        base = Path(looks_dir).resolve()
-        cand = Path(looks_dir) / f"{look_id}-v1.cube"
-        require(cand.exists() and not cand.is_symlink() and cand.is_file(), "Imported LUT file was not found.")
+        raw_dir = Path(looks_dir)
+        def _is_link_or_junction(p):
+            if p.is_symlink():
+                return True
+            if hasattr(p, "is_junction") and p.is_junction():
+                return True
+            st = os.lstat(p)
+            return bool(getattr(st, "st_file_attributes", 0) & 0x400)
+        require(raw_dir.exists() and not _is_link_or_junction(raw_dir) and raw_dir.is_dir(), "Custom LUT folder is not allowed.")
+        parent_dir = raw_dir.parent
+        require(not _is_link_or_junction(parent_dir), "Custom LUT folder parent is not allowed.")
+        base = raw_dir.resolve()
+        cand = raw_dir / f"{look_id}-v1.cube"
+        require(cand.exists() and not _is_link_or_junction(cand) and cand.is_file(), "Imported LUT file was not found.")
         real = cand.resolve()
         require(real.parent == base and real.stat().st_size <= 8 * 1024 * 1024, "Imported LUT path is not allowed.")
         dst = work / f"{look_id}-v1.cube"
