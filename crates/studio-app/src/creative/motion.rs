@@ -56,8 +56,9 @@ impl V {
             default
         }
     }
-    fn push(self, r: &mut Vec<f64>) {
-        r.extend([self.0, self.1, self.2]);
+    fn put(self, dst: &mut [f64], at: &mut usize) {
+        dst[*at..*at + 3].copy_from_slice(&[self.0, self.1, self.2]);
+        *at += 3;
     }
     fn xy(self) -> Self {
         V(self.0, self.1, 0.)
@@ -208,8 +209,9 @@ fn step(c: &Clip<'_>, d: f64, cycles: f64, weight: f64) -> V {
     (delta + UP * ((PI * swing).sin().powi(2) * clearance)) * weight
 }
 
-fn pose(c: &Clip<'_>, weight: f64) -> Vec<f64> {
-    let mut output = Vec::with_capacity(37);
+fn pose(c: &Clip<'_>, weight: f64) -> [f64; 37] {
+    let mut output = [0.0f64; 37];
+    let mut at = 0usize;
     let t = c.t;
     let sign = c.sign();
     let moving = matches!(c.action, "walk" | "run");
@@ -390,8 +392,8 @@ fn pose(c: &Clip<'_>, weight: f64) -> Vec<f64> {
         bob = bob.min((allowed - 0.595 + feet[i].2).max(-0.25));
     }
     pos = pos + V(lean, 0., lift + bob);
-    pos.push(&mut output);
-    output.extend([
+    pos.put(&mut output, &mut at);
+    output[at..at + 8].copy_from_slice(&[
         yaw,
         turn,
         chest * strength,
@@ -401,6 +403,7 @@ fn pose(c: &Clip<'_>, weight: f64) -> Vec<f64> {
         gaze * strength,
         tip * strength,
     ]);
+    at += 8;
     for d in [1., -1.] {
         let (mut a, mut b, mut hand, mut pitch) = (0., 0., 0., 0.);
         let mut reach_to = None;
@@ -500,9 +503,10 @@ fn pose(c: &Clip<'_>, weight: f64) -> Vec<f64> {
         } else {
             (elbow, wrist)
         };
-        elbow.push(&mut output);
-        wrist.push(&mut output);
-        output.push(hand * d * strength);
+        elbow.put(&mut output, &mut at);
+        wrist.put(&mut output, &mut at);
+        output[at] = hand * d * strength;
+        at += 1;
     }
     for (i, d) in [1., -1.].into_iter().enumerate() {
         let hip = V(d * 0.184, 0., 0.78);
@@ -513,9 +517,10 @@ fn pose(c: &Clip<'_>, weight: f64) -> Vec<f64> {
             V(d * 0.22, -1., 0.)
         };
         let (knee, ankle) = ik(hip, target, knee_pole, lengths[0], lengths[1]);
-        knee.push(&mut output);
-        ankle.push(&mut output);
+        knee.put(&mut output, &mut at);
+        ankle.put(&mut output, &mut at);
     }
+    debug_assert_eq!(at, 37);
     output
 }
 

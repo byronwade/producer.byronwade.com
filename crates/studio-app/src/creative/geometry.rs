@@ -14,6 +14,7 @@ use serde_json::{json, Value};
 use std::{
     collections::HashMap,
     fs::{self, File},
+    hash::{BuildHasherDefault, Hasher},
     io::{Read, Write},
     path::{Path, PathBuf},
     sync::Mutex,
@@ -34,6 +35,70 @@ const FORMAT: &str = "producer/geometry/1";
 const BLOB: &str = "geometry.lcm";
 static SELECTED: Mutex<Option<(Uuid, PathBuf, Instant)>> = Mutex::new(None);
 static DECODER: Mutex<()> = Mutex::new(());
+
+// Only used for bounded integer mesh keys. Rotate the result to mix the
+// vertex half of a packed corner into the low bits used for bucket selection.
+#[derive(Default)]
+struct FxHasher(u64);
+type BuildFxHasher = BuildHasherDefault<FxHasher>;
+impl Hasher for FxHasher {
+    #[inline]
+    fn finish(&self) -> u64 {
+        self.0.rotate_left(23)
+    }
+    #[inline]
+    fn write_u64(&mut self, word: u64) {
+        self.0 = (self.0.rotate_left(5) ^ word).wrapping_mul(0x517c_c1b7_2722_0a95);
+    }
+    #[inline]
+    fn write(&mut self, bytes: &[u8]) {
+        let mut words = bytes.chunks_exact(4);
+        for word in &mut words {
+            self.write_u64(u32::from_ne_bytes(word.try_into().unwrap()) as u64);
+        }
+        for &byte in words.remainder() {
+            self.write_u64(byte as u64);
+        }
+    }
+}
+
+// Short fixed-point decimals have an exact integer numerator and denominator.
+// Defer other forms (including exponents) to the format's standard parser.
+#[inline]
+fn decimal(token: &[u8]) -> Option<f64> {
+    let (value, rest) = decimal_prefix(token)?;
+    rest.is_empty().then_some(value)
+}
+
+#[inline]
+fn decimal_prefix(input: &[u8]) -> Option<(f64, &[u8])> {
+    const POW10_F64: [f64; 10] = [1., 10., 100., 1000., 1e4, 1e5, 1e6, 1e7, 1e8, 1e9];
+    let (negative, digits) = match input {
+        [b'-', rest @ ..] => (true, rest),
+        [b'+', rest @ ..] => (false, rest),
+        _ => (false, input),
+    };
+    let mut value = 0u64;
+    let mut len = 0;
+    let mut point = 0;
+    for &byte in digits.iter().take(10) {
+        let digit = byte.wrapping_sub(b'0');
+        if digit <= 9 {
+            value = value * 10 + digit as u64;
+        } else if byte == b'.' && point == 0 && len != 0 {
+            point = len + 1;
+        } else {
+            break;
+        }
+        len += 1;
+    }
+    if len == point || value >= 1_000_000_000 {
+        return None;
+    }
+    let fraction = if point == 0 { 0 } else { len - point };
+    let value = value as f64 / POW10_F64[fraction];
+    Some((if negative { -value } else { value }, &digits[len..]))
+}
 
 fn sub(a: Point, b: Point) -> Point {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
@@ -129,47 +194,81 @@ impl Mesh {
         if gain < 1e-8 {
             return Err(BAD.into());
         }
+        let inv_gain = 1.0 / gain;
+        let center: Point = std::array::from_fn(|j| lo[j] + size[j] * 0.5);
         for p in &mut self.p {
             for j in 0..3 {
-                p[j] = (p[j] - lo[j] - size[j] * 0.5) / gain;
+                p[j] = (p[j] - center[j]) * inv_gain;
             }
         }
-        let mut normals = vec![EMPTY; self.p.len()];
-        for ids in &self.t {
-            let [a, b, c] = ids.map(|i| i as usize);
-            if a >= self.p.len() || b >= self.p.len() || c >= self.p.len() {
-                return Err(BAD.into());
-            }
-            let norm = cross(sub(self.p[b], self.p[a]), sub(self.p[c], self.p[a]));
-            for k in [a, b, c] {
-                for j in 0..3 {
-                    normals[k][j] += norm[j]
+        let len = self.p.len();
+        if self.n.iter().any(|p| dot(*p, *p) < 1e-12) {
+            let mut normals = vec![EMPTY; len];
+            for ids in &self.t {
+                let [a, b, c] = ids.map(|i| i as usize);
+                if a >= len || b >= len || c >= len {
+                    return Err(BAD.into());
+                }
+                let norm = cross(sub(self.p[b], self.p[a]), sub(self.p[c], self.p[a]));
+                for k in [a, b, c] {
+                    for j in 0..3 {
+                        normals[k][j] += norm[j]
+                    }
                 }
             }
-        }
-        for (i, p) in self.n.iter_mut().enumerate() {
-            *p = unit(if dot(*p, *p) < 1e-12 {
-                normals[i]
-            } else if y_up {
-                [p[0], -p[2], p[1]]
-            } else {
-                *p
-            });
+            for (i, p) in self.n.iter_mut().enumerate() {
+                *p = unit(if dot(*p, *p) < 1e-12 {
+                    normals[i]
+                } else if y_up {
+                    [p[0], -p[2], p[1]]
+                } else {
+                    *p
+                });
+            }
+        } else {
+            for ids in &self.t {
+                if ids.iter().any(|&i| i as usize >= len) {
+                    return Err(BAD.into());
+                }
+            }
+            for p in &mut self.n {
+                *p = unit(if y_up { [p[0], -p[2], p[1]] } else { *p });
+            }
         }
         Ok((size, gain))
     }
     fn pack(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(16 + self.p.len() * 36 + self.t.len() * 12);
-        out.extend(b"LCMESH01");
-        out.extend((self.p.len() as u32).to_le_bytes());
-        out.extend((self.t.len() as u32).to_le_bytes());
-        for attr in [&self.p, &self.n, &self.c] {
-            for f in attr.iter().flatten() {
-                out.extend(f.to_le_bytes())
+        out.extend_from_slice(b"LCMESH01");
+        out.extend_from_slice(&(self.p.len() as u32).to_le_bytes());
+        out.extend_from_slice(&(self.t.len() as u32).to_le_bytes());
+        #[cfg(target_endian = "little")]
+        {
+            for attr in [&self.p, &self.n, &self.c] {
+                // SAFETY: `[f32; 3]` is 12 contiguous initialized bytes with no padding,
+                // matching IEEE-754 little-endian f32 representation.
+                let bytes = unsafe {
+                    std::slice::from_raw_parts(attr.as_ptr().cast::<u8>(), attr.len() * 12)
+                };
+                out.extend_from_slice(bytes);
             }
+            // SAFETY: `[u32; 3]` is 12 contiguous initialized bytes with no padding,
+            // matching little-endian u32 representation.
+            let indices = unsafe {
+                std::slice::from_raw_parts(self.t.as_ptr().cast::<u8>(), self.t.len() * 12)
+            };
+            out.extend_from_slice(indices);
         }
-        for i in self.t.iter().flatten() {
-            out.extend(i.to_le_bytes())
+        #[cfg(not(target_endian = "little"))]
+        {
+            for attr in [&self.p, &self.n, &self.c] {
+                for f in attr.iter().flatten() {
+                    out.extend_from_slice(&f.to_le_bytes())
+                }
+            }
+            for i in self.t.iter().flatten() {
+                out.extend_from_slice(&i.to_le_bytes())
+            }
         }
         out
     }
@@ -215,7 +314,15 @@ impl Mesh {
         let ratio = (budget as f64 / self.p.len() as f64).sqrt();
         let width = ((cols as f64 * ratio) as usize).clamp(2, budget / 2);
         let height = ((rows as f64 * ratio) as usize).clamp(2, budget / width);
-        let mut out = Mesh::default();
+        let pts = width * height;
+        let tris = 2 * (width - 1) * (height - 1);
+        let mut out = Mesh {
+            surface: Default::default(),
+            p: Vec::with_capacity(pts),
+            n: Vec::with_capacity(pts),
+            c: Vec::with_capacity(pts),
+            t: Vec::with_capacity(tris),
+        };
         for y in 0..height {
             let fy = (y * (rows - 1)) as f64 / (height - 1) as f64;
             let row = (fy as usize).min(rows - 2);
@@ -256,7 +363,13 @@ impl Mesh {
             return None;
         }
         if self.t.is_empty() {
-            let mut preview = Mesh::default();
+            let mut preview = Mesh {
+                surface: Default::default(),
+                p: Vec::with_capacity(MAX_VIEW_POINTS),
+                n: Vec::with_capacity(MAX_VIEW_POINTS),
+                c: Vec::with_capacity(MAX_VIEW_POINTS),
+                t: Vec::new(),
+            };
             for index in 0..MAX_VIEW_POINTS {
                 let i = index * (self.p.len() - 1) / (MAX_VIEW_POINTS - 1);
                 preview.p.push(self.p[i]);
@@ -268,20 +381,28 @@ impl Mesh {
         if let Some(grid) = self.grid_preview() {
             return Some(grid);
         }
-        let mut preview = Mesh::default();
-        let mut table = HashMap::new();
+        let capacity = self.t.len().min(MAX_VIEW_FACES);
+        let mut preview = Mesh {
+            t: Vec::with_capacity(capacity),
+            ..Mesh::default()
+        };
+        let mut table = vec![u32::MAX; 48 * 48 * 48];
         let mut redirect = Vec::with_capacity(self.p.len());
         let mut count = Vec::new();
         for (i, point) in self.p.iter().enumerate() {
-            let key = point.map(|v| ((v + 0.5) * 48.).clamp(0., 47.) as u8);
-            let target = *table.entry(key).or_insert_with(|| {
+            let [kx, ky, kz] = point.map(|v| ((v + 0.5) * 48.).clamp(0., 47.) as usize);
+            let cell = (kx * 48 + ky) * 48 + kz;
+            let target = if table[cell] != u32::MAX {
+                table[cell] as usize
+            } else {
                 let index = preview.p.len();
+                table[cell] = index as u32;
                 preview.p.push(EMPTY);
                 preview.n.push(EMPTY);
                 preview.c.push(EMPTY);
                 count.push(0u32);
                 index
-            });
+            };
             redirect.push(target as u32);
             count[target] += 1;
             for (j, &value) in point.iter().enumerate() {
@@ -291,13 +412,17 @@ impl Mesh {
             }
         }
         for (i, n) in count.into_iter().enumerate() {
+            let inv_n = 1.0 / n as f32;
             preview.n[i] = unit(preview.n[i]);
             for j in 0..3 {
-                preview.p[i][j] /= n as f32;
-                preview.c[i][j] /= n as f32;
+                preview.p[i][j] *= inv_n;
+                preview.c[i][j] *= inv_n;
             }
         }
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = std::collections::HashSet::with_capacity_and_hasher(
+            capacity,
+            BuildFxHasher::default(),
+        );
         for &face in &self.t {
             let [a, b, c] = face.map(|i| redirect[i as usize]);
             if a == b || b == c || a == c {
@@ -336,12 +461,20 @@ impl Mesh {
         Some(preview)
     }
 }
+pub(super) fn hex_sha256(digest: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = [0u8; 64];
+    let len = digest.len().min(32);
+    for (i, &b) in digest[..len].iter().enumerate() {
+        out[i * 2] = HEX[(b >> 4) as usize];
+        out[i * 2 + 1] = HEX[(b & 0x0f) as usize];
+    }
+    std::str::from_utf8(&out[..len * 2])
+        .unwrap_or_default()
+        .to_owned()
+}
 fn sha(bytes: &[u8]) -> String {
-    ring::digest::digest(&ring::digest::SHA256, bytes)
-        .as_ref()
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
+    hex_sha256(ring::digest::digest(&ring::digest::SHA256, bytes).as_ref())
 }
 fn store_blob(file: &Path, data: &[u8]) -> Result<()> {
     let mut fp = File::create_new(file).map_err(|_| STORAGE)?;
@@ -350,19 +483,19 @@ fn store_blob(file: &Path, data: &[u8]) -> Result<()> {
         .map_err(|_| STORAGE.into())
 }
 fn bounded(file: &Path, limit: usize) -> Result<Vec<u8>> {
-    let mut data = Vec::new();
     let fp = File::open(file).map_err(|_| PICK)?;
     let size = fp.metadata().map_err(|_| PICK)?.len();
     if size > limit as u64 {
         return Err(LARGE.into());
     }
+    let mut data = Vec::with_capacity(size as usize);
     fp.take(size + 1).read_to_end(&mut data).map_err(|_| PICK)?;
     if data.len() as u64 != size {
         return Err(PICK.into());
     }
     Ok(data)
 }
-fn geometry_payload(dir: &Path, mut meta: Value, data: &[u8]) -> Result<Value> {
+fn encode_geometry_fields(meta: &mut Value, data: &[u8]) -> Result<usize> {
     if data.len() < 16 || &data[..8] != b"LCMESH01" {
         return Err(BAD.into());
     }
@@ -378,6 +511,10 @@ fn geometry_payload(dir: &Path, mut meta: Value, data: &[u8]) -> Result<Value> {
         meta[*name] = Value::String(STANDARD.encode(&data[offset..offset + n * 12]));
     }
     meta["indices"] = Value::String(STANDARD.encode(&data[16 + n * 36..]));
+    Ok(n)
+}
+fn geometry_payload(dir: &Path, mut meta: Value, data: &[u8]) -> Result<Value> {
+    let n = encode_geometry_fields(&mut meta, data)?;
     appearance::payload(dir, &mut meta, n)?;
     Ok(meta)
 }
@@ -442,12 +579,15 @@ fn install(
         "up":if y_up{"Y"}else{"Z"},"simplified":simple,
         "bytes":bytes,"sha256":digest,"viewportSha256":if simple{sha(&view)}else{digest.clone()}
     });
-    mesh.surface.write(&dir, &mut meta)?;
+    let uv_bytes = mesh.surface.write(&dir, &mut meta)?;
     save(&dir, "model.json", &meta)?;
     if !viewport {
         return Ok(meta);
     }
-    geometry_payload(&dir, meta, &view)
+    encode_geometry_fields(&mut meta, &view)?;
+    mesh.surface
+        .in_memory_payload(&mut meta, uv_bytes.as_deref())?;
+    Ok(meta)
 }
 fn metadata(storage: &Path, k: Uuid) -> Result<(PathBuf, Value)> {
     let folder = safe_dir(storage, "models")?;
@@ -732,3 +872,58 @@ pub(super) fn route(storage: &Path, action: &str, args: &Value, owner: usize) ->
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod perf_bench {
+    use super::*;
+    use std::fmt::Write as _;
+    use std::time::Instant;
+
+    #[test]
+    #[ignore]
+    fn bench_geometry_pipeline() {
+        let mut obj_text = String::with_capacity(6_000_000);
+        for i in 0..100_000 {
+            let x = (i % 317) as f32 * 0.01;
+            let y = (i / 317) as f32 * 0.01;
+            let _ = writeln!(obj_text, "v {x:.3} {y:.3} 0.000");
+        }
+        for i in 1..=100_000usize {
+            let a = (i % 99_990) + 1;
+            let _ = writeln!(obj_text, "f {a} {} {}", a + 1, a + 2);
+        }
+        let t0 = Instant::now();
+        let mesh = obj::parse(obj_text.as_bytes()).unwrap();
+        let obj_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+        let t0 = Instant::now();
+        let packed = mesh.pack();
+        let pack_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        std::hint::black_box(packed);
+
+        let mut big = Mesh::default();
+        big.p.reserve(150_000);
+        big.n.reserve(150_000);
+        big.c.reserve(150_000);
+        big.t.reserve(150_000);
+        for i in 0..150_000u32 {
+            let x = (i % 387) as f32 * 0.01;
+            let y = (i / 387) as f32 * 0.01;
+            big.p.push([x, y, (i % 17) as f32 * 0.01]);
+            big.n.push([0.0, 0.0, 1.0]);
+            big.c.push([0.5, 0.5, 0.5]);
+        }
+        for i in 0..150_000u32 {
+            let a = i % 149_995;
+            big.t.push([a, a + 1, a + 2]);
+        }
+        let t0 = Instant::now();
+        let px = big.proxy();
+        let proxy_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        std::hint::black_box(px);
+
+        println!(
+            "PERF_BENCH_GEOM={{\"obj_parse_100k_ms\":{obj_ms:.2},\"mesh_pack_100k_ms\":{pack_ms:.2},\"mesh_proxy_150k_ms\":{proxy_ms:.2}}}"
+        );
+    }
+}
