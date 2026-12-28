@@ -762,11 +762,11 @@ function applyLayout(){
  $('sendChat').title=a.sendMode==='modified'?'Send · Ctrl+Enter':'Send · Enter';
  $('chatPrompt').placeholder=a.sendMode==='modified'?'@ context, / ideas · Ctrl+Enter to send':'Ask Producer, @ context, / ideas';
  commandDesk.bindings();
- for(const swatch of document.querySelectorAll('[data-swatch]'))swatch.setAttribute('aria-pressed',String(swatch.dataset.swatch===(a.accent||'amber')));
+ for(const swatch of document.querySelectorAll('[data-swatch]'))swatch.setAttribute('aria-pressed',String(swatch.dataset.swatch===(a.accent||'cobalt')));
  root.dataset.scenery=a.scenery||'dusk';
  root.dataset.chrome=a.chrome||'auto';
  updateGuides();
- root.dataset.theme=a.theme||'dark';root.dataset.accent=a.accent||'amber';root.dataset.density=a.density||'comfortable';root.dataset.preset=a.preset||'Director';root.classList.toggle('cinema',a.cinema===true);
+ root.dataset.theme=a.theme||'dark';root.dataset.accent=a.accent||'cobalt';root.dataset.density=a.density||'comfortable';root.dataset.preset=a.preset||'Director';root.classList.toggle('cinema',a.cinema===true);
  const open=l.right_open===true&&!panels.has('chat')&&panels.mode!=='chat'||panels.mode==='chat'&&l.right_open===true;
  // The chat and the settings of a thing have a column each.
  const frame=studioSidebar.arrange(l,open,panels.docked()),{left,right}=frame;
@@ -864,7 +864,7 @@ async function switchScene(name){
  if(!panels.mode&&panels.current()!=='live'&&!rightColumn.following())panels.hide(false);
  return director.go(name);
 }
-function renderStudio(){if(!state.studio)return;studioHeader.title();renderScenes();setText('activeSceneName',state.clipPath?baseName(state.clipPath):state.studio.active_scene);setText('inputTitle',state.studio.active_scene||'Inputs');$('inputTitle').title=state.studio.active_scene||'Inputs';setText('sourceCount',state.scale?'240':liveSources().length);setText('micCount',state.scale?'120 test microphones':liveMics().length?liveMics().length+(liveMics().length===1?' input':' inputs')+' · 6 tracks':'No inputs');if(roomSettled){sources.draw();mixer.draw();}roomTools.follow();const dual=state.room==='live'&&state.studio.studio.transitions.studio_mode===true;$('studioMode').setAttribute('aria-pressed',String(state.studio.studio.transitions.studio_mode===true));$('previewStage').hidden=!dual;$('programStageLabel').hidden=!dual;setText('monitorKind',state.clipPath?'CLIP':state.room==='color'?'COMPARE':state.room==='live'?'STUDIO':'MONITOR');setText('previewSceneInfo',state.studio.studio.transitions.preview?'Waiting for the picture…':'Choose the next scene');}
+function renderStudio(){if(!state.studio)return;studioHeader.title();renderScenes();setText('activeSceneName',state.clipPath?baseName(state.clipPath):state.studio.active_scene);setText('inputTitle',state.studio.active_scene||'Inputs');$('inputTitle').title=state.studio.active_scene||'Inputs';setText('sourceCount',state.scale?'240':liveSources().length);setText('micCount',state.scale?'120 test microphones':liveMics().length?liveMics().length+(liveMics().length===1?' input':' inputs')+' · 6 tracks':'No inputs');if(roomSettled){sources.draw();mixer.draw();}roomTools.follow();const dual=state.room==='live'&&state.studio.studio.transitions.studio_mode===true;$('studioMode').setAttribute('aria-pressed',String(state.studio.studio.transitions.studio_mode===true));$('previewStage').hidden=!dual;$('programStageLabel').hidden=!dual;setText('monitorKind',state.clipPath?'Clip':state.room==='color'?'Compare':state.room==='live'?'Studio':'Monitor');setText('previewSceneInfo',state.studio.studio.transitions.preview?'Waiting for the picture…':'Choose the next scene');}
 function updateMeters(levels){const readings=new Map(levels.map(s=>[s.id,s])),measured=new Map(levels.filter(s=>s.available).map(s=>[s.id,s.db]));const muted=new Set(liveMics().filter(m=>m.muted).map(m=>m.id));sceneBoard.meters(readings);for(const meter of $('mixerList').querySelectorAll('[data-meter]')){const id=meter.dataset.meter,value=muted.has(id)?-96:measured.get(id);const reading=readings.get(id),smooth=muted.has(id)?-96:reading?.smooth_db??value;if(soundIsLive()){meter.parentElement.title=reading?.device_state||'Unavailable';continue;}{const pct=smooth===undefined?0:Math.max(0,Math.min(100,(smooth+60)/60*100)),clip='inset(0 '+(100-pct)+'% 0 0)';if(meter.style.clipPath!==clip&&meter.dataset.clip!==clip){meter.dataset.clip=clip;meter.style.clipPath=clip;}meter.toggleAttribute('data-quiet',pct===0);}const well=meter.parentElement;well.classList.toggle('clipping',reading?.clipping===true&&!muted.has(id));well.title=(reading?.device_state||'Unavailable')+' · A/V compensation '+(reading?.av_sync_offset_ms??0)+' ms';const hold=well.querySelector('[data-hold]');if(hold){const slide='translateX('+Math.max(0,Math.min(99,((muted.has(id)?-96:reading?.peak_hold_db??-96)+60)/60*100))+'cqw)';if(hold.dataset.slide!==slide){hold.dataset.slide=slide;hold.style.transform=slide;}}const peak=meter.closest('.mixer-row').querySelector('[data-peak]');const text=value===undefined?'— dBFS':value.toFixed(1)+' dBFS';if(peak.textContent!==text)peak.textContent=text;}if(state.room==='audio'){const mic=audioTarget(),value=mic?measured.get(mic.id):undefined;
  if(state.historyTarget!==mic?.id){state.history=[];state.historyTarget=mic?.id;setHistoryPaused(false);}
  $('historyControls').hidden=!mic;if($('audioHistory').dataset.liveSound!==(mic?.id||''))$('audioHistory').dataset.liveSound=mic?.id||'';
@@ -1051,7 +1051,7 @@ async function syncClip(force=false){
  well.dataset.ai=path?baseName(path):'Program picture';
  if(path)well.dataset.contextKind='clip';else delete well.dataset.contextKind;
  well.dataset.sugg=path?'Describe this shot|Suggest a composition|Plan an edit':'Describe this shot|Suggest a composition|Inspect current scene';
- setText('monitorKind',path?'CLIP':state.room==='color'?'COMPARE':state.room==='live'?'STUDIO':'MONITOR');
+ setText('monitorKind',path?'Clip':state.room==='color'?'Compare':state.room==='live'?'Studio':'Monitor');
  setText('activeSceneName',path?baseName(path):state.studio?.active_scene||'No scene');
  clipMessage(path?'Opening preview…':'');updateGuides();timeline.updateFileStatus();
  if(!path)return;
@@ -1296,7 +1296,7 @@ const actions={
  scene_text:()=>sourceLibrary.add({type:'graphic',id:'plain'},sceneDesk.scene()),
  scene_shape:()=>sourceLibrary.add({type:'graphic',id:'shape'},sceneDesk.scene()),
  scene_insert:()=>sourcePicker(sceneDesk.scene()),scene_all:()=>sceneBoard.overview(),scene_active:()=>sceneBoard.active(),
- projects:()=>projectDesk.library(),save_version:()=>projectDesk.checkpoint(),cinema:()=>toggleCinema(),ai:()=>toggleAI(),ai_alt:()=>toggleAI(),palette:()=>openPalette(),help:()=>shortcutSettings(),record:()=>pressRecord(),stream:()=>toggleStream(),studio:()=>toggleStudio(),mute:()=>studioSidebar.pressMic(),transition:()=>director.take(),left_drawer:()=>toggleDock('left'),right_drawer:()=>panels.covers()?panels.hide():toggleAI(),sidebar:()=>{if(!state.settings.appearance.cinema)studioSidebar.toggleSide();},new_chat:()=>studioChats.create(),theme:toggleTheme,...Object.fromEntries(roomNames.map(room=>['room_'+room,()=>showRoom(room)]))};
+ projects:()=>projectDesk.library(),save_version:()=>projectDesk.checkpoint(),cinema:()=>toggleCinema(),ai:()=>toggleAI(),ai_alt:()=>toggleAI(),palette:()=>openPalette(),help:()=>shortcutSettings(),record:()=>pressRecord(),stream:()=>toggleStream(),studio:()=>toggleStudio(),mute:()=>studioSidebar.pressMic(),transition:()=>director.take(),left_drawer:()=>toggleDock('left'),right_drawer:()=>panels.covers()?panels.hide():toggleAI(),sidebar:()=>{if(!state.settings.appearance.cinema)studioSidebar.toggleSide();},new_chat:()=>studioChats.create(),theme:toggleTheme,...Object.fromEntries(roomNames.map(room=>['room_'+room,room==='edit'?studioSidebar.edit:()=>showRoom(room)]))};
 function openPalette(){commandDesk.open();}
 function closePalette(){commandDesk.close();}
 function ask(){commandDesk.draft();}
@@ -1338,7 +1338,8 @@ bind('abOriginal',()=>compareAudio(false));bind('abEnhanced',()=>compareAudio(tr
 bind('refreshSubscription',async()=>subscription(await api('subscription_probe')));bind('signIn',()=>settingsPage.open('account'));bind('signOut',async()=>subscription(await api('auth',{action:'logout'})));$('chatForm').onsubmit=e=>{e.preventDefault();sendChat($('chatPrompt').value);};bind('chatExample',()=>sendChat('list scenes'));
 bind('replayButton',async()=>{if(!state.replay){await layerMotion.stop();await tool('obs_configure_replay_buffer',settingsPage.replay());await tool('obs_start_replay_buffer');state.replay=true;}else{await tool('obs_stop_replay_buffer');state.replay=false;}$('saveReplay').hidden=!state.replay;$('replayButton').hidden=!!state.replay;
  const s=settingsPage.replay().max_seconds;toast(state.replay?'Instant replay is on. Save replay keeps the last '+(s%60?s+' seconds':s===60?'minute':s/60+' minutes')+'.':'Instant replay is off');});bind('saveReplay',saveReplay);
-for(const action of ['minimize','toggle_maximize','close'])bind({minimize:'windowMinimize',toggle_maximize:'windowMaximize',close:'windowClose'}[action],async()=>{if(native&&action==='close'&&!panels.mode)return projectDesk.close();if(native)await native('studio_window_'+action);else if(action==='close')await api('shutdown');});for(const bar of [$('titlebar'),$('side').firstElementChild]){bar.onpointerdown=e=>{if(native&&e.button===0&&!e.target.closest('button,input,select,#ask'))native('studio_window_start_dragging').catch(toast);};bar.ondblclick=e=>{if(native&&!e.target.closest('button,input,select,#ask'))native('studio_window_toggle_maximize').catch(toast);};}$('modalBackdrop').onclick=e=>{if(e.target===$('modalBackdrop'))closeModal();};
+windowFrame.install();
+$('modalBackdrop').onclick=e=>{if(e.target===$('modalBackdrop'))closeModal();};
 let resizeFrame=0;window.addEventListener('resize',()=>{if(resizeFrame)return;resizeFrame=requestAnimationFrame(()=>{resizeFrame=0;if(!openAt.held($('contextPop')))closeContext();applyLayout();});});document.addEventListener('visibilitychange',()=>{if(document.hidden){$('livePreviewImg').removeAttribute('src');$('scenePreviewImg').removeAttribute('src');}else if(pollReady&&!panels.mode)schedulePoll(0);else refreshStudio().catch(toast);});window.addEventListener('pagehide',()=>{state.closed=true;$('livePreviewImg').removeAttribute('src');$('scenePreviewImg').removeAttribute('src');sources.destroy();mixer.destroy();});
 let pollCount=0,pollTimer=0,polling=false,pollReady=false;
 // Only a stream, a replay or a recording needs the picture while the window is hidden. Nothing else needs the check often.
@@ -1437,10 +1438,15 @@ async function init(){
 installWorkspace();
 init().catch(e=>{roomSettled=true;startStep();setText('monitorStatusText','Studio could not connect');setText('monitorHint',e.message);toast(e.message);});
 
-// Local artwork for the idle state only. Never enters a capture or export.
-function paintDusk(){
- const canvas=$('landscape'),w=1440,h=810;canvas.width=720;canvas.height=405;const ctx=canvas.getContext('2d');if(ctx)ctx.scale(.5,.5);
- if(!ctx)return;
+// The idle monitor and simulated scenes can be opened in either order.
+// Paint once on first use. This artwork never enters a capture or export.
+function idleLandscape(){
+ const canvas=$('landscape');
+ if(canvas.dataset.painted)return canvas;
+ const w=1440,h=810;canvas.width=720;canvas.height=405;
+ const ctx=canvas.getContext('2d');
+ if(!ctx)return canvas;
+ ctx.scale(.5,.5);
  let seed=730;
  const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
  const sky=ctx.createLinearGradient(0,0,0,h);
@@ -1472,6 +1478,8 @@ function paintDusk(){
   px[i]+=grain;px[i+1]+=grain;px[i+2]+=grain;
  }
  ctx.putImageData(frame,0,0);
+ canvas.dataset.painted='true';
+ return canvas;
 }
 
 function updateGuides(){
@@ -1520,6 +1528,7 @@ function installWorkspace(){
   const label=el.textContent;
   el.setAttribute('aria-label',label);el.title=label;
   el.replaceChildren(icon(el.dataset.room),node('span','',label));
+  if(el.dataset.room==='live')el.append(node('span','compact-label','Live'));
  }
  $('deckToggle').replaceChildren(icon('panel'));
  for(const [id,key] of Object.entries({cameraPicker:'inputs',microphonePicker:'mic',addInputMain:'plus',chatExample:'layers'})){
@@ -1547,7 +1556,7 @@ function installWorkspace(){
  new ResizeObserver(updateGuides).observe($('videoWell'));
  $('livePreviewImg').addEventListener('load',updateGuides);
  // The idle picture is drawn the first time it is on screen, so that it does not hold up the start.
- {const land=$('landscape');let painted=false,seen=null;const once=()=>{if(painted)return;painted=true;seen?.disconnect();paintDusk();};const later=()=>window.requestIdleCallback?window.requestIdleCallback(once,{timeout:800}):requestAnimationFrame(once);
+ {const land=$('landscape');let seen=null;const once=()=>{seen?.disconnect();idleLandscape();};const later=()=>window.requestIdleCallback?window.requestIdleCallback(once,{timeout:800}):requestAnimationFrame(once);
   if('IntersectionObserver' in window){seen=new IntersectionObserver(entries=>{if(entries.some(e=>e.isIntersecting))later();});seen.observe(land);}else later();}
 }
 

@@ -413,7 +413,7 @@ const settingsPage=(()=>{
 
  // ---- The sections
  const themes=[['dark','Dark'],['obsidian','Black'],['light','Light']];
- const accents=[['amber','Amber'],['cobalt','Blue'],['emerald','Green'],['steel','Gray']];
+ const accents=[['cobalt','Blue'],['amber','Amber'],['emerald','Green'],['steel','Gray']];
  const panel=(id,title,note)=>({id,title,note,kind:'flag',value:()=>all().layout[id]!==false&&(id!=='right_open'||all().layout[id]===true),change:v=>{all().layout[id]=v;if(id!=='side_open')look().preset='Custom';keep();}});
  const choice=(id,title,choices,usualValue,more={})=>({id,title,kind:'pick',choices,value:()=>look()[id]||usualValue,change:v=>{look()[id]=v;if(id==='mixerStyle')$('mixer').classList.remove('folded');keep();},...more});
  const rec=(id,title,more)=>({id:'recording-'+id,title,value:()=>quality()?.[id],change:v=>setQuality({[id]:v}),...more});
@@ -423,7 +423,7 @@ const settingsPage=(()=>{
     {bare:true,rows:[{id:'theme',title:'Theme',quiet:true,words:'dark light black obsidian windows color mode night',kind:'cards',choices:[...themes,['auto','Match Windows']],draw:themeArt,
      value:()=>look().themeAuto?'auto':look().theme||'dark',change:v=>{look().themeAuto=v==='auto';if(v!=='auto')look().theme=v;keep();}}]},
     {rows:[
-     {id:'accent',title:'Highlight color',note:'Marks the thing you are working on.',words:'accent amber cobalt emerald steel',kind:'swatches',choices:accents,value:()=>look().accent||'amber',change:v=>{look().accent=v;keep();}},
+     {id:'accent',title:'Highlight color',note:'Marks the thing you are working on.',words:'accent cobalt blue amber emerald steel',kind:'swatches',choices:accents,value:()=>look().accent||'cobalt',change:v=>{look().accent=v;keep();}},
      {id:'size',title:'Size',note:'Text, rows and buttons together.',words:'density text large small zoom reading',kind:'pick',choices:[['compact','Compact'],['standard','Standard'],['large','Large']],
       value:()=>{const {reading:r,density:d}=look();return r==='large'||d==='spacious'?'large':r==='fine'||d==='compact'?'compact':'standard';},
       change:v=>{[look().density,look().reading]={compact:['compact','fine'],standard:['comfortable','normal'],large:['spacious','large']}[v];keep();}}]},
@@ -434,7 +434,7 @@ const settingsPage=(()=>{
      {id:'guides',title:'Guide lines',note:'On your monitor only. Never in a recording or a stream.',words:'thirds safe area composition grid',kind:'cards',size:'small',choices:[['off','Off'],['thirds','Thirds'],['safe','Safe areas'],['both','Both']],draw:guideArt,value:()=>look().guides||'off',change:v=>{look().guides=v;keep();}},
      {id:'scenery',title:'Empty monitor',note:'What you see before a camera is on.',words:'idle picture dusk moonlight',kind:'cards',size:'small',choices:[['dusk','Dusk'],['night','Moonlight'],['black','Black']],draw:k=>art(96,54,picture(0,0,96,54,k)),value:()=>look().scenery||'dusk',change:v=>{look().scenery=v;keep();}},
      choice('chrome','Monitor buttons',[['auto','On hover'],['fixed','Always']],'auto',{words:'controls visible'})]}],
-   reset(){const undo=takeBack();Object.assign(look(),{theme:'dark',themeAuto:false,accent:'amber',density:'comfortable',reading:'normal',guides:'off',scenery:'dusk',chrome:'auto'});all().motion=all().contrast='';keep();return undo();}},
+   reset(){const undo=takeBack();Object.assign(look(),{theme:'dark',themeAuto:false,accent:'cobalt',density:'comfortable',reading:'normal',guides:'off',scenery:'dusk',chrome:'auto'});all().motion=all().contrast='';keep();return undo();}},
 
   {id:'layout',group:'App',title:'Layout',icon:'M3 4h18v16H3zM9 4v16M9 14h12',words:'workspace panels arrange',
    groups:()=>[
@@ -726,8 +726,7 @@ const settingsPage=(()=>{
   nav=node('nav');nav.id='settingsNav';nav.setAttribute('aria-label','Settings');
   const top=node('div','set-top'),back=button('','Back to work',()=>close());back.className='set-back';back.title='Back to work · Esc';back.append(icon('M14.5 6l-6 6 6 6'),node('span','','Back to work'));top.append(back);
   // The empty part of this bar moves the window, as in the sidebar it stands on.
-  top.onpointerdown=e=>{if(native&&e.button===0&&!e.target.closest('button'))native('studio_window_start_dragging').catch(toast);};
-  top.ondblclick=e=>{if(native&&!e.target.closest('button'))native('studio_window_toggle_maximize').catch(toast);};
+  windowFrame.attach(top);
   const seek=node('label','set-find');find=node('input');find.type='search';find.placeholder='Search settings';find.autocomplete='off';find.spellcheck=false;find.setAttribute('aria-label','Search settings');find.oninput=search;
   seek.append(icon('M4 10.5a6.5 6.5 0 1 0 13 0 6.5 6.5 0 1 0-13 0M15.5 15.5 21 21'),find);
   list=node('div','set-list');nav.append(top,seek,list);

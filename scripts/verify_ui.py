@@ -183,9 +183,9 @@ def main():
             page.on('requestfailed',request_failed)
             page.goto(url,wait_until='domcontentloaded');wait_for(page,'window.studio?.state?.studio')
             check(not report['html_errors'],'HTML parses without errors')
-            check(page.locator('#rooms [data-room]').count()==4,'Core workspaces and plugins')
+            check(page.locator('#rooms [data-room]').count()==3 and page.locator('#side .side-foot #sidePlugins').is_visible(),'Core workspaces and Plugins in the footer')
             check(page.locator('#side').bounding_box()=={'x':0,'y':0,'width':240,'height':900},'The sidebar is as tall as the window')
-            check(page.locator('#rooms button').all_inner_texts()==['Record & live','Scenes','Edit','Animate','Plugins'],'The places are in the sidebar, in order')
+            check(page.locator('#rooms button').all_inner_texts()==['Record & live','Scenes','Edit','Film','Animate'],'The places are in the sidebar, in order')
             check(all(page.locator('#side '+row).is_visible() for row in ['#sideNewChat','#headerFind','#aiToggle','#sideAccount','#appearanceSettings']),'New chat, Search, Chats, the account and Settings are in the sidebar')
             check(page.locator('#switchWorkspace').count()==0,'The old workspace menu is gone')
             def open_preferences():
@@ -640,6 +640,7 @@ def main():
             check(page.locator('#refreshSubscription').evaluate('e=>e.type==="button"'),'Refresh cannot submit the assistant form')
             page.evaluate('studio.toggleAI(false)')
             page.set_viewport_size(dict(width=1024,height=680))
+            check(page.locator('#rooms button .glyph:visible').count()==5 and page.locator('#sidePlugins .glyph').is_visible(),'The icons survive the minimum window width')
             open_preferences()
             for section in ['Appearance','Workspace','Assistant','Monitor','Saved layouts']:
                 link=page.get_by_role('button',name='Go to '+section,exact=True)
@@ -648,7 +649,6 @@ def main():
                 check(page.evaluate('''()=>{const box=document.activeElement.getBoundingClientRect(), host=document.querySelector(".preference-content").getBoundingClientRect();return box.top>=host.top&&box.bottom<=host.bottom}'''),'Keyboard focus in settings section '+section)
             page.evaluate('Object.assign(studio.state.settings.appearance,{workspaces:"top",navigation:"full"});studio.toggleAI(false)')
             check(page.locator('#side').bounding_box()=={'x':0,'y':0,'width':56,'height':680},'The sidebar keeps its place whatever an older file says')
-            check(page.locator('#rooms button[data-room] .glyph:visible').count()==4,'The icons survive the minimum window width')
             check(page.locator('#aiToggle').is_visible() and page.locator('#aiToggle').get_attribute('aria-label'),'Assistant accessible on a small desktop')
             page.locator('#preference-sourceStyle').select_option('simple')
             page.keyboard.press('Escape')

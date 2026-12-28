@@ -122,7 +122,9 @@ def main():
                         (ARTIFACTS/('source-'+asset)).write_text(source,encoding='utf-8')
                         report.setdefault('asset_mismatch',{})[asset]=dict(embedded_bytes=len(embedded),source_bytes=len(source))
                     check(embedded==source,'Embedded asset matches final source: '+asset)
-                else:check(page.locator('#rooms button').all_inner_texts()==['Record & live','Scenes','Edit','Animate','Plugins'],'Native HTML has every place in the sidebar, in order')
+                else:
+                    check(page.locator('#rooms button').all_inner_texts()==['Record & live','Scenes','Edit','Film','Animate'],'Native HTML has every place in the sidebar, in order')
+                    check(page.locator('#side .side-foot #sidePlugins').is_visible(),'Plugins is in the sidebar footer')
                 report['embedded_ui'][asset]=hashlib.sha256(embedded.encode('utf-8')).hexdigest()
             boot = api('bootstrap')
             saved_settings = boot['settings']

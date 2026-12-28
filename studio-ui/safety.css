@@ -52,10 +52,13 @@
 .notice-dialog {color:var(--fg);border:1px solid var(--rim);padding:18px 20px;width:min(455px,calc(100vw - 28px));margin:auto}
 .notice-dialog h2 {font-size:15px;font-weight:570;letter-spacing:-.3px;margin:0 0 10px}
 .notice-dialog::backdrop {background:rgb(0 0 0/.5)}
-.chat-message.assistant.notice,#aiPanel #chatThread .chat-message.assistant.notice {border:1px solid var(--rim);border-radius:12px;padding:13px 14px;font-size:var(--body-text)}
+.chat-message.assistant.notice,#aiPanel #chatThread .chat-message.assistant.notice {background:var(--panel);overflow-wrap:anywhere;border:1px solid var(--rim);border-radius:12px;padding:13px 14px;font-size:var(--body-text)}
 .chat-message.notice .assistant-notice {font-size:inherit}
 .chat-message.notice>strong {display:block;margin-bottom:4px;outline:none}
 .notice-dialog h2 {outline:none}
 .notice-words {margin:0 0 8px;overflow-wrap:anywhere;max-height:6lh;overflow:auto}
 /* Both choices stay in view while the list above scrolls. */
 .chat-message.notice .safety-actions {position:sticky;bottom:0;margin:4px -14px -13px;padding:8px 14px 13px;background:var(--panel);border-radius:0 0 11px 11px}
+/* Keep the jump button clear of both choices in the narrow chat pane. */
+#aiPanel:has(.chat-message.notice) #chatLatest {left:36px;transform:translate(-50%,-8px)}
+#aiPanel:has(#chatSays:not([hidden])) .chat-message.notice .safety-actions {bottom:-7px}

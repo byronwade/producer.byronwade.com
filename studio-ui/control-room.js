@@ -3,6 +3,7 @@
 // closures, so changing the selection never retargets a queued edit.
 const roomTools=(()=>{
  const glyph={
+  film:'M3 4h18v16H3zM7 4v16M17 4v16M3 9h4m10 0h4M3 15h4m10 0h4M7 12h10',
   props:'M3 7h18m-18 10h18M8 4v6m8 4v6',add:'M12 5v14M5 12h14',
   layers:'M3 8l9-5 9 5-9 5-9-5M3 12l9 5 9-5M3 16l9 5 9-5',
   eye:'M2 12Q12 -2 22 12Q12 26 2 12M9 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0',
