@@ -115,6 +115,7 @@ struct Track {
     stretch: bool,
 }
 impl Track {
+    #[cfg(test)]
     fn sample(&self, frame: u32) -> Key {
         let n = self.keys.partition_point(|k| k.frame <= frame);
         if n == 0 {
@@ -126,8 +127,38 @@ impl Track {
         }
         first.lerp(self.keys[n], frame)
     }
-    fn pose(&self, frame: u32) -> TransformSpec {
-        let k = self.sample(frame);
+    fn sample_with_hint(&self, frame: u32, cursor: &mut usize) -> Key {
+        let len = self.keys.len();
+        if frame < self.keys[0].frame {
+            *cursor = 0;
+            return self.keys[0];
+        }
+        let i = (*cursor).min(len - 1);
+        let idx = if self.keys[i].frame <= frame {
+            if i + 1 == len || frame < self.keys[i + 1].frame {
+                i
+            } else if i + 2 == len || frame < self.keys[i + 2].frame {
+                i + 1
+            } else {
+                i + 1 + self.keys[i + 2..].partition_point(|k| k.frame <= frame)
+            }
+        } else if len == 1 || frame < self.keys[1].frame {
+            0
+        } else {
+            self.keys[..i]
+                .partition_point(|k| k.frame <= frame)
+                .saturating_sub(1)
+        };
+        *cursor = idx;
+        let first = self.keys[idx];
+        if idx + 1 == len {
+            first
+        } else {
+            first.lerp(self.keys[idx + 1], frame)
+        }
+    }
+    fn pose_with_hint(&self, frame: u32, cursor: &mut usize) -> TransformSpec {
+        let k = self.sample_with_hint(frame, cursor);
         let mut t = self.expected.clone();
         t.pos = [k.x + k.w * self.origin[0], k.y + k.h * self.origin[1]];
         t.rot = k.rotation;
@@ -192,6 +223,7 @@ struct ActiveTrack {
     index: usize,
     alignment: Option<u32>,
     last: Option<TransformSpec>,
+    cursor: usize,
 }
 struct Run {
     id: String,
@@ -327,6 +359,7 @@ impl Run {
                 index,
                 alignment: meta.and_then(|v| v.alignment),
                 last: None,
+                cursor: 0,
             });
         }
         Ok(Self {
@@ -373,7 +406,7 @@ impl Run {
         // No settings dictionaries, graph copies, file access or WebView IPC in
         // the render path. Interpolation is logarithmic in keys per track.
         for (track, state) in self.sequence.tracks.iter().zip(&mut self.layers) {
-            let next = track.pose(frame);
+            let next = track.pose_with_hint(frame, &mut state.cursor);
             if state.last.as_ref() == Some(&next) {
                 continue;
             }
@@ -847,5 +880,30 @@ mod tests {
         p.request(&mut c, json!({"action":"stop","session":"a"}))
             .unwrap();
         assert_eq!(pose(&c, 0), c.scenes[0].items[0].transform);
+    }
+    #[test]
+    fn cursor_hint_matches_binary_search_across_seeks_and_loops() {
+        let keys: Vec<Key> = [5u32, 12, 24, 40, 80, 120]
+            .into_iter()
+            .map(|f| serde_json::from_value(key(f, f as f32 * 1.5)).unwrap())
+            .collect();
+        let track = Track {
+            id: "item-1".into(),
+            source: "src-1".into(),
+            expected: TransformSpec::default(),
+            keys,
+            origin: [0.0, 0.0],
+            stretch: false,
+        };
+        let mut cursor = 0;
+        for f in (0..=130)
+            .chain([0, 7, 99, 12, 120, 4, 40, 41, 23, 24, 25, 0, 80])
+        {
+            let hinted = track.sample_with_hint(f, &mut cursor);
+            let exact = track.sample(f);
+            assert_eq!(hinted.frame, exact.frame);
+            assert_eq!(hinted.x.to_bits(), exact.x.to_bits());
+            assert_eq!(hinted.visible, exact.visible);
+        }
     }
 }
