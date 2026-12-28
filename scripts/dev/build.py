@@ -21,7 +21,7 @@ from server import ADDRESS, CONFIG, ROOT
 
 TITLE = 'Producer Dev'
 PROGRAM = 'producer-dev.exe'
-TOOLS = ['media-tools', 'media-deliver', 'media-transcript', 'media-captions', 'media-textedit']
+TOOLS = ['media-tools', 'media-deliver', 'media-transcript', 'media-captions', 'media-textedit', 'media-color', 'media-sync']
 
 
 def config():

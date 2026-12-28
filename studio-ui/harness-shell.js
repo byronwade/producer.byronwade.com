@@ -402,16 +402,20 @@ const harnessShell=(()=>{
   ]));
   const grid=node('div','hh-card-grid');
   const tools=[
-   ['Find cuts','media-tools shots','Detect hard cuts, dissolves and fades on a clip.'],
-   ['Check file','media-tools qc','Inspect black frames, silence, freeze and stream health.'],
-   ['Make versions','media-deliver deliver','Generate YouTube, vertical, square, podcast and master copies.'],
-   ['Transcribe words','media-transcript transcribe','Offline speech recognition with word-level timestamps.'],
-   ['Tighten pauses','media-textedit silence','Review quiet sections before cutting as one undoable step.'],
+   ['Find cuts','media-tools shots','Detect hard cuts, dissolves and fades on a clip.','video_timeline'],
+   ['Check file','media-tools qc','Inspect black frames, silence, freeze and stream health.','video_timeline'],
+   ['Make versions','media-deliver deliver','Generate YouTube, vertical, square, podcast and master copies.','video_timeline'],
+   ['Transcribe words','media-transcript transcribe','Offline speech recognition with word-level timestamps.','video_timeline'],
+   ['Tighten pauses','media-textedit silence','Review quiet sections before cutting as one undoable step.','video_timeline'],
+   ['Auto color','media-color auto_color','Measure exposure and white balance for one-click grade suggestions.','video_timeline'],
+   ['Find beats','media-sync beats','Detect tempo, beats and downbeats to mark and split clips.','video_timeline'],
+   ['Live video scopes','studio-ui/scopes','WebGL2 and CPU waveform, RGB parade, vectorscope and histogram.','video_scopes'],
   ];
-  for(const [title,engine,desc] of tools){
+  for(const [title,engine,desc,targetKind] of tools){
    const c=node('article','hh-card');
+   const label=targetKind==='video_scopes'?'Open scopes':'Open timeline';
    c.append(node('span','hh-badge',engine),node('h3','',title),node('p','muted',desc),
-    button('Open timeline','Open timeline to run '+title,()=>harnessArtifacts.openKind('video_timeline')));
+    button(label,label+' for '+title,()=>harnessArtifacts.openKind(targetKind)));
    grid.append(c);
   }
   wrap.append(grid);

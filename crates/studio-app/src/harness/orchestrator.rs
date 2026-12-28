@@ -11,7 +11,7 @@ pub(crate) fn handle(action: &str) -> StudioResult<Value> {
         return Err("Unknown capabilities action.".into());
     }
     Ok(json!({
-        "phase": "phase_1_unified_shell",
+        "phase": "phase_2_professional_editing",
         "license": "GPL-2.0-or-later",
         "workspace_crates": [
             {"id":"studio-app","status":"production_ready","notes":"Tauri v2 desktop host, Phase 6 gateway, Phase 1 harness"},
@@ -25,18 +25,20 @@ pub(crate) fn handle(action: &str) -> StudioResult<Value> {
             {"id":"versions","crate":"media-deliver","preset":"deliver","status":"production_ready"},
             {"id":"words","crate":"media-transcript","preset":"transcribe","status":"production_ready"},
             {"id":"pauses","crate":"media-textedit","preset":"silence","status":"production_ready"},
-            {"id":"captions-fit","crate":"media-captions","preset":"captions-fit","status":"working_incomplete"}
+            {"id":"captions-fit","crate":"media-captions","preset":"captions-fit","status":"production_ready"},
+            {"id":"auto_color","crate":"media-color","preset":"auto_color","status":"production_ready"},
+            {"id":"beats","crate":"media-sync","preset":"beats","status":"production_ready"}
         ],
         "experimental_summary": {
             "total": 34,
-            "production_ready_standalone": 21,
+            "production_ready_standalone": 19,
             "working_incomplete": 10,
             "experimental_prototype": 3,
-            "wired_into_app": 0
+            "wired_into_app": 2
         },
         "phases": [
-            {"number":1,"name":"Unified shell","status":"active"},
-            {"number":2,"name":"Professional editing","status":"planned"},
+            {"number":1,"name":"Unified shell","status":"completed"},
+            {"number":2,"name":"Professional editing","status":"active"},
             {"number":3,"name":"Illustration and animation","status":"planned"},
             {"number":4,"name":"Unified spatial scenes","status":"planned"},
             {"number":5,"name":"Advanced live production","status":"planned"},

@@ -84,6 +84,16 @@ pub(crate) const TOOLS: &[Tool] = &[
         takes: Takes::Clip, source: "file", makes_files: false, limits: REPORT,
         settings: super::cut::settings, need: little, result: super::cut::pauses,
     },
+    Tool {
+        id: "auto_color", program: "media-color", preset: "auto_color", stage: "Measuring color and exposure",
+        takes: Takes::Clip, source: "file", makes_files: false, limits: REPORT,
+        settings: auto_color_settings, need: little, result: auto_color_result,
+    },
+    Tool {
+        id: "beats", program: "media-sync", preset: "beats", stage: "Finding the beat",
+        takes: Takes::Clip, source: "file", makes_files: false, limits: REPORT,
+        settings: beats_settings, need: little, result: beats_result,
+    },
 ];
 pub(crate) fn find(id: &str) -> StudioResult<&'static Tool> {
     TOOLS.iter().find(|t| t.id == id).ok_or("Choose a tool in Studio.".into())
@@ -193,6 +203,12 @@ pub(crate) fn explain(takes: Takes, raw: &str) -> Why {
     }
     if has(&["has no sound to check", "has no sound track"]) {
         return Why { text: "This clip has no sound, so it has no pauses.".into(), detail: None, unreadable: true };
+    }
+    if has(&["has no sound", "no audio stream"]) {
+        return Why { text: "This clip has no sound.".into(), detail: None, unreadable: true };
+    }
+    if has(&["has no video", "no video stream"]) {
+        return Why { text: "This clip has no picture to color-correct.".into(), detail: None, unreadable: true };
     }
     let text = if has(&["No speech engine is installed", "No speech model is installed", "complete speech model", "PRODUCER_SPEECH_ENGINE"]) {
         super::speech::NOT_READY
@@ -360,6 +376,184 @@ fn delivered(raw: &Value, _: &About, folder: &Path) -> StudioResult<Value> {
     Ok(json!({"files":files,"failed":failed}))
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum WhiteBalance { Auto, Keep, Neutral }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AutoColorAsk {
+    #[serde(default)]
+    white_balance: Option<WhiteBalance>,
+    #[serde(default)]
+    exposure: Option<bool>,
+    #[serde(default)]
+    strength: Option<f64>,
+}
+fn auto_color_settings(asked: &Value, about: &About) -> StudioResult<Value> {
+    if !about.video {
+        return Err("This clip has no picture to color-correct.".into());
+    }
+    let a: AutoColorAsk = serde_json::from_value(asked.clone())
+        .map_err(|_| "Choose valid color-correction settings.")?;
+    let strength = a.strength.unwrap_or(1.0);
+    if !strength.is_finite() || !(0.0..=1.0).contains(&strength) {
+        return Err("Strength must be between 0 and 1.".into());
+    }
+    let wb = match a.white_balance.unwrap_or(WhiteBalance::Auto) {
+        WhiteBalance::Auto => "auto",
+        WhiteBalance::Keep => "keep",
+        WhiteBalance::Neutral => "neutral",
+    };
+    Ok(json!({
+        "white_balance": wb,
+        "exposure": a.exposure.unwrap_or(true),
+        "strength": strength,
+        "lut": "none",
+        "preview": false
+    }))
+}
+fn parse_grade(val: &Value) -> StudioResult<Value> {
+    let bounds = [
+        ("exposure", -2.0, 2.0),
+        ("contrast", -1.0, 1.0),
+        ("temperature", -1.0, 1.0),
+        ("tint", -1.0, 1.0),
+        ("saturation", -1.0, 2.0),
+    ];
+    let mut out = serde_json::Map::new();
+    for (k, lo, hi) in bounds {
+        let n = val[k].as_f64().filter(|n| n.is_finite() && (lo..=hi).contains(n)).ok_or(UNREADABLE)?;
+        out.insert(k.into(), json!(n));
+    }
+    let look = match val["look"].as_str() {
+        Some(l @ ("neutral" | "warm" | "cool")) => l,
+        _ => return Err(UNREADABLE.into()),
+    };
+    out.insert("look".into(), json!(look));
+    Ok(Value::Object(out))
+}
+fn auto_color_result(raw: &Value, _: &About, _: &Path) -> StudioResult<Value> {
+    let shot = raw["shots"].get(0).ok_or(UNREADABLE)?;
+    let grade = parse_grade(&shot["grade"])?;
+    let if_not_intended = shot
+        .get("if_not_intended")
+        .filter(|v| !v.is_null())
+        .map(parse_grade)
+        .transpose()?;
+    let warnings: Vec<Value> = shot["warnings"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .take(32)
+        .filter_map(|w| {
+            let msg = w["message"].as_str()?;
+            let code = w["code"].as_str().unwrap_or("note").chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_').take(40).collect::<String>();
+            Some(json!({"code": code, "message": super::run::plain(msg, &[])}))
+        })
+        .collect();
+    let m = &shot["measured"];
+    let measured = json!({
+        "frames": m["frames"].as_u64(),
+        "exposure_stops": m["exposure_stops"].as_f64().filter(|n| n.is_finite()),
+        "blown_percent": m["blown_percent"].as_f64().filter(|n| n.is_finite()),
+        "black_percent": m["black_percent"].as_f64().filter(|n| n.is_finite()),
+        "by": m["by"].as_str().map(|s| super::run::plain(s, &[])),
+        "light": m["light"].as_str().map(|s| super::run::plain(s, &[])),
+    });
+    Ok(json!({
+        "grade": grade,
+        "if_not_intended": if_not_intended,
+        "slider_difference": shot["slider_difference"].as_f64().filter(|n| n.is_finite()),
+        "measured": measured,
+        "warnings": warnings
+    }))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BeatsAsk {
+    #[serde(default)]
+    audio_track: Option<u64>,
+    #[serde(default)]
+    min_bpm: Option<f64>,
+    #[serde(default)]
+    max_bpm: Option<f64>,
+}
+fn beats_settings(asked: &Value, about: &About) -> StudioResult<Value> {
+    if !about.audio {
+        return Err("This clip has no sound, so it has no beats.".into());
+    }
+    let a: BeatsAsk = serde_json::from_value(asked.clone())
+        .map_err(|_| "Choose valid beat-detection settings.")?;
+    let track = a.audio_track.unwrap_or(0);
+    if track > 63 {
+        return Err("Choose a valid audio track (0 to 63).".into());
+    }
+    let min_bpm = a.min_bpm.unwrap_or(50.0);
+    let max_bpm = a.max_bpm.unwrap_or(210.0);
+    if !min_bpm.is_finite() || !(40.0..=200.0).contains(&min_bpm)
+        || !max_bpm.is_finite() || !(60.0..=240.0).contains(&max_bpm)
+        || max_bpm < min_bpm * 1.5
+    {
+        return Err("BPM range must be between 40–200 (min) and 60–240 (max), with max at least 1.5× min.".into());
+    }
+    Ok(json!({
+        "audio_track": track,
+        "min_bpm": min_bpm,
+        "max_bpm": max_bpm
+    }))
+}
+fn beats_result(raw: &Value, _: &About, _: &Path) -> StudioResult<Value> {
+    let duration = raw["seconds"].as_f64().filter(|n| n.is_finite() && *n > 0.0).ok_or(UNREADABLE)?;
+    let steady = raw["steady_beat"].as_bool().ok_or(UNREADABLE)?;
+    let bpm = raw["bpm"].as_f64().filter(|n| n.is_finite() && *n > 0.0);
+    let confidence = raw["confidence"].as_f64().filter(|n| n.is_finite() && (0.0..=1.0).contains(n));
+    let reason = raw["reason"].as_str().map(|s| super::run::plain(s, &[]));
+    let beats: Vec<f64> = raw["beats"]
+        .as_array()
+        .ok_or(UNREADABLE)?
+        .iter()
+        .take(20000)
+        .filter_map(|v| v.as_f64().filter(|n| n.is_finite() && *n >= 0.0))
+        .collect();
+    let downbeats: Option<Vec<f64>> = raw["downbeats"]
+        .as_array()
+        .map(|arr| {
+            arr.iter()
+                .take(10000)
+                .filter_map(|v| v.as_f64().filter(|n| n.is_finite() && *n >= 0.0))
+                .collect()
+        });
+    let sections: Vec<Value> = raw["sections"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .take(200)
+        .filter_map(|s| {
+            let start = s["start"].as_f64().filter(|n| n.is_finite() && *n >= 0.0)?;
+            let end = s["end"].as_f64().filter(|n| n.is_finite() && *n >= start)?;
+            Some(json!({
+                "start": start,
+                "end": end,
+                "bpm": s["bpm"].as_f64().filter(|n| n.is_finite() && *n > 0.0),
+                "beats": s["beats"].as_u64(),
+                "confidence": s["confidence"].as_f64().filter(|n| n.is_finite() && (0.0..=1.0).contains(n)),
+                "beats_per_bar": s["beats_per_bar"].as_u64(),
+            }))
+        })
+        .collect();
+    Ok(json!({
+        "duration": duration,
+        "steady_beat": steady,
+        "bpm": bpm,
+        "confidence": confidence,
+        "reason": reason,
+        "beats": beats,
+        "downbeats": downbeats,
+        "sections": sections
+    }))
+}
+
 #[cfg(all(test, windows))]
 #[path = "job_link_tests.rs"]
 mod link_tests;
@@ -467,5 +661,72 @@ mod tests {
         assert_eq!(delivered(&raw("film.mp4", 4), &about(true, true), &folder).unwrap()["files"][0]["label"], "Square");
         assert!(delivered(&raw("film.mp4", 5), &about(true, true), &folder).is_err());
         assert!(delivered(&raw("../other.mp4", 4), &about(true, true), &folder).is_err());
+    }
+
+    #[test]
+    fn auto_color_settings_and_result_validate_sliders_and_reject_paths() {
+        let f = find("auto_color").unwrap().settings;
+        let ok = f(&json!({"white_balance":"neutral","exposure":true,"strength":0.75}), &about(true, false)).unwrap();
+        assert_eq!(ok, json!({"white_balance":"neutral","exposure":true,"strength":0.75,"lut":"none","preview":false}));
+        assert!(f(&json!({}), &about(false, true)).is_err());
+        for bad in [
+            json!({"strength": 1.5}),
+            json!({"strength": -0.1}),
+            json!({"white_balance": "cinema"}),
+            json!({"file": "C:/secret.mp4"}),
+        ] {
+            assert!(f(&bad, &about(true, true)).is_err(), "{bad}");
+        }
+        let raw = json!({
+            "shots": [{
+                "file": "C:\\Users\\Alice\\clip.mp4",
+                "grade": {"exposure": 0.4, "contrast": 0.1, "temperature": -0.05, "tint": 0.0, "saturation": 0.15, "look": "neutral"},
+                "if_not_intended": {"exposure": 0.4, "contrast": 0.1, "temperature": 0.2, "tint": 0.0, "saturation": 0.15, "look": "cool"},
+                "slider_difference": 0.3,
+                "measured": {"frames": 8, "exposure_stops": 0.4, "blown_percent": 0.0, "black_percent": 1.2, "by": "picture", "light": "even"},
+                "warnings": [{"code": "dark_scene", "message": "Check C:\\Users\\Alice\\clip.mp4"}]
+            }]
+        });
+        let res = auto_color_result(&raw, &about(true, true), Path::new("")).unwrap();
+        assert_eq!(res["grade"]["exposure"], 0.4);
+        assert_eq!(res["if_not_intended"]["look"], "cool");
+        assert!(!res.to_string().contains("Alice"));
+        assert!(res["warnings"][0]["message"].as_str().unwrap().contains("the file"));
+        let bad_grade = json!({"shots":[{"grade":{"exposure":9.0,"contrast":0.0,"temperature":0.0,"tint":0.0,"saturation":0.0,"look":"neutral"}}]});
+        assert!(auto_color_result(&bad_grade, &about(true, true), Path::new("")).is_err());
+    }
+
+    #[test]
+    fn beats_settings_and_result_validate_bounds_and_strip_paths() {
+        let f = find("beats").unwrap().settings;
+        let ok = f(&json!({"audio_track": 1, "min_bpm": 70.0, "max_bpm": 150.0}), &about(false, true)).unwrap();
+        assert_eq!(ok, json!({"audio_track": 1, "min_bpm": 70.0, "max_bpm": 150.0}));
+        assert!(f(&json!({}), &about(true, false)).is_err());
+        for bad in [
+            json!({"audio_track": 64}),
+            json!({"min_bpm": 120.0, "max_bpm": 140.0}),
+            json!({"min_bpm": 20.0}),
+            json!({"file": "C:/secret.wav"}),
+        ] {
+            assert!(f(&bad, &about(true, true)).is_err(), "{bad}");
+        }
+        let raw = json!({
+            "file": "C:\\Users\\Alice\\music.wav",
+            "seconds": 30.0,
+            "steady_beat": true,
+            "bpm": 120.0,
+            "confidence": 0.91,
+            "reason": null,
+            "beats": [0.5, 1.0, 1.5, -1.0],
+            "downbeats": [0.5, 2.5],
+            "sections": [{"start": 0.5, "end": 10.0, "bpm": 120.0, "beats": 20, "confidence": 0.91, "beats_per_bar": 4}]
+        });
+        let res = beats_result(&raw, &about(false, true), Path::new("")).unwrap();
+        assert_eq!(res["bpm"], 120.0);
+        assert_eq!(res["beats"], json!([0.5, 1.0, 1.5]));
+        assert_eq!(res["downbeats"], json!([0.5, 2.5]));
+        assert!(res.get("file").is_none());
+        assert!(!res.to_string().contains("Alice"));
+        assert!(beats_result(&json!({"seconds": 0.0, "steady_beat": false, "beats": []}), &about(false, true), Path::new("")).is_err());
     }
 }

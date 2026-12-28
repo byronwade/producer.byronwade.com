@@ -38,14 +38,14 @@ const toolDesk=(()=>{
   jobs=new Map();keep(list.jobs.reverse(),project);lost=list.lost||lost;
   for(const j of all())if(open(before.get(j.id))&&!open(j)&&!showing(j))tell(j);
  }
- const showing=j=>!!(view?.wrap.getClientRects().length&&view.tool===j.tool&&view.subject===j.subject||bar?.box.getClientRects().length&&j.tool==='shots'&&bar.asset===j.subject||j.tool==='words'&&captionDesk.shows(j.subject));
+ const showing=j=>!!(view?.wrap.getClientRects().length&&view.tool===j.tool&&view.subject===j.subject||bar?.box.getClientRects().length&&j.tool===bar.tool&&bar.asset===j.subject||j.tool==='words'&&captionDesk.shows(j.subject));
  // How many of the versions that were asked for exist.
  function count(j){
   const made=files(j).length,all=j.status==='done'?made+(j.result.failed?.length||0):j.asked?.places?.length||made;
   return {made,all,text:made<all?made+' of '+all+' versions made':plural(made,'version')+' ready'};
  }
  function tell(j){
-  const words=j.tool==='shots'?'Cuts in '+j.title+' are ready':j.tool==='words'?'The words in '+j.title+' are ready':j.tool==='check'?'The check of '+j.title+' is ready':j.title+': '+count(j).text;
+  const words=j.tool==='shots'?'Cuts in '+j.title+' are ready':j.tool==='auto_color'?'Color suggestion for '+j.title+' is ready':j.tool==='beats'?'Beats in '+j.title+' are ready':j.tool==='words'?'The words in '+j.title+' are ready':j.tool==='check'?'The check of '+j.title+' is ready':j.title+': '+count(j).text;
   if(j.status==='done')toast(words);
   else if(j.status==='failed')toast(j.title+': '+j.error+(files(j).length?' '+count(j).text+'.':''));
   else return;
@@ -59,9 +59,9 @@ const toolDesk=(()=>{
   if(j.tool==='versions')return openVersions(j.subject,j.title);
   // First a clip that can show this result, then any other one of the recording, which says itself why it cannot.
   const own=c=>j.tool==='words'?c.asset+(c.audioTrack?'#'+c.audioTrack:'')===about(j):c.asset===j.subject;
-  const c=ui.reach((c,a)=>own(c)&&(j.tool==='words'?c.speed!==0&&!c.reverse&&!c.detached:searchable(c,a)))||ui.reach(own);
+  const c=ui.reach((c,a)=>own(c)&&(j.tool==='words'?c.speed!==0&&!c.reverse&&!c.detached:j.tool==='beats'?a&&!a.offline&&a.kind!=='image'&&c.speed!==0:searchable(c,a)))||ui.reach(own);
   if(!c)throw Error('That clip is no longer in this movie. Its result is kept.');
-  ui.select(c.id);return j.tool==='words'?captionDesk.open(c.id):findCuts(c.id);
+  ui.select(c.id);return j.tool==='words'?captionDesk.open(c.id):j.tool==='auto_color'?autoColor(c.id):j.tool==='beats'?findBeats(c.id):findCuts(c.id);
  }
  function changed(){captionDesk.draw();view?.draw();bar?.draw();ui?.queueChanged();}
  async function poll(){
@@ -115,7 +115,7 @@ const toolDesk=(()=>{
   const s=starts.get(slot(tool,subject)),j=s?null:latest(tool,subject),front=j?.status==='queued'&&j.behind;
   if(s?.stop)return {line:'Cancelling',time:''};
   if(front){
-   const names={words:'the words in ',shots:'cuts in ',check:'the check of ',versions:'versions of '};
+   const names={words:'the words in ',shots:'cuts in ',auto_color:'color for ',beats:'beats in ',check:'the check of ',versions:'versions of '};
    return {line:'Waiting for '+(front.own?(names[front.tool]||'')+front.title:'a job in another project'),time:'',front:front.own&&jobs.get(front.id)};
   }
   if(!j||j.status==='queued')return {line:'Starting',time:''};
@@ -227,7 +227,7 @@ const toolDesk=(()=>{
  function openBar(c,a){
   // Another project may have opened since the last look. Leave it before this one starts.
   keep([],who());if(bar)closeBar(false);captionDesk.close(false);
-  const box=ui.el('section','tool-bar'),note=ui.el('p','tool-line'),mine={box,clip:c.id,asset:a.id,movie:ui.movie(),mark:stamp(a),pieces:new Set([c.id]),
+  const box=ui.el('section','tool-bar'),note=ui.el('p','tool-line'),mine={box,tool:'shots',clip:c.id,asset:a.id,movie:ui.movie(),mark:stamp(a),pieces:new Set([c.id]),
    args:{tool:'shots',media:{id:a.id,grant:a.grant||'',size:a.size??null,modified:a.modified||null}},byClip:new Map()};
   ui.attr(box,'aria-label','Find cuts');ui.attr(note,'role','status');
   const ignored=new Set(),shots=new Map();
@@ -341,6 +341,214 @@ const toolDesk=(()=>{
     ui.attr(now,'aria-valuetext',picked?head.textContent+'. '+why.textContent:head.textContent);
    }
    if(held&&(held.disabled||!held.getClientRects().length))(working?failed?again.hidden?shut:again:halt:nav.hidden?shut:now).focus({preventScroll:true});
+  }
+  Object.assign(mine,{box,draw,read:()=>{read();draw();},pick:i=>{const m=waiting().find(m=>m.index===i);if(m){pick(m);now.focus({preventScroll:true});}},
+   selected:()=>picked?.index,
+   keys(e){
+    if(e.key==='Escape'){closeBar();return true;}
+    if(e.target!==now||e.ctrlKey||e.altKey||e.metaKey||e.shiftKey)return false;
+    const list=waiting(),end={Home:list[0],End:list.at(-1)}[e.key];
+    if(end)pick(end);
+    else if(['ArrowRight','ArrowDown'].includes(e.key))step(1);
+    else if(['ArrowLeft','ArrowUp'].includes(e.key))step(-1);
+    else if(e.key===' ')around();
+    else if(e.key==='Enter'&&picked)guarded(()=>split([picked]))();
+    else return false;
+    return true;
+   }});
+  bar=mine;ui.dock(box);draw();halt.focus({preventScroll:true});
+  return mine;
+ }
+
+ // --- Auto color (media-color auto_color) ---------------------------------
+ async function autoColor(id){
+  const c=ui.clip(id),a=ui.media(c),stay=projectDesk.stay();
+  if(!c||!a||a.offline)throw Error('Relink this clip first.');
+  if(!searchable(c,a))throw Error('Select a video clip for auto color.');
+  const mine=openColorBar(c,a);
+  try{await look();stay();}catch(e){if(bar===mine)closeBar();throw e;}
+  if(bar!==mine)return;
+  mine.ready=true;
+  const job=latest('auto_color',a.id);
+  if(!job||!open(job)&&!(job.status==='done'&&fits(job,a)))await start('auto_color',a.id,mine.args);
+  else changed();
+ }
+ function openColorBar(c,a){
+  keep([],who());if(bar)closeBar(false);captionDesk.close(false);
+  const box=ui.el('section','tool-bar'),note=ui.el('p','tool-line'),mine={box,tool:'auto_color',clip:c.id,asset:a.id,movie:ui.movie(),mark:stamp(a),pieces:new Set([c.id]),
+   args:{tool:'auto_color',media:{id:a.id,grant:a.grant||'',size:a.size??null,modified:a.modified||null},settings:{white_balance:'auto',exposure:true,strength:1}},byClip:new Map()};
+  ui.attr(box,'aria-label','Auto color');ui.attr(note,'role','status');
+  const job=()=>{const j=latest('auto_color',a.id);return j?.status==='done'&&fits(j,a)?j:null;};
+  const button=(...x)=>ui.btn(...x);
+  let undoAt=null,time=null,applied='';
+  const apply=button('Apply grade','color',()=>{
+   const j=job();if(j?.result?.grade)applyGrade('Auto color',j.result.grade);
+  },'Apply grade','commit');
+  const neutral=button('Neutralize tint too','color',()=>{
+   const j=job();if(j?.result?.if_not_intended)applyGrade('Auto color (neutral)',j.result.if_not_intended);
+  },'Neutralize tint too');
+  const back=button('Undo','undo',()=>{ui.undo();draw();shut.focus();},'Undo');
+  const again=button('Try again','redo',()=>start('auto_color',a.id,mine.args),'Try again');
+  const halt=button('Cancel','close',()=>mine.ready?stop('auto_color',a.id):closeBar(),'Cancel');
+  const front=button('Show it','list',()=>{const f=progress('auto_color',a.id).front;if(f)return reveal(f);},'Show it');
+  const shut=button('Close Auto color','close',()=>closeBar());shut.classList.add('tool-shut');
+  box.append(note,apply,neutral,back,front,halt,again,shut);
+  function check(){
+   if(ui.movie()!==mine.movie||stamp(ui.asset(a.id))!==mine.mark)throw Error('This clip changed. Open Auto color again.');
+  }
+  function applyGrade(label,values){
+   check();
+   const target=ui.clip(c.id);if(!target)throw Error('That clip is no longer on the timeline.');
+   ui.edit(label,d=>movieModel.grade(d,target.id,{...values}));
+   undoAt=ui.revision();applied='Applied '+label.toLowerCase()+'. ';
+   draw();ui.redraw();back.focus();
+  }
+  function draw(){
+   if(ui.movie()!==mine.movie){closeBar(false);return;}
+   const j=latest('auto_color',a.id),s=starts.get(slot('auto_color',a.id)),done=job(),working=!done||!mine.ready||busy('auto_color',a.id);
+   const failed=mine.ready&&!busy('auto_color',a.id)&&!done&&(s?.error||j&&!open(j));
+   apply.hidden=working||!done?.result?.grade;
+   neutral.hidden=working||!done?.result?.if_not_intended;
+   back.hidden=working||undoAt!==ui.revision();
+   front.hidden=!working||!!failed||!mine.ready||!progress('auto_color',a.id).front;
+   halt.hidden=!working||!!failed;again.hidden=!failed||!!j?.unreadable&&!s?.error;
+   if(working){
+    const p=mine.ready?progress('auto_color',a.id):{line:'Starting',time:''};
+    const text=failed?s?.error||(j.status==='cancelled'?'Cancelled. Nothing was changed.':j.error||'This did not finish.'):p.line;
+    if(note.textContent!==text)note.textContent=text;
+    note.title=failed&&j?.detail||'';
+    if(!time){time=ui.el('small','muted');note.after(time);}
+    time.textContent=failed?'':[p.time,'You can close this and keep editing.'].filter(Boolean).join(' · ');
+   }else{
+    time?.remove();time=null;
+    const m=done.result.measured||{},w=done.result.warnings||[];
+    const exp=m.exposure_stops!=null?(m.exposure_stops>=0?'+':'')+m.exposure_stops.toFixed(1)+' stops':'exposure checked';
+    const wb=m.light?m.light+' light':m.by||'picture';
+    const extra=w.length?' · '+w[0].message:'';
+    const text=applied+'Suggested '+exp+' ('+wb+').'+extra;
+    if(note.textContent!==text)note.textContent=text;
+    note.title=w.map(x=>x.message).join('\n');
+   }
+  }
+  Object.assign(mine,{box,draw,read:()=>draw(),pick:()=>{},selected:()=>null,keys:e=>{if(e.key==='Escape'){closeBar();return true;}return false;}});
+  bar=mine;ui.dock(box);draw();halt.focus({preventScroll:true});
+  return mine;
+ }
+
+ // --- Find beats (media-sync beats) ---------------------------------------
+ const beatable=(c,a)=>!!a&&!a.offline&&a.kind!=='image'&&c?.speed!==0;
+ async function findBeats(id){
+  const c=ui.clip(id),a=ui.media(c),stay=projectDesk.stay();
+  if(!c||!a||a.offline)throw Error('Relink this clip first.');
+  if(!beatable(c,a))throw Error('Select a video or audio clip to find beats.');
+  const mine=openBeatsBar(c,a);
+  try{await look();stay();}catch(e){if(bar===mine)closeBar();throw e;}
+  if(bar!==mine)return;
+  mine.ready=true;
+  const job=latest('beats',a.id);
+  if(!job||!open(job)&&!(job.status==='done'&&fits(job,a)))await start('beats',a.id,mine.args);
+  else changed();
+ }
+ function openBeatsBar(c,a){
+  keep([],who());if(bar)closeBar(false);captionDesk.close(false);
+  const box=ui.el('section','tool-bar'),note=ui.el('p','tool-line'),mine={box,tool:'beats',clip:c.id,asset:a.id,movie:ui.movie(),mark:stamp(a),pieces:new Set([c.id]),
+   args:{tool:'beats',media:{id:a.id,grant:a.grant||'',size:a.size??null,modified:a.modified||null},settings:{}},byClip:new Map()};
+  ui.attr(box,'aria-label','Find beats');ui.attr(note,'role','status');
+  const job=()=>{const j=latest('beats',a.id);return j?.status==='done'&&fits(j,a)?j:null;};
+  const button=(...x)=>ui.btn(...x);
+  let marks=[],picked=null,undoAt=null,drawn='',time=null,note2='',downOnly=false;
+  const every=button('Split at beats','cut',()=>split(marks.filter(m=>m.frame!=null),true),'Split at beats','commit');
+  const toggleDown=button('Downbeats only','list',()=>{downOnly=!downOnly;toggleDown.setAttribute('aria-pressed',String(downOnly));read();draw();ui.redraw();},'Downbeats only');
+  toggleDown.setAttribute('aria-pressed','false');
+  const previous=button('Previous beat','back',()=>step(-1)),next=button('Next beat','next',()=>step(1));
+  const now=ui.el('div','tool-now');now.tabIndex=0;ui.attr(now,'role','slider');ui.attr(now,'aria-label','Beat');
+  const words=ui.el('span','tool-words'),head=ui.el('strong'),why=ui.el('small','muted');words.append(head,why);now.append(words);
+  const hear=button('Play around this beat · Space','play',around),here=button('Split here','split',()=>split([picked]),'Split here');
+  const back=button('Undo','undo',()=>{ui.undo();(marks.some(m=>m.frame!=null)?now:shut).focus();},'Undo');
+  const again=button('Try again','redo',()=>start('beats',a.id,mine.args),'Try again'),halt=button('Cancel','close',()=>mine.ready?stop('beats',a.id):closeBar(),'Cancel');
+  const front=button('Show it','list',()=>{const f=progress('beats',a.id).front;if(f)return reveal(f);},'Show it');
+  const shut=button('Close Find beats','close',()=>closeBar());shut.classList.add('tool-shut');
+  const nav=ui.el('div','tool-nav');nav.append(previous,now,next,hear,here);
+  box.append(note,toggleDown,every,back,nav,front,halt,again,shut);
+  function read(){
+   const j=job(),clips=[...mine.pieces].map(id=>ui.clip(id)).filter(c=>c&&c.asset===a.id);
+   const hasDown=Array.isArray(j?.result?.downbeats)&&j.result.downbeats.length>0;
+   const src=downOnly&&hasDown?j.result.downbeats:(j?.result?.beats||[]);
+   const downSet=new Set((j?.result?.downbeats||[]).map(t=>Math.round(t*100)));
+   marks=src.map((t,index)=>{
+    const isDown=downSet.has(Math.round(t*100));
+    for(const cl of clips){const frame=frameOf(cl,t,ui.fps());if(frame!=null)return {time:t,down:isDown,index,clip:cl.id,frame};}
+    return {time:t,down:isDown,index,frame:null};
+   });
+   mine.byClip=new Map();
+   for(const m of waiting()){if(!mine.byClip.has(m.clip))mine.byClip.set(m.clip,[]);mine.byClip.get(m.clip).push(m);}
+   if(picked)picked=waiting().find(m=>m.index===picked.index)||null;
+  }
+  const waiting=()=>marks.filter(m=>m.frame!=null);
+  function check(){
+   if(ui.movie()!==mine.movie||stamp(ui.asset(a.id))!==mine.mark)throw Error('This clip changed. Open Find beats again.');
+  }
+  function split(list,many=false){
+   check();
+   const use=list.map(m=>m&&marks[m.index]).filter(m=>m?.frame!=null),from=use[0]?.index;
+   if(!use.length)throw Error('Those beats are already split or outside this clip.');
+   let ids=[];
+   const made=ui.edit(use.length===1?'Split on beat':'Split on beats',d=>{ids=splitAll(d,use);return ids.at(-1);});
+   for(const id of ids)mine.pieces.add(id);
+   ui.select(made);undoAt=ui.revision();picked=null;read();
+   note2=use.length===1?'Split on beat. ':'Split on '+use.length+' beats. ';
+   const after=!many&&(waiting().find(m=>m.index>from)||waiting()[0]);
+   if(after)pick(after);else draw();
+   ui.redraw();
+   if(after)now.focus();else back.focus();
+  }
+  function pick(m){picked=m;note2='';ui.showAt(m.frame,true);draw();ui.redraw();}
+  function step(way,from=picked){
+   read();
+   const list=waiting(),at=from?.index??(way>0?-1:Infinity);
+   const m=way>0?list.find(m=>m.index>at)||list.at(-1):list.findLast(m=>m.index<at)||list[0];
+   if(m)pick(m);else{picked=null;draw();ui.redraw();}
+   (m?now:shut).focus();
+  }
+  function around(){
+   if(!picked)return;
+   const half=Math.round(ui.fps()/2);
+   ui.listen(Math.max(0,picked.frame-half),picked.frame+half,picked.frame);
+  }
+  function draw(){
+   if(ui.movie()!==mine.movie){closeBar(false);return;}
+   const j=latest('beats',a.id),s=starts.get(slot('beats',a.id)),done=job(),working=!done||!mine.ready||busy('beats',a.id);
+   const failed=mine.ready&&!busy('beats',a.id)&&!done&&(s?.error||j&&!open(j));
+   const hasDown=Array.isArray(done?.result?.downbeats)&&done.result.downbeats.length>0;
+   for(const b of [every,back,nav])b.hidden=working;
+   toggleDown.hidden=working||!hasDown;
+   front.hidden=!working||!!failed||!mine.ready||!progress('beats',a.id).front;
+   halt.hidden=!working||!!failed;again.hidden=!failed||!!j?.unreadable&&!s?.error;
+   if(working){
+    const p=mine.ready?progress('beats',a.id):{line:'Starting',time:''};
+    const text=failed?s?.error||(j.status==='cancelled'?'Cancelled. Nothing was changed.':j.error||'This did not finish.'):p.line;
+    if(note.textContent!==text)note.textContent=text;
+    note.title=failed&&j?.detail||'';
+    if(!time){time=ui.el('small','muted');note.after(time);}
+    time.textContent=failed?'':[p.time,'You can close this and keep editing.'].filter(Boolean).join(' · ');
+   }else{
+    time?.remove();time=null;note.title='';
+    if(drawn!==done.id){drawn=done.id;read();ui.redraw();}
+    const list=waiting(),conf=done.result.confidence;
+    const feel=conf==null?'':conf>=0.75?'confident':conf>=0.45?'moderate':'uncertain';
+    const text=note2+(!done.result.steady_beat?(done.result.reason||'No steady beat was found.'):
+     (done.result.bpm?Math.round(done.result.bpm)+' BPM':'Steady beat')+(feel?' ('+feel+')':'')+' · '+plural(list.length,downOnly&&hasDown?'downbeat':'beat'));
+    if(note.textContent!==text)note.textContent=text;
+    const label=downOnly&&hasDown?'Split at '+list.length+' downbeats':'Split at '+list.length+' beats';
+    every.querySelector('.action-label').textContent=label;ui.attr(every,'aria-label',label);every.title=label;
+    every.hidden=!list.length;nav.hidden=!list.length;back.hidden=undoAt!==ui.revision();
+    here.disabled=hear.disabled=!picked;
+    const i=picked?list.findIndex(m=>m.index===picked.index):-1;
+    head.textContent=picked?((picked.down?'Downbeat ':'Beat ')+clock(picked.time)+' · '+(i+1)+' of '+list.length):'Go through '+plural(list.length,'beat');
+    why.textContent='Arrow keys move, Space plays, Enter splits';why.title=why.textContent;
+    ui.attr(now,'aria-valuemin',list.length?1:0);ui.attr(now,'aria-valuemax',list.length);ui.attr(now,'aria-valuenow',i+1);
+    ui.attr(now,'aria-valuetext',picked?head.textContent:head.textContent);
+   }
   }
   Object.assign(mine,{box,draw,read:()=>{read();draw();},pick:i=>{const m=waiting().find(m=>m.index===i);if(m){pick(m);now.focus({preventScroll:true});}},
    selected:()=>picked?.index,
@@ -561,7 +769,7 @@ const toolDesk=(()=>{
  // Checks and versions whose export is no longer here, and folders that can only be removed.
  function earlier(known){
   const old=new Map();
-  for(const j of all().filter(j=>!['shots','words'].includes(j.tool)&&!known.has(j.subject)&&(open(j)||files(j).length)))old.set(j.subject,j);
+  for(const j of all().filter(j=>!['shots','words','auto_color','beats'].includes(j.tool)&&!known.has(j.subject)&&(open(j)||files(j).length)))old.set(j.subject,j);
   if(!old.size&&!lost.count)return null;
   const box=ui.el('section','tool-earlier');
   if(old.size)box.append(ui.el('h3','','Versions of exports that are gone'));
@@ -593,9 +801,20 @@ const toolDesk=(()=>{
   if(!j)throw Error('Export the movie first.');
   await look();return run(j.id,j.title||j.result.name);
  }
+ function colorHere(){
+  const c=target();if(!c)throw Error('Select a video clip on the timeline first.');
+  ui.select(c.id);return autoColor(c.id);
+ }
+ function beatsHere(){
+  const c=[ui.selected(),...ui.under()].filter(Boolean).find(x=>beatable(x,ui.media(x)));
+  if(!c)throw Error('Select a video or audio clip on the timeline first.');
+  ui.select(c.id);return findBeats(c.id);
+ }
  function commands(add){
   if(!ui)return;
   add('Find cuts in this clip','Edit',()=>{editorDesk.open();return cutsHere();},'find cuts|scene detection|split at cuts|shots');
+  add('Auto color this clip','Color',()=>{editorDesk.open();return colorHere();},'auto color|exposure|white balance|match|grade');
+  add('Find beats in this clip','Audio',()=>{editorDesk.open();return beatsHere();},'find beats|tempo|bpm|downbeats|music');
   add('Make captions from speech','Edit',()=>{editorDesk.open();return captionDesk.open();},'captions|subtitles|transcript|transcribe|srt|speech to text|words');
   add('Check this file','Deliver',()=>newest(checkFile),'check export|problems|quality|silence|black frames');
   add('Make versions','Deliver',()=>newest(makeVersions),'versions|vertical|square|youtube|podcast|shorts|reels');
@@ -611,14 +830,14 @@ const toolDesk=(()=>{
    captionDesk.install({ask,start,stop,busy,latest,of,progress,look,keep,who,same,plural,span,fits,alone:()=>{keep([],who());closeBar(false);},
     problem:(tool,subject)=>starts.get(slot(tool,subject))?.error||'',titleOf:id=>{const c=ui.clip(id);return c?.name||ui.media(c)?.name||'Clip';}},ui);return {
    captions:()=>captionDesk.open(),canCaption:()=>captionDesk.model.heard(ui.data(),ui.media).length>0,resized:captionDesk.resized,
-   clip:(c,a)=>[...captionDesk.menu(c,a),...(searchable(c,a)?[['Find cuts','cuts',()=>findCuts(c.id)]]:[])],
+   clip:(c,a)=>[...captionDesk.menu(c,a),...(searchable(c,a)?[['Find cuts','cuts',()=>findCuts(c.id)],['Auto color','color',()=>autoColor(c.id)]]:[]),...(beatable(c,a)?[['Find beats','audio',()=>findBeats(c.id)]]:[])],
    exported,earlier,cutsHere,canCut:()=>!!target(),
    edited:()=>{bar?.read();captionDesk.edited();},reset:()=>{starts.clear();closeBar(false);captionDesk.reset();},
-   marks:c=>bar?.byClip.get(c.id)?.map(m=>({at:m.frame-c.at,index:m.index,sure:m.cut.sure,on:bar.selected()===m.index}))||[],
+   marks:c=>bar?.byClip.get(c.id)?.map(m=>({at:m.frame-c.at,index:m.index,sure:bar.tool==='beats'?m.down:m.cut.sure,on:bar.selected()===m.index}))||[],
    mark:i=>bar?.pick(i),keys:e=>!!bar?.keys(e)||captionDesk.keys(e),
    // Exports still open when the tools cannot answer yet.
    opened:()=>look().then(()=>ui.queueChanged()).catch(()=>{}),
   };});
  }
- return {install,findCuts,checkFile,makeVersions,jobs:all,refresh:look,commands,model:{frameOf,splitAll}};
+ return {install,findCuts,autoColor,findBeats,checkFile,makeVersions,jobs:all,refresh:look,commands,model:{frameOf,splitAll}};
 })();

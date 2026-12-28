@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PYTHON_SHA = "52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964"
 HASH_FILE = "checksums.sha256"
 # Every program that crates/studio-app/src/tool_jobs starts.
-TOOLS = ["media-tools.exe", "media-deliver.exe", "media-transcript.exe", "media-captions.exe", "media-textedit.exe"]
+TOOLS = ["media-tools.exe", "media-deliver.exe", "media-transcript.exe", "media-captions.exe", "media-textedit.exe", "media-color.exe", "media-sync.exe"]
 
 
 def fail(message):

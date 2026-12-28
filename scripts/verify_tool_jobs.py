@@ -24,7 +24,7 @@ from playwright.sync_api import sync_playwright
 from verify_movie import check, ff, file_hash
 
 ROOT = Path(__file__).resolve().parents[1]
-TOOLS = ("media-tools.exe", "media-deliver.exe", "media-transcript.exe", "media-captions.exe", "media-textedit.exe")
+TOOLS = ("media-tools.exe", "media-deliver.exe", "media-transcript.exe", "media-captions.exe", "media-textedit.exe", "media-color.exe", "media-sync.exe")
 CUTS = [2.0, 3.5, 5.0]
 
 
