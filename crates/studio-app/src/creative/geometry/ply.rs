@@ -134,7 +134,13 @@ impl Body<'_> {
     }
     fn number(&mut self, s: Scalar) -> Result<f64> {
         let n: f64 = match self {
-            Self::Text(tokens) => tokens.next().ok_or(BAD)?.parse().map_err(|_| BAD)?,
+            Self::Text(tokens) => {
+                let token = tokens.next().ok_or(BAD)?;
+                match decimal(token.as_bytes()) {
+                    Some(n) => n,
+                    None => token.parse().map_err(|_| BAD)?,
+                }
+            }
             Self::Bytes(bytes, big) => match s {
                 U8 => u8::from_le_bytes(next(bytes, *big)?) as f64,
                 I8 => i8::from_le_bytes(next(bytes, *big)?) as f64,
@@ -155,8 +161,14 @@ impl Body<'_> {
         match self {
             Self::Text(tokens) => {
                 let tok = tokens.next().ok_or(BAD)?;
-                if let Ok(v) = tok.parse::<u32>() {
-                    return (v <= max).then_some(v).ok_or(BAD.into());
+                if tok.len() <= 9 && !tok.is_empty() {
+                    let value = tok.bytes().try_fold(0u32, |v, b| {
+                        let digit = b.wrapping_sub(b'0');
+                        (digit <= 9).then_some(v * 10 + digit as u32)
+                    });
+                    if let Some(v) = value {
+                        return (v <= max).then_some(v).ok_or_else(|| BAD.into());
+                    }
                 }
                 let f: f64 = tok.parse().map_err(|_| BAD)?;
                 if !f.is_finite() || f < 0. || f > max as f64 {

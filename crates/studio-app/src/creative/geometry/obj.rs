@@ -2,8 +2,36 @@
 //! ignores mtllib and image references rather than opening neighboring files.
 use super::*;
 
-fn index(value: &str, len: usize) -> Result<usize> {
-    let number = value.parse::<i64>().map_err(|_| BAD)?;
+#[inline]
+fn parse_i64_fast(token: &[u8]) -> Result<i64> {
+    let (negative, digits) = match token {
+        [b'-', rest @ ..] => (true, rest),
+        [b'+', rest @ ..] => (false, rest),
+        _ => (false, token),
+    };
+    if digits.is_empty() {
+        return Err(BAD.into());
+    }
+    if digits.len() > 18 {
+        return std::str::from_utf8(token)
+            .map_err(|_| BAD)?
+            .parse()
+            .map_err(|_| BAD.into());
+    }
+    let mut value = 0i64;
+    for &byte in digits {
+        let digit = byte.wrapping_sub(b'0');
+        if digit > 9 {
+            return Err(BAD.into());
+        }
+        value = value * 10 + digit as i64;
+    }
+    Ok(if negative { -value } else { value })
+}
+
+#[inline]
+fn index(value: &[u8], len: usize) -> Result<usize> {
+    let number = parse_i64_fast(value)?;
     let idx = if number < 0 {
         len as i64 + number
     } else {
@@ -14,16 +42,26 @@ fn index(value: &str, len: usize) -> Result<usize> {
     }
     Ok(idx as usize)
 }
-fn number(v: &str) -> Result<f32> {
-    v.parse::<f32>()
+#[inline]
+fn parse_f32_fast(token: &[u8]) -> Result<f32> {
+    if let Some(value) = decimal(token) {
+        return Ok(value as f32);
+    }
+    std::str::from_utf8(token)
+        .map_err(|_| BAD)?
+        .parse::<f32>()
         .ok()
         .filter(|n| n.is_finite())
-        .ok_or(BAD.into())
+        .ok_or_else(|| BAD.into())
 }
-pub(super) fn parse(bytes: &[u8]) -> Result<Mesh> {
-    let text = std::str::from_utf8(bytes)
-        .map_err(|_| BAD)?
-        .trim_start_matches('\u{feff}');
+
+pub(super) fn parse(mut bytes: &[u8]) -> Result<Mesh> {
+    if !bytes.is_ascii() {
+        std::str::from_utf8(bytes).map_err(|_| BAD)?;
+        while let Some(rest) = bytes.strip_prefix(b"\xef\xbb\xbf") {
+            bytes = rest;
+        }
+    }
     let est_v = (bytes.len() / 32).min(VERTICES);
     let est_f = (bytes.len() / 32).min(FACES);
     let est_n = (bytes.len() / 64).min(VERTICES);
@@ -37,19 +75,22 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Mesh> {
     let mut normals = Vec::with_capacity(est_n);
     let mut ids = Vec::with_capacity(16);
     let mut original = Vec::with_capacity(est_v);
-    let mut corners = HashMap::with_capacity(est_n);
-    for line in text.lines() {
-        let line = line.split('#').next().unwrap_or("");
+    let mut corners = HashMap::<u64, u32, BuildFxHasher>::default();
+    for line in bytes.split(|&b| b == b'\n') {
+        let line = line.strip_suffix(b"\r").unwrap_or(line);
         if line.len() > 1024 * 1024 {
             return Err(BAD.into());
         }
-        let mut words = line.split_ascii_whitespace();
+        let line = line.split(|&b| b == b'#').next().unwrap();
+        let mut words = line
+            .split(u8::is_ascii_whitespace)
+            .filter(|s| !s.is_empty());
         match words.next() {
-            Some("v") => {
+            Some(b"v") => {
                 let mut rest = [0f32; 8];
                 let mut count = 0;
                 for word in words.take(8) {
-                    rest[count] = number(word)?;
+                    rest[count] = parse_f32_fast(word)?;
                     count += 1;
                 }
                 if count < 3 {
@@ -68,20 +109,20 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Mesh> {
                 };
                 original.push(model.point([rest[0], rest[1], rest[2]], EMPTY, color)?);
             }
-            Some("vn") => {
-                let mut value = || number(words.next().ok_or(BAD)?);
+            Some(b"vn") => {
+                let mut value = || parse_f32_fast(words.next().ok_or(BAD)?);
                 if normals.len() >= VERTICES {
                     return Err(LARGE.into());
                 }
                 normals.push([value()?, value()?, value()?]);
             }
-            Some("f") => {
+            Some(b"f") => {
                 ids.clear();
                 for corner in words {
                     if ids.len() >= 4096 {
                         return Err(BAD.into());
                     }
-                    let mut pair = corner.split('/');
+                    let mut pair = corner.split(|&b| b == b'/');
                     let raw = index(pair.next().ok_or(BAD)?, original.len())?;
                     let id = original[raw] as usize;
                     let _uv = pair.next();
@@ -91,7 +132,8 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Mesh> {
                     }
                     let pt = if let Some(n) = n {
                         let normal = index(n, normals.len())?;
-                        if let Some(&cached) = corners.get(&(id, normal)) {
+                        let key = ((id as u64) << 32) | normal as u64;
+                        if let Some(&cached) = corners.get(&key) {
                             cached
                         } else {
                             if corners.len() >= VERTICES {
@@ -104,7 +146,7 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Mesh> {
                             } else {
                                 model.point(model.p[id], value, model.c[id])?
                             };
-                            corners.insert((id, normal), mapped);
+                            corners.insert(key, mapped);
                             mapped
                         }
                     } else {
@@ -118,4 +160,59 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Mesh> {
         }
     }
     Ok(model)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn numbers_match_standard_parser() {
+        for text in [
+            "+2",
+            "-0.000",
+            "0.123456789",
+            "123456789",
+            "1.1234567890",
+            ".5",
+            "1.",
+            "-4e-3",
+        ] {
+            assert_eq!(
+                parse_f32_fast(text.as_bytes()).unwrap().to_bits(),
+                text.parse::<f32>().unwrap().to_bits()
+            );
+        }
+        for text in ["", "+", "-", "1.2.3", "1e999", "NaN", "-inf"] {
+            assert!(parse_f32_fast(text.as_bytes()).is_err());
+        }
+        for text in [
+            "",
+            "+",
+            "-0",
+            "-42",
+            "+123",
+            "12a",
+            "9223372036854775807",
+            "-9223372036854775808",
+            "9223372036854775808",
+            "-9223372036854775809",
+        ] {
+            assert_eq!(
+                parse_i64_fast(text.as_bytes()).ok(),
+                text.parse::<i64>().ok()
+            );
+        }
+    }
+
+    #[test]
+    fn checks_full_line_and_utf8_even_in_comments() {
+        assert!(parse(b"#\xff").is_err());
+        let mut comment = vec![b'#'; 1024 * 1024];
+        assert!(parse(&comment).is_ok());
+        comment.push(b' ');
+        assert!(parse(&comment).is_err());
+        let mesh = parse(b"\xef\xbb\xbfv\t0 0 0#ok\r\nv 1 0 0\nv 0 1 0\nf -3 +2 3").unwrap();
+        assert_eq!(mesh.t, [[0, 1, 2]]);
+    }
 }

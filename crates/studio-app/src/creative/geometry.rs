@@ -13,6 +13,7 @@ use serde_json::{json, Value};
 
 use std::{
     collections::HashMap,
+    hash::{BuildHasherDefault, Hasher},
     fs::{self, File},
     io::{Read, Write},
     path::{Path, PathBuf},
@@ -34,6 +35,64 @@ const FORMAT: &str = "logiccut/geometry/1";
 const BLOB: &str = "geometry.lcm";
 static SELECTED: Mutex<Option<(Uuid, PathBuf, Instant)>> = Mutex::new(None);
 static DECODER: Mutex<()> = Mutex::new(());
+
+// Only used for bounded integer mesh keys. Rotate the result to mix the
+// vertex half of a packed corner into the low bits used for bucket selection.
+#[derive(Default)]
+struct FxHasher(u64);
+type BuildFxHasher = BuildHasherDefault<FxHasher>;
+impl Hasher for FxHasher {
+    #[inline]
+    fn finish(&self) -> u64 {
+        self.0.rotate_left(23)
+    }
+    #[inline]
+    fn write_u64(&mut self, word: u64) {
+        self.0 = (self.0.rotate_left(5) ^ word).wrapping_mul(0x517c_c1b7_2722_0a95);
+    }
+    #[inline]
+    fn write(&mut self, bytes: &[u8]) {
+        let mut words = bytes.chunks_exact(4);
+        for word in &mut words {
+            self.write_u64(u32::from_ne_bytes(word.try_into().unwrap()) as u64);
+        }
+        for &byte in words.remainder() {
+            self.write_u64(byte as u64);
+        }
+    }
+}
+
+// Short fixed-point decimals have an exact integer numerator and denominator.
+// Defer other forms (including exponents) to the format's standard parser.
+#[inline]
+fn decimal(token: &[u8]) -> Option<f64> {
+    const POW10_F64: [f64; 10] = [1., 10., 100., 1000., 1e4, 1e5, 1e6, 1e7, 1e8, 1e9];
+    let (negative, digits) = match token {
+        [b'-', rest @ ..] => (true, rest),
+        [b'+', rest @ ..] => (false, rest),
+        _ => (false, token),
+    };
+    if digits.is_empty() || digits.len() > 10 {
+        return None;
+    }
+    let mut value = 0u64;
+    let mut fraction = 0;
+    for (i, &byte) in digits.iter().enumerate() {
+        let digit = byte.wrapping_sub(b'0');
+        if digit <= 9 {
+            value = value * 10 + digit as u64;
+        } else if byte == b'.' && fraction == 0 && i != 0 && i + 1 < digits.len() {
+            fraction = digits.len() - i - 1;
+        } else {
+            return None;
+        }
+    }
+    if value >= 1_000_000_000 {
+        return None;
+    }
+    let value = value as f64 / POW10_F64[fraction];
+    Some(if negative { -value } else { value })
+}
 
 fn sub(a: Point, b: Point) -> Point {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
@@ -129,9 +188,11 @@ impl Mesh {
         if gain < 1e-8 {
             return Err(BAD.into());
         }
+        let inv_gain = 1.0 / gain;
+        let center: Point = std::array::from_fn(|j| lo[j] + size[j] * 0.5);
         for p in &mut self.p {
             for j in 0..3 {
-                p[j] = (p[j] - lo[j] - size[j] * 0.5) / gain;
+                p[j] = (p[j] - center[j]) * inv_gain;
             }
         }
         let len = self.p.len();
@@ -314,7 +375,11 @@ impl Mesh {
         if let Some(grid) = self.grid_preview() {
             return Some(grid);
         }
-        let mut preview = Mesh::default();
+        let capacity = self.t.len().min(MAX_VIEW_FACES);
+        let mut preview = Mesh {
+            t: Vec::with_capacity(capacity),
+            ..Mesh::default()
+        };
         let mut table = vec![u32::MAX; 48 * 48 * 48];
         let mut redirect = Vec::with_capacity(self.p.len());
         let mut count = Vec::new();
@@ -341,13 +406,14 @@ impl Mesh {
             }
         }
         for (i, n) in count.into_iter().enumerate() {
+            let inv_n = 1.0 / n as f32;
             preview.n[i] = unit(preview.n[i]);
             for j in 0..3 {
-                preview.p[i][j] /= n as f32;
-                preview.c[i][j] /= n as f32;
+                preview.p[i][j] *= inv_n;
+                preview.c[i][j] *= inv_n;
             }
         }
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = std::collections::HashSet::with_capacity_and_hasher(capacity, BuildFxHasher::default());
         for &face in &self.t {
             let [a, b, c] = face.map(|i| redirect[i as usize]);
             if a == b || b == c || a == c {
