@@ -1224,6 +1224,149 @@ def main():
             gr_idx = g_reloaded.index('Reply queued before delete') if 'Reply queued before delete' in g_reloaded else -1
             check(0 <= gq_idx < gr_idx, f'Reloaded chat renders both question and queued reply in order ({g_reloaded})')
 
+            # Regression G2: Undo surfaces one-time append_messages and rename failures and completes on retry.
+            page.evaluate('studioChats.create()')
+            page.evaluate('studio.sendChat("Open live production")')
+            wait_for(page, '!!studioChats.active()._persistedId && !(studioChats.active()._inheritedMessages?.length)')
+            page.evaluate('async () => { await Promise.resolve(studioChats.active()._persistQueue); }')
+            g2_id = page.evaluate('studioChats.active()._persistedId')
+            page.evaluate('''() => {
+                window.__origFetch = window.fetch;
+                window.__g2HoldOnce = false;
+                window.__g2UserCommitted = false;
+                let releaseG2;
+                const g2Gate = new Promise(r => { releaseG2 = r; });
+                window.__releaseG2User = () => releaseG2();
+                window.fetch = async (url, opts) => {
+                    if (!window.__g2HoldOnce && url === '/api' && opts?.body) {
+                        try {
+                            const body = JSON.parse(opts.body);
+                            if (body.op === 'harness' && body.args?.domain === 'conversations' && body.args?.action === 'append_messages') {
+                                window.__g2HoldOnce = true;
+                                const resp = await window.__origFetch(url, opts);
+                                window.__g2UserCommitted = true;
+                                await g2Gate;
+                                return resp;
+                            }
+                        } catch {}
+                    }
+                    return window.__origFetch(url, opts);
+                };
+            }''')
+            try:
+                page.evaluate('''() => {
+                    window.__g2Target = studioChats.active();
+                    chatMessage('user', 'G2 question before delete', '');
+                    harnessShell.persistMessage('user', 'G2 question before delete', '');
+                }''')
+                wait_for(page, 'window.__g2UserCommitted === true')
+                page.evaluate('''async () => {
+                    const t = window.__g2Target;
+                    chatMessage('assistant', 'G2 reply queued before delete', 'Local');
+                    harnessShell.persistMessage('assistant', 'G2 reply queued before delete', 'Local');
+                    studioChats.rename(t, 'G2 Kept After Retry');
+                    studioChats.remove(t);
+                    window.__releaseG2User();
+                    await Promise.resolve(t._deleteOp).catch(() => {});
+                }''')
+            finally:
+                page.evaluate('''() => {
+                    window.__releaseG2User?.();
+                    if (window.__origFetch) { window.fetch = window.__origFetch; delete window.__origFetch; }
+                    delete window.__g2HoldOnce;
+                    delete window.__g2UserCommitted;
+                    delete window.__releaseG2User;
+                }''')
+            page.evaluate('''() => {
+                window.__origFetch = window.fetch;
+                window.__g2AppendFailed = false;
+                window.__g2RenameFailed = false;
+                window.fetch = async (url, opts) => {
+                    if (url === '/api' && opts?.body) {
+                        try {
+                            const body = JSON.parse(opts.body);
+                            if (!window.__g2AppendFailed && body.op === 'harness' && body.args?.domain === 'conversations' && body.args?.action === 'append_messages') {
+                                window.__g2AppendFailed = true;
+                                throw new TypeError('Simulated G2 append failure');
+                            }
+                            if (!window.__g2RenameFailed && body.op === 'harness' && body.args?.domain === 'conversations' && body.args?.action === 'rename') {
+                                window.__g2RenameFailed = true;
+                                throw new TypeError('Simulated G2 rename failure');
+                            }
+                        } catch (err) {
+                            if (err instanceof TypeError && err.message.startsWith('Simulated G2 ')) throw err;
+                        }
+                    }
+                    return window.__origFetch(url, opts);
+                };
+            }''')
+            try:
+                page.locator('#undoBar:not([hidden]) button').click()
+                wait_for(page, 'window.__g2AppendFailed === true && !document.getElementById("undoBar").hidden')
+                check(not page.evaluate(f'conversations.some(c => c._persistedId === "{g2_id}")'), 'Failed append during Undo keeps chat retryable and re-offers Undo')
+                page.locator('#undoBar:not([hidden]) button').click()
+                wait_for(page, 'window.__g2RenameFailed === true && !document.getElementById("undoBar").hidden')
+                check(not page.evaluate(f'conversations.some(c => c._persistedId === "{g2_id}")'), 'Failed rename during Undo keeps chat retryable and re-offers Undo')
+                page.locator('#undoBar:not([hidden]) button').click()
+                wait_for(page, f'harnessClient.state.conversations.some(c => c.id === "{g2_id}") && conversations.some(c => c._persistedId === "{g2_id}")')
+            finally:
+                page.evaluate('''() => {
+                    if (window.__origFetch) { window.fetch = window.__origFetch; delete window.__origFetch; }
+                    delete window.__g2AppendFailed;
+                    delete window.__g2RenameFailed;
+                    delete window.__g2Target;
+                }''')
+            g2_saved = page.evaluate('harnessClient.call("conversations","get",{id:"' + g2_id + '"}).then(r => ({ title: r.conversation?.title, texts: (r.conversation?.messages || []).map(m => m.text) }))')
+            check(g2_saved['title'] == 'G2 Kept After Retry', f'Undo retry persisted pending rename ({g2_saved["title"]!r})')
+            g2q = g2_saved['texts'].index('G2 question before delete') if 'G2 question before delete' in g2_saved['texts'] else -1
+            g2r = g2_saved['texts'].index('G2 reply queued before delete') if 'G2 reply queued before delete' in g2_saved['texts'] else -1
+            check(0 <= g2q < g2r, f'Undo retry persisted both question and queued reply in order ({g2_saved["texts"]})')
+
+            # Regression G3: explicit rename to "New chat" during in-flight create overrides server auto-title.
+            page.evaluate('studioChats.create()')
+            page.evaluate('''() => {
+                window.__origFetch = window.fetch;
+                window.__g3CreateStarted = false;
+                let releaseG3;
+                const g3Gate = new Promise(r => { releaseG3 = r; });
+                window.__releaseG3Create = () => releaseG3();
+                window.fetch = async (url, opts) => {
+                    if (!window.__g3CreateStarted && url === '/api' && opts?.body) {
+                        try {
+                            const body = JSON.parse(opts.body);
+                            if (body.op === 'harness' && body.args?.domain === 'conversations' && body.args?.action === 'create') {
+                                window.__g3CreateStarted = true;
+                                await g3Gate;
+                            }
+                        } catch {}
+                    }
+                    return window.__origFetch(url, opts);
+                };
+            }''')
+            try:
+                page.evaluate('''() => {
+                    window.__g3Target = studioChats.active();
+                    chatMessage('user', 'Auto title candidate', '');
+                    harnessShell.persistMessage('user', 'Auto title candidate', '');
+                }''')
+                wait_for(page, 'window.__g3CreateStarted === true')
+                page.evaluate('''async () => {
+                    studioChats.rename(window.__g3Target, 'New chat');
+                    window.__releaseG3Create();
+                    await Promise.resolve(window.__g3Target._persistQueue).catch(() => {});
+                }''')
+                g3_id = page.evaluate('window.__g3Target._persistedId')
+            finally:
+                page.evaluate('''() => {
+                    window.__releaseG3Create?.();
+                    if (window.__origFetch) { window.fetch = window.__origFetch; delete window.__origFetch; }
+                    delete window.__g3CreateStarted;
+                    delete window.__releaseG3Create;
+                    delete window.__g3Target;
+                }''')
+            g3_saved = page.evaluate('harnessClient.call("conversations","get",{id:"' + g3_id + '"}).then(r => r.conversation?.title)')
+            check(g3_saved == 'New chat', f'Explicit rename to "New chat" during create overrides server auto-title (got {g3_saved!r})')
+
             page.evaluate('harnessShell.setView("chat")')
             wait_for(page, 'document.documentElement.dataset.harnessView === "chat"')
 
