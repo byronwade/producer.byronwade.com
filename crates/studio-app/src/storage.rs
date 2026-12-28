@@ -276,7 +276,8 @@ fn media(name: &str) -> bool {
 /// Programs, locks, logs and sign-ins that Studio leaves on purpose are not.
 fn noteworthy(name: &str) -> bool {
     if name.starts_with('.') {
-        return media(name);
+        // Production summaries are regenerable, sealed sidecars. Still report hidden media.
+        return !name.ends_with(".lcs.summary") && media(name);
     }
     !name.contains(".part.")
         && !matches!(name, "progress.json" | "phase6-settings.json" | "phase6-destinations.json")
@@ -757,12 +758,26 @@ fn warnings(labels: &[&str]) -> Vec<String> {
 }
 
 const RECEIPT_LIMIT: u64 = 2 * 1024 * 1024;
+fn parse_receipt_file(file: File) -> Option<Value> {
+    let cap = file
+        .metadata()
+        .ok()
+        .map(|m| m.len().min(RECEIPT_LIMIT) as usize)
+        .unwrap_or(4096);
+    let mut bytes = Vec::with_capacity(cap);
+    file.take(RECEIPT_LIMIT + 1).read_to_end(&mut bytes).ok()?;
+    if bytes.len() as u64 > RECEIPT_LIMIT {
+        return None;
+    }
+    serde_json::from_slice::<Value>(&bytes)
+        .ok()
+        .filter(|v| v["schema"] == 1 && v["status"] == "migrated")
+}
 fn read_receipt(destination: &Path) -> Result<Value> {
     let file = read_file(&destination.join(RECEIPT))?;
-    let data = serde_json::from_reader::<_,Value>(file.take(RECEIPT_LIMIT))
-        .ok().filter(|v| v["schema"]==1 && v["status"]=="migrated")
-        .ok_or("Studio could not verify its library receipt. Keep the old installation and restore the original receipt.")?;
-    Ok(data)
+    parse_receipt_file(file).ok_or_else(|| {
+        "Studio could not verify its library receipt. Keep the old installation and restore the original receipt.".into()
+    })
 }
 
 enum Record {
@@ -784,6 +799,15 @@ fn record(destination: &Path) -> Record {
         Ok(value) => Record::Good(value),
         Err(_) if read_file(&path).is_err() => Record::Busy,
         Err(_) => Record::Damaged,
+    }
+}
+fn load_record(destination: &Path) -> Record {
+    match record(destination) {
+        Record::Damaged => {
+            repair(destination);
+            record(destination)
+        }
+        other => other,
     }
 }
 fn stamp(destination: &Path, name: &str, data: &Value) -> Result<()> {
@@ -809,8 +833,7 @@ fn repair(destination: &Path) {
     }
     let copy = read_file(&destination.join(RECEIPT_COPY))
         .ok()
-        .and_then(|f| serde_json::from_reader::<_, Value>(f.take(RECEIPT_LIMIT)).ok())
-        .filter(|v| v["schema"] == 1 && v["status"] == "migrated");
+        .and_then(parse_receipt_file);
     let data = copy.unwrap_or_else(|| {
         json!({"schema":1,"status":"migrated","source":null,"files":0,"bytes":0,"warnings":[],"skipped":[],"recovered":true})
     });
@@ -820,10 +843,15 @@ fn repair(destination: &Path) {
 pub fn settled(destination: &Path) -> bool {
     !matches!(record(destination), Record::None)
 }
+fn previous_from_receipt(receipt: &Value) -> Option<PathBuf> {
+    let source = PathBuf::from(receipt["source"].as_str()?);
+    directory(&source).is_ok_and(|ok| ok).then_some(source)
+}
 /// The older folder that this library was copied from, while it is there.
 pub fn previous(destination: &Path) -> Option<PathBuf> {
-    let source = PathBuf::from(read_receipt(destination).ok()?["source"].as_str()?);
-    directory(&source).is_ok_and(|ok| ok).then_some(source)
+    read_receipt(destination)
+        .ok()
+        .and_then(|r| previous_from_receipt(&r))
 }
 
 fn restored(destination: &Path, relative: &Path) -> bool {
@@ -840,59 +868,75 @@ fn restored(destination: &Path, relative: &Path) -> bool {
 }
 
 fn current(destination: &Path) -> Result<Value> {
-    if matches!(record(destination), Record::Damaged) {
-        repair(destination);
-    }
+    current_from_record(destination, load_record(destination)).map(|(v, _)| v)
+}
+
+fn current_from_record(destination: &Path, rec: Record) -> Result<(Value, bool)> {
     let mut labels = Vec::new();
     let mut left: Vec<String> = Vec::new();
-    match record(destination) {
+    let mut has_prev = false;
+    match rec {
         Record::Good(receipt) => {
-        if receipt["recovered"] == true {
-            left.push("The record of where this library came from was damaged. Studio set it aside and your projects are all here. If media from an earlier version is missing, relink it.".into());
-        }
-        if previous(destination).is_some() {
-            left.extend(unseal::<Vec<String>>(&receipt["note_index"]).unwrap_or_default());
-        }
-        if metadata(&destination.join(RECEIPT_COPY)).is_ok_and(|m| m.is_none()) {
-            let _ = stamp(destination, RECEIPT_COPY, &receipt);
-        }
-        let names = receipt["recovery_index"]
-            .as_str()
-            .and_then(|v| crate::phase6::unprotect(v).ok())
-            .and_then(|v| serde_json::from_str::<Vec<PathBuf>>(&v).ok())
-            .unwrap_or_default();
-        for name in receipt["skipped"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-        {
-            let Some(label) = group_label(Path::new(name)).filter(|s| *s == name) else {
-                continue;
-            };
-            if labels.contains(&label) {
-                continue;
+            if receipt["recovered"] == true {
+                left.push("The record of where this library came from was damaged. Studio set it aside and your projects are all here. If media from an earlier version is missing, relink it.".into());
             }
-            let ready = if DIRECTORIES.contains(&label) {
-                let mut paths = names
-                    .iter()
-                    .filter(|p| group_label(p) == Some(label))
-                    .peekable();
-                paths.peek().is_some() && paths.all(|p| restored(destination, p))
-            } else {
-                restored(destination, Path::new(label))
-            };
-            if !ready {
-                labels.push(label);
+            has_prev = previous_from_receipt(&receipt).is_some();
+            if has_prev {
+                left.extend(unseal::<Vec<String>>(&receipt["note_index"]).unwrap_or_default());
             }
-        }
+            if metadata(&destination.join(RECEIPT_COPY)).is_ok_and(|m| m.is_none()) {
+                let _ = stamp(destination, RECEIPT_COPY, &receipt);
+            }
+            let names = receipt["recovery_index"]
+                .as_str()
+                .and_then(|v| crate::phase6::unprotect(v).ok())
+                .and_then(|v| serde_json::from_str::<Vec<PathBuf>>(&v).ok())
+                .unwrap_or_default();
+            for name in receipt["skipped"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+            {
+                let Some(label) = group_label(Path::new(name)).filter(|s| *s == name) else {
+                    continue;
+                };
+                if labels.contains(&label) {
+                    continue;
+                }
+                let ready = if DIRECTORIES.contains(&label) {
+                    let mut paths = names
+                        .iter()
+                        .filter(|p| group_label(p) == Some(label))
+                        .peekable();
+                    paths.peek().is_some() && paths.all(|p| restored(destination, p))
+                } else {
+                    restored(destination, Path::new(label))
+                };
+                if !ready {
+                    labels.push(label);
+                }
+            }
         }
         Record::Damaged | Record::Busy => left.push("Studio couldn’t read the record of where this library came from. Your projects are all here.".into()),
         Record::None => {}
     }
-    Ok(
+    Ok((
         json!({"status":"current","files":0,"bytes":0,"warnings":warnings(&labels),"skipped":labels,"notes":left}),
-    )
+        has_prev,
+    ))
+}
+
+/// Fast startup path for an already-settled library: reads and parses the receipt once.
+pub(crate) fn open_existing(destination: &Path) -> Result<Option<(Value, bool)>> {
+    if !populated(destination)? {
+        return Ok(None);
+    }
+    let rec = load_record(destination);
+    if matches!(rec, Record::None) {
+        return Ok(None);
+    }
+    current_from_record(destination, rec).map(Some)
 }
 
 fn populated(dest: &Path) -> Result<bool> {
@@ -1157,15 +1201,13 @@ pub fn open(
         if !populated(destination)? {
             return Ok(None);
         }
-        if matches!(record(destination), Record::Damaged) {
-            repair(destination);
-        }
-        match (record(destination), named) {
+        let rec = load_record(destination);
+        match (&rec, named) {
             (Record::None, _) => Ok(None),
             (Record::Good(receipt), Some(wanted)) => match receipt["source"].as_str() {
                 None => Ok(None),
                 Some(source) if plain(Path::new(source)) == plain(wanted) => {
-                    current(destination).map(Some)
+                    current_from_record(destination, rec).map(|(v, _)| Some(v))
                 }
                 Some(source) => Err(format!(
                     "This library already came from {}. Studio didn’t copy {}.",
@@ -1177,7 +1219,7 @@ pub fn open(
                 "Studio can’t read its library record right now, so it didn’t copy {}. Try again.",
                 installation(wanted)
             )),
-            _ => current(destination).map(Some),
+            _ => current_from_record(destination, rec).map(|(v, _)| Some(v)),
         }
     };
     if let Some(report) = known(destination)? {
@@ -1719,6 +1761,21 @@ mod tests {
         // Changing your mind is still possible.
         open(&dest, &roots, Some(&newer), &|_, _| {}, |_, _| panic!()).unwrap();
         assert!(dest.join("recordings/b.mkv").is_file());
+    }
+
+    #[test]
+    fn production_summary_sidecars_are_neither_migrated_nor_reported() {
+        let t = tempdir().unwrap();
+        put(t.path(), "productions/show/working.lcs", b"original");
+        for name in [".working.lcs.summary", ".revision.lcs.summary"] {
+            assert!(!safe_name(name));
+            assert!(!noteworthy(name));
+            put(t.path(), &format!("productions/show/{name}"), b"sealed");
+        }
+        let inv = inventory(t.path()).unwrap();
+        assert_eq!(inv.unknown, 0);
+        assert_eq!(inv.files.len(), 1);
+        assert!(inv.files[0].relative.ends_with("working.lcs"));
     }
 
     #[test]
