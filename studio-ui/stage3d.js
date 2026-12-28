@@ -6,6 +6,19 @@ const stage3D=(()=>{
  const clamp=(x,m,M)=>Math.max(m,Math.min(M,x));
  function kit(){if(typeof sceneKit==='undefined')throw Error('The 3D renderer is unavailable.');return sceneKit;}
  const cache=new Map(),requests=new Map();
+// The 630 KB renderer loads the first time a 3D view opens, not with the page.
+let kitLoad=null;
+function ensureKit(){
+ if(typeof sceneKit!=='undefined')return Promise.resolve(sceneKit);
+ return kitLoad||=new Promise((resolve,reject)=>{
+  const tag=document.createElement('script');
+  const fail=message=>{kitLoad=null;tag.remove();reject(Error(message));};
+  tag.src='three.min.js';
+  tag.onload=()=>{if(typeof sceneKit==='undefined')fail('The 3D renderer is unavailable.');else resolve(sceneKit);};
+  tag.onerror=()=>fail('The 3D renderer could not be loaded. Try again.');
+  document.head.append(tag);
+ });
+}
  let held=0;
  function decode(value,kind,expected){
   if(typeof value!=='string'||value.length>expected*6+8)throw Error('The selected model could not be read.');
@@ -431,5 +444,5 @@ const stage3D=(()=>{
    orbit:()=>inspectMode,dragging:()=>!!tool?.dragging,
    stats:()=>({draws:renderer.info.render.calls,faces:renderer.info.render.triangles,geometries:renderer.info.memory.geometries,textures:renderer.info.memory.textures,materials:paint.size,shadows:canShadow,points:renderer.info.render.points})};
  }
- return {attach,model,remember,release};
+ return {attach,model,remember,release,ensureKit};
 })();

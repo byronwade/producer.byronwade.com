@@ -655,7 +655,12 @@ const shotDesk=(()=>{
   return studioCopilot.execute([a],ctx);
  }
 
- function open(s=currentTarget(),item=null,options={}){
+ let openSeq=0;
+ async function open(s=currentTarget(),item=null,options={}){
+  // The 3D renderer arrives before anything attaches to it. A newer open while it loads replaces this one.
+  const seq=++openSeq;
+  try{await stage3D.ensureKit();}catch{/* 2D work still opens; 3D views report the renderer is unavailable. */}
+  if(seq!==openSeq)return;
   if(panels.mode)throw Error('Open Animation in the main window.');
   if(!s?.id||!scene(s.id))s=currentTarget();
   if(!s)throw Error('Choose a scene first.');

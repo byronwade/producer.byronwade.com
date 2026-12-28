@@ -5,6 +5,8 @@ if(capability){sessionStorage.setItem('studio-capability',capability);history.re
 const state={room:'inputs',context:{kind:'studio',name:'Studio'},proposal:null,jobsKey:'',jobData:{},history:[],boot:null,studio:null,settings:null,scale:false,kind:'',selected:null,streaming:false,replay:false,sourceSoloId:null,micSoloId:null,sourceSoloSaved:null,micSoloSaved:null,cards:new Map(),paletteIndex:0,commands:[],filtered:[],preview:null,closed:false};
 async function api(op,args={},owner){if(native)return projectDesk.invoke(op,args,owner);const r=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json','X-Studio-Token':capability||''},body:JSON.stringify({op,args})});if(!r.ok)throw Error(`Studio server returned ${r.status}`);const v=await r.json();if(!v.ok)throw Error(v.error);return v.result;}
 let toastTimer,saveTimer;
+// False while the window starts: the first room draws the sources, the mixer, and the picture once, when it is shown.
+let roomSettled=false;
 function toast(text){$('toast').textContent=String(text).replace(/\bOBS(?: Studio)?\b/g,'capture runtime');$('toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,4500);}
 function guarded(fn){return async(...a)=>{try{return await fn(...a)}catch(e){toast(e.message||e);}}}
 function bind(id,fn){$(id).onclick=guarded(fn);}
@@ -822,7 +824,7 @@ async function switchScene(name){
  if(!panels.mode&&panels.current()!=='live'&&!rightColumn.following())panels.hide(false);
  return director.go(name);
 }
-function renderStudio(){if(!state.studio)return;studioHeader.title();renderScenes();setText('activeSceneName',state.clipPath?baseName(state.clipPath):state.studio.active_scene);setText('inputTitle',state.studio.active_scene||'Inputs');$('inputTitle').title=state.studio.active_scene||'Inputs';setText('sourceCount',state.scale?'240':liveSources().length);setText('micCount',state.scale?'120 test microphones':liveMics().length?liveMics().length+(liveMics().length===1?' input':' inputs')+' · 6 tracks':'No inputs');sources.draw();mixer.draw();roomTools.follow();const dual=state.room==='live'&&state.studio.studio.transitions.studio_mode===true;$('studioMode').setAttribute('aria-pressed',String(state.studio.studio.transitions.studio_mode===true));$('previewStage').hidden=!dual;$('programStageLabel').hidden=!dual;setText('monitorKind',state.clipPath?'CLIP':state.room==='color'?'COMPARE':state.room==='live'?'STUDIO':'MONITOR');setText('previewSceneInfo',state.studio.studio.transitions.preview?'Waiting for the picture…':'Choose the next scene');}
+function renderStudio(){if(!state.studio)return;studioHeader.title();renderScenes();setText('activeSceneName',state.clipPath?baseName(state.clipPath):state.studio.active_scene);setText('inputTitle',state.studio.active_scene||'Inputs');$('inputTitle').title=state.studio.active_scene||'Inputs';setText('sourceCount',state.scale?'240':liveSources().length);setText('micCount',state.scale?'120 test microphones':liveMics().length?liveMics().length+(liveMics().length===1?' input':' inputs')+' · 6 tracks':'No inputs');if(roomSettled){sources.draw();mixer.draw();}roomTools.follow();const dual=state.room==='live'&&state.studio.studio.transitions.studio_mode===true;$('studioMode').setAttribute('aria-pressed',String(state.studio.studio.transitions.studio_mode===true));$('previewStage').hidden=!dual;$('programStageLabel').hidden=!dual;setText('monitorKind',state.clipPath?'CLIP':state.room==='color'?'COMPARE':state.room==='live'?'STUDIO':'MONITOR');setText('previewSceneInfo',state.studio.studio.transitions.preview?'Waiting for the picture…':'Choose the next scene');}
 function updateMeters(levels){const readings=new Map(levels.map(s=>[s.id,s])),measured=new Map(levels.filter(s=>s.available).map(s=>[s.id,s.db]));const muted=new Set(liveMics().filter(m=>m.muted).map(m=>m.id));sceneBoard.meters(readings);for(const meter of $('mixerList').querySelectorAll('[data-meter]')){const id=meter.dataset.meter,value=muted.has(id)?-96:measured.get(id);const reading=readings.get(id),smooth=muted.has(id)?-96:reading?.smooth_db??value;{const pct=smooth===undefined?0:Math.max(0,Math.min(100,(smooth+60)/60*100)),clip='inset(0 '+(100-pct)+'% 0 0)';if(meter.style.clipPath!==clip&&meter.dataset.clip!==clip){meter.dataset.clip=clip;meter.style.clipPath=clip;}meter.toggleAttribute('data-quiet',pct===0);}const well=meter.parentElement;well.classList.toggle('clipping',reading?.clipping===true&&!muted.has(id));well.title=(reading?.device_state||'Unavailable')+' · A/V compensation '+(reading?.av_sync_offset_ms??0)+' ms';const hold=well.querySelector('[data-hold]');if(hold){const slide='translateX('+Math.max(0,Math.min(99,((muted.has(id)?-96:reading?.peak_hold_db??-96)+60)/60*100))+'cqw)';if(hold.dataset.slide!==slide){hold.dataset.slide=slide;hold.style.transform=slide;}}const peak=meter.closest('.mixer-row').querySelector('[data-peak]');const text=value===undefined?'— dBFS':value.toFixed(1)+' dBFS';if(peak.textContent!==text)peak.textContent=text;}if(state.room==='audio'){const mic=audioTarget(),value=mic?measured.get(mic.id):undefined;
  if(state.historyTarget!==mic?.id){state.history=[];state.historyTarget=mic?.id;setHistoryPaused(false);}
  $('historyControls').hidden=!mic;
@@ -1355,7 +1357,8 @@ bind('outputBack',()=>showRoom(state.backRoom||'design'));bind('appearanceSettin
 // before each step, so that nothing slides there.
 function startStep(step){
  const root=document.documentElement;
- void $('workspace').offsetWidth;
+ // Asking for the step already set changes nothing on screen, so the sizes need no settling.
+ if((root.dataset.start||undefined)!==(step||undefined))void $('workspace').offsetWidth;
  if(step)root.dataset.start=step;else{delete root.dataset.start;studioTabs.sync();}
 }
 async function init(){
@@ -1369,19 +1372,23 @@ async function init(){
  const keys=state.settings.shortcuts;
  for(const [id,key] of [['sidebar','Ctrl+\\'],['new_chat','Ctrl+N']])
   if(!keys[id]&&!Object.values(keys).some(v=>v.toLowerCase()===key.toLowerCase()))keys[id]=key;
+ roomSettled=!!panels.mode; // A side window has no first room to wait for.
  installResizers();watchAmbient();applyLayout();subscription(state.boot.subscription);logiccutHealth(state.boot.logiccut);renderDestinations(state.boot.destinations);
  renderStudio();
  if(!panels.mode){
   const last=settingsPage.startRoom(),requested=roomNames.includes(last)?last:'design';
   markRoom(requested);startStep('project');
+  // The proposal asks nothing of the project's files, so it travels while the project opens.
+  const proposalPromise=api('proposal');proposalPromise.catch(()=>{});
   await projectDesk.boot();
+  roomSettled=true;
   showRoom(requested,false);startStep();
   // A camera can take seconds to answer. The work is on screen by then.
-  const [,proposal]=await Promise.all([projectDesk.reconnectCamera(),api('proposal')]);
+  const [,proposal]=await Promise.all([projectDesk.reconnectCamera(),proposalPromise]);
   renderProposal(proposal);
   await settingsPage.restore();
  }else{
-  startStep();
+  roomSettled=true;startStep();
   state.room=panels.mode==='color'?'color':panels.mode==='live'?'live':'inputs';
   state.settings.appearance.cinema=false;state.settings.layout.right_open=false;applyLayout();
  }
@@ -1390,11 +1397,15 @@ async function init(){
  panels.ready();
  // The picture was just read. The next check is one interval away, not now.
  pollReady=true;schedulePoll(pollDelay());
- if(!panels.mode||panels.mode==='devices'||panels.mode==='source')deviceDesk.refresh(true);
- if(!panels.mode&&state.subscription.connected)api('subscription_probe').then(subscription).catch(()=>{});
+ // Neither check is needed for the first picture, so both wait for an idle moment.
+ const idle=window.requestIdleCallback||(fn=>setTimeout(fn,0));
+ idle(()=>{
+  if(!panels.mode||panels.mode==='devices'||panels.mode==='source')deviceDesk.refresh(true);
+  if(!panels.mode&&state.subscription.connected)api('subscription_probe').then(subscription).catch(()=>{});
+ });
 }
 installWorkspace();
-init().catch(e=>{startStep();setText('monitorStatusText','Studio could not connect');setText('monitorHint',e.message);toast(e.message);});
+init().catch(e=>{roomSettled=true;startStep();setText('monitorStatusText','Studio could not connect');setText('monitorHint',e.message);toast(e.message);});
 
 // Local artwork for the idle state only. Never enters a capture or export.
 function paintDusk(){
@@ -1434,7 +1445,7 @@ function paintDusk(){
 }
 
 function updateGuides(){
- fitPicture();
+ if(roomSettled)fitPicture();
  const mode=state.settings?.appearance?.guides||'off',lines=$('guideLines');
  lines.hidden=mode==='off'||!!(state.clipPath&&!$('clipPlayer').videoHeight);lines.dataset.mode=mode;
  $('guides').setAttribute('aria-pressed',String(!lines.hidden));
