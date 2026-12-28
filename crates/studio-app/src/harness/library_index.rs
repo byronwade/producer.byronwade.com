@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, HashSet},
     fs::{self, File},
     io::Read,
     path::Path,
@@ -264,95 +264,157 @@ fn walk_dir(root: &Path, dir: &Path, out: &mut Vec<(String, std::path::PathBuf, 
     }
 }
 
+fn walk_library(base: &Path) -> Vec<(String, std::path::PathBuf, fs::Metadata)> {
+    let mut found = Vec::new();
+    for sub in SCAN_DIRS {
+        let p = base.join(sub);
+        if p.is_dir() && !is_reparse_or_symlink(&p) {
+            walk_dir(base, &p, &mut found);
+        }
+    }
+    found
+}
+
+fn is_scanned_rel(rel: &str) -> bool {
+    SCAN_DIRS.iter().any(|dir| {
+        rel.strip_prefix(dir)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+    })
+}
+
+/// Walks folders and hashes changed files without holding the harness I/O lock,
+/// then reconciles the catalog under the lock.
+fn scan_library(base: &Path) -> StudioResult<Value> {
+    let found = walk_library(base);
+    let snapshot = with_io_lock(|| load_catalog(base))?;
+    let by_rel: HashMap<String, String> = snapshot
+        .assets
+        .values()
+        .map(|a| (a.rel_ref.clone(), a.id.clone()))
+        .collect();
+    let mut hashes = HashMap::new();
+    for (rel, path, meta) in &found {
+        let size = meta.len();
+        let mtime = mtime_ms(meta);
+        let unchanged = by_rel
+            .get(rel)
+            .and_then(|id| snapshot.assets.get(id))
+            .is_some_and(|a| a.size_bytes == size && a.mtime_ms == mtime && !a.sha256.is_empty());
+        if unchanged {
+            continue;
+        }
+        hashes.insert(rel.clone(), bounded_sha256(path, size));
+    }
+    let found_rels: HashSet<String> = found.iter().map(|(rel, _, _)| rel.clone()).collect();
+
+    with_io_lock(|| {
+        let mut cat = load_catalog(base)?;
+        let mut by_rel: HashMap<String, String> = cat
+            .assets
+            .values()
+            .map(|a| (a.rel_ref.clone(), a.id.clone()))
+            .collect();
+        let mut added = 0usize;
+        let mut skipped = 0usize;
+        let mut updated = 0usize;
+        let mut removed = 0usize;
+        for (rel, path, meta) in &found {
+            let size = meta.len();
+            let mtime = mtime_ms(meta);
+            if let Some(existing_id) = by_rel.get(rel).cloned() {
+                let same = cat.assets.get(&existing_id).is_some_and(|a| {
+                    a.size_bytes == size && a.mtime_ms == mtime && !a.sha256.is_empty()
+                });
+                if same {
+                    skipped += 1;
+                    continue;
+                }
+                let hash = hashes
+                    .get(rel)
+                    .cloned()
+                    .unwrap_or_else(|| bounded_sha256(path, size));
+                if let Some(entry) = cat.assets.get_mut(&existing_id) {
+                    entry.size_bytes = size;
+                    entry.mtime_ms = mtime;
+                    entry.sha256 = hash;
+                    entry.version = entry.version.saturating_add(1);
+                    entry.indexed_at = now_iso();
+                    updated += 1;
+                }
+                continue;
+            }
+            let name = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("asset")
+                .to_owned();
+            let kind = classify_asset(rel, &name).to_owned();
+            let provenance = if rel.starts_with("generated/") {
+                "synthetic"
+            } else {
+                "real"
+            }
+            .to_owned();
+            let id = new_id();
+            let hash = hashes
+                .get(rel)
+                .cloned()
+                .unwrap_or_else(|| bounded_sha256(path, size));
+            by_rel.insert(rel.clone(), id.clone());
+            cat.assets.insert(
+                id.clone(),
+                AssetEntry {
+                    id,
+                    name,
+                    rel_ref: rel.clone(),
+                    kind,
+                    size_bytes: size,
+                    mtime_ms: mtime,
+                    sha256: hash,
+                    provenance,
+                    rights: "unverified".into(),
+                    tags: vec![],
+                    description: String::new(),
+                    transcript_excerpt: String::new(),
+                    production_id: None,
+                    version: 1,
+                    indexed_at: now_iso(),
+                },
+            );
+            added += 1;
+        }
+        let stale: Vec<String> = cat
+            .assets
+            .iter()
+            .filter(|(_, a)| is_scanned_rel(&a.rel_ref) && !found_rels.contains(&a.rel_ref))
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in stale {
+            cat.assets.remove(&id);
+            removed += 1;
+        }
+        if added > 0 || updated > 0 || removed > 0 {
+            save_catalog(base, &mut cat)?;
+        }
+        let counts = kind_counts(&cat);
+        Ok(json!({
+            "added": added,
+            "updated": updated,
+            "skipped": skipped,
+            "removed": removed,
+            "total": cat.assets.len(),
+            "counts": counts,
+        }))
+    })
+}
+
 pub(crate) fn handle(base: &Path, action: &str, args: &Value) -> StudioResult<Value> {
+    if action == "scan" {
+        return scan_library(base);
+    }
     with_io_lock(|| {
         let mut cat = load_catalog(base)?;
         match action {
-            "scan" => {
-                let mut found = Vec::new();
-                for sub in SCAN_DIRS {
-                    let p = base.join(sub);
-                    if p.is_dir() && !is_reparse_or_symlink(&p) {
-                        walk_dir(base, &p, &mut found);
-                    }
-                }
-                let mut by_rel: HashMap<String, String> = cat
-                    .assets
-                    .values()
-                    .map(|a| (a.rel_ref.clone(), a.id.clone()))
-                    .collect();
-                let mut added = 0usize;
-                let mut skipped = 0usize;
-                let mut updated = 0usize;
-                for (rel, path, meta) in found {
-                    let size = meta.len();
-                    let mtime = mtime_ms(&meta);
-                    if let Some(existing_id) = by_rel.get(&rel).cloned() {
-                        let same = cat.assets.get(&existing_id).is_some_and(|a| {
-                            a.size_bytes == size && a.mtime_ms == mtime && !a.sha256.is_empty()
-                        });
-                        if same {
-                            skipped += 1;
-                            continue;
-                        }
-                        if let Some(entry) = cat.assets.get_mut(&existing_id) {
-                            entry.size_bytes = size;
-                            entry.mtime_ms = mtime;
-                            entry.sha256 = bounded_sha256(&path, size);
-                            entry.version = entry.version.saturating_add(1);
-                            entry.indexed_at = now_iso();
-                            updated += 1;
-                        }
-                        continue;
-                    }
-                    let name = path
-                        .file_name()
-                        .and_then(|n| n.to_str())
-                        .unwrap_or("asset")
-                        .to_owned();
-                    let kind = classify_asset(&rel, &name).to_owned();
-                    let provenance = if rel.starts_with("generated/") {
-                        "synthetic"
-                    } else {
-                        "real"
-                    }
-                    .to_owned();
-                    let id = new_id();
-                    by_rel.insert(rel.clone(), id.clone());
-                    cat.assets.insert(
-                        id.clone(),
-                        AssetEntry {
-                            id,
-                            name,
-                            rel_ref: rel,
-                            kind,
-                            size_bytes: size,
-                            mtime_ms: mtime,
-                            sha256: bounded_sha256(&path, size),
-                            provenance,
-                            rights: "unverified".into(),
-                            tags: vec![],
-                            description: String::new(),
-                            transcript_excerpt: String::new(),
-                            production_id: None,
-                            version: 1,
-                            indexed_at: now_iso(),
-                        },
-                    );
-                    added += 1;
-                }
-                if added > 0 || updated > 0 {
-                    save_catalog(base, &mut cat)?;
-                }
-                let counts = kind_counts(&cat);
-                Ok(json!({
-                    "added": added,
-                    "updated": updated,
-                    "skipped": skipped,
-                    "total": cat.assets.len(),
-                    "counts": counts,
-                }))
-            }
             "list" | "search" => {
                 let query = args["query"].as_str().unwrap_or("").trim().to_lowercase();
                 let kind = args["kind"]
@@ -379,7 +441,10 @@ pub(crate) fn handle(base: &Path, action: &str, args: &Value) -> StudioResult<Va
                         tag.as_ref()
                             .is_none_or(|t| a.tags.iter().any(|x| x.to_lowercase() == *t))
                     })
-                    .filter(|a| prod.as_ref().is_none_or(|p| a.production_id.as_ref() == Some(p)))
+                    .filter(|a| {
+                        prod.as_ref()
+                            .is_none_or(|p| a.production_id.as_ref() == Some(p))
+                    })
                     .filter(|a| {
                         if terms.is_empty() {
                             return true;
@@ -398,6 +463,7 @@ pub(crate) fn handle(base: &Path, action: &str, args: &Value) -> StudioResult<Va
                     })
                     .collect();
                 rows.sort_by(|a, b| b.indexed_at.cmp(&a.indexed_at));
+                let matched = rows.len();
                 let limited: Vec<Value> = rows
                     .into_iter()
                     .take(250)
@@ -405,7 +471,7 @@ pub(crate) fn handle(base: &Path, action: &str, args: &Value) -> StudioResult<Va
                     .collect();
                 Ok(json!({
                     "assets": limited,
-                    "total": cat.assets.len(),
+                    "total": matched,
                     "counts": kind_counts(&cat),
                 }))
             }
@@ -422,7 +488,9 @@ pub(crate) fn handle(base: &Path, action: &str, args: &Value) -> StudioResult<Va
                 }
                 .to_owned();
                 let rel_ref = clean_single_line(
-                    args["rel_ref"].as_str().unwrap_or(&format!("virtual/{name}")),
+                    args["rel_ref"]
+                        .as_str()
+                        .unwrap_or(&format!("virtual/{name}")),
                     180,
                 );
                 let id = new_id();
@@ -584,6 +652,22 @@ mod tests {
 
         let search = handle(dir.path(), "search", &json!({"query": "theme"})).unwrap();
         assert_eq!(search["assets"].as_array().unwrap().len(), 1);
+        assert_eq!(search["total"], 1);
         assert_eq!(search["assets"][0]["kind"], "audio");
+
+        handle(
+            dir.path(),
+            "register",
+            &json!({"name": "board sketch", "kind": "image"}),
+        )
+        .unwrap();
+        fs::remove_file(rec.join("take-b.mp4")).unwrap();
+        let after_delete = handle(dir.path(), "scan", &json!({})).unwrap();
+        assert_eq!(after_delete["removed"], 1);
+        assert_eq!(after_delete["total"], 3);
+        let gone = handle(dir.path(), "search", &json!({"query": "take-b"})).unwrap();
+        assert_eq!(gone["total"], 0);
+        let leftover_dupes = handle(dir.path(), "duplicates", &json!({})).unwrap();
+        assert!(leftover_dupes["groups"].as_array().unwrap().is_empty());
     }
 }
