@@ -79,7 +79,7 @@ const editableSetView = (() => {
         }
       }
       if (channel === 2) {
-        const length = Math.hypot(...out);
+        const length = Math.hypot(out[0],out[1],out[2],out[3]);
         if (length > 1e-9) for (let j=0;j<4;++j) out[j] /= length;
         else { out[0]=out[1]=out[2]=0; out[3]=1; }
       }
