@@ -223,16 +223,25 @@ def rms_windows(samples, hop):
     n = arr.size
     if n == 0 or hop <= 0:
         return np.empty(0, dtype=np.float32)
-    full = (n // hop) * hop
+    rows, remainder = divmod(n, hop)
+    full = rows * hop
+    out = np.empty(rows + bool(remainder), dtype=np.float32)
     if full:
-        head = arr[:full].reshape(-1, hop)
-        rms = np.sqrt(np.mean(head * head, axis=1))
-    else:
-        rms = np.empty(0, dtype=np.float32)
+        head = arr[:full].reshape(rows, hop)
+        chunk_rows = min(rows, max(1, 262144 // hop))
+        # Reuse the squares buffer and keep mean's reduction order (einsum differs).
+        scratch = np.empty((chunk_rows, hop), dtype=np.float32)
+        for start in range(0, rows, chunk_rows):
+            block = head[start : start + chunk_rows]
+            squares = scratch[:len(block)]
+            np.square(block, out=squares)
+            squares.sum(axis=1, out=out[start : start + len(block)])
+        out[:rows] /= hop
+        np.sqrt(out[:rows], out=out[:rows])
     if full < n:
         tail = arr[full:]
-        rms = np.append(rms, np.sqrt(np.mean(tail * tail)))
-    return rms
+        out[-1] = np.sqrt(np.mean(tail * tail))
+    return out
 
 
 def main(preset, output, config):
