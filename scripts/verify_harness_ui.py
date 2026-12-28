@@ -1152,6 +1152,78 @@ def main():
             emoji_restored = page.evaluate('harnessClient.call("conversations","get",{id:"' + emoji_id + '"}).then(r => [...(r.conversation?.messages?.[0]?.text || "")].length)')
             check(emoji_restored == 12000, f'12,000-emoji message restored intact after Undo (got {emoji_restored})')
 
+            # Regression G: reply and rename queued while a user write is in flight before Delete survive Undo and reload.
+            page.evaluate('studioChats.create()')
+            page.evaluate('studio.sendChat("Open live production")')
+            wait_for(page, '!!studioChats.active()._persistedId && !(studioChats.active()._inheritedMessages?.length)')
+            page.evaluate('async () => { await Promise.resolve(studioChats.active()._persistQueue); }')
+            g_id = page.evaluate('studioChats.active()._persistedId')
+            page.evaluate('''() => {
+                window.__origFetch = window.fetch;
+                window.__gUserWriteCommitted = false;
+                window.__gHoldOnce = false;
+                let releaseG;
+                const gGate = new Promise(r => { releaseG = r; });
+                window.__releaseGUserWrite = () => releaseG();
+                window.fetch = async (url, opts) => {
+                    if (!window.__gHoldOnce && url === '/api' && opts?.body) {
+                        try {
+                            const body = JSON.parse(opts.body);
+                            if (body.op === 'harness' && body.args?.domain === 'conversations' && body.args?.action === 'append_messages') {
+                                window.__gHoldOnce = true;
+                                const resp = await window.__origFetch(url, opts);
+                                window.__gUserWriteCommitted = true;
+                                await gGate;
+                                return resp;
+                            }
+                        } catch {}
+                    }
+                    return window.__origFetch(url, opts);
+                };
+            }''')
+            try:
+                page.evaluate('''() => {
+                    window.__gTarget = studioChats.active();
+                    chatMessage('user', 'Question before delete', '');
+                    harnessShell.persistMessage('user', 'Question before delete', '');
+                }''')
+                wait_for(page, 'window.__gUserWriteCommitted === true')
+                page.evaluate('''async () => {
+                    const t = window.__gTarget;
+                    chatMessage('assistant', 'Reply queued before delete', 'Local');
+                    harnessShell.persistMessage('assistant', 'Reply queued before delete', 'Local');
+                    studioChats.rename(t, 'Kept After Undo');
+                    studioChats.remove(t);
+                    window.__releaseGUserWrite();
+                    await Promise.resolve(t._deleteOp).catch(() => {});
+                }''')
+            finally:
+                page.evaluate('''() => {
+                    window.__releaseGUserWrite?.();
+                    if (window.__origFetch) { window.fetch = window.__origFetch; delete window.__origFetch; }
+                    delete window.__gUserWriteCommitted;
+                    delete window.__gHoldOnce;
+                    delete window.__releaseGUserWrite;
+                }''')
+            page.locator('#undoBar button').click()
+            wait_for(page, f'harnessClient.state.conversations.some(c => c.id === "{g_id}")')
+            page.evaluate('async () => { await Promise.resolve(window.__gTarget?._persistQueue).catch(() => {}); delete window.__gTarget; }')
+            g_saved = page.evaluate('harnessClient.call("conversations","get",{id:"' + g_id + '"}).then(r => ({ title: r.conversation?.title, texts: (r.conversation?.messages || []).map(m => m.text) }))')
+            check(g_saved['title'] == 'Kept After Undo', f'Pending rename preserved across Delete and Undo ({g_saved["title"]!r})')
+            q_idx = g_saved['texts'].index('Question before delete') if 'Question before delete' in g_saved['texts'] else -1
+            r_idx = g_saved['texts'].index('Reply queued before delete') if 'Reply queued before delete' in g_saved['texts'] else -1
+            check(0 <= q_idx < r_idx, f'Queued reply saved after question across Delete and Undo ({g_saved["texts"]})')
+
+            page.reload(wait_until='domcontentloaded')
+            wait_for(page, 'window.studio?.state?.studio && harnessClient.state.ready')
+            wait_for(page, f'conversations.some(c => c._persistedId === "{g_id}")')
+            page.locator('#sideChats button', has_text='Kept After Undo').first.click()
+            wait_for(page, f'studioChats.active()._persistedId === "{g_id}" && document.querySelectorAll("#chatThread .chat-message").length >= {len(g_saved["texts"])}')
+            g_reloaded = page.evaluate('[...document.querySelectorAll("#chatThread .chat-message")].map(m => m._entry?.text || "").filter(Boolean)')
+            gq_idx = g_reloaded.index('Question before delete') if 'Question before delete' in g_reloaded else -1
+            gr_idx = g_reloaded.index('Reply queued before delete') if 'Reply queued before delete' in g_reloaded else -1
+            check(0 <= gq_idx < gr_idx, f'Reloaded chat renders both question and queued reply in order ({g_reloaded})')
+
             page.evaluate('harnessShell.setView("chat")')
             wait_for(page, 'document.documentElement.dataset.harnessView === "chat"')
 

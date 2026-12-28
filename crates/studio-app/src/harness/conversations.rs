@@ -309,6 +309,15 @@ pub(crate) fn handle(base: &Path, action: &str, args: &Value) -> StudioResult<Va
             } else {
                 title
             };
+            let title = if title == "New chat" {
+                initial_messages
+                    .iter()
+                    .find(|m| m.role == "user")
+                    .map(|m| auto_title(&m.text))
+                    .unwrap_or(title)
+            } else {
+                title
+            };
             let conv = Conversation {
                 format: FORMAT.into(),
                 id,
@@ -697,6 +706,20 @@ mod tests {
         assert_eq!(row["title"], "Branch · Opening");
         assert_eq!(row["message_count"], 2);
         assert_eq!(row["preview"], "Start wide on the trail.");
+
+        // Default "New chat" title auto-titles from the first valid user message.
+        let auto = handle(
+            dir.path(),
+            "create",
+            &json!({
+                "messages": [
+                    { "role": "assistant", "text": "System greeting" },
+                    { "role": "user", "text": "Plan the night shoot lighting" }
+                ]
+            }),
+        )
+        .unwrap();
+        assert_eq!(auto["conversation"]["title"], "Plan the night shoot lighting");
     }
 
     #[test]
