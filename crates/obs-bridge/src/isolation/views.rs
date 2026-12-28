@@ -395,32 +395,45 @@ impl Camera {
             self.finish(job, Instant::now() + Duration::from_millis(35));
         }
     }
-    pub(super) fn finish(&mut self, job: &Job, deadline: Instant) {
-        if let Some(output) = self.output.take() {
+    pub(super) fn drain_output(&mut self, deadline: Instant) -> Option<bool> {
+        let state = if let Some(output) = self.output.take() {
             let result = output.drain_by(deadline);
             self.samples = output_samples(&output);
             if result.is_err() && unsafe { (output.lib.obs_output_active)(output.raw) } {
                 unsafe { (output.lib.obs_output_force_stop)(output.raw) };
             }
             drop(output);
-            let path = job.files.angle(self.selected.number);
-            self.verified = if result.is_ok() && self.samples.valid() {
+            Some(result.is_ok() && self.samples.valid())
+        } else {
+            if self.verified.is_none() {
+                self.problem.get_or_insert("No frames arrived before Stop.");
+            }
+            None
+        };
+        self.view.take();
+        state
+    }
+    pub(super) fn apply_verified(&mut self, verified: Option<files::Stamp>) {
+        self.verified = verified;
+        if self.verified.is_none() {
+            if self.problem == Some(OPERATOR_STOP) {
+                self.problem = Some("This input stopped before Studio could verify its file.");
+            } else {
+                self.problem
+                    .get_or_insert("Could not verify this isolated recording.");
+            }
+        }
+    }
+    pub(super) fn finish(&mut self, job: &Job, deadline: Instant) {
+        if let Some(ready) = self.drain_output(deadline) {
+            let verified = if ready {
+                let path = job.files.angle(self.selected.number);
                 job.files.media(&path).ok()
             } else {
                 None
             };
-            if self.verified.is_none() {
-                if self.problem == Some(OPERATOR_STOP) {
-                    self.problem = Some("This input stopped before Studio could verify its file.");
-                } else {
-                    self.problem
-                        .get_or_insert("Could not verify this isolated recording.");
-                }
-            }
-        } else if self.verified.is_none() {
-            self.problem.get_or_insert("No frames arrived before Stop.");
+            self.apply_verified(verified);
         }
-        self.view.take();
     }
 }
 impl Drop for Camera {

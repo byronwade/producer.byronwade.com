@@ -294,6 +294,41 @@ impl Drop for SourceMeter {
     }
 }
 
+struct CachedItemTransform {
+    spec: TransformSpec,
+    order_epoch: u64,
+}
+
+type MuxStamp = (
+    std::path::PathBuf,
+    std::path::PathBuf,
+    u64,
+    Option<std::time::SystemTime>,
+    std::time::SystemTime,
+);
+static MUX_HELPER_STAMP: Mutex<Option<MuxStamp>> = Mutex::new(None);
+
+fn files_equal(a: &Path, b: &Path) -> bool {
+    use std::io::Read;
+    let (Ok(mut fa), Ok(mut fb)) = (std::fs::File::open(a), std::fs::File::open(b)) else {
+        return false;
+    };
+    let mut ba = [0u8; 65536];
+    let mut bb = [0u8; 65536];
+    loop {
+        let na = match fa.read(&mut ba) {
+            Ok(n) => n,
+            Err(_) => return false,
+        };
+        if na == 0 {
+            return matches!(fb.read(&mut bb), Ok(0));
+        }
+        if fb.read_exact(&mut bb[..na]).is_err() || ba[..na] != bb[..na] {
+            return false;
+        }
+    }
+}
+
 /// Thread-affine libobs host in this process. Never attaches to obs64.exe.
 /// Constructing it initializes a separate GPU/audio context and loads studio modules.
 pub struct LibObsBackend {
@@ -303,6 +338,9 @@ pub struct LibObsBackend {
     scenes: BTreeMap<String, *mut ffi::obs_scene_t>,
     sources: BTreeMap<String, *mut ffi::obs_source_t>,
     items: BTreeMap<String, *mut ffi::obs_sceneitem_t>,
+    item_transforms: BTreeMap<String, CachedItemTransform>,
+    order_epoch: u64,
+    mux_path_configured: std::cell::Cell<bool>,
     meters: BTreeMap<String, SourceMeter>,
     levels: Arc<SoundLevels>,
     mic_test: Option<native_cameras::MicCheck>,
@@ -321,6 +359,13 @@ impl LibObsBackend {
     pub fn sound_levels(&self) -> Arc<SoundLevels> {
         self.levels.clone()
     }
+    pub(super) fn invalidate_order_cache(&mut self) {
+        self.order_epoch = self.order_epoch.wrapping_add(1);
+    }
+    pub(super) fn clear_transform_cache(&mut self) {
+        self.item_transforms.clear();
+        self.invalidate_order_cache();
+    }
     pub(super) fn prepare_mux_helper(&self) -> Result<()> {
         // OBS resolves this helper beside the host executable. Reuse the
         // installed runtime's exact helper, and give its child DLL loader the
@@ -337,17 +382,52 @@ impl LibObsBackend {
             .ok_or_else(|| Error::Native("Studio binary directory unavailable".into()))?
             .join("obs-ffmpeg-mux.exe");
         if source != destination {
-            let bytes = std::fs::read(&source)?;
-            if std::fs::read(&destination).ok().as_deref() != Some(bytes.as_slice()) {
-                std::fs::write(&destination, bytes)?;
+            let src_meta = std::fs::metadata(&source)?;
+            let src_len = src_meta.len();
+            let src_mtime = src_meta.modified().ok();
+            let dst_meta = std::fs::metadata(&destination).ok();
+            let dst_mtime = dst_meta.as_ref().and_then(|m| m.modified().ok());
+            let cached = src_mtime.is_some()
+                && dst_meta.as_ref().is_some_and(|m| m.is_file() && m.len() == src_len)
+                && dst_mtime.is_some_and(|dm| {
+                    MUX_HELPER_STAMP.lock().ok().is_some_and(|g| {
+                        g.as_ref().is_some_and(|s| {
+                            s.0 == source
+                                && s.1 == destination
+                                && s.2 == src_len
+                                && s.3 == src_mtime
+                                && s.4 == dm
+                        })
+                    })
+                });
+            if !cached {
+                let same_on_disk = dst_meta.as_ref().is_some_and(|m| {
+                    m.is_file()
+                        && m.len() == src_len
+                        && files_equal(&source, &destination)
+                });
+                if !same_on_disk {
+                    std::fs::copy(&source, &destination)?;
+                }
+                if let Some(final_dst_mtime) = std::fs::metadata(&destination)
+                    .ok()
+                    .and_then(|m| m.modified().ok())
+                {
+                    if let Ok(mut g) = MUX_HELPER_STAMP.lock() {
+                        *g = Some((source, destination, src_len, src_mtime, final_dst_mtime));
+                    }
+                }
             }
         }
-        let mut paths = vec![directory.to_path_buf()];
-        if let Some(existing) = std::env::var_os("PATH") {
-            paths.extend(std::env::split_paths(&existing).filter(|p| p != directory));
+        if !self.mux_path_configured.get() {
+            let mut paths = vec![directory.to_path_buf()];
+            if let Some(existing) = std::env::var_os("PATH") {
+                paths.extend(std::env::split_paths(&existing).filter(|p| p != directory));
+            }
+            let path = std::env::join_paths(paths).map_err(|e| Error::Native(e.to_string()))?;
+            std::env::set_var("PATH", path);
+            self.mux_path_configured.set(true);
         }
-        let path = std::env::join_paths(paths).map_err(|e| Error::Native(e.to_string()))?;
-        std::env::set_var("PATH", path);
         Ok(())
     }
     pub fn new(paths: ffi::ObsRuntimePaths) -> Result<Self> {
@@ -360,6 +440,9 @@ impl LibObsBackend {
             scenes: BTreeMap::new(),
             sources: BTreeMap::new(),
             items: BTreeMap::new(),
+            item_transforms: BTreeMap::new(),
+            order_epoch: 1,
+            mux_path_configured: std::cell::Cell::new(false),
             meters: BTreeMap::new(),
             levels: Arc::default(),
             mic_test: None,
@@ -594,7 +677,11 @@ impl StudioBackend for LibObsBackend {
             }
             // Item handles are borrowed. Scene and source handles have their own
             // references, including the secondary source mapping on OBS imports.
-            for item in ids{self.items.remove(&item);}
+            for item in ids {
+                self.items.remove(&item);
+                self.item_transforms.remove(&item);
+            }
+            self.invalidate_order_cache();
             self.scenes.remove(id);
             let aliases = self.sources.iter().filter_map(|(key,ptr)|(*ptr==source).then_some(key.clone())).collect::<Vec<_>>();
             unsafe{
@@ -623,6 +710,8 @@ impl StudioBackend for LibObsBackend {
                 .items
                 .remove(id)
                 .ok_or_else(|| Error::NotFound("Scene item".into()))?;
+            self.item_transforms.remove(id);
+            self.invalidate_order_cache();
             unsafe { remove(item) };
             if args["shared"] == false {
                 self.awake.forget(source_id);
@@ -769,6 +858,7 @@ impl StudioBackend for LibObsBackend {
                 return Err(Error::Native("Cannot attach this source".into()));
             }
             self.items.insert(item.id.clone(), raw);
+            self.item_transforms.remove(&item.id);
             return self.set_transform(&item.id, &item.transform);
         }
         let id = c(item.source.kind.obs_id())?;
@@ -823,6 +913,7 @@ impl StudioBackend for LibObsBackend {
             self.meters.insert(item.source.id.clone(), meter);
         }
         self.items.insert(item.id.clone(), raw);
+        self.item_transforms.remove(&item.id);
         drop(data);
         self.set_transform(&item.id, &item.transform)?;
         self.set_audio_tracks(&item.source.id, &item.source.audio)
@@ -833,33 +924,128 @@ impl StudioBackend for LibObsBackend {
             .items
             .get(id)
             .ok_or_else(|| Error::NotFound(id.into()))?;
-        let crop = ffi::obs_sceneitem_crop {
-            left: t.crop.left as i32,
-            top: t.crop.top as i32,
-            right: t.crop.right as i32,
-            bottom: t.crop.bottom as i32,
+        let prev = self.item_transforms.get(id);
+        let first = prev.is_none();
+        let pos_changed = prev.is_none_or(|p| p.spec.pos != t.pos);
+        let scale_changed = prev.is_none_or(|p| p.spec.scale != t.scale);
+        let rot_changed = prev.is_none_or(|p| p.spec.rot != t.rot);
+        let crop_changed = prev.is_none_or(|p| p.spec.crop != t.crop);
+        let bounds_changed = prev.is_none_or(|p| p.spec.bounds != t.bounds);
+        let bounds_type_changed = prev.is_none_or(|p| p.spec.bounds_type != t.bounds_type);
+        let visible_changed = prev.is_none_or(|p| p.spec.visible != t.visible);
+        let order_known_same =
+            prev.is_some_and(|p| p.order_epoch == self.order_epoch && p.spec.order == t.order);
+
+        let bounds_align = if first {
+            Some(optional!(self.lib, obs_sceneitem_set_bounds_alignment))
+        } else {
+            None
         };
-        let bounds_align=optional!(self.lib, obs_sceneitem_set_bounds_alignment);
-        let order=optional!(self.lib, obs_sceneitem_set_order_position);
-        let current_order=optional!(self.lib,obs_sceneitem_get_order_position);
-        let visible=optional!(self.lib,obs_sceneitem_visible);
-        let begin=optional!(self.lib,obs_sceneitem_defer_update_begin);
-        let end=optional!(self.lib,obs_sceneitem_defer_update_end);
+        let (order, current_order) = if order_known_same {
+            (None, None)
+        } else {
+            (
+                Some(optional!(self.lib, obs_sceneitem_set_order_position)),
+                Some(optional!(self.lib, obs_sceneitem_get_order_position)),
+            )
+        };
+        let visible = if visible_changed {
+            Some(optional!(self.lib, obs_sceneitem_visible))
+        } else {
+            None
+        };
+        let any_spatial = pos_changed
+            || scale_changed
+            || rot_changed
+            || crop_changed
+            || bounds_changed
+            || bounds_type_changed
+            || first;
+        let (begin, end) = if any_spatial {
+            (
+                Some(optional!(self.lib, obs_sceneitem_defer_update_begin)),
+                Some(optional!(self.lib, obs_sceneitem_defer_update_end)),
+            )
+        } else {
+            (None, None)
+        };
+        let mut cached_order = t.order;
         unsafe {
-            begin(raw);
-            (self.lib.obs_sceneitem_set_pos)(raw, &vec2(t.pos));
-            (self.lib.obs_sceneitem_set_scale)(raw, &vec2(t.scale));
-            (self.lib.obs_sceneitem_set_rot)(raw, t.rot);
-            (self.lib.obs_sceneitem_set_crop)(raw, &crop);
-            (self.lib.obs_sceneitem_set_bounds)(raw, &vec2(t.bounds));
-            (self.lib.obs_sceneitem_set_bounds_type)(
-                raw,
-                t.bounds_type.obs_value() as ffi::obs_bounds_type,
+            if let Some(begin) = begin {
+                begin(raw);
+            }
+            if pos_changed {
+                (self.lib.obs_sceneitem_set_pos)(raw, &vec2(t.pos));
+            }
+            if scale_changed {
+                (self.lib.obs_sceneitem_set_scale)(raw, &vec2(t.scale));
+            }
+            if rot_changed {
+                (self.lib.obs_sceneitem_set_rot)(raw, t.rot);
+            }
+            if crop_changed {
+                let crop = ffi::obs_sceneitem_crop {
+                    left: t.crop.left as i32,
+                    top: t.crop.top as i32,
+                    right: t.crop.right as i32,
+                    bottom: t.crop.bottom as i32,
+                };
+                (self.lib.obs_sceneitem_set_crop)(raw, &crop);
+            }
+            if bounds_changed {
+                (self.lib.obs_sceneitem_set_bounds)(raw, &vec2(t.bounds));
+            }
+            if bounds_type_changed {
+                (self.lib.obs_sceneitem_set_bounds_type)(
+                    raw,
+                    t.bounds_type.obs_value() as ffi::obs_bounds_type,
+                );
+            }
+            if let Some(bounds_align) = bounds_align {
+                bounds_align(raw, 0);
+            }
+            if let Some(end) = end {
+                end(raw);
+            }
+            if let Some(visible) = visible {
+                if visible(raw) != t.visible {
+                    (self.lib.obs_sceneitem_set_visible)(raw, t.visible);
+                }
+            }
+            if let (Some(current_order), Some(order)) = (current_order, order) {
+                let before = current_order(raw);
+                if before != t.order {
+                    order(raw, t.order);
+                    let after = current_order(raw);
+                    if after != before {
+                        self.order_epoch = self.order_epoch.wrapping_add(1);
+                    }
+                    cached_order = after;
+                } else {
+                    cached_order = before;
+                }
+            }
+        }
+        if let Some(entry) = self.item_transforms.get_mut(id) {
+            entry.spec.pos = t.pos;
+            entry.spec.scale = t.scale;
+            entry.spec.rot = t.rot;
+            entry.spec.crop = t.crop.clone();
+            entry.spec.bounds = t.bounds;
+            entry.spec.bounds_type = t.bounds_type.clone();
+            entry.spec.visible = t.visible;
+            entry.spec.order = cached_order;
+            entry.order_epoch = self.order_epoch;
+        } else {
+            let mut spec = t.clone();
+            spec.order = cached_order;
+            self.item_transforms.insert(
+                id.to_owned(),
+                CachedItemTransform {
+                    spec,
+                    order_epoch: self.order_epoch,
+                },
             );
-            bounds_align(raw, 0);
-            end(raw);
-            if visible(raw)!=t.visible{(self.lib.obs_sceneitem_set_visible)(raw,t.visible);}
-            if current_order(raw)!=t.order {order(raw,t.order);}
         }
         Ok(())
     }

@@ -26,7 +26,7 @@ pub(super) struct Receipt {
     pub(super) program_file: files::Stamp,
     rate: Rate,
     program: Samples,
-    started_utc: chrono::DateTime<Utc>,
+    pub(super) started_utc: chrono::DateTime<Utc>,
     tracks: Vec<u8>,
     feeds: Vec<Feed>,
     history: layout::History,
@@ -99,11 +99,22 @@ fn add_issue(
 }
 
 impl Receipt {
+    #[cfg(test)]
     pub(super) fn build(
         job: &Job,
         program: Samples,
         history: layout::History,
         cameras: &[Camera],
+    ) -> Result<Self> {
+        Self::build_with_master(job, program, history, cameras, None)
+    }
+
+    pub(super) fn build_with_master(
+        job: &Job,
+        program: Samples,
+        history: layout::History,
+        cameras: &[Camera],
+        master_stamp: Option<Result<files::Stamp>>,
     ) -> Result<Self> {
         if !program.valid() {
             return Err(Error::State(
@@ -111,6 +122,10 @@ impl Receipt {
             ));
         }
         recording::verify_media(&job.files.master)?;
+        let program_file = match master_stamp {
+            Some(res) => res?,
+            None => files::Stamp::sealed(&job.files.master)?,
+        };
         let feeds = job
             .selected
             .iter()
@@ -142,7 +157,7 @@ impl Receipt {
                 .and_then(|s| s.to_str())
                 .unwrap_or("")
                 .into(),
-            program_file: files::Stamp::sealed(&job.files.master)?,
+            program_file,
             rate: job.rate,
             program,
             started_utc: job.started,
@@ -153,13 +168,13 @@ impl Receipt {
         })
     }
 
-    fn clips(&self, feed: &Feed, span: Span, path: Option<&Path>) -> Result<Vec<Value>> {
-        let changes: Vec<_> = self
-            .history
-            .events
-            .iter()
-            .filter(|e| e.feed == feed.number)
-            .collect();
+    fn clips(
+        &self,
+        feed: &Feed,
+        span: Span,
+        path: Option<&Path>,
+        changes: &[&layout::Change],
+    ) -> Result<Vec<Value>> {
         let mut clips = Vec::new();
         let step = self.rate.step();
         let relative = |ns: u64| {
@@ -356,7 +371,14 @@ impl Receipt {
             );
         }
         let labels = self.labels();
+        let mut events_by_feed: [Vec<&layout::Change>; 20] = std::array::from_fn(|_| Vec::new());
+        for event in &self.history.events {
+            if let Some(bucket) = events_by_feed.get_mut(usize::from(event.feed)) {
+                bucket.push(event);
+            }
+        }
         for feed in &self.feeds {
+            let feed_events = &events_by_feed[usize::from(feed.number)];
             let cid = id(feed.number);
             let name = &labels[&feed.number];
             let who = (name.as_str(), Some(cid.as_str()));
@@ -377,7 +399,7 @@ impl Receipt {
                 add_issue(&mut issues, who, text, at, end - at);
             }
             if feed.role == Role::Graphic {
-                let clips = self.clips(feed, full, None)?;
+                let clips = self.clips(feed, full, None, feed_events)?;
                 if clips.is_empty() {
                     add_issue(
                         &mut issues,
@@ -464,7 +486,7 @@ impl Receipt {
                 media["fit"] = json!("contain");
                 clean = media;
             } else {
-                media["clips"] = json!(self.clips(feed, span, Some(&path))?);
+                media["clips"] = json!(self.clips(feed, span, Some(&path), feed_events)?);
                 media["role"] = json!("picture");
                 layers.push(media);
             }
