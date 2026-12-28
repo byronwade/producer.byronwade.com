@@ -126,7 +126,8 @@ const studioChats=(()=>{
   if(!words(name))return;
   chat.title=words(name);
   if(chat===activeChat)setText('sessionName',chat.title);
-  if(chat._persistedId&&typeof harnessClient!=='undefined')harnessClient.call('conversations','rename',{id:chat._persistedId,title:chat.title}).catch(()=>{});
+  if(typeof harnessShell!=='undefined'&&harnessShell.renameConversation)harnessShell.renameConversation(chat,chat.title);
+  else if(chat._persistedId&&typeof harnessClient!=='undefined')harnessClient.call('conversations','rename',{id:chat._persistedId,title:chat.title}).catch(()=>{});
   panels.syncChat(true);studioSidebar.chats();
  }
  // No question first. The chat can be brought back for ten seconds.
@@ -572,7 +573,7 @@ const studioSidebar=(()=>{
   settingsPage.leave();
   if(full)fullScreen(false);
   open();
-  if(typeof harnessArtifacts!=='undefined'&&harnessClient?.state?.activeView!=='artifact')harnessArtifacts.openForRoom(state.room||'edit');
+  if(typeof harnessArtifacts!=='undefined'&&(harnessClient?.state?.activeView!=='artifact'||harnessClient?.state?.activeArtifactId))harnessArtifacts.openForRoom(state.room||'edit');
   $('main').focus({preventScroll:true});
  }
  const film=()=>enterEditor(animationDesk.timeline);

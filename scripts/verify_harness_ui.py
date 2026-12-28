@@ -326,6 +326,30 @@ def main():
             wait_for(page, 'document.documentElement.classList.contains("harness-artifact-custom") && !document.getElementById("artifactHost").hidden')
             check(page.locator('#artifactHost .hi-svg').is_visible(), 'Switching back to custom artifact restores illustration canvas')
 
+            # Film (Ctrl+K) and Edit (hotkey 2) must surface the native editor above a custom artifact while keeping any secondary split.
+            page.evaluate('studioSidebar.edit()')
+            wait_for(page, '!editorDesk.active() && studio.state.room === "edit" && !document.documentElement.classList.contains("harness-artifact-custom") && document.getElementById("artifactHost").hidden')
+            page.evaluate(f'harnessArtifacts.openArtifact("{illu_id}"); harnessArtifacts.openKind("video_scopes", {{ split: true }});')
+            wait_for(page, f'document.documentElement.classList.contains("harness-artifact-custom") && !document.getElementById("artifactHost").hidden && document.documentElement.classList.contains("harness-split") && !document.getElementById("artifactSecondary").hidden')
+            scopes_split_id = page.evaluate('harnessClient.state.secondaryArtifactId')
+            check(bool(scopes_split_id), 'Secondary split artifact opened alongside custom illustration')
+            page.evaluate('document.activeElement?.blur?.()')
+            page.keyboard.press('Control+k')
+            page.locator('#commandSearch').fill('Film')
+            page.keyboard.press('Enter')
+            wait_for(page, f'editorDesk.active() && !animationDesk.active() && studio.state.room === "edit" && document.getElementById("artifactHost").hidden && !document.documentElement.classList.contains("harness-artifact-custom") && getComputedStyle(document.getElementById("workspace")).visibility === "visible" && harnessClient.state.split && harnessClient.state.secondaryArtifactId === "{scopes_split_id}" && !document.getElementById("artifactSecondary").hidden')
+            check(True, 'Ctrl+K Film surfaces native editor above custom artifact and preserves secondary split')
+            page.evaluate(f'harnessArtifacts.openArtifact("{illu_id}")')
+            wait_for(page, 'document.documentElement.classList.contains("harness-artifact-custom") && !document.getElementById("artifactHost").hidden')
+            page.evaluate('document.activeElement?.blur?.()')
+            page.keyboard.press('2')
+            wait_for(page, f'!editorDesk.active() && studio.state.room === "edit" && document.getElementById("artifactHost").hidden && !document.documentElement.classList.contains("harness-artifact-custom") && getComputedStyle(document.getElementById("workspace")).visibility === "visible" && harnessClient.state.split && harnessClient.state.secondaryArtifactId === "{scopes_split_id}" && !document.getElementById("artifactSecondary").hidden')
+            check(True, 'Hotkey 2 surfaces Edit above custom artifact and preserves secondary split')
+            page.evaluate('harnessArtifacts.closeSplit()')
+            wait_for(page, '!harnessClient.state.split && document.getElementById("artifactSecondary").hidden')
+            page.evaluate(f'harnessArtifacts.openArtifact("{illu_id}")')
+            wait_for(page, 'document.documentElement.classList.contains("harness-artifact-custom") && !document.getElementById("artifactHost").hidden')
+
             # Reopening an artifact while a save is in flight keeps queued edits synced with no stale version error
             reopen_result = page.evaluate('''async (id) => {
                 const doc1 = harnessArtifacts.getDoc(id);
@@ -642,6 +666,53 @@ def main():
             ids_after = page.evaluate('harnessClient.state.conversations.map(c => c.id)')
             check(deleted_id not in ids_after, 'Deleted conversation stays deleted after page reload')
             check(True, 'Persisted conversations restored after page reload')
+
+            # Branched chat must persist its inherited transcript plus follow-ups across reload
+            page.evaluate('''async () => {
+                const c = conversations.find(x => x._persistedId);
+                if (!c) throw new Error('No persisted chat found');
+                studioChats.open(c);
+                await harnessShell.loadConversationMessages(c);
+            }''')
+            wait_for(page, 'document.querySelectorAll("#chatThread .branch-response").length >= 1')
+            inherited_texts = page.evaluate('''() => {
+                const firstBtn = document.querySelector('#chatThread .branch-response');
+                const row = firstBtn.closest('.chat-message');
+                const all = [...document.querySelectorAll('#chatThread .chat-message')];
+                return all.slice(0, all.indexOf(row) + 1)
+                    .map(m => m._entry?.text || '')
+                    .filter(Boolean);
+            }''')
+            check(len(inherited_texts) >= 2, f'Source chat has >=2 inherited messages before branch ({len(inherited_texts)})')
+            page.locator('#chatThread .branch-response').first.click()
+            wait_for(page, 'studioChats.active().title.startsWith("Branch") && !!studioChats.active()._persistedId')
+            branch_id = page.evaluate('studioChats.active()._persistedId')
+            page.evaluate('studio.sendChat("Show the library")')
+            wait_for(page, f'''(() => {{
+                const c = studioChats.active();
+                const msgs = [...document.querySelectorAll('#chatThread .chat-message')];
+                return c._persistedId === "{branch_id}" &&
+                    msgs.length >= {len(inherited_texts) + 2} &&
+                    msgs.some(m => m.classList.contains('user') && (m._entry?.text || '').includes('Show the library'));
+            }})()''')
+            page.evaluate('async () => { await Promise.resolve(studioChats.active()._persistQueue); }')
+            expected_msgs = page.evaluate('harnessClient.call("conversations","get",{id:"' + branch_id + '"}).then(r => (r.conversation?.messages || []).map(m => ({role:m.role,text:m.text})))')
+            check(len(expected_msgs) >= len(inherited_texts) + 2, f'Branched conversation persisted inherited + follow-up messages ({len(expected_msgs)})')
+            for i, txt in enumerate(inherited_texts):
+                check(expected_msgs[i]['text'] == txt, f'Inherited message {i} preserved in backend branch')
+            branch_title = page.evaluate('studioChats.active().title')
+
+            page.reload(wait_until='domcontentloaded')
+            wait_for(page, 'window.studio?.state?.studio && harnessClient.state.ready')
+            wait_for(page, f'conversations.some(c => c._persistedId === "{branch_id}")')
+            page.locator('#sideChats button', has_text=branch_title).first.click()
+            wait_for(page, f'studioChats.active()._persistedId === "{branch_id}" && document.querySelectorAll("#chatThread .chat-message").length >= {len(expected_msgs)}')
+            reloaded_texts = page.evaluate('[...document.querySelectorAll("#chatThread .chat-message")].map(m => m._entry?.text || "").filter(Boolean)')
+            for i, txt in enumerate(inherited_texts):
+                check(reloaded_texts[i] == txt, f'Reloaded branch renders inherited message {i} in order')
+            check(any('Show the library' in t for t in reloaded_texts), 'Reloaded branch renders follow-up message')
+            page.evaluate('harnessShell.setView("chat")')
+            wait_for(page, 'document.documentElement.dataset.harnessView === "chat"')
 
             # 10. Responsive layout sweep across Dark & Light themes
             for theme in ('dark', 'light'):

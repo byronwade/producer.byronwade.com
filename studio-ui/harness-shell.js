@@ -559,6 +559,35 @@ const harnessShell=(()=>{
  }
 
  // ── Persistent Conversation Sync Hook ────────────────────────────────────
+ function persistBranch(chat,inherited=[]){
+  if(!chat||chat._deleted||!Array.isArray(inherited)||!inherited.length)return;
+  chat._inheritedMessages=inherited.slice();
+  chat._persistQueue=(chat._persistQueue||Promise.resolve()).then(async()=>{
+   if(chat._deleted||chat._persistedId)return;
+   const id=crypto.randomUUID();
+   const initial=Array.isArray(chat._inheritedMessages)?chat._inheritedMessages:inherited;
+   await harnessClient.call('conversations','create',{
+    id,
+    title:chat.title||'New chat',
+    production_id:harnessClient.state.activeProductionId,
+    workspace_id:harnessClient.state.activeWorkspaceId,
+    messages:initial,
+   });
+   chat._persistedId=id;
+   chat._inheritedMessages=null;
+   await harnessClient.refreshConversations().catch(()=>{});
+  }).catch(()=>{});
+ }
+
+ function renameConversation(chat,title){
+  if(!chat||chat._deleted||!title)return;
+  chat._persistQueue=(chat._persistQueue||Promise.resolve()).then(async()=>{
+   if(chat._deleted||!chat._persistedId)return;
+   await harnessClient.call('conversations','rename',{id:chat._persistedId,title});
+   await harnessClient.refreshConversations().catch(()=>{});
+  }).catch(()=>{});
+ }
+
  function persistMessage(role,text,engine='',artifactId=null){
   const chat=studioChats.active?.();
   if(!chat||chat._deleted)return;
@@ -566,13 +595,16 @@ const harnessShell=(()=>{
    if(chat._deleted)return;
    if(!chat._persistedId){
     const id=crypto.randomUUID();
+    const initial=Array.isArray(chat._inheritedMessages)&&chat._inheritedMessages.length?chat._inheritedMessages:undefined;
     await harnessClient.call('conversations','create',{
      id,
      title:chat.title||'New chat',
      production_id:harnessClient.state.activeProductionId,
      workspace_id:harnessClient.state.activeWorkspaceId,
+     ...(initial?{messages:initial}:{}),
     });
     chat._persistedId=id;
+    chat._inheritedMessages=null;
    }
    if(chat._deleted)return;
    await harnessClient.call('conversations','append_message',{
@@ -708,5 +740,5 @@ const harnessShell=(()=>{
   }catch{chat.hydrated=false;}
  }
 
- return {install,setView,dockChatForArtifact,renderChatHome,persistMessage,deleteConversation,restoreConversation,renderHub,loadConversationMessages};
+ return {install,setView,dockChatForArtifact,renderChatHome,persistBranch,renameConversation,persistMessage,deleteConversation,restoreConversation,renderHub,loadConversationMessages};
 })();

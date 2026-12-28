@@ -195,6 +195,41 @@ pub(crate) fn handle(base: &Path, action: &str, args: &Value) -> StudioResult<Va
                 .map(|u| u.to_string())
                 .unwrap_or_else(new_id);
             let now = now_iso();
+            let mut initial_messages = Vec::new();
+            if let Some(items) = args["messages"].as_array() {
+                for m in items {
+                    let role = match m["role"].as_str() {
+                        Some("user") => "user",
+                        Some("assistant") => "assistant",
+                        Some("system") => "system",
+                        _ => continue,
+                    };
+                    let text = clean_text(m["text"].as_str().unwrap_or(""), MAX_MSG_CHARS);
+                    if text.is_empty() {
+                        continue;
+                    }
+                    initial_messages.push(StoredMessage {
+                        id: m["message_id"]
+                            .as_str()
+                            .and_then(|s| uuid::Uuid::parse_str(s).ok())
+                            .map(|u| u.to_string())
+                            .unwrap_or_else(new_id),
+                        role: role.into(),
+                        text,
+                        engine: m["engine"]
+                            .as_str()
+                            .map(|s| clean_single_line(s, 64))
+                            .filter(|s| !s.is_empty()),
+                        artifact_id: optional_uuid(&m["artifact_id"], "artifact")?,
+                        meta: m.get("meta").cloned().unwrap_or_else(|| json!({})),
+                        created_at: now.clone(),
+                    });
+                }
+                if initial_messages.len() > MAX_MESSAGES {
+                    let extra = initial_messages.len() - MAX_MESSAGES;
+                    initial_messages.drain(..extra);
+                }
+            }
             let conv = Conversation {
                 format: FORMAT.into(),
                 id,
@@ -211,7 +246,7 @@ pub(crate) fn handle(base: &Path, action: &str, args: &Value) -> StudioResult<Va
                     .map(str::to_owned)
                     .take(32)
                     .collect(),
-                messages: vec![],
+                messages: initial_messages,
                 created_at: now.clone(),
                 updated_at: now,
             };
@@ -446,5 +481,44 @@ mod tests {
         assert!(handle(dir.path(), "restore", &json!({"conversation": snap})).is_err());
         let intact = handle(dir.path(), "get", &json!({"id": id})).unwrap();
         assert_eq!(intact["conversation"]["messages"].as_array().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn conversation_create_with_initial_messages_persists_and_reloads() {
+        let dir = tempfile::tempdir().unwrap();
+        let created = handle(
+            dir.path(),
+            "create",
+            &json!({
+                "title": "Branch · Opening",
+                "messages": [
+                    { "role": "user", "text": "Draft an opening sequence" },
+                    { "role": "assistant", "text": "Start wide on the trail.", "engine": "Local" },
+                    { "role": "bogus", "text": "Ignored invalid role" },
+                    { "role": "user", "text": "   " }
+                ]
+            }),
+        )
+        .unwrap();
+        let id = created["conversation"]["id"].as_str().unwrap().to_owned();
+        let loaded = handle(dir.path(), "get", &json!({"id": id})).unwrap();
+        let msgs = loaded["conversation"]["messages"].as_array().unwrap();
+        assert_eq!(msgs.len(), 2);
+        assert_eq!(msgs[0]["role"], "user");
+        assert_eq!(msgs[0]["text"], "Draft an opening sequence");
+        assert_eq!(msgs[1]["role"], "assistant");
+        assert_eq!(msgs[1]["text"], "Start wide on the trail.");
+        assert_eq!(msgs[1]["engine"], "Local");
+
+        let listed = handle(dir.path(), "list", &json!({})).unwrap();
+        let row = listed["conversations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["id"] == id)
+            .unwrap();
+        assert_eq!(row["title"], "Branch · Opening");
+        assert_eq!(row["message_count"], 2);
+        assert_eq!(row["preview"], "Start wide on the trail.");
     }
 }
