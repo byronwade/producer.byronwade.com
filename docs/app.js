@@ -209,8 +209,7 @@ const stage = $('.stage');
 if (stage) {
   const canvas = $('canvas', stage), picture = $('img', stage), wipe = $('#wipe');
   const inputs = $$('[data-grade]');
-  const gl = canvas.getContext('webgl', { antialias: false });
-  let program, ready = false, queued = false;
+  let gl = null, program, ready = false, queued = false;
   const at = {};
 
   const setWipe = v => {
@@ -262,6 +261,7 @@ if (stage) {
     queued = true;
     requestAnimationFrame(() => {
       queued = false;
+      if (!ready || !gl) return;
       const cw = stageW || stage.clientWidth, ch = stageH || stage.clientHeight;
       const scale = Math.min(devicePixelRatio || 1, 2), w = Math.round(cw * scale), h = Math.round(ch * scale);
       if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
@@ -273,13 +273,21 @@ if (stage) {
     });
   }
   async function start() {
-    try { await picture.decode(); } catch { return; }
-    if (!gl || !build()) return;
-    stageW = stage.clientWidth; stageH = stage.clientHeight;
-    ready = true;
-    $$('.needs-gl').forEach(el => { el.hidden = false; });
-    labels(); setWipe(wipe.value);
-    new ResizeObserver(() => { stageW = stage.clientWidth; stageH = stage.clientHeight; draw(); }).observe(stage);
+    // Any failure leaves the still picture as it is. Nothing here may escape as an unhandled rejection.
+    try {
+      try { await picture.decode(); } catch { return; }
+      // The WebGL context is made here, when the stage nears the screen, not while the page loads.
+      gl = canvas.getContext('webgl', { antialias: false });
+      if (!gl || gl.isContextLost() || !build()) return;
+      stageW = stage.clientWidth; stageH = stage.clientHeight;
+      ready = true;
+      $$('.needs-gl').forEach(el => { el.hidden = false; });
+      labels(); setWipe(wipe.value);
+      new ResizeObserver(() => { stageW = stage.clientWidth; stageH = stage.clientHeight; draw(); }).observe(stage);
+    } catch {
+      ready = false; gl = null;
+      $$('.needs-gl').forEach(el => { el.hidden = true; });
+    }
   }
   new IntersectionObserver((entries, o) => {
     if (entries.some(e => e.isIntersecting)) { o.disconnect(); picture.loading = 'eager'; start(); }
