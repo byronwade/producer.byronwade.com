@@ -175,3 +175,72 @@ fn nothing_is_left_running_or_lying_about() {
     std::thread::sleep(std::time::Duration::from_secs(3));
     assert_eq!(left(&mark), 0);
 }
+
+#[test]
+fn shader_recipe_and_finish_render_on_processor_and_card() {
+    let room = Room::new();
+    let film = json!({
+        "title": "Shader film",
+        "format": { "width": 480, "height": 270 },
+        "fps": 12,
+        "tempo": 120,
+        "seed": 7,
+        "finish": "filmic",
+        "score": false,
+        "shots": [
+            {
+                "id": "s1",
+                "recipe": "shader",
+                "bars": 1.0,
+                "ground": "ink",
+                "settings": { "style": "aurora", "energy": 1.1, "scale": 1.2, "caption": "Harbor light" }
+            },
+            {
+                "id": "s2",
+                "recipe": "end",
+                "bars": 0.75,
+                "ground": "accent",
+                "settings": { "name": "Kettle" }
+            }
+        ]
+    });
+
+    // Processor mode must stay bit-exact across seek orders.
+    let cpu_out = room.folder("cpu");
+    let cpu_render = job("codefilm_render", &cpu_out, json!({ "film": film, "quality": "draft" })).unwrap();
+    let cpu_hashes = frames(&cpu_out);
+    assert_eq!(cpu_hashes.len(), 42);
+    assert_eq!(cpu_render["checks"]["findings"], json!([]));
+
+    let cpu_stills = room.folder("cpu-stills");
+    let asked = [32, 8, 0, 5, 14];
+    let got = job("codefilm_stills", &cpu_stills, json!({ "film": film, "frames": asked })).unwrap();
+    for (n, s) in asked.iter().zip(got["stills"].as_array().unwrap()) {
+        assert_eq!(s["pixels_sha256"], cpu_hashes[*n], "processor frame {n}");
+    }
+
+    // Card mode uses vgpu WebGPU in headless Edge and produces valid, evolving frames.
+    let gpu_stills = room.folder("gpu-stills");
+    let gpu = job(
+        "codefilm_stills",
+        &gpu_stills,
+        json!({ "film": film, "frames": [0, 6], "graphics": "card" }),
+    )
+    .unwrap();
+    let drawn_by = gpu["drawn_by"].as_str().unwrap_or("");
+    assert!(drawn_by.contains("WebGPU (vgpu)"), "expected WebGPU (vgpu), got {drawn_by:?}");
+    let s0 = &gpu["stills"][0]["pixels_sha256"];
+    let s1 = &gpu["stills"][1]["pixels_sha256"];
+    assert_ne!(s0, s1, "shader frame did not evolve between frame 0 and frame 6");
+    assert_eq!(decoded_count(&gpu_stills.join("still-000.png")), 1);
+}
+
+fn decoded_count(path: &std::path::Path) -> usize {
+    let out = Command::new("ffmpeg")
+        .args(["-v", "error", "-i"])
+        .arg(path)
+        .args(["-f", "null", "-"])
+        .output()
+        .unwrap();
+    usize::from(out.status.success())
+}

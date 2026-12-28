@@ -365,6 +365,8 @@ static_assets! {
     "/settings-page.css" => ("settings-page.css", "text/css; charset=utf-8"),
     "/live-board.css" => ("live-board.css", "text/css; charset=utf-8"),
     "/devices.js" => ("devices.js", "text/javascript; charset=utf-8"),
+    "/vgpu-grade.min.js" => ("vgpu-grade.min.js", "text/javascript; charset=utf-8"),
+    "/color-gpu.js" => ("color-gpu.js", "text/javascript; charset=utf-8"),
     "/color.js" => ("color.js", "text/javascript; charset=utf-8"),
     "/live.js" => ("live.js", "text/javascript; charset=utf-8"),
     "/plugins.js" => ("plugins.js", "text/javascript; charset=utf-8"),
@@ -405,6 +407,8 @@ static_assets! {
     "/scopes/scopes.js" => ("scopes/scopes.js", "text/javascript; charset=utf-8"),
     "/scopes/maths.js" => ("scopes/maths.js", "text/javascript; charset=utf-8"),
     "/scopes/gpu.js" => ("scopes/gpu.js", "text/javascript; charset=utf-8"),
+    "/scopes/webgpu.js" => ("scopes/webgpu.js", "text/javascript; charset=utf-8"),
+    "/scopes/vgpu-scopes.min.js" => ("scopes/vgpu-scopes.min.js", "text/javascript; charset=utf-8"),
     "/scopes/cpu.js" => ("scopes/cpu.js", "text/javascript; charset=utf-8"),
     "/scopes/scopes.css" => ("scopes/scopes.css", "text/css; charset=utf-8"),
     "/captions.js" => ("captions.js", "text/javascript; charset=utf-8"),
@@ -433,6 +437,7 @@ static_assets! {
     "/says.js" => ("says.js", "text/javascript; charset=utf-8"),
     "/wave.js" => ("wave.js", "text/javascript; charset=utf-8"),
     "/soundboard.js" => ("soundboard.js", "text/javascript; charset=utf-8"),
+    "/bloodshot.js" => ("bloodshot.js", "text/javascript; charset=utf-8"),
     "/assistant-notes.js" => ("assistant-notes.js", "text/javascript; charset=utf-8"),
     "/channels.js" => ("channels.js", "text/javascript; charset=utf-8"),
     "/stream-setup.js" => ("stream-setup.js", "text/javascript; charset=utf-8"),
@@ -473,6 +478,7 @@ static_assets! {
     "/assistant.css" => ("assistant.css", "text/css; charset=utf-8"),
     "/says.css" => ("says.css", "text/css; charset=utf-8"),
     "/soundboard.css" => ("soundboard.css", "text/css; charset=utf-8"),
+    "/bloodshot.css" => ("bloodshot.css", "text/css; charset=utf-8"),
     "/assistant-notes.css" => ("assistant-notes.css", "text/css; charset=utf-8"),
     "/channels.css" => ("channels.css", "text/css; charset=utf-8"),
     "/streamer.css" => ("streamer.css", "text/css; charset=utf-8"),
@@ -1403,6 +1409,14 @@ mod tests {
                 include_bytes!("../../../studio-ui/color.js"),
             ),
             (
+                "/vgpu-grade.min.js",
+                include_bytes!("../../../studio-ui/vgpu-grade.min.js"),
+            ),
+            (
+                "/color-gpu.js",
+                include_bytes!("../../../studio-ui/color-gpu.js"),
+            ),
+            (
                 "/live.js",
                 include_bytes!("../../../studio-ui/live.js"),
             ),
@@ -1559,6 +1573,14 @@ mod tests {
                 include_bytes!("../../../studio-ui/scopes/gpu.js"),
             ),
             (
+                "/scopes/webgpu.js",
+                include_bytes!("../../../studio-ui/scopes/webgpu.js"),
+            ),
+            (
+                "/scopes/vgpu-scopes.min.js",
+                include_bytes!("../../../studio-ui/scopes/vgpu-scopes.min.js"),
+            ),
+            (
                 "/scopes/cpu.js",
                 include_bytes!("../../../studio-ui/scopes/cpu.js"),
             ),
@@ -1663,6 +1685,10 @@ mod tests {
             (
                 "/soundboard.js",
                 include_bytes!("../../../studio-ui/soundboard.js"),
+            ),
+            (
+                "/bloodshot.js",
+                include_bytes!("../../../studio-ui/bloodshot.js"),
             ),
             (
                 "/assistant-notes.js",
@@ -1820,6 +1846,10 @@ mod tests {
             (
                 "/soundboard.css",
                 include_bytes!("../../../studio-ui/soundboard.css"),
+            ),
+            (
+                "/bloodshot.css",
+                include_bytes!("../../../studio-ui/bloodshot.css"),
             ),
             (
                 "/assistant-notes.css",

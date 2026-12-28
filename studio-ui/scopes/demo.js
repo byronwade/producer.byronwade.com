@@ -27,7 +27,7 @@ const PATTERNS = {
 for (const [id, [name]] of Object.entries(PATTERNS)) $('pattern').append(new Option(name, id));
 
 const query = new URLSearchParams(location.search);
-const scopes = createScopes($('scopes'), {source: canvas, mode: query.get('mode')?.split(',') ?? 'all'});
+const scopes = createScopes($('scopes'), {source: canvas, mode: query.get('mode')?.split(',') ?? 'all', renderer: query.get('renderer') || 'auto'});
 let motion = 0;
 function show(id) {
   const [name, w, h, paint, note, moves] = PATTERNS[id];

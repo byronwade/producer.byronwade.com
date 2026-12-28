@@ -1,6 +1,7 @@
 import {CHROMA_BINS, CHROMA_GAIN, CODES, RANGES, SKIN_ANGLE, TARGETS, TO_709, percent, readGrade} from './maths.js';
 import {createGpu} from './gpu.js';
 import {createCpu} from './cpu.js';
+import {createWebGpu} from './webgpu.js';
 
 const NAMES = {waveform: 'Waveform', parade: 'RGB parade', vectorscope: 'Vectorscope', histogram: 'Histogram'};
 const SCOPES = Object.keys(NAMES);
@@ -85,7 +86,7 @@ export function createScopes(host, options = {}) {
   let live = !!options.live;
   let source = null, order = [...SCOPES], count = 4;
   let running = false, visible = false, destroyed = false, state = 'empty';
-  let engine, gpu, cpu, info = null, results = null, age = 0, dueAt = 0, cost = 0, statsDue = false, probing = false, probeAgain = false;
+  let engine, wgpu, gpu, cpu, wgpuFailed = false, info = null, results = null, age = 0, dueAt = 0, cost = 0, statsDue = false, probing = false, probeAgain = false;
   let frameHandle = 0, videoHandle = 0, videoOn = null, pumpTimer = 0, layoutFrame = 0, textTimer = 0, speakTimer = 0, lateTimer = 0, colorTries = 0;
   const waiting = new Set();   // counts() calls not answered yet
   let inks = [], views = [], ratio = 1, listeners = null;
@@ -121,7 +122,8 @@ export function createScopes(host, options = {}) {
   const grid = el('div', 'scopes-grid');
   const message = el('div', 'scopes-message'); message.setAttribute('role', 'status');
   const spoken = el('div', 'scopes-spoken'); spoken.setAttribute('aria-live', 'polite');
-  const glCanvas = el('canvas', 'scopes-trace'), cpuCanvas = el('canvas', 'scopes-trace');
+  const glCanvas = el('canvas', 'scopes-trace'), wgpuCanvas = el('canvas', 'scopes-trace scopes-webgpu'), cpuCanvas = el('canvas', 'scopes-trace');
+  wgpuCanvas.hidden = true;
 
   const panes = [0, 1, 2, 3].map(index => {
     const pane = el('div', 'scope'), head = el('div', 'scope-head'), select = el('select');
@@ -158,7 +160,7 @@ export function createScopes(host, options = {}) {
     };
     return p;
   });
-  grid.append(...panes.map(p => p.pane), glCanvas, message);
+  grid.append(...panes.map(p => p.pane), glCanvas, wgpuCanvas, message);
   // First and never shortened: an estimate must not look like a measurement.
   const gradeNote = el('span', 'scopes-grade'); foot.append(gradeNote);
   const clips = ['Shadows', 'Highlights'].map(label => {
@@ -182,25 +184,91 @@ export function createScopes(host, options = {}) {
     if (visible) { draw(); drawHistogram(); }
   }
 
-  // Engines
-  function openGpu() {
+  // Engines: prefer WebGPU (vgpu) in auto mode, fall back to WebGL2 then CPU.
+  const pendingEngine = {
+    kind: 'gpu',
+    api: 'webgpu',
+    clipEveryPixel: true,
+    renderer: 'WebGPU (initializing)',
+    busy: true,
+    waiting: 0,
+    fits: () => true,
+    analyse() { return null; },
+    stats() {},
+    column() {},
+    around() {},
+    grids() {},
+    collect() {},
+    draw() {},
+    clear() {},
+    timed(work) { work(); },
+    destroy() {},
+  };
+  function openWebGl() {
     gpu = null;
-    if (renderer !== 'cpu') try { gpu = createGpu(glCanvas, timing); } catch (e) { console.warn('Scopes are using the processor instead.', e); }
+    if (renderer === 'cpu' || renderer === 'webgpu') return;
+    try { gpu = createGpu(glCanvas, timing); } catch (e) { console.warn('Scopes are using the processor instead.', e); }
+  }
+  function onWebGpuLost() {
+    if (destroyed) return;
+    const old = wgpu; wgpu = null; wgpuFailed = true;
+    old?.destroy();
+    if (renderer === 'auto' && !gpu) openWebGl();
+    choose(); once();
+  }
+  function openGpu() {
+    if (renderer === 'cpu') { wgpu = null; gpu = null; return; }
+    if (renderer === 'webgl2') { wgpu = null; openWebGl(); return; }
+    if (navigator.gpu && !wgpuFailed) {
+      engine = pendingEngine;
+      createWebGpu(wgpuCanvas, timing, onWebGpuLost, () => destroyed).then(inst => {
+        if (destroyed) { inst?.destroy(); return; }
+        if (inst) {
+          wgpu = inst;
+        } else {
+          wgpuFailed = true;
+          if (renderer === 'auto' && !gpu) openWebGl();
+        }
+        const size = pictureSize();
+        choose(Array.isArray(size) ? size : undefined);
+        once(); arm();
+      }).catch(() => {
+        if (destroyed) return;
+        wgpuFailed = true;
+        if (renderer === 'auto' && !gpu) openWebGl();
+        const size = pictureSize();
+        choose(Array.isArray(size) ? size : undefined);
+        once(); arm();
+      });
+      return;
+    }
+    wgpuFailed = true;
+    if (renderer === 'auto') openWebGl();
   }
   // The graphics card, unless it is missing or this picture is too large for it.
   function choose(size) {
-    let next = gpu && (!size || gpu.fits(...size)) ? gpu : cpu;
-    if (!next) { next = cpu = createCpu(cpuCanvas); glCanvas.after(cpuCanvas); }
+    if (!wgpu && !wgpuFailed && (renderer === 'auto' || renderer === 'webgpu') && navigator.gpu) {
+      engine = pendingEngine;
+      wgpuCanvas.hidden = false; glCanvas.hidden = true; if (cpu) cpuCanvas.hidden = true;
+      return;
+    }
+    const activeGpu = wgpu || gpu;
+    let next = activeGpu && (!size || activeGpu.fits(...size)) ? activeGpu : cpu;
+    if (!next) { next = cpu = createCpu(cpuCanvas); wgpuCanvas.after(cpuCanvas); }
     if (next === engine) return;
-    engine = next; glCanvas.hidden = engine !== gpu; cpuCanvas.hidden = engine !== cpu; reset(); layout();
+    engine = next;
+    wgpuCanvas.hidden = engine !== wgpu;
+    glCanvas.hidden = engine !== gpu;
+    if (cpu) cpuCanvas.hidden = engine !== cpu;
+    reset(); layout();
   }
   const reset = () => { probing = probeAgain = statsDue = false; age++; abandon(); };
   function abandon() {
     for (const reject of waiting) reject(Error('The scopes stopped before the counts were ready.'));
     waiting.clear();
   }
-  const onLost = e => { e.preventDefault(); gpu = null; choose(); once(); };
-  const onRestored = () => { openGpu(); choose(); once(); };
+  const onLost = e => { e.preventDefault(); const wasGpu = engine === gpu; gpu = null; if (wasGpu) { choose(); once(); } };
+  const onRestored = () => { if (renderer === 'webgl2' || (renderer === 'auto' && !wgpu)) { openWebGl(); choose(); once(); } };
   glCanvas.addEventListener('webglcontextlost', onLost);
   glCanvas.addEventListener('webglcontextrestored', onRestored);
 
@@ -221,7 +289,7 @@ export function createScopes(host, options = {}) {
     const outer = grid.getBoundingClientRect();
     if (!outer.width || !outer.height) return;
     ratio = devicePixelRatio || 1;
-    const canvas = engine.kind === 'gpu' ? glCanvas : cpuCanvas;
+    const canvas = (engine === wgpu || engine === pendingEngine) ? wgpuCanvas : engine === gpu ? glCanvas : cpuCanvas;
     const width = Math.round(outer.width * ratio), height = Math.round(outer.height * ratio);
     if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
     views = [];
@@ -513,6 +581,7 @@ export function createScopes(host, options = {}) {
     stats,
     get state() { return state; },
     get backend() { return engine.kind; },
+    get api() { return engine.api ?? (engine === gpu ? 'webgl2' : engine.kind); },
     get renderer() { return engine.renderer; },
     get readings() { return results; },
     start() { if (!destroyed && !running) { running = true; once(); arm(); } return api; },
@@ -562,7 +631,7 @@ export function createScopes(host, options = {}) {
       cancelAnimationFrame(layoutFrame); clearTimeout(speakTimer);
       document.removeEventListener('visibilitychange', look); window.removeEventListener('resize', queueLayout); link.removeEventListener('load', readColors);
       glCanvas.removeEventListener('webglcontextlost', onLost); glCanvas.removeEventListener('webglcontextrestored', onRestored);
-      gpu?.destroy(); cpu?.destroy(); root.remove(); source = info = results = null;
+      wgpu?.destroy(); gpu?.destroy(); cpu?.destroy(); wgpuCanvas.width = 0; wgpuCanvas.height = 0; root.remove(); source = info = results = null;
     },
   };
 

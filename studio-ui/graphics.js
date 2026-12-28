@@ -311,6 +311,7 @@ const webGraphics=(()=>{
    catch(e){message.className='source-error';message.textContent=e.message;}
    if(message.className==='muted')message.textContent='Saving…';
    queue={...s};clearTimeout(timer);timer=setTimeout(flush,150);
+   refreshContrast?.();
   }
   function change(patch,key){
    if(key!==editKey||performance.now()-editTime>600||!key){
@@ -326,6 +327,7 @@ const webGraphics=(()=>{
     if(el._numeric)el._numeric.value=el.value;
    }
    refreshData?.(true);
+   refreshContrast?.();
   }
   function historyMove(forward){
    const stack=forward?future:past;if(!stack.length)return;
@@ -382,6 +384,27 @@ const webGraphics=(()=>{
   if(s.template!=='shape')input('ink','Text color','color');
   if(s.template!=='timer')input('base',s.template==='shape'?'Second color':'Background color','color');
   if(!['plain','shape','title','timer'].includes(s.template))numeric('opacity','Background · %',0,100);
+  let refreshContrast=null;
+  if(s.template!=='timer'&&!(s.template==='shape'&&['Freehand','Line'].includes(s.shape))){
+   const guard=node('div','contrast-guard');guard.setAttribute('role','status');
+   const label=node('span','contrast-label','');
+   const fix=button('Fix contrast','Pick legible text color',()=>{
+    const bg=s.template==='shape'?s.accent:s.base;
+    const op=s.template==='plain'?(s.backgroundOpacity??0)/100:s.template==='title'?0:(s.opacity??100)/100;
+    change({ink:graphicStyle.suggestInk(bg,op)},'ink');updateFields();
+   });
+   fix.className='contrast-fix';
+   guard.append(label,fix);wrap.append(guard);
+   refreshContrast=()=>{
+    const bg=s.template==='shape'?s.accent:s.base;
+    const op=s.template==='plain'?(s.backgroundOpacity??0)/100:s.template==='title'?0:(s.opacity??100)/100;
+    const st=graphicStyle.contrastStatus(graphicStyle.contrastRatio(s.ink||'#faf9f6',bg||'#101113',op));
+    label.textContent='Contrast '+st.ratio.toFixed(1)+':1 · '+st.level+(st.ok?'':' contrast');
+    guard.className='contrast-guard '+(st.ok?'contrast-ok':'contrast-warn');
+    fix.hidden=st.ok;
+   };
+   refreshContrast();
+  }
   const dims=node('details','control-group');dims.append(node('summary','','Pixel size'));
   if(!['custom','timer'].includes(s.template)){
    numeric('width','Width',32,3840);dims.append(wrap.lastChild);

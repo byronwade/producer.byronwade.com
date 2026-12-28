@@ -29,3 +29,7 @@ Open **Producer** from the desktop. For a separate installation, extract the ent
 This is a Windows preview. It includes an OBS runtime, a movie worker, FFmpeg and FFprobe. Some advanced processing uses a separate Producer environment. Captions from speech need Python with faster-whisper and a speech model, which you install yourself. The Captions panel shows what is missing. Online assistance needs a compatible local Codex installation and an authorized account. Platform connections require their own setup. Test devices, channel routing and storage on the computer you will use before a production.
 
 An ordinary recording contains a finished picture. Keep scene versions and original isolated sources when you need separate layers later. The feature checklist in this folder distinguishes verified workflows from work still in progress.
+
+## Credits & Licenses
+
+Producer is built on open-source projects, research, and tools created by others—including OBS Studio (`libobs`), Bloodshot & Blood (`anomalyco`), Vercel `vgpu` & OKLab, FFmpeg, x264, AgX, Blender, Three.js, Tauri, CPython, and Inter/Geist Mono. See `CREDITS.md`, `THIRD_PARTY_NOTICES.md`, and `LICENSE` in this folder for full attributions and license texts.

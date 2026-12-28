@@ -127,7 +127,11 @@ fn placement(layer: &Value, frames: u64, actor: bool) -> Result<()> {
 }
 
 fn timing(clip: &Value) -> Result<()> {
-    choice(clip, "ease", "linear smooth in out hold")?;
+    choice(
+        clip,
+        "ease",
+        "linear smooth in out hold snap whip glide crisp exit expo_out back_out anticipate spring_settle spring_tactile spring_jelly",
+    )?;
     choice(clip, "side", "L R both")?;
     choice(clip, "gaze", "left right camera up down")?;
     number(clip, "phaseIn", 0., 1.)?;
@@ -189,13 +193,14 @@ fn exceeds_serialized_len(v: &Value, limit: usize) -> bool {
 /// No path or executable in this representation. Bounds also protect the
 /// compositor from pathological memory and topology growth.
 pub(super) fn validate(mut v: Value) -> Result<Value> {
-    fields(&v,"name subject title motion color accent backdrop transparent seconds fps width lens camera light objects keys reach face target sequence track yaw smile intensity exposure blur shutter quality exr depth aperture restitution gravity actors")?;
+    fields(&v,"name subject title motion color accent backdrop transparent seconds fps width lens camera light objects keys reach face dialogue target sequence track yaw smile intensity exposure blur shutter quality exr depth aperture restitution gravity actors")?;
     if exceeds_serialized_len(&v, 3 * 1024 * 1024) {
         return Err("Split this shot into smaller takes.".into());
     }
     insert_defaults(&mut v);
     text(&v, "name", 60)?;
     text(&v, "title", 48)?;
+    text(&v, "dialogue", 400)?;
     choice(&v, "subject", "rig3d rig2d objects type orbit simulation")?;
     choice(&v, "motion", "wave idle walk bow jump spin still")?;
     choice(&v, "camera", "locked arc push tilt")?;
@@ -304,7 +309,7 @@ pub(super) fn validate(mut v: Value) -> Result<Value> {
         number(o, "bevel", 0., 0.2)?;
     }
     for actor in cast {
-        fields(actor,"id name subject position rotation scale color accent motion sequence face keys reach voice poses")?;
+        fields(actor,"id name subject position rotation scale color accent motion sequence face dialogue keys reach voice poses")?;
         placement(actor, fps * seconds, true)?;
         if !named.insert(reference(&actor["id"])?) {
             return Err("Each character needs a unique ID.".into());
@@ -319,7 +324,7 @@ pub(super) fn validate(mut v: Value) -> Result<Value> {
         // Only the bounded, non-recursive controls listed above are copied.
         let mut inner = json!({"fps":fps,"seconds":seconds,"width":width});
         for key in [
-            "name", "subject", "color", "accent", "motion", "sequence", "face", "keys", "reach",
+            "name", "subject", "color", "accent", "motion", "sequence", "face", "dialogue", "keys", "reach",
         ] {
             if let Some(setting) = actor.get(key) {
                 inner[key] = setting.clone();
@@ -328,6 +333,41 @@ pub(super) fn validate(mut v: Value) -> Result<Value> {
         validate(inner)?;
     }
     let animated = matches!(v["subject"].as_str(), Some("rig2d" | "rig3d"));
+    if let Some(script) = v.get("dialogue").and_then(Value::as_str) {
+        if !animated {
+            return Err("Use a rigged character for dialogue lip-sync.".into());
+        }
+        if v.get("face").is_none() {
+            let words = bloodshot_core::viseme::words_from_script(script, 0.0, seconds as f32);
+            let track = bloodshot_core::viseme::build_track(
+                &words,
+                seconds as f32,
+                fps as u32,
+                bloodshot_core::viseme::Options::default(),
+            );
+            let face_keys = bloodshot_core::viseme::to_studio_face_keys(
+                &track,
+                fps as u32,
+                (seconds * fps) as u32,
+                128,
+            );
+            let arr: Vec<Value> = face_keys
+                .into_iter()
+                .map(|k| {
+                    json!({
+                        "frame": k.frame,
+                        "smile": (k.smile * 1000.0).round() / 1000.0,
+                        "open": (k.open * 1000.0).round() / 1000.0,
+                        "round": (k.round * 1000.0).round() / 1000.0,
+                        "blink": (k.blink * 1000.0).round() / 1000.0,
+                    })
+                })
+                .collect();
+            if !arr.is_empty() {
+                v["face"] = Value::Array(arr);
+            }
+        }
+    }
     let clips = array(&v, "sequence", 48)?;
     if !animated && !clips.is_empty() {
         return Err("Choose a 2D or 3D character for directed poses.".into());

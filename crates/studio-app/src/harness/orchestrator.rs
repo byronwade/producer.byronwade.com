@@ -14,6 +14,7 @@ pub(crate) fn handle(action: &str) -> StudioResult<Value> {
         "phase": "phase_2_professional_editing",
         "license": "GPL-2.0-or-later",
         "workspace_crates": [
+            {"id":"bloodshot-core","status":"production_ready","notes":"Native Rust AgX film stocks, .cube LUT parser, easing/springs, BeatGrid, motion/layout lint, WCAG 2.3.1 flash/signal QA, BS.1770-4 loudness, tracking, sheets, landmarks, visemes"},
             {"id":"studio-app","status":"production_ready","notes":"Tauri v2 desktop host, Phase 6 gateway, Phase 1 harness"},
             {"id":"obs-bridge","status":"production_ready","notes":"libobs 33.0.3 controller, mock + native backends, isolated feeds"},
             {"id":"libobs-sys","status":"production_ready","notes":"Dynamic runtime loader and WIC JPEG encoder"},
@@ -52,7 +53,8 @@ pub(crate) fn handle(action: &str) -> StudioResult<Value> {
             {"id":"notes-apply","crate":"media-notes","preset":"apply-notes","status":"production_ready"},
             {"id":"master-inspect","crate":"media-master","preset":"inspect","status":"production_ready"},
             {"id":"master-build","crate":"media-master","preset":"master","status":"production_ready"},
-            {"id":"master-review","crate":"media-master","preset":"review","status":"production_ready"}
+            {"id":"master-review","crate":"media-master","preset":"review","status":"production_ready"},
+            {"id":"broadcast_qa","crate":"bloodshot-qa","preset":"qa","status":"production_ready"}
         ],
         "experimental_summary": {
             "total": 34,
@@ -100,7 +102,7 @@ mod tests {
             .iter()
             .filter_map(|e| e["crate"].as_str())
             .collect();
-        assert_eq!(unique_crates.len(), 20, "expected 20 connected executables");
+        assert_eq!(unique_crates.len(), 21, "expected 21 connected executables");
 
         let exp = &summary["experimental_summary"];
         let total = exp["total"].as_u64().unwrap();

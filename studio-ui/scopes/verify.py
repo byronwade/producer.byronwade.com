@@ -117,7 +117,7 @@ LOAD = """async ({data, w, h, opts}) => {
 }"""
 COUNTS = """async () => {
   const g = await s.counts(), pack = a => { const b = new Uint8Array(a.buffer, a.byteOffset, a.byteLength); let t = ''; for (let i = 0; i < b.length; i += 32768) t += String.fromCharCode(...b.subarray(i, i + 32768)); return btoa(t); };
-  return {levels: pack(g.levels), chroma: pack(g.chroma), histogram: g.histogram.map(h => [...h]), low: g.low, high: g.high, columns: g.columns, samples: g.samples, backend: s.backend};
+  return {levels: pack(g.levels), chroma: pack(g.chroma), histogram: g.histogram.map(h => [...h]), low: g.low, high: g.high, columns: g.columns, samples: g.samples, backend: s.backend, api: s.api};
 }"""
 
 
@@ -146,11 +146,13 @@ def numbers(page):
         'asymmetric noise': corner(), 'noise 1280x720': np.random.default_rng(3).integers(0, 256, (720, 1280, 3), dtype=np.uint8),
         'one pixel': solid((12, 200, 90), 1, 1), 'tall 37x1201': corner(37, 1201),
     }
-    for engine in ('auto', 'cpu'):
+    for engine in ('auto', 'webgl2', 'cpu'):
         for name, a in cases.items():
             load(page, a, everyPixel=True, renderer=engine)
             got, (levels, chroma, low, high) = counts(page), expected(a)
-            label = f'{got["backend"]}: {name}'
+            if engine == 'auto' and name == '75% bars':
+                check('auto selects WebGPU (vgpu)', got['api'] == 'webgpu', f"api={got['api']}")
+            label = f'{got["api"]}: {name}'
             off = [int(np.abs(got['levels'] - levels).sum()), int(np.abs(got['chroma'] - chroma).sum()),
                    int(np.abs(got['histogram'] - levels.sum(2)).sum())]
             check(label, not any(off) and got['low'] == low and got['high'] == high,
@@ -158,7 +160,7 @@ def numbers(page):
         a = corner(640, 360)
         load(page, a, everyPixel=True, renderer=engine, range='limited')
         got, want = counts(page), expected(a, 16, 235)
-        check(f'{got["backend"]}: limited range clip limits 16 and 235', got['low'] == want[2] and got['high'] == want[3], f'{got["low"]} {got["high"]}')
+        check(f'{got["api"]}: limited range clip limits 16 and 235', got['low'] == want[2] and got['high'] == want[3], f'{got["low"]} {got["high"]}')
 
     # Published BT.709 facts, typed in by hand.
     load(page, bars(1), everyPixel=True)
@@ -194,7 +196,7 @@ def positions(browser, url):
     for ratio in (1, 2):
         context = browser.new_context(viewport={'width': 1200, 'height': 800}, device_scale_factor=ratio)
         page = context.new_page(); page.goto(url + '/scopes/demo.html')
-        for engine in ('auto', 'cpu'):
+        for engine in ('auto', 'webgl2', 'cpu'):
             for scale in ('full', 'limited'):
                 a = bars(.75)
                 if scale == 'limited':
@@ -222,7 +224,7 @@ def positions(browser, url):
                 w = np.clip(column - column.min() - 20, 0, None)
                 middle = ((np.arange(len(column)) + .5) * w).sum() / max(w.sum(), 1e-9) / ratio + int((line[1] - 30) * ratio) / ratio
                 off = abs(middle - line[1])
-                check(f'{page.evaluate("s.backend")} at {ratio * 100}%, {scale} range: 75% bars meet the graticule', len(boxes) == 6 and worst < 1.5 and off < 1.5,
+                check(f'{page.evaluate("s.api")} at {ratio * 100}%, {scale} range: 75% bars meet the graticule', len(boxes) == 6 and worst < 1.5 and off < 1.5,
                       f'vectorscope within {worst:.2f} px, waveform within {off:.2f} px')
         context.close()
 
@@ -306,13 +308,21 @@ def lifecycle(page):
     page.evaluate("Object.defineProperty(document, 'hidden', {value: true, configurable: true}); document.dispatchEvent(new Event('visibilitychange'))"); idle('hidden window does no work')
     page.evaluate("delete document.hidden; document.dispatchEvent(new Event('visibilitychange'))"); busy('window shown again resumes')
 
+    load(page, bars(.75), renderer='webgl2')
     page.evaluate("window.lose = document.querySelector('.scopes-trace').getContext('webgl2').getExtension('WEBGL_lose_context'); lose.loseContext()")
     wait(page, 's.backend === "cpu" && s.readings')
     page.wait_for_timeout(300)
-    check('lost graphics context: carries on using the processor', page.evaluate("s.state === 'ready' && s.readings.histogram[0].some(n => n > 0)"))
+    check('lost WebGL2 context: carries on using the processor', page.evaluate("s.state === 'ready' && s.readings.histogram[0].some(n => n > 0)"))
     page.evaluate('lose.restoreContext()'); wait(page, 's.backend === "gpu"'); page.wait_for_timeout(300)
     got, want = counts(page), expected(bars(.75))
-    check('restored graphics context: back on the card with the same clip counts', got['backend'] == 'gpu' and got['low'] == want[2])
+    check('restored WebGL2 context: back on the card with the same clip counts', got['backend'] == 'gpu' and got['low'] == want[2])
+
+    load(page, bars(.75), renderer='webgpu')
+    if page.evaluate('s.api === "webgpu" && !!window.__lastGpuDevice'):
+        page.evaluate('window.__lastGpuDevice.destroy()')
+        wait(page, 's.api === "cpu" && s.readings')
+        page.wait_for_timeout(300)
+        check('lost WebGPU device: falls back to the processor', page.evaluate("s.state === 'ready' && s.readings.histogram[0].some(n => n > 0)"))
 
     # Hover and keys, against hand-worked values: bar 2 of 75% bars is yellow, luma code 177, 69.4%.
     page.evaluate("s.setMode('waveform')"); page.wait_for_timeout(200)
@@ -397,8 +407,16 @@ def main():
     with sync_playwright() as p, tempfile.TemporaryDirectory() as folder:
         browser = p.chromium.launch(channel='msedge', headless=True, ignore_default_args=['--headless', '--disable-gpu'], args=['--headless=new', '--use-angle=d3d11'])
         page = browser.new_page(viewport={'width': 1280, 'height': 800})
+        page.add_init_script("""if (window.GPUAdapter) {
+          const orig = GPUAdapter.prototype.requestDevice;
+          GPUAdapter.prototype.requestDevice = async function (...args) {
+            const dev = await orig.apply(this, args);
+            window.__lastGpuDevice = dev;
+            return dev;
+          };
+        }""")
         page.on('pageerror', lambda e: check('no page errors', False, str(e)))
-        page.goto(url + '/scopes/demo.html'); page.wait_for_timeout(500)
+        page.goto(url + '/scopes/demo.html'); wait(page, 'scopes.state === "ready" && scopes.renderer !== "WebGPU (initializing)"')
         folder = pathlib.Path(folder)
         if '--bench' in sys.argv:
             bench(page, folder)

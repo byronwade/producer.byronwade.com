@@ -154,11 +154,16 @@ const commandDesk = (() => {
   add('Cycle composition guides','Workspace',()=>$('guides').click(),'thirds|safe areas');
   if(native&&!panels.mode){
    add('Animation','Scenes',()=>motionSequence.open(),'motion|blender|cgi|3d character|pose|keyframe|model');
+   add('Bloodshot Studio','Tool',()=>bloodshotDesk.open(),'bloodshot|celadon|copper relay|agx|film stock|procedural');
+   add('Contact Sheet & Thumbnails (Bloodshot)','Tool',()=>bloodshotDesk.open('track'),'contact sheet|thumbnail|track subject|9 16');
+   add('Loudness Master & Auto-Duck (Bloodshot)','Audio',()=>bloodshotDesk.open('audio'),'lufs|loudness|true peak|master|duck|sidechain');
+   add('Title Plate & Lip-Sync (Bloodshot)','Tool',()=>bloodshotDesk.open('motion'),'title plate|viseme|lip sync|mouth|blink');
    const s=state.room==='design'?sceneDesk.scene():current();
    if(s&&motionSequence.recentFor(s,null))add('Resume animation draft','Scenes',()=>motionSequence.resume(s),'performance|model');
    if(s)add('Animate layers','Scenes',()=>layerMotion.open(s),'keyframe|layer motion|movement');
   }
   if(native)add('Feature list','Settings',()=>settingsPage.open('about'),'roadmap|feature tracker|build status|what works|checklist|release');
+  add('Credits & acknowledgments','Settings',()=>settingsPage.open('about'),'credits|attribution|acknowledgments|contributors|licenses|open source|bloodshot|vgpu|obs|ffmpeg');
   add('Keyboard shortcuts','Settings',actions.help,'help|keys|shortcut list','help');
   add('Customize shortcuts','Settings',()=>shortcutSettings(true),'remap|keybindings|change shortcuts');
   add('Camera multiview','Inputs',()=>deviceDesk.view(true),'multiview|test camera|compare cameras|all cameras');

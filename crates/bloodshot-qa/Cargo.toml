@@ -1,0 +1,21 @@
+[package]
+name = "bloodshot-qa"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-2.0-or-later"
+description = "Offline Bloodshot broadcast QA for Producer: WCAG 2.3.1 flash/red-flash, flicker pops, and stereo signal checks"
+
+[dependencies]
+media-core = { path = "../media-core" }
+bloodshot-core = { path = "../bloodshot-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.dev]
+opt-level = 2
+debug = false
+
+[workspace]

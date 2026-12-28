@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "question": "For this Producer studio corpus does deterministic pre-execution verification prevent more unintended state mutations than fail-fast sequential dispatch when one invalid tool call is injected?",
+  "hypothesis": "Mean paired state-preservation difference is positive.",
+  "alternative": "Mean paired state-preservation difference is zero or negative.",
+  "equation": "delta = (guarded_preserved_steps - sequential_preserved_steps) / edited_steps",
+  "assumptions": "Each live state-hash change before the injected fault counts as one leaked mutation. Guarded pre-verification rejects the full batch on any dry-run error. No runtime UI or encoder overhead counted.",
+  "precision": "integer steps, exact rational ratios",
+  "seeds": [305419896, 1, 2, 3, 4, 5, 6, 7],
+  "min_steps": 10,
+  "max_steps": 28,
+  "fault_tool": "obs_set_audio_tracks",
+  "fault_arguments": {"source_id": "source-invalid", "config": {"tracks": [7]}},
+  "limits": "Synthetic LCG studio plans and one repository seed fixture (crates/studio-app/src/seed.json). No population inference, live OBS hardware, or real media validation.",
+  "criteria": "Exact agreement of direct and replay traces, golden vector, state-hash conservation, and guarded zero-leak invariant. Require same sign class after every single omission. Otherwise inconclusive.",
+  "max_attempts_per_step": 2,
+  "timeout_seconds": 10
+}

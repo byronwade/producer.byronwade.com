@@ -478,8 +478,40 @@ const liveDesk=(()=>{
    if(ticket===id){counting=false;screen.hidden=true;setText('countSpoken','');tellWindows();leaveCountdown();}
   }
  }
+ let skipRecordPreflight=false;
+ async function recordPreflight(){
+  if(panels.mode||skipRecordPreflight||!state.preview?.obs_live)return true;
+  let report=null;
+  try{report=await api('record_preflight');}catch(_){return true;}
+  const warnings=Array.isArray(report?.warnings)?report.warnings:[];
+  if(!warnings.length)return true;
+  return new Promise(resolve=>{
+   let settled=false;
+   const done=val=>{if(settled)return;settled=true;resolve(val);};
+   const form=node('div','simple-form air-review');
+   for(const w of warnings){
+    const row=node('div','air-line');
+    const txt=node('p','signal-note',w.text);
+    const fix=w.id==='empty_picture'?gaps.picture():(w.id==='no_mic'||w.id==='muted_mic')?gaps.microphone():null;
+    if(fix?.word)txt.append(button(fix.word,fix.word,async()=>{await fix.run();}));
+    row.append(txt);form.append(row);
+   }
+   const skipLabel=node('label','check-line'),skipBox=node('input');skipBox.type='checkbox';
+   skipLabel.append(skipBox,node('span','','Skip this check for the rest of the session'));
+   form.append(skipLabel);
+   const actions=node('div','dialog-actions');
+   const cancel=button('Cancel','Cancel recording',()=>{closeModal();done(false);});
+   const go=button('Record anyway','Start recording anyway',()=>{if(skipBox.checked)skipRecordPreflight=true;closeModal();done(true);});
+   go.className='commit';
+   actions.append(cancel,go);form.append(actions);
+   modal('Before you record',form);
+   const m=$('modal');
+   if(m){const obs=new MutationObserver(()=>{if(m.hidden){obs.disconnect();done(false);}});obs.observe(m,{attributes:true,attributeFilter:['hidden']});}
+  });
+ }
  // Time to get ready before a recording. True: go on.
  async function ready(){
+  if(!await recordPreflight())return false;
   const seconds=panels.mode?0:settingsPage.countdown('record');
   if(!seconds)return true;
   if(counting)return false;

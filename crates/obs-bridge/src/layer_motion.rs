@@ -41,15 +41,40 @@ enum Ease {
     In,
     Out,
     Hold,
+    Snap,
+    Whip,
+    Glide,
+    Crisp,
+    Exit,
+    ExpoOut,
+    BackOut,
+    Anticipate,
+    SpringSettle,
+    SpringTactile,
+    SpringJelly,
 }
 impl Ease {
     fn sample(self, t: f32) -> f32 {
+        use bloodshot_core::ease::{
+            anticipate_and_snap, ease_at, Ease as BEase, SpringSpec, ANTICIPATE_PULLBACK,
+        };
         match self {
             Self::Linear => t,
             Self::Smooth => t * t * (3. - 2. * t),
             Self::In => t * t * t,
             Self::Out => 1. - (1. - t).powi(3),
             Self::Hold => 0.,
+            Self::Snap => ease_at(BEase::snap(), t),
+            Self::Whip => ease_at(BEase::whip(), t),
+            Self::Glide => ease_at(BEase::glide(), t),
+            Self::Crisp => ease_at(BEase::crisp(), t),
+            Self::Exit => ease_at(BEase::exit(), t),
+            Self::ExpoOut => ease_at(BEase::ExpoOut, t),
+            Self::BackOut => ease_at(BEase::BackOut, t),
+            Self::Anticipate => anticipate_and_snap(t, ANTICIPATE_PULLBACK),
+            Self::SpringSettle => SpringSpec::settle().eval_unit(t),
+            Self::SpringTactile => SpringSpec::tactile().eval_unit(t),
+            Self::SpringJelly => SpringSpec::jelly().eval_unit(t),
         }
     }
 }
@@ -115,7 +140,6 @@ struct Track {
     stretch: bool,
 }
 impl Track {
-    #[cfg(test)]
     fn sample(&self, frame: u32) -> Key {
         let n = self.keys.partition_point(|k| k.frame <= frame);
         if n == 0 {
@@ -196,6 +220,7 @@ enum Action {
     Pause,
     Status,
     Stop,
+    Verify,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -568,6 +593,12 @@ impl Player {
         if req.action == Action::Status {
             return Ok(self.status());
         }
+        if req.action == Action::Verify {
+            let seq = req
+                .sequence
+                .ok_or_else(|| invalid("Choose a scene animation."))?;
+            return verify_sequence(c, &seq);
+        }
         if self.active.as_ref().is_some_and(|r| r.id != req.session) {
             return Err(Error::State(
                 "Another motion preview is already active.".into(),
@@ -621,10 +652,78 @@ impl Player {
                 run.playing = false;
             }
             Action::Stop => self.finish(c, None)?,
-            Action::Status => (),
+            Action::Status | Action::Verify => (),
         }
         Ok(self.status())
     }
+}
+
+fn verify_sequence<B: StudioBackend>(c: &ObsController<B>, seq: &Sequence) -> Result<Value> {
+    if !(1..=120).contains(&seq.fps) || seq.end == 0 || seq.end > 600 * seq.fps {
+        return Err(invalid(
+            "Choose a frame rate of 1–120 fps and a duration up to 10 minutes.",
+        ));
+    }
+    if seq.tracks.len() > MAX_TRACKS
+        || seq.tracks.iter().map(|v| v.keys.len()).sum::<usize>() > MAX_KEYS
+    {
+        return Err(invalid(
+            "Use up to 128 layers and 4,096 keyframes per animation.",
+        ));
+    }
+    let scene = c.scenes.iter().find(|s| s.id == seq.scene);
+    let step = (seq.end / 600).max(1);
+    let sample_frames: Vec<u32> = (0..=seq.end).step_by(step as usize).collect();
+    let mut tracks = Vec::with_capacity(seq.tracks.len());
+    for track in &seq.tracks {
+        if track.keys.is_empty() || track.keys.windows(2).any(|p| p[0].frame >= p[1].frame) {
+            return Err(invalid(
+                "Place keys in chronological order, one per frame per layer.",
+            ));
+        }
+        for k in &track.keys {
+            k.validate(seq.end)?;
+        }
+        let label = scene
+            .and_then(|s| s.items.iter().find(|i| i.id == track.id))
+            .map(|i| i.source.name.clone())
+            .unwrap_or_else(|| track.id.clone());
+        let frames = sample_frames
+            .iter()
+            .map(|&f| {
+                let k = track.sample(f);
+                bloodshot_core::verify::SampledPose {
+                    x: k.x,
+                    y: k.y,
+                    w: k.w,
+                    h: k.h,
+                    visible: k.visible,
+                }
+            })
+            .collect();
+        tracks.push(bloodshot_core::verify::MotionTrackSample {
+            id: track.id.clone(),
+            label,
+            frames,
+        });
+    }
+    let canvas_w = seq
+        .tracks
+        .iter()
+        .flat_map(|t| t.keys.iter().map(|k| k.x + k.w))
+        .fold(1920.0f32, f32::max);
+    let canvas_h = seq
+        .tracks
+        .iter()
+        .flat_map(|t| t.keys.iter().map(|k| k.y + k.h))
+        .fold(1080.0f32, f32::max);
+    let report = bloodshot_core::verify::lint_motion(&bloodshot_core::verify::MotionLintInput {
+        canvas_w,
+        canvas_h,
+        fps: seq.fps,
+        tracks,
+    });
+    serde_json::to_value(report).map_err(|e| Error::State(e.to_string()))
 }
 
 #[cfg(test)]

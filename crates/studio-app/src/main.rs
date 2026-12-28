@@ -246,6 +246,7 @@ fn main() {
         .manage(feeds::FeedHub::default())
         .manage(hotkeys::Keys::default())
         .manage(soundboard::Bank::default())
+        .manage(bloodshot::BloodshotHub::default())
         .manage(ToolDesk::default())
         .setup(move |app| {
             if verify_ui {
@@ -294,7 +295,9 @@ fn main() {
             ai_chat::own::studio_models,
             accounts::studio_accounts,
             soundboard::studio_sound,
+            bloodshot::studio_bloodshot,
             media_picker::studio_choose_media,
+            media_picker::studio_import_lut,
             media_picker::studio_choose_processing,
             media_picker::studio_save_output,
             media_picker::studio_save_project_copy,

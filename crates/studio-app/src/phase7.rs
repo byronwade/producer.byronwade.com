@@ -57,6 +57,9 @@ impl Phase6 {
     pub(super) fn phase7(&self, op: &str, args: Value) -> StudioResult<Value> {
         match op {
             "grade" => self.grade(args),
+            "luts" => list_custom_luts(&self.root),
+            "lut_delete" => delete_custom_lut(&self.root, args["id"].as_str().unwrap_or("")),
+            "record_preflight" => self.record_preflight(),
             "retry_edit" => self.retry_edit(args),
             "recordings" => {
                 // {} is the newest 100 as a plain list. A query or limit also
@@ -301,10 +304,11 @@ impl Phase6 {
             | (channel(1. - tint.abs() * 0.25) << 8)
             | (channel(1. - temperature.max(0.) * 0.3 - (-tint).max(0.) * 0.1) << 16)
             | 0xff000000;
-        if args["look"]
-            .as_str()
-            .is_some_and(|look| !["neutral", "warm", "cool"].contains(&look))
-        {
+        if args["look"].as_str().is_some_and(|look| {
+            !["neutral", "warm", "cool"].contains(&look)
+                && !bloodshot_core::cinema::is_stock_id(look)
+                && !is_custom_lut_id(look)
+        }) {
             return Err("Unknown LUT preset".into());
         }
         let settings = json!({"producer_temperature":temperature,"producer_tint":tint,"brightness":exposure * 0.15,"contrast":contrast,"saturation":saturation,"color_multiply":color,"color_add":0,"opacity":1.0});
@@ -318,7 +322,12 @@ impl Phase6 {
             let name = "Studio look";
             let current = filter(name);
             let exists = current.is_some();
-            let unchanged = current.is_some_and(|f| f.settings["image_path"].as_str().is_some_and(|p| p.ends_with(&format!("{look}-17-v1.cube"))));
+            let unchanged = current.is_some_and(|f| {
+                f.settings["image_path"].as_str().is_some_and(|p| {
+                    p.ends_with(&format!("{look}-17-v1.cube"))
+                        || (is_custom_lut_id(look) && p.ends_with(&format!("{look}-v1.cube")))
+                })
+            });
             if !unchanged && (look != "neutral" || exists) {
                 look_change = Some(json!({"scene":scene,"source":source,"name":name,"action":if exists {"update"} else {"add"},"kind":"clut_filter","enabled":look != "neutral","settings":{"image_path":lut(&self.root, look)?,"clut_amount":1.0}}));
             }
@@ -339,6 +348,71 @@ impl Phase6 {
         Ok(
             json!({"source":source,"settings":settings,"native_filter":"color_filter_v2","exposure_mapping":"Linear brightness lift: control x 0.15"}),
         )
+    }
+    fn record_preflight(&self) -> StudioResult<Value> {
+        let recordings = crate::artifact_dir(&self.root).join("recordings");
+        let probe_dir = if recordings.is_dir() {
+            recordings.as_path()
+        } else {
+            self.root.as_path()
+        };
+        let free_bytes = crate::storage::free(probe_dir);
+        let boot = self.studio.bootstrap()?;
+        let active_name = boot.active_scene.clone();
+        let active = boot.scenes.iter().find(|s| s.name == active_name);
+        let mut warnings = Vec::new();
+        if let Some(bytes) = free_bytes {
+            let mb = 1024 * 1024;
+            if bytes < 500 * mb {
+                warnings.push(json!({
+                    "id": "disk_critical",
+                    "severity": "error",
+                    "text": format!("Less than 500 MB free on the recordings drive ({:.0} MB available).", bytes as f64 / mb as f64)
+                }));
+            } else if bytes < 2048 * mb {
+                warnings.push(json!({
+                    "id": "disk_low",
+                    "severity": "warning",
+                    "text": format!("Low disk space: {:.1} GB free on the recordings drive.", bytes as f64 / (1024.0 * mb as f64))
+                }));
+            }
+        }
+        if let Some(scene) = active {
+            let has_visual = scene.items.iter().any(|i| {
+                i.transform.visible && !matches!(i.source.kind, obs_bridge::SourceKind::AudioInput | obs_bridge::SourceKind::AudioOutput)
+            });
+            if !has_visual {
+                warnings.push(json!({
+                    "id": "empty_picture",
+                    "severity": "warning",
+                    "text": "Active scene has no visible video source."
+                }));
+            }
+            let mics: Vec<_> = scene
+                .items
+                .iter()
+                .filter(|i| matches!(i.source.kind, obs_bridge::SourceKind::AudioInput))
+                .collect();
+            if mics.is_empty() {
+                warnings.push(json!({
+                    "id": "no_mic",
+                    "severity": "warning",
+                    "text": "No microphone source in the active scene."
+                }));
+            } else if mics.iter().all(|m| m.source.audio.muted) {
+                warnings.push(json!({
+                    "id": "muted_mic",
+                    "severity": "warning",
+                    "text": "Your microphone is muted."
+                }));
+            }
+        }
+        Ok(json!({
+            "ok": warnings.is_empty(),
+            "warnings": warnings,
+            "free_bytes": free_bytes,
+            "scene": active_name
+        }))
     }
 }
 
@@ -366,8 +440,21 @@ fn current_grade(source: &obs_bridge::SourceInfo) -> Value {
     let number = |key: &str| primaries[key].as_f64().unwrap_or(0.);
     let look = filter("Studio look")
         .and_then(|f| f.settings["image_path"].as_str())
-        .map_or("neutral", |p| {
-            if p.contains("warm-17") { "warm" } else if p.contains("cool-17") { "cool" } else { "neutral" }
+        .map_or_else(|| "neutral".to_string(), |p| {
+            if let Some(stock) = bloodshot_core::cinema::FILM_STOCKS
+                .iter()
+                .find(|s| p.contains(&format!("{}-17", s.id)))
+            {
+                stock.id.to_string()
+            } else if let Some(id) = custom_lut_id_from_path(p) {
+                id
+            } else if p.contains("warm-17") {
+                "warm".to_string()
+            } else if p.contains("cool-17") {
+                "cool".to_string()
+            } else {
+                "neutral".to_string()
+            }
         });
     json!({"exposure":number("brightness")/0.15,"contrast":number("contrast"),"saturation":number("saturation"),
         "temperature":number("producer_temperature"),"tint":number("producer_tint"),"look":look})
@@ -401,22 +488,237 @@ fn unchanged(
 /// OBS converts CUBE entries to linear light before sampling. Two corner
 /// samples therefore lift shadows; a 17-point grid retains the intended curve.
 /// Generate each immutable preset once outside the bundled frontend and hot path.
+const MAX_CUSTOM_LUT_BYTES: u64 = 8 * 1024 * 1024;
+
+pub(crate) fn is_custom_lut_id(id: &str) -> bool {
+    id.starts_with("custom_")
+        && id.len() >= 8
+        && id.len() <= 56
+        && id[7..]
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
+}
+
+fn custom_lut_id_from_path(path: &str) -> Option<String> {
+    let fname = std::path::Path::new(path).file_name()?.to_str()?;
+    let stem = fname.strip_suffix("-v1.cube")?;
+    is_custom_lut_id(stem).then(|| stem.to_string())
+}
+
+fn sanitize_lut_slug(raw: &str) -> String {
+    let mut slug = String::new();
+    let mut prev_sep = false;
+    for ch in raw.chars() {
+        if ch.is_ascii_alphanumeric() {
+            slug.push(ch.to_ascii_lowercase());
+            prev_sep = false;
+        } else if !slug.is_empty() && !prev_sep && (ch == ' ' || ch == '-' || ch == '_') {
+            slug.push('-');
+            prev_sep = true;
+        }
+        if slug.len() >= 40 {
+            break;
+        }
+    }
+    let trimmed = slug.trim_matches(['-', '_']);
+    if trimmed.is_empty() {
+        "lut".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+fn lut_preview_rgb(parsed: &bloodshot_core::cube::CubeLut) -> [f32; 3] {
+    let s = parsed.sample([0.5, 0.5, 0.5], bloodshot_core::cube::Interpolation::Trilinear);
+    [
+        (s[0] / 0.5).clamp(0.5, 1.5),
+        (s[1] / 0.5).clamp(0.5, 1.5),
+        (s[2] / 0.5).clamp(0.5, 1.5),
+    ]
+}
+
+fn safe_looks_dir(root: &std::path::Path) -> StudioResult<PathBuf> {
+    let base = crate::artifact_dir(root);
+    if let Ok(bm) = std::fs::symlink_metadata(&base) {
+        if crate::bloodshot::is_reparse_or_symlink(&bm) || !bm.is_dir() {
+            return Err("Studio library folder cannot be a link.".into());
+        }
+    }
+    let directory = base.join("looks");
+    if let Ok(dm) = std::fs::symlink_metadata(&directory) {
+        if crate::bloodshot::is_reparse_or_symlink(&dm) || !dm.is_dir() {
+            return Err("Looks folder cannot be a link.".into());
+        }
+        let base_real = base.canonicalize().map_err(|e| e.to_string())?;
+        let dir_real = directory.canonicalize().map_err(|e| e.to_string())?;
+        if dir_real.parent() != Some(base_real.as_path()) {
+            return Err("Looks folder escapes the Studio library.".into());
+        }
+        return Ok(dir_real);
+    }
+    Ok(directory)
+}
+
+/// Validates an external `.cube` LUT with `bloodshot-core` and stores an immutable copy
+/// under `<artifact_dir>/looks/custom_<slug>-v1.cube`.
+pub fn import_custom_lut(root: &std::path::Path, source: &std::path::Path) -> StudioResult<Value> {
+    use std::io::Read;
+    let meta = std::fs::symlink_metadata(source).map_err(|_| "Could not read that .cube file.")?;
+    if crate::bloodshot::is_reparse_or_symlink(&meta) || !meta.is_file() {
+        return Err("Choose a regular .cube LUT file.".into());
+    }
+    if meta.len() == 0 || meta.len() > MAX_CUSTOM_LUT_BYTES {
+        return Err("Custom .cube LUT files must be between 1 byte and 8 MB.".into());
+    }
+    if !source
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("cube"))
+    {
+        return Err("Choose a .cube LUT file.".into());
+    }
+    let file = std::fs::File::open(source).map_err(|_| "Could not read that .cube file.")?;
+    let mut bytes = Vec::new();
+    file.take(MAX_CUSTOM_LUT_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| "Could not read that .cube file.")?;
+    if bytes.is_empty() || bytes.len() as u64 > MAX_CUSTOM_LUT_BYTES {
+        return Err("Custom .cube LUT files must be between 1 byte and 8 MB.".into());
+    }
+    let text = String::from_utf8(bytes).map_err(|_| "The .cube file must be UTF-8 text.")?;
+    let parsed = bloodshot_core::cube::CubeLut::parse(&text)
+        .map_err(|e| format!("Invalid .cube LUT file ({e})."))?;
+    if !parsed.is_3d() || parsed.size() > 65 {
+        return Err("Choose a 3D .cube LUT with size up to 65.".into());
+    }
+    let fallback_name = source
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("Custom LUT");
+    let raw_label = if !parsed.title().trim().is_empty() {
+        parsed.title().trim()
+    } else {
+        fallback_name
+    };
+    let label: String = raw_label
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(48)
+        .collect();
+    let id = format!("custom_{}", sanitize_lut_slug(raw_label));
+    if !is_custom_lut_id(&id) {
+        return Err("Could not derive a safe LUT identifier.".into());
+    }
+    let directory = crate::bloodshot::ensure_safe_child_dir(root, "looks")?;
+    let dest = directory.join(format!("{id}-v1.cube"));
+    let temporary = dest.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
+    let result = std::fs::write(&temporary, &text).and_then(|_| std::fs::rename(&temporary, &dest));
+    if result.is_err() {
+        let _ = std::fs::remove_file(&temporary);
+    }
+    result.map_err(|e| e.to_string())?;
+    Ok(json!({
+        "id": id,
+        "label": label,
+        "size": parsed.size(),
+        "preview_rgb": lut_preview_rgb(&parsed)
+    }))
+}
+
+fn list_custom_luts(root: &std::path::Path) -> StudioResult<Value> {
+    let Some(directory) = crate::bloodshot::check_safe_child_dir(root, "looks")? else {
+        return Ok(json!({ "items": [] }));
+    };
+    let mut items = Vec::new();
+    for entry in std::fs::read_dir(&directory).map_err(|e| e.to_string())? {
+        let Ok(entry) = entry else { continue };
+        let Ok(meta) = std::fs::symlink_metadata(entry.path()) else { continue };
+        if crate::bloodshot::is_reparse_or_symlink(&meta) || !meta.is_file() || meta.len() > MAX_CUSTOM_LUT_BYTES {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let Some(id) = name.strip_suffix("-v1.cube").filter(|s| is_custom_lut_id(s)) else {
+            continue;
+        };
+        let Ok(text) = std::fs::read_to_string(entry.path()) else { continue };
+        let Ok(parsed) = bloodshot_core::cube::CubeLut::parse(&text) else { continue };
+        if !parsed.is_3d() || parsed.size() > 65 {
+            continue;
+        }
+        let label = if !parsed.title().trim().is_empty() {
+            parsed.title().trim().chars().filter(|c| !c.is_control()).take(48).collect::<String>()
+        } else {
+            id.trim_start_matches("custom_").replace('-', " ")
+        };
+        items.push(json!({
+            "id": id,
+            "label": label,
+            "size": parsed.size(),
+            "preview_rgb": lut_preview_rgb(&parsed)
+        }));
+    }
+    items.sort_by(|a, b| a["label"].as_str().cmp(&b["label"].as_str()));
+    Ok(json!({ "items": items }))
+}
+
+fn delete_custom_lut(root: &std::path::Path, id: &str) -> StudioResult<Value> {
+    if !is_custom_lut_id(id) {
+        return Err("Choose a custom LUT to remove.".into());
+    }
+    let directory = safe_looks_dir(root)?;
+    let path = directory.join(format!("{id}-v1.cube"));
+    let meta = std::fs::symlink_metadata(&path).map_err(|_| "Custom LUT was not found.")?;
+    if crate::bloodshot::is_reparse_or_symlink(&meta) || !meta.is_file() {
+        return Err("Custom LUT path is not allowed.".into());
+    }
+    std::fs::remove_file(&path).map_err(|e| e.to_string())?;
+    Ok(json!({ "deleted": id }))
+}
+
 fn lut(root: &std::path::Path, look: &str) -> StudioResult<PathBuf> {
     use std::fmt::Write;
     static WRITE: Mutex<()> = Mutex::new(());
     let _guard = WRITE.lock().map_err(|_| "LUT cache unavailable")?;
+    let directory = safe_looks_dir(root)?;
+    if is_custom_lut_id(look) {
+        let path = directory.join(format!("{look}-v1.cube"));
+        let meta = std::fs::symlink_metadata(&path).map_err(|_| "Imported LUT was not found.")?;
+        if crate::bloodshot::is_reparse_or_symlink(&meta) || !meta.is_file() {
+            return Err("Imported LUT cannot be a link.".into());
+        }
+        return Ok(path);
+    }
+    let path = directory.join(format!("{look}-17-v1.cube"));
+    let cached = |p: &std::path::Path| -> bool {
+        std::fs::symlink_metadata(p)
+            .is_ok_and(|m| !crate::bloodshot::is_reparse_or_symlink(&m) && m.is_file() && m.len() > 100_000)
+    };
+    if let Some(stock) = bloodshot_core::cinema::stock_by_id(look) {
+        if cached(&path) {
+            return Ok(path);
+        }
+        let directory = crate::bloodshot::ensure_safe_child_dir(root, "looks")?;
+        let path = directory.join(format!("{look}-17-v1.cube"));
+        let cube = bloodshot_core::cinema::generate_stock_cube(stock, 17);
+        let temporary = path.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
+        let result = std::fs::write(&temporary, cube).and_then(|_| std::fs::rename(&temporary, &path));
+        if result.is_err() {
+            let _ = std::fs::remove_file(temporary);
+        }
+        result.map_err(|e| e.to_string())?;
+        return Ok(path);
+    }
     let gains = match look {
         "neutral" => [1., 1., 1.],
         "warm" => [1., 0.97, 0.88],
         "cool" => [0.9, 0.98, 1.],
         _ => return Err("Unknown LUT preset".into()),
     };
-    let directory = crate::artifact_dir(root).join("looks");
-    let path = directory.join(format!("{look}-17-v1.cube"));
-    if std::fs::metadata(&path).is_ok_and(|m| m.len() > 100_000) {
+    if cached(&path) {
         return Ok(path);
     }
-    std::fs::create_dir_all(directory).map_err(|e| e.to_string())?;
+    let directory = crate::bloodshot::ensure_safe_child_dir(root, "looks")?;
+    let path = directory.join(format!("{look}-17-v1.cube"));
     let mut cube = String::with_capacity(140_000);
     writeln!(
         cube,
@@ -475,6 +777,77 @@ mod tests {
             modified
         );
         assert!(lut(d.path(), "../outside").is_err());
+    }
+    #[test]
+    fn bloodshot_film_stock_luts_parse_cache_and_roundtrip_current_grade() {
+        let d = tempfile::tempdir().unwrap();
+        for stock in bloodshot_core::cinema::FILM_STOCKS {
+            let path = lut(d.path(), stock.id).unwrap();
+            let text = std::fs::read_to_string(&path).unwrap();
+            let parsed = bloodshot_core::cube::CubeLut::parse(&text).unwrap();
+            assert_eq!(parsed.size(), 17);
+            assert_eq!(parsed.rows().len(), 17 * 17 * 17);
+            let modified = std::fs::metadata(&path).unwrap().modified().unwrap();
+            assert_eq!(lut(d.path(), stock.id).unwrap(), path);
+            assert_eq!(std::fs::metadata(&path).unwrap().modified().unwrap(), modified);
+            let source = obs_bridge::SourceInfo {
+                id: "s1".into(),
+                name: "Cam".into(),
+                kind: obs_bridge::SourceKind::CameraDshow,
+                settings: serde_json::json!({}),
+                filters: vec![obs_bridge::FilterSpec {
+                    name: "Studio look".into(),
+                    kind: obs_bridge::FilterKind::Lut,
+                    settings: serde_json::json!({"image_path": path.to_string_lossy()}),
+                }],
+                audio: obs_bridge::AudioTrackConfig::default(),
+            };
+            assert_eq!(current_grade(&source)["look"], stock.id);
+        }
+    }
+    #[test]
+    fn custom_cube_lut_import_list_grade_and_delete_roundtrip() {
+        let d = tempfile::tempdir().unwrap();
+        let src_cube = d.path().join("My Print.cube");
+        let cube_text = bloodshot_core::cinema::generate_stock_cube(
+            bloodshot_core::cinema::stock_by_id("kodak_5219").unwrap(),
+            17,
+        );
+        std::fs::write(&src_cube, &cube_text).unwrap();
+        let imported = import_custom_lut(d.path(), &src_cube).unwrap();
+        let id = imported["id"].as_str().unwrap().to_owned();
+        assert!(is_custom_lut_id(&id));
+        assert_eq!(imported["size"], 17);
+
+        let bad_cube = d.path().join("bad.cube");
+        std::fs::write(&bad_cube, "not a cube").unwrap();
+        assert!(import_custom_lut(d.path(), &bad_cube).is_err());
+
+        let studio = StudioState::mock().unwrap();
+        let app = Phase6::new(studio.clone(), d.path().into());
+        let listed = app.request("luts", json!({})).unwrap();
+        assert_eq!(listed["items"].as_array().unwrap().len(), 1);
+        assert_eq!(listed["items"][0]["id"], id);
+
+        let boot = studio.bootstrap().unwrap();
+        let scene = &boot.scenes[0];
+        let source = &scene.items[0].source.name;
+        app.request(
+            "grade",
+            json!({"scene":scene.name,"source":source,"exposure":0.0,"contrast":0.0,"temperature":0.0,"tint":0.0,"saturation":0.0,"look":id}),
+        )
+        .unwrap();
+        let boot2 = studio.bootstrap().unwrap();
+        assert_eq!(current_grade(&boot2.scenes[0].items[0].source)["look"], id);
+
+        let preflight = app.request("record_preflight", json!({})).unwrap();
+        assert!(preflight["warnings"].is_array());
+        assert!(preflight["scene"].is_string());
+
+        assert!(delete_custom_lut(d.path(), "../bad").is_err());
+        app.request("lut_delete", json!({"id": id})).unwrap();
+        assert_eq!(app.request("luts", json!({})).unwrap()["items"].as_array().unwrap().len(), 0);
+        studio.shutdown().unwrap();
     }
     #[test]
     fn recording_handoff_library_keeps_replays_and_external_video() {

@@ -67,6 +67,34 @@ fn pick(owner: usize, video_only: bool, images: bool) -> StudioResult<Option<Str
 /// Studio runs the tools in this folder, so the choice exists only here, behind
 /// the Windows picker. The page sends no path and can't set one another way.
 #[tauri::command]
+pub async fn studio_import_lut(window: tauri::Window) -> StudioResult<Option<serde_json::Value>> {
+    if window.label() != "main" {
+        return Err("Import LUTs from the main window.".into());
+    }
+    #[cfg(windows)]
+    {
+        let owner = window.hwnd().map_err(|e| e.to_string())?.0 as usize;
+        tauri::async_runtime::spawn_blocking(move || {
+            let Some(file) = choose_document(
+                owner,
+                "Import 3D LUT (.cube)",
+                "3D LUT files (*.cube)\0*.cube\0\0",
+            )? else {
+                return Ok(None);
+            };
+            let root = studio_app::application_root()?;
+            studio_app::phase6::import_custom_lut(&root, std::path::Path::new(&file)).map(Some)
+        })
+        .await
+        .map_err(|e| e.to_string())?
+    }
+    #[cfg(not(windows))]
+    {
+        Err("Import .cube LUTs in the Windows app.".into())
+    }
+}
+
+#[tauri::command]
 pub async fn studio_choose_processing(
     window: tauri::Window,
     state: tauri::State<'_, studio_app::phase6::Phase6>,

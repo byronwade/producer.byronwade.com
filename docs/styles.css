@@ -617,6 +617,17 @@ td:nth-child(2){color:var(--type)}
   .lanes p{display:flex;align-items:baseline;gap:10px}
 }
 
+/* Credits page */
+.credits-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px;margin:28px 0 36px}
+.credit-card{display:flex;flex-direction:column;gap:10px;padding:20px;border:1px solid var(--rim);border-radius:12px;background:var(--panel)}
+.credit-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.credit-head h2{margin:0;font-size:18px;line-height:1.25;letter-spacing:-.02em}
+.credit-head span{flex:none;font-size:12px;color:var(--marker);padding:2px 8px;border-radius:999px;border:1px solid var(--rim)}
+.credit-card p{margin:0;color:var(--type);line-height:1.5;text-wrap:pretty}
+.credit-card .note{color:var(--marker);font-size:14px}
+.credit-card a.quiet{margin-top:auto;padding-inline:0;justify-content:flex-start;width:max-content;max-width:100%;overflow-wrap:anywhere}
+.credits-foot{margin:0 0 40px}
+
 /* On paper the story reads as words, without empty sheets where the film runs. */
 @media print{
   .nav,.lens,.hold,.mixer,.roll,.again,.tools,.lanes,.air .said{display:none!important}

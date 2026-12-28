@@ -191,6 +191,12 @@ Check that both names appear and both pass. A stale filter can match nothing and
 
 Producer is in active development. The latest published release is 1.0.1 for Windows, with the limits listed above. `main` is newer development source, and the 32 experimental crates are research and development code that is not yet connected to the app. No benchmark results are claimed for this project.
 
+## Credits & Acknowledgments
+
+Producer is built on the concepts, code, research, and tools of generous open-source creators and communities—including **Hugh "Jim" Bailey** and the **OBS Project** (`libobs`), **Kit Langton**, **Luke Parker**, **Dax Raad**, and the **Anomaly** team (`anomalyco/bloodshot` & `anomalyco/blood`), **Vercel, Inc.** (`vgpu`) and **Björn Ottosson** (`OKLab`), **Fabrice Bellard**, **Michael Niedermayer**, and **Gyan Doshi** (`FFmpeg`), **Laurent Aimar**, **Loren Merritt**, and **VideoLAN** (`x264`), **Troy James Sobotka** and **Eary Chow** (`AgX`), **Ton Roosendaal** and the **Blender Foundation**, **Ricardo Cabello** (`Three.js`), **Daniel Thompson-Yvetot** and **Lucas Fernandes Nogueira** (`Tauri`), **Guillaume Klein** & **SYSTRAN** (`faster-whisper`), **Rasmus Andersson** (`Inter`), and **Vercel / basement.studio** (`Geist Mono`).
+
+See [CREDITS.md](CREDITS.md) for full contributor, research, and standards credits, and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for complete license texts.
+
 ## Research, Governance & License
 
 Producer is also a testbed for research on AI-assisted filmmaking: how an AI agent can plan and carry out long editing and production tasks, how those edits can be checked deterministically against the timeline, how to keep multimodal work efficient, and how a person stays in control of automated edits. The questions, the evaluation approach, and the limits of what has been measured so far are in [RESEARCH.md](RESEARCH.md).

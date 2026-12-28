@@ -21,6 +21,26 @@ fn typed_animation_and_world_inputs() {
         "track":[{"frame":12,"target":[0,0,1]}]}))
         .is_ok()
     );
+    let lipsync = recipe::validate(json!({
+        "subject": "rig3d",
+        "fps": 24,
+        "seconds": 3,
+        "dialogue": "Hello studio, welcome to Producer!"
+    }))
+    .unwrap();
+    let face = lipsync["face"].as_array().unwrap();
+    assert!(!face.is_empty() && face.len() <= 128);
+    let mut prev = 0u64;
+    for k in face {
+        let f = k["frame"].as_u64().unwrap();
+        assert!((1..=72).contains(&f) && f > prev);
+        prev = f;
+        for ch in ["smile", "open", "round", "blink"] {
+            let n = k[ch].as_f64().unwrap();
+            assert!((0.0..=1.0).contains(&n));
+        }
+    }
+    assert!(recipe::validate(json!({"subject":"orbit","dialogue":"Hello"})).is_err());
 }
 #[test]
 fn strict_bounds_and_no_executable_or_path_fields() {

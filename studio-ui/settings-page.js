@@ -520,7 +520,7 @@ const settingsPage=(()=>{
      run:async()=>{const v=await studioSafety.chooseProcessing();if(v){tools=v;repaint();}},lock:()=>native?'':'Open the Studio app to choose a folder.'}]}]},
   {id:'privacy',group:'This PC',title:'Privacy',icon:'M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3',words:'data sends consent openai',mount:privacy,
    groups:()=>[{rows:[{id:'notice',title:'Show this before I send a message',note:()=>all().assistantNotice?'You have read it. Studio does not ask again.':'Studio shows it before your next message.',words:'ask again consent',kind:'do',text:'Show it again',run:()=>{all().assistantNotice=0;saveSettings();repaint();},lock:()=>all().assistantNotice?'':'Studio shows it before your next message.'}]}]},
-  {id:'about',group:'This PC',title:'About',icon:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 11v5.5M12 7.5h.01',words:'version help features',mount:about}
+  {id:'about',group:'This PC',title:'About',icon:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 11v5.5M12 7.5h.01',words:'version help features credits acknowledgments contributors licenses open source obs bloodshot vgpu ffmpeg blender three tauri',mount:about}
  ];
  function slate(){
   const el=node('div','set-slate');
@@ -536,6 +536,39 @@ const settingsPage=(()=>{
   logo.src='logo-mark.svg';logo.alt='';const version=node('small','','Free and open source');text.append(node('b','','Producer'),version);
   window.__TAURI__?.app?.getVersion?.().then(v=>{version.textContent='Version '+v;}).catch(()=>{});
   row.append(logo,text);card.append(row);hostBox.append(card);
+
+  const credits=[
+   ['OBS Studio & libobs','Hugh "Jim" Bailey and the OBS Project contributors. Live capture, compositing, scenes, filters, WASAPI audio, and RTMP streaming.','GPL-2.0+'],
+   ['Bloodshot & Blood','Kit Langton, Luke Parker, Dax Raad, Rafał Krzyważnia, Tony (Gijung) Kim, erKam, and Anomaly contributors. Native Rust ports of AgX film stocks, easing & springs, BeatGrid, motion lint, BS.1770-4 loudness/ducking, 12-viseme lip-sync, and flash/signal QA.','MIT'],
+   ['vgpu & OKLab','Vercel, Inc. (vgpu 0.7.1) and Björn Ottosson (OKLab matrices). WebGPU video scopes, 3D LUT grading preview, and Codefilm shaders.','MIT'],
+   ['FFmpeg & x264','Fabrice Bellard, Michael Niedermayer, Gyan Doshi (Windows builds), Laurent Aimar, Loren Merritt, Fiona Glaser, and VideoLAN. Media encoding, timeline rendering, and QA decoding.','LGPL / GPL'],
+   ['AgX, Blender & OpenColorIO','Troy James Sobotka (AgX & Filmic), Eary Chow / Zijun Eary Zhou (OCIO implementation), Ton Roosendaal, Blender Foundation, and Academy Software Foundation.','Open source'],
+   ['Three.js','Ricardo Cabello (mrdoob) and the Three.js authors (r188). Local 3D viewport, camera orbit, and transform controls.','MIT'],
+   ['Tauri 2 & Rust','Daniel Thompson-Yvetot, Lucas Fernandes Nogueira, Tauri Programme, and Rust crate authors. Native desktop shell and backend services.','Apache-2.0 / MIT'],
+   ['Python, Speech & Protocols','Guido van Rossum & PSF (CPython), Guillaume Klein & SYSTRAN (faster-whisper), OpenAI (Whisper/Codex), Anthropic & MCP community, and Dev47Apps (DroidCam).','PSF / MIT / Open'],
+   ['Typography','Rasmus Andersson & Inter Project Authors (Inter); Vercel & basement.studio (Geist Mono).','SIL OFL 1.1']
+  ];
+  const group=node('section','set-group'),cCard=node('div','set-card');
+  group.append(node('h3','','Built with & inspired by'),node('p','set-about','Thank you to the creators, researchers, and open-source communities whose code and ideas make Producer possible.'));
+  for(const [name,desc,lic] of credits){
+   const r=node('div','set-row'),t=node('div','set-text'),pill=node('span','set-license',lic);
+   t.append(node('b','',name),node('small','',desc));
+   r.append(t,pill);cCard.append(r);
+  }
+  group.append(cCard);hostBox.append(group);
+
+  const research=node('details','set-group'),rCard=node('div','set-card');
+  research.append(node('summary','','Research, scientific data & standards'));
+  for(const [name,desc,lic] of [
+   ['Open standards','W3C WCAG 2.3.1 / 2.1, ITU-R BS.1770-4 & BT.1702, and Adobe .cube 3D LUT format.','Standards']
+  ]){
+   const r=node('div','set-row'),t=node('div','set-text');
+   t.append(node('b','',name),node('small','',desc));
+   r.append(t,node('span','set-license',lic));rCard.append(r);
+  }
+  research.append(rCard,node('p','set-about','Full attributions and license texts live in CREDITS.md, THIRD_PARTY_NOTICES.md, and LICENSE in this folder.'));
+  hostBox.append(research);
+
   if(native){const inside=node('section','set-group set-features');inside.append(node('h3','','Everything in this build'));hostBox.append(inside);guarded(()=>featureList.mount(inside))();}
   return {};
  }

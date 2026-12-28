@@ -21,9 +21,9 @@ macro_rules! asset {
 }
 /// Everything the page may load. Built in, so a changed file on disk cannot run here.
 pub static ASSETS: &[(&str, &[u8])] = &[
-    asset!("engine.html"), asset!("engine.js"), asset!("film.js"), asset!("kit.js"), asset!("text.js"), asset!("space.js"), asset!("models.js"),
+    asset!("engine.html"), asset!("engine.js"), asset!("film.js"), asset!("kit.js"), asset!("text.js"), asset!("space.js"), asset!("vgpu.js"), asset!("vgpu-codefilm.min.js"), asset!("models.js"),
     asset!("inspect.js"), asset!("three.min.js"),
-    asset!("recipes/type.js"), asset!("recipes/title.js"), asset!("recipes/product.js"), asset!("recipes/device.js"), asset!("recipes/map.js"), asset!("recipes/chart.js"), asset!("recipes/particles.js"), asset!("recipes/paper.js"), asset!("recipes/photo.js"), asset!("recipes/end.js"),
+    asset!("recipes/type.js"), asset!("recipes/title.js"), asset!("recipes/product.js"), asset!("recipes/device.js"), asset!("recipes/map.js"), asset!("recipes/chart.js"), asset!("recipes/particles.js"), asset!("recipes/paper.js"), asset!("recipes/photo.js"), asset!("recipes/shader.js"), asset!("recipes/end.js"),
     ("Inter.woff2", include_bytes!("../../../studio-ui/Inter.woff2")),
     ("GeistMono.woff2", include_bytes!("../../../studio-ui/GeistMono.woff2")),
 ];

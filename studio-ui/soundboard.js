@@ -11,6 +11,7 @@ const soundboard=(()=>{
   again:'M4 12V9.5A3.5 3.5 0 0 1 7.5 6H19M16 3l3 3-3 3M20 12v2.5a3.5 3.5 0 0 1-3.5 3.5H5M8 21l-3-3 3-3'};
  const playable=/\.(wav|flac|mp3|m4a|aac|ogg|mp4|mkv|mov|webm|avi)$/i;
  const stock=()=>[['signal','Spark'],['clear','All clear'],['drop','Drop'],['button','Click']].map(([sound,name])=>({sound,name}));
+ const builtIn=()=>[...stock(),...[['click','UI Click (Bloodshot)'],['confirm','Confirm (Bloodshot)'],['send','Send (Bloodshot)'],['shutter','Shutter (Bloodshot)'],['swoosh','Swoosh (Bloodshot)'],['thock','Thock (Bloodshot)'],['riser','Cinema Riser'],['impact','Cinema Impact']].map(([sound,name])=>({sound,name}))];
  const uid=()=>crypto.randomUUID(),counting=()=>!$('countdown').hidden,calm=()=>matchMedia('(prefers-reduced-motion:reduce)').matches||document.documentElement.dataset.motion==='less';
  const titled=(text,other)=>String(text||'').trim().slice(0,36)||other;
  let prefs={view:'controls'},data=clean(),epoch=0,filled=false,seek='',several=true;
@@ -347,8 +348,8 @@ const soundboard=(()=>{
   name.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();closeModal();}};
   field('Name',name);
   const keys=liveBoard.keyField(root,field,()=>'sound:'+v.id);keys.row();
-  const file=button(v.file?baseName(v.file):stock().find(x=>x.sound===v.sound)?.name||'Choose…','Choose the sound',()=>appMenu.open(file,[
-   {text:'Choose a file…',run:async()=>{const stay=projectDesk.stay(),[got]=await pick();if(got){stay();await swap(v,{file:got});}}},null,...stock().map(x=>({text:x.name,run:()=>swap(v,x)}))],'Sound','above'));
+  const file=button(v.file?baseName(v.file):builtIn().find(x=>x.sound===v.sound)?.name||'Choose…','Choose the sound',()=>appMenu.open(file,[
+   {text:'Choose a file…',run:async()=>{const stay=projectDesk.stay(),[got]=await pick();if(got){stay();await swap(v,{file:got});}}},null,...builtIn().map(x=>({text:x.name,run:()=>swap(v,x)}))],'Sound','above'));
   file.className='board-pick';file.title=v.file||'';file.setAttribute('aria-haspopup','menu');field('Sound',file);
   if(bad.has(v.id))root.append(node('p','muted',bad.get(v.id)));
   const gain=node('input'),db=node('output','',v.db+' dB'),level=node('span','board-gain');

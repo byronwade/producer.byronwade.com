@@ -180,7 +180,7 @@ fn size(plan: &Value) -> Result<(usize, usize)> {
 }
 
 pub fn compile(plan: &Value) -> Result<Film> {
-    only(plan, "The film", &["version", "title", "format", "fps", "tempo", "theme", "seed", "score", "shots"])?;
+    only(plan, "The film", &["version", "title", "format", "fps", "tempo", "theme", "seed", "score", "finish", "shots"])?;
     if !plan["version"].is_null() && plan["version"] != 1 {
         return Err("This film plan was made for a newer version of Studio".into());
     }
@@ -268,9 +268,13 @@ pub fn compile(plan: &Value) -> Result<Film> {
     }
     cuts.pop();
     let frames = frame(bar);
+    let finish = match &plan["finish"] {
+        Value::Null => "none".to_string(),
+        f => one_of(f, "finish", &keys(&LIBRARY["finishes"]))?,
+    };
     let score = crate::score::settings(&plan["score"], seed as u64)?;
     let pictures: Vec<_> = reader.pictures.iter().map(|p| &p.id).collect();
-    let page = json!({ "title": title, "width": width, "height": height, "fps": fps, "frames": frames, "seed": seed, "theme": { "colors": colors }, "pictures": pictures, "shots": shots });
+    let page = json!({ "title": title, "width": width, "height": height, "fps": fps, "frames": frames, "seed": seed, "finish": finish, "theme": { "colors": colors }, "pictures": pictures, "shots": shots });
     Ok(Film { page, pictures: reader.pictures, bars: bar, seconds: tempo.seconds(bar), tempo, fps, frames, width, height, score, cuts })
 }
 

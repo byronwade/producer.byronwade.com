@@ -81,7 +81,7 @@ fn parts(film: &Film, card: bool, quality: &str) -> Vec<Part> {
     let shots = film.shots();
     let at = |v: &Value, k: &str| v[k].as_u64().map(|n| n as usize);
     let engine: String = browser::ASSETS.iter().map(|a| plan::hash(a.1)).collect();
-    let common = json!([FORMAT, plan::hash(engine.as_bytes()), film.width, film.height, film.fps, film.page["seed"], film.page["theme"], card, quality]);
+    let common = json!([FORMAT, plan::hash(engine.as_bytes()), film.width, film.height, film.fps, film.page["seed"], film.page["finish"], film.page["theme"], card, quality]);
     // Where a shot sits in the film does not change how it looks, so its place is left out.
     let alone = |i: usize| {
         let mut s = shots[i].clone();

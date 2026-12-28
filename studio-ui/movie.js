@@ -2920,7 +2920,13 @@ const editorDesk=(()=>{
    sb.dataset.scopesToggle='1';attr(sb,'aria-pressed',scopesDesk.isOpen());topRow.push(sb);
   }
   if(topRow.length)wrap.append(row(...topRow));
-  wrap.append(field('Look',select('Color look',[['neutral','Neutral'],['warm','Warm'],['cool','Cool']],initial.look,v=>grade('look',v))));
+  wrap.append(field('Look',select('Color look',[
+   ['neutral','Neutral'],['warm','Warm'],['cool','Cool'],
+   ['kodak_5219','Kodak 5219 · Cinema (AgX)'],['kodak_5247','Kodak 5247 · Golden (AgX)'],
+   ['kodak_2383_warm','Kodak 2383 · Warm (AgX)'],['kodak_2383_cool','Kodak 2383 · Cool (AgX)'],
+   ['super16','Super 16 · Indie (AgX)'],['agx_digital','AgX · Clean Digital'],
+   ...(typeof grading!=='undefined'&&grading.customLuts?grading.customLuts().map(l=>[l.id,(l.label||l.id)+' (Custom)']):[])
+  ],initial.look,v=>grade('look',v))));
   for(const k of ['exposure','contrast','saturation','temperature','tint']){
    wrap.append(slider(k[0].toUpperCase()+k.slice(1),initial[k],k==='exposure'?-2:-1,['exposure','saturation'].includes(k)?2:1,.01,v=>grade(k,v)));
   }
@@ -3005,10 +3011,28 @@ const editorDesk=(()=>{
     field('Typeface',select('Typeface',[['Sans','Sans'],['Bold','Sans bold'],['Serif','Serif'],['Mono','Mono']],c.font||'Sans',v=>patch(c.id,{font:v},'Change font'))),
     field('Size',val(c.size||52,4,1600,v=>patch(c.id,{size:v},'Text size'))),
     field('Alignment',select('Alignment',[['left','Left'],['center','Center'],['right','Right']],c.align||'center',v=>patch(c.id,{align:v},'Text alignment'))),
-    field('Text color',input('Text color',c.color||'#ffffff',v=>patch(c.id,{color:v},'Text color'),'color')),
-    field('Background',input('Background color',c.background||'#000000',v=>patch(c.id,{background:v},'Text background'),'color')),
-    slider('Background',Math.round((c.backgroundOpacity??0)*100),0,100,1,v=>patch(c.id,{backgroundOpacity:v/100},'Background opacity'),'%'),
+    field('Text color',input('Text color',c.color||'#ffffff',v=>{patch(c.id,{color:v},'Text color');updateContrast();},'color')),
+    field('Background',input('Background color',c.background||'#000000',v=>{patch(c.id,{background:v},'Text background');updateContrast();},'color')),
+    slider('Background',Math.round((c.backgroundOpacity??0)*100),0,100,1,v=>{patch(c.id,{backgroundOpacity:v/100},'Background opacity');updateContrast();},'%'),
     slider('Outline',c.outline||0,0,25,1,v=>patch(c.id,{outline:v},'Text outline'),' px'));
+   let updateContrast=()=>{};
+   if(typeof graphicStyle!=='undefined'){
+    const guard=el('div','contrast-guard'),clabel=el('span','contrast-label','');
+    const cfix=btn('Fix contrast','check',()=>{
+     const cur=getClip(c.id)||c;
+     patch(c.id,{color:graphicStyle.suggestInk(cur.background||'#000000',cur.backgroundOpacity??0)},'Fix text contrast');
+     properties(c.id);
+    },'Fix contrast');
+    cfix.className='contrast-fix';guard.append(clabel,cfix);text.append(guard);
+    updateContrast=()=>{
+     const cur=getClip(c.id)||c;
+     const st=graphicStyle.contrastStatus(graphicStyle.contrastRatio(cur.color||'#ffffff',cur.background||'#000000',cur.backgroundOpacity??0));
+     clabel.textContent='Contrast '+st.ratio.toFixed(1)+':1 · '+st.level+(st.ok?'':' contrast');
+     guard.className='contrast-guard '+(st.ok?'contrast-ok':'contrast-warn');
+     cfix.hidden=st.ok;
+    };
+    updateContrast();
+   }
    box.append(text);
   }else if(c.kind==='solid')wrap.prepend(field('Color',input('Solid color',c.color,v=>patch(c.id,{color:v},'Solid color'),'color')));
   box.append(wrap);return box;

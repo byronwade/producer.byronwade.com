@@ -597,8 +597,210 @@ def curve(points, fallback, low, high, clock, maximum):
     return result
 
 
+_BLOODSHOT_STOCKS = {
+    "kodak_5219": (1.07, 0.20, 0.10, 0.018, 0.16),
+    "kodak_5247": (1.04, 0.24, 0.18, 0.028, 0.48),
+    "kodak_2383_warm": (1.13, 0.30, 0.26, 0.015, -0.36),
+    "kodak_2383_cool": (1.11, 0.22, -0.26, 0.016, -0.48),
+    "super16": (1.05, 0.26, 0.08, 0.025, 0.26),
+    "agx_digital": (1.0, 0.0, 0.0, 0.0, 0.0),
+}
+_AGX_INSET = (
+    (0.544812996, 0.373796137, 0.081390866),
+    (0.140415538, 0.754143246, 0.105441215),
+    (0.088811903, 0.178885106, 0.732302991),
+)
+_AGX_OUTSET = (
+    (1.964894029, -0.856007909, -0.108886120),
+    (-0.299309079, 1.326391892, -0.027082813),
+    (-0.164356444, -0.238207402, 1.402563846),
+)
+_AGX_INSET_INV = (
+    (2.1144811711429803, -1.0274010399783795, -0.08708013007752073),
+    (-0.3704994881445313, 1.5529190617062902, -0.18241957237933917),
+    (-0.16593439867186965, -0.25474243824041853, 1.4206768364916116),
+)
+_AGX_OUTSET_INV = (
+    (0.5707726167897899, 0.37762449229025985, 0.05160289091995042),
+    (0.1306172412286373, 0.8429652275261693, 0.0264175312451937),
+    (0.08906842399645423, 0.18741790350232665, 0.7235136725012192),
+)
+
+
+def _clamp01(x):
+    return 0.0 if x < 0.0 else (1.0 if x > 1.0 else x)
+
+
+def _srgb_to_lin(c):
+    c = _clamp01(c)
+    return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+
+def _lin_to_srgb(c):
+    c = _clamp01(c)
+    return c * 12.92 if c <= 0.0031308 else 1.055 * (c ** (1.0 / 2.4)) - 0.055
+
+
+def _mat3(m, x):
+    return (
+        m[0][0] * x[0] + m[0][1] * x[1] + m[0][2] * x[2],
+        m[1][0] * x[0] + m[1][1] * x[1] + m[1][2] * x[2],
+        m[2][0] * x[0] + m[2][1] * x[1] + m[2][2] * x[2],
+    )
+
+
+def _agx_hue(c):
+    mx, mn = max(c), min(c)
+    d = mx - mn
+    if d <= 0.0:
+        return 0.0
+    if mx == c[0]:
+        raw = (c[1] - c[2]) / d
+    elif mx == c[1]:
+        raw = (c[2] - c[0]) / d + 2.0
+    else:
+        raw = (c[0] - c[1]) / d + 4.0
+    h = raw / 6.0
+    return h + 1.0 if h < 0.0 else h
+
+
+def _agx_ch(v, slope):
+    safe = v if v > 1.0e-10 else 1.0e-10
+    l0 = (math.log2(safe) + 12.473931188332412) / 16.5
+    pivot = 10.0 / 16.5
+    l = (l0 - pivot) * slope + pivot if slope != 1.0 else l0
+    l = -10.0 if l < -10.0 else (10.0 if l > 10.0 else l)
+    xp, yp = 0.6060606060606061, 0.4894370895738783
+    s = -0.5656756066543746 if l < xp else 0.7151982862790444
+    t = 2.4 * (l - xp) / s
+    t = 0.0 if t < 0.0 else (1.0e12 if t > 1.0e12 else t)
+    sig = s * (t / ((1.0 + t * math.sqrt(t)) ** (2.0 / 3.0))) + yp
+    return sig ** 2.4 if sig > 0.0 else 0.0
+
+
+def _agx_inv_ch(y, slope):
+    pivot = 10.0 / 16.5
+    s = y ** (1.0 / 2.4) if y > 0.0 else 0.0
+    xp, yp = 0.6060606060606061, 0.4894370895738783
+    sc = -0.5656756066543746 if s < yp else 0.7151982862790444
+    u = (s - yp) / sc
+    if not (u > 0.0):
+        l = xp
+    else:
+        u32 = u * math.sqrt(u)
+        if u32 >= 1.0 - 1.0e-15:
+            l = -10.0 if s < yp else 10.0
+        else:
+            l = xp + sc * (u / ((1.0 - u32) ** (2.0 / 3.0))) / 2.4
+    l = -10.0 if l < -10.0 else (10.0 if l > 10.0 else l)
+    l0 = (l - pivot) / slope + pivot if slope != 1.0 else l
+    raw_exp = l0 * 16.5 - 12.473931188332412
+    raw_exp = -100.0 if raw_exp < -100.0 else (100.0 if raw_exp > 100.0 else raw_exp)
+    return 2.0 ** raw_exp
+
+
+def _agx_tri(h6, off):
+    m = (h6 + off) - math.floor((h6 + off) / 6.0) * 6.0
+    return _clamp01(abs(m - 3.0) - 1.0)
+
+
+def _agx_forward(x, slope):
+    c = _mat3(_AGX_INSET, (max(0.0, x[0]), max(0.0, x[1]), max(0.0, x[2])))
+    pre_h = _agx_hue(c)
+    y = [_agx_ch(c[0], slope), _agx_ch(c[1], slope), _agx_ch(c[2], slope)]
+    mx, mn = max(y), min(y)
+    d = mx - mn
+    if d > 1.0e-12 and mx > 0.0:
+        post_h = _agx_hue(y)
+        dh = post_h - pre_h
+        if dh > 0.5:
+            post_h -= 1.0
+        elif dh < -0.5:
+            post_h += 1.0
+        hm = pre_h + 0.4 * (post_h - pre_h)
+        h6 = (hm - math.floor(hm)) * 6.0
+        y = [mn + _agx_tri(h6, 0.0) * d, mn + _agx_tri(h6, 4.0) * d, mn + _agx_tri(h6, 2.0) * d]
+    y = list(_mat3(_AGX_OUTSET, y))
+    y_mn = min(y)
+    if y_mn < 0.0:
+        lum = lambda v: v[0] * 0.210351141 + v[1] * 0.649797770 + v[2] * 0.139851089
+        yy = lum(y)
+        a = _clamp01(yy ** 0.08) if yy > 0.0 else 0.0
+        yy = (2.0 * yy - y_mn) * (1.0 - a) + yy * a
+        yo = (y[0] - y_mn, y[1] - y_mn, y[2] - y_mn)
+        yn = lum(yo)
+        ao = _clamp01(yn ** 0.08) if yn > 0.0 else 0.0
+        yn = (2.0 * yn) * (1.0 - ao) + yn * ao
+        ratio = yy / max(yn, 1.0e-12) if yn > yy else 1.0
+        y = [yo[0] * ratio, yo[1] * ratio, yo[2] * ratio]
+    return (_clamp01(y[0]), _clamp01(y[1]), _clamp01(y[2]))
+
+
+def _agx_inverse(target):
+    y = (_clamp01(target[0]), _clamp01(target[1]), _clamp01(target[2]))
+    if y[0] <= 0.0 and y[1] <= 0.0 and y[2] <= 0.0:
+        return (0.0, 0.0, 0.0)
+    yv = list(_mat3(_AGX_OUTSET_INV, y))
+    order = sorted((0, 1, 2), key=lambda k: yv[k])
+    i0, i1, i2 = order
+    y_mn, y_md, y_mx = yv[i0], yv[i1], yv[i2]
+    c_mn, c_mx = _agx_inv_ch(y_mn, 1.0), _agx_inv_ch(y_mx, 1.0)
+    d = y_mx - y_mn
+    if d > 1.0e-12 and y_mx > 0.0 and c_mx > c_mn:
+        target_frac = _clamp01((y_md - y_mn) / d)
+        lo, hi = c_mn, c_mx
+        inv_cd, inv_yd = 1.0 / (c_mx - c_mn), 1.0 / d
+        for _ in range(56):
+            mid = 0.5 * (lo + hi)
+            if 0.6 * ((mid - c_mn) * inv_cd) + 0.4 * ((_agx_ch(mid, 1.0) - y_mn) * inv_yd) < target_frac:
+                lo = mid
+            else:
+                hi = mid
+        c_md = 0.5 * (lo + hi)
+    else:
+        c_md = _agx_inv_ch(y_md, 1.0)
+    cv = [0.0, 0.0, 0.0]
+    cv[i0], cv[i1], cv[i2] = c_mn, c_md, c_mx
+    raw = _mat3(_AGX_INSET_INV, cv)
+    return (max(0.0, raw[0]), max(0.0, raw[1]), max(0.0, raw[2]))
+
+
+def _bloodshot_stock_srgb(params, srgb):
+    log_contrast, sat, warmth, toe_lift, toe_warmth = params
+    lin = (_srgb_to_lin(srgb[0]), _srgb_to_lin(srgb[1]), _srgb_to_lin(srgb[2]))
+    if log_contrast == 1.0 and sat == 0.0:
+        c = list(lin)
+    else:
+        base_scene = _agx_inverse(lin)
+        base_agx = _agx_forward(base_scene, 1.0)
+        mx, mn = max(base_scene), min(base_scene)
+        chroma = (mx - mn) / mx if mx > 1.0e-5 else 0.0
+        hi_keep = 1.0 / (1.0 + max(0.0, mx - 1.5) * 0.25)
+        density = max(0.35, 1.0 - sat * chroma * chroma * hi_keep * 0.72) if sat > 0.0 else 1.0
+        dyed = (base_scene[0] * density, base_scene[1] * density, base_scene[2] * density)
+        stock_agx = _agx_forward(dyed, log_contrast)
+        c = [_clamp01(lin[k] + (stock_agx[k] - base_agx[k])) for k in range(3)]
+    ss = lambda e0, e1, x: (lambda t: t * t * (3.0 - 2.0 * t))(_clamp01((x - e0) / (e1 - e0)))
+    if warmth != 0.0:
+        y = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+        hw = ss(0.02, 0.38, y) * (1.0 - 0.25 * ss(0.82, 1.0, y))
+        gain = (1.0 + 0.14 * warmth, 1.0 + 0.03 * warmth, 1.0 - 0.17 * warmth) if warmth > 0.0 else (
+            1.0 + 0.14 * warmth, 1.0 - 0.025 * warmth, 1.0 - 0.13 * warmth
+        )
+        c = [_clamp01(c[k] * (1.0 + (gain[k] - 1.0) * hw)) for k in range(3)]
+    if toe_lift > 0.0:
+        y = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+        lift_lin = _srgb_to_lin(toe_lift)
+        toe = math.exp(-y * 16.0)
+        tint = (1.0 + 0.28 * toe_warmth, 1.0 + 0.14 * toe_warmth, max(0.25, 1.0 - 0.42 * toe_warmth)) if toe_warmth >= 0.0 else (
+            max(0.25, 1.0 + 0.36 * toe_warmth), 1.0 - 0.10 * toe_warmth, 1.0 - 0.34 * toe_warmth
+        )
+        c = [_clamp01(c[k] * (1.0 + (tint[k] - 1.0) * toe * 0.45) + tint[k] * lift_lin * toe) for k in range(3)]
+    return (_lin_to_srgb(c[0]), _lin_to_srgb(c[1]), _lin_to_srgb(c[2]))
+
+
 def look_filter(settings, work):
-    """Match Studio's affine sRGB grade, retaining channel precision and alpha."""
+    """Match Studio's affine sRGB grade and Bloodshot CinemaGrade AgX film stocks."""
     if not settings:
         return ""
     require(isinstance(settings, dict), "Check this color adjustment.")
@@ -608,11 +810,68 @@ def look_filter(settings, work):
     contrast = 1 + value("contrast")
     exposure = .15 * value("exposure", -2, 2) + .5 * (1 - contrast)
     temp, tint = value("temperature"), value("tint")
-    look = {"neutral": (1, 1, 1), "warm": (1, .97, .88), "cool": (.9, .98, 1)}.get(settings.get("look", "neutral"))
+    look_id = settings.get("look", "neutral")
+    gains = [1 + min(0, temp) * .3 - max(0, tint) * .1, 1 - abs(tint) * .25, 1 - max(0, temp) * .3 + min(0, tint) * .1]
+    if look_id in _BLOODSHOT_STOCKS:
+        params = _BLOODSHOT_STOCKS[look_id]
+        size = 17
+        denom = float(size - 1)
+        sig = f"bloodshot:{look_id}:{size}:{chroma:.6f}:{contrast:.6f}:{exposure:.6f}:{temp:.6f}:{tint:.6f}"
+        name = "grade-" + hashlib.sha256(sig.encode()).hexdigest()[:24] + ".cube"
+        if not (work / name).exists():
+            table = [f'TITLE "Bloodshot {look_id}"', f"LUT_3D_SIZE {size}", "DOMAIN_MIN 0 0 0", "DOMAIN_MAX 1 1 1"]
+            for b in range(size):
+                for g in range(size):
+                    for r in range(size):
+                        rgb = (r / denom, g / denom, b / denom)
+                        gray = sum(a * c for a, c in zip(rgb, (.2126, .7152, .0722)))
+                        prim = tuple(
+                            _clamp01(gv * (contrast * (gray * (1 - chroma) + c * chroma) + exposure))
+                            for gv, c in zip(gains, rgb)
+                        )
+                        out = _bloodshot_stock_srgb(params, prim)
+                        table.append(f"{out[0]:.6f} {out[1]:.6f} {out[2]:.6f}")
+            (work / name).write_text("\n".join(table) + "\n", encoding="ascii")
+        return f"format=gbrap16le,lut3d=file={name}:interp=trilinear"
+    if isinstance(look_id, str) and re.fullmatch(r"custom_[a-z0-9_-]{1,48}", look_id):
+        looks_dir = os.environ.get("PRODUCER_LOOKS_DIR") or os.environ.get("LOGICCUT_LOOKS_DIR", "")
+        require(looks_dir, "Custom LUT folder is not available.")
+        raw_dir = Path(looks_dir)
+        def _is_link_or_junction(p):
+            if p.is_symlink():
+                return True
+            if hasattr(p, "is_junction") and p.is_junction():
+                return True
+            st = os.lstat(p)
+            return bool(getattr(st, "st_file_attributes", 0) & 0x400)
+        require(raw_dir.exists() and not _is_link_or_junction(raw_dir) and raw_dir.is_dir(), "Custom LUT folder is not allowed.")
+        parent_dir = raw_dir.parent
+        require(not _is_link_or_junction(parent_dir), "Custom LUT folder parent is not allowed.")
+        base = raw_dir.resolve()
+        cand = raw_dir / f"{look_id}-v1.cube"
+        require(cand.exists() and not _is_link_or_junction(cand) and cand.is_file(), "Imported LUT file was not found.")
+        real = cand.resolve()
+        require(real.parent == base and real.stat().st_size <= 8 * 1024 * 1024, "Imported LUT path is not allowed.")
+        dst = work / f"{look_id}-v1.cube"
+        if not dst.exists():
+            shutil.copyfile(real, dst)
+        if chroma == contrast == 1 and not any((exposure, temp, tint)):
+            return f"format=gbrap16le,lut3d=file={dst.name}:interp=trilinear"
+        table = ["LUT_3D_SIZE 2"]
+        for vertex in range(8):
+            rgb = [(vertex >> k) & 1 for k in range(3)]
+            gray = sum(a * b for a, b in zip(rgb, (.2126, .7152, .0722)))
+            table.append(" ".join(f"{g * (contrast * (gray * (1-chroma) + c * chroma) + exposure):.10f}"
+                                  for g, c in zip(gains, rgb)))
+        text = "\n".join(table) + "\n"
+        name = "grade-" + hashlib.sha256(text.encode()).hexdigest()[:24] + ".cube"
+        if not (work / name).exists():
+            (work / name).write_text(text, encoding="ascii")
+        return f"format=gbrap16le,lut3d=file={name}:interp=trilinear,lut3d=file={dst.name}:interp=trilinear"
+    look = {"neutral": (1, 1, 1), "warm": (1, .97, .88), "cool": (.9, .98, 1)}.get(look_id)
     require(look, "Unknown color treatment.")
     if chroma == contrast == 1 and not any((exposure, temp, tint)) and look == (1, 1, 1):
         return ""
-    gains = [1 + min(0, temp) * .3 - max(0, tint) * .1, 1 - abs(tint) * .25, 1 - max(0, temp) * .3 + min(0, tint) * .1]
     table = ["LUT_3D_SIZE 2"]
     for vertex in range(8):
         rgb = [(vertex >> k) & 1 for k in range(3)]

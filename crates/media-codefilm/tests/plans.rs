@@ -212,3 +212,22 @@ fn a_brief_with_too_much_or_too_little_says_so() {
     assert!(e.contains("more in this brief than 12 seconds"), "{e}");
     assert!(draft(json!({ "name": "Sorrel", "shell": "x" })).unwrap_err().contains("no setting called"));
 }
+
+#[test]
+fn shader_recipe_and_finish_settings_are_validated() {
+    let mut f = small();
+    f["finish"] = "filmic".into();
+    f["shots"][0] = json!({
+        "id": "sh",
+        "recipe": "shader",
+        "bars": 1,
+        "ground": "ink",
+        "settings": { "style": "aurora", "energy": 1.2, "scale": 1.5, "caption": "Harbor light", "note": "WGSL field" }
+    });
+    assert!(plan(f).is_ok());
+
+    fails(|f| f["finish"] = "neon".into(), "finish must be one of");
+    fails(|f| f["shots"][0] = json!({ "id": "sh", "recipe": "shader", "settings": { "style": "plasma" } }), "style must be one of");
+    fails(|f| f["shots"][0] = json!({ "id": "sh", "recipe": "shader", "settings": { "energy": 9 } }), "energy must be a number");
+    fails(|f| f["shots"][0] = json!({ "id": "sh", "recipe": "shader", "settings": { "scale": 0.05 } }), "scale must be a number");
+}
