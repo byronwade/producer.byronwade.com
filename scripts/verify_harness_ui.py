@@ -421,9 +421,114 @@ def main():
             shot7 = OUT_DIR / '07-video-scopes-dark.png'
             page.screenshot(path=str(shot7))
             report['screenshots'].append(str(shot7))
+
+            scopes_id = page.evaluate('harnessArtifacts.activeDoc()?.id')
+            prev_ver = page.evaluate('harnessArtifacts.activeDoc()?.version || 1')
+            check(bool(scopes_id), 'Video scopes artifact has persisted ID')
             page.locator('#artifactHost select[aria-label="Scope signal source"]').select_option('ramp')
-            wait_for(page, 'harnessArtifacts.activeDoc()?.state?.source === "ramp"')
-            check(True, 'Video scopes source switch persists to artifact state')
+            wait_for(page, f'(harnessArtifacts.activeDoc()?.version || 0) > {prev_ver}')
+            check(page.evaluate('harnessArtifacts.activeDoc()?.state?.source') == 'ramp', 'Video scopes source switch saves to artifact state')
+            page.evaluate('harnessShell.setView("chat")')
+            wait_for(page, 'document.documentElement.dataset.harnessView === "chat"')
+            page.evaluate(f'harnessArtifacts.openArtifact("{scopes_id}")')
+            wait_for(page, 'document.querySelectorAll("#artifactHost .he-scopes-mount .scope").length === 4')
+            wait_for(page, 'document.querySelector("#artifactHost select[aria-label=\\"Scope signal source\\"]")?.value === "ramp"')
+            check(page.evaluate('harnessArtifacts.activeDoc()?.state?.source') == 'ramp', 'Video scopes source persists after close and reopen')
+
+            # Switch back to Active preview, dock scopes in secondary split pane beside Edit,
+            # and verify SVG feColorMatrix grading, .movie-proof-content precedence, and Close cleanup.
+            prev_ver2 = page.evaluate('harnessArtifacts.activeDoc()?.version || 1')
+            page.locator('#artifactHost select[aria-label="Scope signal source"]').select_option('auto')
+            wait_for(page, f'(harnessArtifacts.activeDoc()?.version || 0) > {prev_ver2}')
+            page.evaluate(f'showRoom("edit", true); harnessArtifacts.openForRoom("edit"); harnessArtifacts.openArtifact("{scopes_id}", {{ split: true }});')
+            wait_for(page, 'document.querySelectorAll("#artifactSecondary .he-scopes-mount .scope").length === 4')
+
+            page.evaluate('''() => {
+              const makePng = (r, g, b) => {
+                const c = document.createElement('canvas');
+                c.width = 64; c.height = 64;
+                const ctx = c.getContext('2d');
+                ctx.fillStyle = `rgb(${r},${g},${b})`;
+                ctx.fillRect(0, 0, 64, 64);
+                return c.toDataURL('image/png');
+              };
+              const ns = 'http://www.w3.org/2000/svg';
+              const svg = document.createElementNS(ns, 'svg');
+              svg.id = 'verifyScopeGradeSvg';
+              svg.setAttribute('width', '0'); svg.setAttribute('height', '0');
+              svg.style.position = 'absolute';
+              const f = document.createElementNS(ns, 'filter');
+              f.id = 'verifyScopeGrade';
+              const m = document.createElementNS(ns, 'feColorMatrix');
+              m.setAttribute('type', 'matrix');
+              m.setAttribute('values', '0.2 0 0 0 0  0 0.2 0 0 0  0 0 0.2 0 0  0 0 0 1 0');
+              f.append(m); svg.append(f); document.body.append(svg);
+
+              let plane = document.getElementById('moviePlane');
+              if (!plane) {
+                plane = document.createElement('div');
+                plane.id = 'moviePlane';
+                plane.dataset.verifyTemp = '1';
+                plane.style.cssText = 'position:relative;width:64px;height:64px;';
+                document.getElementById('workspace').append(plane);
+              }
+              window.__verifyUnhidden = [];
+              for (let cur = plane; cur && cur !== document.body; cur = cur.parentElement) {
+                if (cur.hidden) { cur.hidden = false; window.__verifyUnhidden.push(cur); }
+              }
+              const layer = document.createElement('div');
+              layer.id = 'verifyScopeLayer';
+              layer.dataset.layer = 'verify-layer';
+              layer.style.zIndex = '5';
+              const img = document.createElement('img');
+              img.id = 'verifyScopeImg';
+              img.src = makePng(255, 255, 255);
+              img.style.filter = 'url(#verifyScopeGrade)';
+              layer.append(img);
+              plane.append(layer);
+              window.__verifyMidGray = makePng(128, 128, 128);
+            }''')
+            try:
+                wait_for(page, 'document.querySelector("#artifactSecondary .scopes-grade")?.textContent === "With color grade" && !document.querySelector("#artifactSecondary .scopes-grade").hidden')
+                hi_graded = page.evaluate('document.querySelectorAll("#artifactSecondary .scopes-clip b")[1]?.textContent || ""')
+                check('100' not in hi_graded, f'Graded white layer is darkened by SVG feColorMatrix ({hi_graded})')
+
+                page.evaluate('document.getElementById("verifyScopeImg").style.filter = ""')
+                wait_for(page, 'document.querySelector("#artifactSecondary .scopes-grade")?.hidden === true && (document.querySelectorAll("#artifactSecondary .scopes-clip b")[1]?.textContent || "").includes("100")')
+                check(True, 'Removing SVG feColorMatrix updates paused scopes to ungraded white')
+
+                page.evaluate('''() => {
+                  const plane = document.getElementById('moviePlane');
+                  const proof = document.createElement('div');
+                  proof.id = 'verifyScopeProof';
+                  proof.className = 'movie-proof-content';
+                  proof.style.zIndex = '72';
+                  const img = document.createElement('img');
+                  img.src = window.__verifyMidGray;
+                  proof.append(img);
+                  plane.append(proof);
+                }''')
+                wait_for(page, '''(() => {
+                  const bs = [...document.querySelectorAll('#artifactSecondary .scopes-clip b')].map(b => b.textContent || '');
+                  const zero = t => t.includes('0.00%') || t.includes('None');
+                  return bs.length === 2 && zero(bs[0]) && zero(bs[1]);
+                })()''')
+                check(True, 'Rendered .movie-proof-content takes precedence over [data-layer]')
+            finally:
+                page.evaluate('''() => {
+                  document.getElementById('verifyScopeProof')?.remove();
+                  document.getElementById('verifyScopeLayer')?.remove();
+                  document.getElementById('verifyScopeGradeSvg')?.remove();
+                  for (const el of (window.__verifyUnhidden || [])) el.hidden = true;
+                  delete window.__verifyUnhidden;
+                  const plane = document.getElementById('moviePlane');
+                  if (plane?.dataset.verifyTemp) plane.remove();
+                  delete window.__verifyMidGray;
+                }''')
+
+            page.locator('#artifactSecondary button[aria-label="Close split pane"]').click()
+            wait_for(page, 'document.getElementById("artifactSecondary").hidden && document.querySelectorAll("#artifactSecondary .scopes").length === 0')
+            check(True, 'Closing secondary scopes pane destroys scope instance and clears DOM')
             page.evaluate('harnessShell.setView("chat")')
             wait_for(page, 'document.documentElement.dataset.harnessView === "chat"')
 

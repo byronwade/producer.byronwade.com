@@ -56,9 +56,9 @@ const harnessArtifacts=(()=>{
   if(!sec)return;
   const show=harnessClient.state.activeView==='artifact'&&harnessClient.state.split&&harnessClient.state.secondaryArtifactId;
   sec.hidden=!show;
-  if(!show)return;
+  if(!show){sec.replaceChildren();return;}
   const doc=openDocs.get(harnessClient.state.secondaryArtifactId);
-  if(!doc){sec.hidden=true;return;}
+  if(!doc){sec.hidden=true;sec.replaceChildren();return;}
   const bar=node('div','ha-sec-bar');
   bar.append(
    node('span','ha-sec-title',doc.title),
@@ -72,6 +72,7 @@ const harnessArtifacts=(()=>{
     harnessClient.state.split=false;
     harnessClient.state.secondaryArtifactId=null;
     syncLayoutFlags();
+    renderSecondary();
    })
   );
   const body=node('div','ha-sec-body');
@@ -83,7 +84,12 @@ const harnessArtifacts=(()=>{
   if(cleanupPrimary){cleanupPrimary();cleanupPrimary=null;}
   const doc=openDocs.get(harnessClient.state.activeArtifactId);
   const el=hostEl();
-  if(!doc||!el){syncLayoutFlags();return;}
+  if(!doc||!el){
+   syncLayoutFlags();
+   renderSecondary();
+   if(typeof studioTabs!=='undefined')studioTabs.sync();
+   return;
+  }
   const meta=harnessClient.kindMeta(doc.kind);
   if(meta.editor==='harness'){
    el.hidden=false;
@@ -108,7 +114,7 @@ const harnessArtifacts=(()=>{
    ?await harnessEditors.loadSerialized(id,()=>openDocs.get(id)||null,d=>openDocs.set(d.id,d),fetcher)
    :(await fetcher()).artifact;
   openDocs.set(doc.id,doc);
-  if(split&&harnessClient.state.activeArtifactId&&harnessClient.state.activeArtifactId!==doc.id){
+  if(split&&(harnessClient.state.activeArtifactId||harnessClient.state.activeView==='artifact')&&harnessClient.state.activeArtifactId!==doc.id){
    harnessClient.state.split=true;
    harnessClient.state.secondaryArtifactId=doc.id;
   }else{

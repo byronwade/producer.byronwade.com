@@ -573,26 +573,51 @@ const harnessEditors=(()=>{
   });
  }
 
+ function readElementGrade(el){
+  const filter=el?.style?.filter||'';
+  const match=filter.match(/url\(\s*["']?#([^"')]+)["']?\s*\)/);
+  if(!match)return null;
+  const mat=document.getElementById(match[1])?.querySelector('feColorMatrix');
+  const values=mat?.getAttribute('values')?.trim();
+  return values||null;
+ }
+
  function resolveScopeSource(mode,fallbackCanvas){
   if(mode==='bars75'||mode==='ramp')return {el:fallbackCanvas,pattern:mode};
-  const visible=el=>el&&!el.hidden&&!el.closest('[hidden]');
+  const visible=el=>!!el&&!el.hidden&&!el.closest('[hidden]');
   const readyVideo=v=>visible(v)&&v.readyState>=2&&v.videoWidth>0;
-  const readyImg=img=>visible(img)&&img.complete&&img.naturalWidth>0&&!!img.getAttribute('src');
+  const readableImg=img=>{
+   const src=img.currentSrc||img.getAttribute('src')||'';
+   if(!src)return false;
+   if(/^(?:data:|blob:)/i.test(src))return true;
+   try{return new URL(src,location.href).origin===location.origin||img.crossOrigin==='anonymous';}catch{return false;}
+  };
+  const readyImg=img=>visible(img)&&img.naturalWidth>0&&img.naturalHeight>0&&readableImg(img);
+  const readyCanvas=c=>visible(c)&&c.width>0&&c.height>0;
   const plane=$('moviePlane');
   if(visible(plane)){
-   const layers=[...plane.querySelectorAll('video, img')].filter(el=>el.tagName==='VIDEO'?readyVideo(el):readyImg(el));
+   const proofs=[...plane.querySelectorAll('.movie-proof-content video, .movie-proof-content img')].filter(el=>el.tagName==='VIDEO'?readyVideo(el):readyImg(el));
+   if(proofs.length)return {el:proofs.at(-1),pattern:''};
+   const layers=[...plane.querySelectorAll('[data-layer] video, [data-layer] img')].filter(el=>el.tagName==='VIDEO'?readyVideo(el):readyImg(el));
    if(layers.length){
-    layers.sort((a,b)=>Number(b.closest('[data-layer]')?.style.zIndex||0)-Number(a.closest('[data-layer]')?.style.zIndex||0));
-    return {el:layers[0],pattern:''};
+    const layerZ=el=>{
+     const wrap=el.closest('[data-layer]');
+     if(!wrap)return 0;
+     const cs=Number(getComputedStyle(wrap).zIndex);
+     return Number.isFinite(cs)?cs:(Number(wrap.style.zIndex)||0);
+    };
+    const ranked=layers.map((el,order)=>({el,z:layerZ(el),order}));
+    ranked.sort((a,b)=>b.z-a.z||b.order-a.order);
+    return {el:ranked[0].el,pattern:''};
    }
   }
   for(const id of ['clipPlayer','outputVideo']){
    const v=$(id);
    if(readyVideo(v))return {el:v,pattern:''};
   }
-  for(const id of ['livePreviewImg','scenePreviewImg','designStream']){
-   const img=$(id);
-   if(readyImg(img))return {el:img,pattern:''};
+  for(const [id,check] of [['livePreviewImg',readyImg],['previewHold',readyCanvas],['scenePreviewImg',readyImg],['designStream',readyImg]]){
+   const el=$(id);
+   if(check(el))return {el,pattern:''};
   }
   return {el:fallbackCanvas,pattern:'bars75'};
  }
@@ -613,16 +638,23 @@ const harnessEditors=(()=>{
 
   const fallback=document.createElement('canvas');
   fallback.width=640;fallback.height=360;
-  let cancelled=false,instance=null,currentEl=null,currentPattern='',timer=0;
+  let cancelled=false,instance=null,currentEl=null,currentPattern='',currentGrade=null,timer=0;
 
   const syncSource=()=>{
-   if(cancelled||!instance)return;
+   if(cancelled||!instance||!mount.isConnected||document.hidden||mount.closest('[hidden]'))return;
    const next=resolveScopeSource(mode,fallback);
    if(next.el!==currentEl||(next.el===fallback&&next.pattern!==currentPattern)){
     if(next.el===fallback)paintScopePattern(fallback,next.pattern);
     currentEl=next.el;
     currentPattern=next.pattern;
+    currentGrade=readElementGrade(currentEl);
     instance.setSource(next.el).start();
+    return;
+   }
+   const nextGrade=readElementGrade(currentEl);
+   if(nextGrade!==currentGrade){
+    currentGrade=nextGrade;
+    instance.refresh();
    }
   };
 
@@ -641,9 +673,10 @@ const harnessEditors=(()=>{
    if(initial.el===fallback)paintScopePattern(fallback,initial.pattern);
    currentEl=initial.el;
    currentPattern=initial.pattern;
-   instance=createScopes(mount,{source:initial.el,mode:'all',fps:15,live:true});
+   currentGrade=readElementGrade(currentEl);
+   instance=createScopes(mount,{source:initial.el,mode:'all',fps:15,live:true,grade:()=>readElementGrade(currentEl)});
    instance.start();
-   timer=setInterval(()=>{if(mode==='auto')syncSource();},1500);
+   timer=setInterval(()=>{if(mode==='auto')syncSource();},400);
   }).catch(err=>{
    if(cancelled)return;
    mount.replaceChildren(node('p','he-info-body muted','Live video scopes could not load: '+String(err?.message||err)));

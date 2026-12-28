@@ -740,32 +740,106 @@ def reopened(app, project, job):
     return p
 
 
+def make_dual_beats(out):
+    """12s video with stream 0 = steady low hum (no beat) and stream 1 = 120 BPM broadband clicks."""
+    target = out / "takes" / "Dual beats.mp4"
+    ff("-f", "lavfi", "-i", "testsrc2=s=640x360:r=30:d=12",
+       "-f", "lavfi", "-i", "sine=frequency=180:duration=12:sample_rate=48000",
+       "-f", "lavfi", "-i", "aevalsrc=exprs=if(lt(mod(t\\,0.5)\\,0.02)\\,0.9*(random(0)*2-1)\\,0):s=48000:d=12",
+       "-map", "0:v", "-map", "1:a", "-map", "2:a",
+       "-c:v", "libx264", "-crf", "20", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-threads", "2",
+       "-c:a", "aac", "-b:a", "128k", target)
+    return target
+
+
+def color_and_beats(app, shots, dual_beats):
+    """End-to-end Auto color apply/Undo and multi-track Find beats toggle/split/Undo."""
+    p = app.page
+    # Auto color
+    app.open_movie(session("Color", shots, 9))
+    before = app.data()
+    app.menu("Auto color")
+    app.wait("()=>[...document.querySelectorAll('.tool-bar button')].some(b=>b.textContent.trim()==='Apply grade'&&!b.hidden&&b.offsetParent)", 90)
+    color_job = next(j for j in app.jobs() if j["tool"] == "auto_color")
+    check(color_job["status"] == "done" and "grade" in (color_job["result"] or {}), color_job)
+    text_dump = json.dumps(app.jobs())
+    check(str(app.out).replace("\\", "\\\\") not in text_dump and "grant" not in text_dump, "Auto color result exposes private path or grant")
+    rec_text = (app.out / "producer-jobs" / color_job["id"] / "record.json").read_text(encoding="utf-8")
+    check(str(app.out).replace("\\", "\\\\") not in rec_text, "Auto color record holds private path")
+    p.locator(".tool-bar button.commit", has_text="Apply grade").click()
+    app.wait("()=>/Applied auto color/i.test(document.querySelector('.tool-bar')?.innerText||'')", 10)
+    graded = next(c for c in app.data()["clips"] if c["kind"] == "video")
+    check(graded.get("grade") == color_job["result"]["grade"], (graded.get("grade"), color_job["result"]["grade"]))
+    p.locator(".tool-bar button[aria-label='Undo']").click()
+    app.wait("()=>!/Applied auto color/i.test(document.querySelector('.tool-bar')?.innerText||'')", 10)
+    check(app.data() == before, "Auto color Undo restores clip grade exactly")
+    p.keyboard.press("Escape")
+
+    # Find beats on audio stream 1 (stream 0 is steady sine with no beat)
+    sess = session("Beats", dual_beats, 12)
+    sess["layers"][0]["clips"][0]["audioTrack"] = 1
+    app.open_movie(sess)
+    video_clip = next(c for c in app.data()["clips"] if c["kind"] == "video")
+    check(video_clip.get("audioTrack") == 1, ("Expected audioTrack=1", video_clip))
+    before = app.data()
+    app.menu("Find beats")
+    app.wait("()=>document.querySelector('.tool-now')?.offsetParent&&/BPM/.test(document.querySelector('.tool-bar')?.innerText||'')", 90)
+    beats_job = next(j for j in app.jobs() if j["tool"] == "beats")
+    check(beats_job["status"] == "done" and beats_job["asked"].get("audio_track") == 1, beats_job)
+    check(beats_job["result"]["steady_beat"] is True and 115 <= (beats_job["result"].get("bpm") or 0) <= 125, beats_job["result"])
+    text_dump = json.dumps(app.jobs())
+    check(str(app.out).replace("\\", "\\\\") not in text_dump and "grant" not in text_dump, "Beats result exposes private path or grant")
+    rec_text = (app.out / "producer-jobs" / beats_job["id"] / "record.json").read_text(encoding="utf-8")
+    check(str(app.out).replace("\\", "\\\\") not in rec_text, "Beats record holds private path")
+    down = p.locator(".tool-bar button", has_text="Downbeats only")
+    if down.count() and down.first.is_visible():
+        down.first.click()
+        check(down.first.get_attribute("aria-pressed") == "true", "Downbeats only toggles on")
+        down.first.click()
+        check(down.first.get_attribute("aria-pressed") == "false", "Downbeats only toggles off")
+    now = p.locator(".tool-now")
+    now.focus()
+    p.keyboard.press("ArrowRight")
+    check(at(app) > 0, ("ArrowRight advances to a beat", at(app)))
+    p.locator(".tool-bar button[aria-label='Split here']").click()
+    app.wait("n=>editorDesk.context().clipCount===n", 10, len(before["clips"]) + 1)
+    p.locator(".tool-bar button[aria-label='Undo']").click()
+    app.wait("n=>editorDesk.context().clipCount===n", 10, len(before["clips"]))
+    check(app.data() == before, "Beats Undo restores clip count exactly")
+    p.keyboard.press("Escape")
+    print("Color and beats verified", flush=True)
+
+
 def run(root, exe, only, path=None):
     root.mkdir(parents=True, exist_ok=True)
     out = Path(tempfile.mkdtemp(prefix="tools-", dir=root))
     print(out, flush=True)
     shots, sound, long, light = clips(out)
-    originals = {f: file_hash(f) for f in (shots, sound, long, light)}
+    dual_beats = make_dual_beats(out) if only in (None, "tools", "color_beats") else None
+    originals = {f: file_hash(f) for f in (shots, sound, long, light, *([dual_beats] if dual_beats else []))}
     with sync_playwright() as engine:
         with App(exe, out, engine, path) as app:
-            if only == "jobs":
+            if only == "color_beats":
+                color_and_beats(app, shots, dual_beats)
+            elif only == "jobs":
                 app.scenes = app.open_movie(session("Scenes", shots, 9, sound))
                 job = export(app)
             else:
                 unsure(app, light)
                 cuts(app, shots, sound)
             if only in (None, "tools"):
+                color_and_beats(app, shots, dual_beats)
                 job = finished(app)
             if only is None:
                 looks(app)
                 small(app)
-            if only not in ("cuts", "tools"):
+            if only not in ("cuts", "tools", "color_beats"):
                 cancel(app, job)
                 quiet = late(app, long)
                 switch(app, long, job)
             check(not app.errors, app.errors)
             app.close()
-        if only not in ("cuts", "tools"):
+        if only not in ("cuts", "tools", "color_beats"):
             unsaved(engine, exe, out, path, app.quiet, quiet)
             restart(engine, exe, out, long, path, app.scenes, job)
     check(all(file_hash(f) == h for f, h in originals.items()), "An original changed")
@@ -879,7 +953,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--exe", type=Path, default=Path(os.environ.get("PRODUCER_VERIFY_EXE", ROOT / "target/debug/producer.exe")))
-    parser.add_argument("--only", choices=["cuts", "tools", "jobs"], help="Only find and split cuts, also check and make versions, or only cancel, switch and restart")
+    parser.add_argument("--only", choices=["cuts", "tools", "jobs", "color_beats"], help="Only find and split cuts, also check and make versions, only cancel/switch/restart, or only Auto color and Find beats")
     parser.add_argument("--packaged", action="store_true", help="Run all three tools from a folder laid out like the download, with no FFmpeg or tool on PATH")
     args = parser.parse_args()
     check(os.name == "nt" and args.exe.is_file(), "Use a Windows build of Studio.")
