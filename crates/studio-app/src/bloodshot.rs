@@ -72,8 +72,7 @@ pub struct BloodshotHub {
 }
 
 fn repo_root() -> Option<PathBuf> {
-    let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
-    manifest.parent()?.parent().map(Path::to_path_buf)
+    crate::library::source_folder()
 }
 
 fn find_binary_in(
