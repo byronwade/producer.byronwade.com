@@ -414,7 +414,7 @@ def main():
             check(page.locator('#artifactHost .he-scope-source-badge').inner_text().strip() == 'No active preview', 'Active preview shows No active preview badge when empty')
             check(page.locator('#artifactHost .scopes-message').is_visible(), 'Empty Active preview displays waiting/empty message instead of test bars')
             page.locator('#artifactHost select[aria-label="Scope signal source"]').select_option('bars75')
-            wait_for(page, 'document.querySelector("#artifactHost .he-scopes-mount .scopes")?.dataset.state === "ready" && document.querySelector("#artifactHost .he-scope-source-badge")?.textContent === "Test signal · SMPTE 75%"')
+            wait_for(page, 'document.querySelector("#artifactHost .he-scopes-mount .scopes")?.dataset.state === "ready" && document.querySelector("#artifactHost .he-scope-source-badge")?.textContent === "Test signal · 75% RGB color bars"')
             page.wait_for_timeout(300)
             check(page.locator('#artifactHost .he-scopes-mount .scopes canvas').count() >= 4, 'Live scopes renders 4 trace canvases')
             audit_scopes = page.evaluate(AUDIT)

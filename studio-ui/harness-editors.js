@@ -584,7 +584,7 @@ const harnessEditors=(()=>{
  }
 
  function resolveScopeSource(mode,fallbackCanvas){
-  if(mode==='bars75')return {el:fallbackCanvas,pattern:'bars75',label:'Test signal · SMPTE 75%'};
+  if(mode==='bars75')return {el:fallbackCanvas,pattern:'bars75',label:'Test signal · 75% RGB color bars'};
   if(mode==='ramp')return {el:fallbackCanvas,pattern:'ramp',label:'Test signal · Gray ramp'};
   const visible=el=>!!el&&!el.hidden&&!el.closest('[hidden]');
   const readableMedia=el=>{
@@ -630,7 +630,7 @@ const harnessEditors=(()=>{
   sourceBadge.setAttribute('role','status');
   const modeSel=node('select','hh-select');
   modeSel.setAttribute('aria-label','Scope signal source');
-  for(const [val,label] of [['auto','Active preview'],['bars75','SMPTE 75% bars'],['ramp','Gray ramp']]){
+  for(const [val,label] of [['auto','Active preview'],['bars75','75% RGB color bars'],['ramp','Gray ramp']]){
    const opt=node('option','',label);opt.value=val;modeSel.append(opt);
   }
   let mode=['auto','bars75','ramp'].includes(doc.state?.source)?doc.state.source:'auto';
