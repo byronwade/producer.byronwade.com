@@ -23,7 +23,7 @@ const LONGEST: usize = 10_000;
 
 /// The engine and model a job will use. The same answer is shown to the person,
 /// so what Studio says and what the program does cannot differ.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Setup {
     /// A program that speaks the helper's protocol. It brings its own model.
     program: Option<PathBuf>,
@@ -77,26 +77,6 @@ fn has_engine(python: &Path) -> Option<bool> {
     None
 }
 fn var(name: &str) -> Option<PathBuf> { std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from) }
-fn setup(root: &Path, probe: fn(&Path) -> Option<bool>) -> Setup {
-    if let Some(program) = var("PRODUCER_SPEECH_ENGINE") {
-        return Setup { program: Some(program).filter(|p| p.is_absolute() && p.is_file()), ..Setup::default() };
-    }
-    // Only the environment, the folder the person chose in the Windows picker, and PATH.
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    let named = format!("python{}", std::env::consts::EXE_SUFFIX);
-    let (python, bare) = choose(var("PRODUCER_PYTHON").into_iter().chain([producer_bridge::python(), programs::find("python")])
-        .chain(std::env::split_paths(&path).map(|p| p.join(&named))), probe);
-    let model = match var("PRODUCER_SPEECH_MODEL") {
-        Some(p) if p.is_absolute() => whole(&p).then(|| (p.file_name().unwrap_or_default().to_string_lossy().into_owned(), p.clone())),
-        _ => {
-            let beside = tool(root, "media-transcript").ok().and_then(|p| Some(p.parent()?.join("models")));
-            let cache = var("HF_HUB_CACHE").or_else(|| Some(var("HF_HOME")?.join("hub")))
-                .or_else(|| Some(var("USERPROFILE")?.join(".cache/huggingface/hub")));
-            model(&shelf(root), beside, cache)
-        }
-    };
-    Setup { program: None, python, bare, model }
-}
 /// The first Python with the engine, or else the first one that works at all.
 fn choose(places: impl Iterator<Item = PathBuf>, probe: impl Fn(&Path) -> Option<bool>) -> (Option<PathBuf>, Option<PathBuf>) {
     let (mut seen, mut bare) = (Vec::new(), None);
@@ -117,9 +97,121 @@ pub(super) fn tool(root: &Path, name: &str) -> StudioResult<PathBuf> {
     run::program(name, root, exe.parent().ok_or("Reinstall Studio.")?)
 }
 
+const SETUP_TTL: Duration = Duration::from_secs(60);
+
+type FileStamp = (u64, Option<std::time::SystemTime>);
+
+#[derive(Clone, PartialEq, Eq)]
+struct EngineKey {
+    python_env: Option<std::ffi::OsString>,
+    path: Option<std::ffi::OsString>,
+    bridge_python: PathBuf,
+    configured_python: PathBuf,
+    candidates: Vec<(PathBuf, FileStamp)>,
+}
+impl EngineKey {
+    fn capture() -> Self {
+        let python_env = std::env::var_os("PRODUCER_PYTHON");
+        let path = std::env::var_os("PATH");
+        let bridge_python = producer_bridge::python();
+        let configured_python = programs::find("python");
+        let named = format!("python{}", std::env::consts::EXE_SUFFIX);
+        let search_path = path.clone().unwrap_or_default();
+        let mut seen = Vec::new();
+        let mut candidates = Vec::new();
+        for p in var("PRODUCER_PYTHON")
+            .into_iter()
+            .chain([bridge_python.clone(), configured_python.clone()])
+            .chain(std::env::split_paths(&search_path).map(|d| d.join(&named)))
+            .filter(|p| p.is_absolute() && p.is_file())
+        {
+            if seen.contains(&p) {
+                continue;
+            }
+            if seen.len() == 8 {
+                break;
+            }
+            let stamp = std::fs::metadata(&p)
+                .ok()
+                .map(|m| (m.len(), m.modified().ok()))
+                .unwrap_or((0, None));
+            candidates.push((p.clone(), stamp));
+            seen.push(p);
+        }
+        Self {
+            python_env,
+            path,
+            bridge_python,
+            configured_python,
+            candidates,
+        }
+    }
+}
+
+static ENGINE_CACHE: Mutex<Option<(EngineKey, Instant, (Option<PathBuf>, Option<PathBuf>))>> =
+    Mutex::new(None);
+
+pub(crate) fn invalidate_setup_cache() {
+    if let Ok(mut guard) = ENGINE_CACHE.lock() {
+        *guard = None;
+    }
+}
+
+fn cached_engine_probe(probe: fn(&Path) -> Option<bool>) -> (Option<PathBuf>, Option<PathBuf>) {
+    let key = EngineKey::capture();
+    if let Ok(guard) = ENGINE_CACHE.lock() {
+        if let Some((cached_key, at, cached)) = guard.as_ref() {
+            if *cached_key == key && at.elapsed() < SETUP_TTL {
+                return cached.clone();
+            }
+        }
+    }
+    let resolved = choose(key.candidates.iter().map(|(p, _)| p.clone()), probe);
+    if let Ok(mut guard) = ENGINE_CACHE.lock() {
+        *guard = Some((key, Instant::now(), resolved.clone()));
+    }
+    resolved
+}
+
+fn cached_setup(root: &Path) -> Setup {
+    if let Some(program) = var("PRODUCER_SPEECH_ENGINE") {
+        return Setup {
+            program: Some(program).filter(|p| p.is_absolute() && p.is_file()),
+            ..Setup::default()
+        };
+    }
+    let (python, bare) = cached_engine_probe(has_engine);
+    let model = match var("PRODUCER_SPEECH_MODEL") {
+        Some(p) if p.is_absolute() => whole(&p).then(|| {
+            (
+                p.file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned(),
+                p.clone(),
+            )
+        }),
+        _ => {
+            let beside = tool(root, "media-transcript")
+                .ok()
+                .and_then(|p| Some(p.parent()?.join("models")));
+            let cache = var("HF_HUB_CACHE")
+                .or_else(|| Some(var("HF_HOME")?.join("hub")))
+                .or_else(|| Some(var("USERPROFILE")?.join(".cache/huggingface/hub")));
+            model(&shelf(root), beside, cache)
+        }
+    };
+    Setup {
+        program: None,
+        python,
+        bare,
+        model,
+    }
+}
+
 /// What the page shows. `paces` are the length and time of earlier jobs, for an estimate.
 pub(crate) fn describe(root: &Path, paces: Vec<[f64; 2]>) -> Value {
-    let s = setup(root, has_engine);
+    let s = cached_setup(root);
     let folder = shelf(root);
     // It must exist before a person can open it and put a model there.
     if !s.ready() { let _ = std::fs::create_dir_all(&folder); }
@@ -129,8 +221,11 @@ pub(crate) fn describe(root: &Path, paces: Vec<[f64; 2]>) -> Value {
 }
 /// Give the program exactly what `describe` found. It runs with no PATH of its own.
 pub(crate) fn prepare(root: &Path, cmd: &mut Command) -> StudioResult<()> {
-    let s = setup(root, has_engine);
-    if !s.ready() { return Err(NOT_READY.into()); }
+    let s = cached_setup(root);
+    if !s.ready() {
+        invalidate_setup_cache();
+        return Err(NOT_READY.into());
+    }
     if let Some(python) = s.python { cmd.env("PRODUCER_PYTHON", python); }
     if let Some((_, model)) = s.model { cmd.env("PRODUCER_SPEECH_MODEL", model); }
     Ok(())
@@ -552,5 +647,45 @@ mod tests {
         let seen = go(&next, json!({"seen":true}));
         assert!(seen["lost"].is_null() && seen["earlier"] == full["earlier"] && seen["fix"] == next["fix"]);
         assert_eq!(shown(&seen), json!({"fix":next["fix"],"add":[],"former":{"0":["A"]}}));
+    }
+    #[test]
+    fn engine_cache_reuses_within_ttl_and_model_discovery_stays_fresh() {
+        let d = tempfile::tempdir().unwrap();
+        invalidate_setup_cache();
+        let key = EngineKey::capture();
+        *ENGINE_CACHE.lock().unwrap() = Some((
+            key,
+            Instant::now(),
+            (Some(PathBuf::from("C:/cached-python.exe")), None),
+        ));
+        let first = cached_setup(d.path());
+        assert_eq!(
+            first.python.as_deref(),
+            Some(Path::new("C:/cached-python.exe"))
+        );
+        // Empty small/ dir is not selected yet; completing it flips model discovery immediately
+        // to Studio's own shelf (even if a HuggingFace cache model exists on this machine).
+        let small = shelf(d.path()).join("small");
+        std::fs::create_dir_all(&small).unwrap();
+        let before = cached_setup(d.path());
+        assert_ne!(
+            before.model.as_ref().map(|m| m.1.as_path()),
+            Some(small.as_path())
+        );
+        for f in ["model.bin", "config.json", "tokenizer.json"] {
+            std::fs::write(small.join(f), b"x").unwrap();
+        }
+        let second = cached_setup(d.path());
+        assert_eq!(second.model.as_ref().map(|m| m.0.as_str()), Some("small"));
+        assert_eq!(
+            second.model.as_ref().map(|m| m.1.as_path()),
+            Some(small.as_path())
+        );
+        assert_eq!(
+            second.python.as_deref(),
+            Some(Path::new("C:/cached-python.exe"))
+        );
+        invalidate_setup_cache();
+        assert!(ENGINE_CACHE.lock().unwrap().is_none());
     }
 }
