@@ -78,7 +78,7 @@ const studioTabs=(()=>{
   const free=scenes().filter(s=>!list.some(t=>t.place==='scene'&&t.id===s.id)),others=['live','edit','animate','inputs','deliver'].filter(p=>!list.some(t=>t.place===p));
   const hidden=[...strip.querySelectorAll('.tab[hidden]')].map(b=>b.tab),items=hidden.length?[{heading:'Open'},...hidden.map(t=>({text:name(t),run:()=>go(t)}))]:[];
   if(free.length)items.push(...(items.length?[null]:[]),{heading:'Scenes'},...free.slice(0,10).map(s=>({text:s.name,run:()=>open('scene',s.id)})));
-  if(others.length)items.push(...(items.length?[null]:[]),...others.map(p=>({text:words[p],run:()=>open(p)})));
+  if(others.length)items.push(...(items.length?[null]:[]),...others.map(p=>({text:words[p],run:p==='edit'?studioSidebar.edit:()=>open(p)})));
   if(!editorDesk.active())items.push({text:'Film',run:studioSidebar.film});
   if(typeof editorDesk!=='undefined')items.push(...(items.length?[null]:[]),{text:'Open a video…',run:async()=>{await open('edit');return editorDesk.library();}});
   appMenu.open(plus,items,'Open in a new tab');

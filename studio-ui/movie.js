@@ -2894,7 +2894,9 @@ const editorDesk=(()=>{
   leaveAnimation();
   mode=aside=false;pause();releasePreview();closeTool();
   if(state.room!=='edit')showRoom('edit');else room();
-  state.clipDisabled=false;syncClip(true);
+  // setMediaField forces a reload for an explicit selection. Merely opening
+  // Edit should leave a loaded player's position, mute and playback intact.
+  state.clipDisabled=false;syncClip();
   if(wasMovie)remember();else studioHeader.title();
  }
  function rememberGrade(file,values){

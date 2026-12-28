@@ -134,6 +134,51 @@ def edited_film(page):
     film(page)
     assert page.evaluate('editorDesk.serialize()') == edited, 'Navigation changed the edited timeline'
     page.screenshot(path=OUT / 'film-title.png')
+    # Closing the view leaves the timeline in the project. An explicit Edit
+    # choice must open the clip, while selecting Film must resume the movie.
+    page.locator('#tabs .tab.on .tab-close').click()
+    wait_for(page, "studio.state.room === 'design'")
+    page.locator('#tabPlus').click()
+    page.get_by_role('menuitem', name='Edit', exact=True).click()
+    wait_for(page, "studio.state.room === 'edit'")
+    assert not page.evaluate('editorDesk.active()'), 'New tab > Edit resumed Film'
+    assert page.locator('#clipEmpty').is_visible()
+    page.locator('#filmRow').click()
+    wait_for(page, 'editorDesk.active()')
+    assert page.evaluate('editorDesk.serialize()') == edited, 'New tab > Edit changed the timeline'
+
+
+def repeat_edit(page, library):
+    import wave
+
+    # Use a silent file owned by this isolated test library. Exercise the real
+    # WebView2 player without playback depending on installed video codecs.
+    clip = library / 'recordings' / 'review-clip.wav'
+    clip.parent.mkdir(exist_ok=True)
+    with wave.open(str(clip), 'wb') as audio:
+        audio.setparams((1, 2, 8000, 0, 'NONE', 'not compressed'))
+        audio.writeframes(bytes(8000 * 2 * 60))
+    edit = page.locator('#rooms [data-room=edit]')
+    edit.click()
+    page.evaluate("path => setMediaField('producerFile', path)", str(clip))
+    player = page.locator('#clipPlayer')
+    wait_for(page, "document.getElementById('clipPlayer').readyState >= 2")
+    player.evaluate("""el => {
+        el.addEventListener('emptied', () => {el.dataset.reloaded = 'yes'}, {once: true});
+        el.currentTime = 5;
+        el.muted = false;
+        return el.play();
+    }""")
+    wait_for(page, "document.getElementById('clipPlayer').currentTime > 5")
+    edit.click()
+    assert player.evaluate('el => !el.paused && !el.muted && el.currentTime >= 5'), 'Edit restarted the playing clip'
+    page.keyboard.press('2')
+    assert player.evaluate('el => !el.dataset.reloaded && !el.paused && !el.muted && el.currentTime >= 5'), 'Edit shortcut restarted the playing clip'
+    # Selecting the file explicitly reloads it. The timeline remembers its position.
+    page.evaluate("path => setMediaField('producerFile', path)", str(clip))
+    wait_for(page, "document.querySelector('#clipPlayer[data-reloaded]')?.readyState >= 2")
+    assert player.evaluate('el => el.paused && el.muted && el.currentTime >= 5'), 'Reopening the clip lost its saved position'
+    page.locator('#rooms [data-room=design]').click()
 
 
 def layouts():
@@ -320,6 +365,7 @@ def native():
             assert not page.evaluate(FRAME)['problems'], page.evaluate(FRAME)
             page.screenshot(path=OUT/'native-min.png')
             page.evaluate('studio.toggleAI(false)')
+            repeat_edit(page, home / 'library')
             page.locator('#windowMinimize').click()
             until(lambda: user.IsIconic(hwnd), 'minimize')
             user.ShowWindowAsync(hwnd, 9)  # SW_RESTORE
@@ -328,7 +374,7 @@ def native():
             page.locator('#windowClose').click()
             assert child.wait(timeout=20) == 0
         assert not errors, errors
-        print('Windows frame gestures, caption controls, Film and clean exit passed')
+        print('Windows frame gestures, caption controls, Film, Edit playback and clean exit passed')
     finally:
         if child.poll() is None:
             child.terminate()
