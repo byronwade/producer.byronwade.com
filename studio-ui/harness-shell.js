@@ -192,12 +192,12 @@ const harnessShell=(()=>{
    const title=titleIn.value.trim()||'Untitled production';
    const kind=kindSel.value,workspace_id=wsSel.value||null;
    if(typeof projectDesk!=='undefined'&&projectDesk.available?.()){
+    if(projectDesk.switching?.())throw Error('Finish switching projects before creating a new production.');
     const doc=await projectDesk.open(null,null,title,false,{kind,workspace_id});
-    const prodId=doc?.id||projectDesk.summary?.()?.id;
-    if(prodId){
-     if(workspace_id)await harnessClient.call('workspaces','link_production',{id:workspace_id,production_id:prodId});
-     await harnessClient.call('activity','record',{category:'production',summary:`Created ${harnessClient.productionLabel(kind)} “${title}”`,production_id:prodId,workspace_id});
-    }
+    if(!doc?.id)throw Error('Could not create the new production right now. Try again.');
+    const prodId=doc.id;
+    if(workspace_id)await harnessClient.call('workspaces','link_production',{id:workspace_id,production_id:prodId});
+    await harnessClient.call('activity','record',{category:'production',summary:`Created ${harnessClient.productionLabel(kind)} “${title}”`,production_id:prodId,workspace_id});
    }else{
     const id=crypto.randomUUID();
     harnessClient.state.productions=[{id,title,kind,workspace_id,scenes:state.studio?.scenes?.length||0,updated:new Date().toISOString()},...(harnessClient.state.productions||[])];
@@ -569,20 +569,29 @@ const harnessShell=(()=>{
   }).catch(()=>{});
  }
 
- function deleteConversation(chat){
+ function deleteConversation(chat,onFailed=null){
   if(!chat)return Promise.resolve(null);
   chat._deleted=true;
+  chat._deletedSnapshot=null;
   if(chat._persistedId)deletedChatIds.add(chat._persistedId);
   chat._deleteOp=Promise.resolve(chat._persistQueue).catch(()=>{}).then(async()=>{
    if(!chat._deleted)return null;
    const id=chat._persistedId;
    if(!id)return null;
    deletedChatIds.add(id);
-   const res=await harnessClient.call('conversations','delete',{id});
-   chat._deletedSnapshot=res.conversation||null;
-   await harnessClient.refreshConversations();
-   return chat._deletedSnapshot;
-  }).catch(()=>{return null;});
+   try{
+    const res=await harnessClient.call('conversations','delete',{id});
+    chat._deletedSnapshot=res.conversation||null;
+    await harnessClient.refreshConversations();
+    return chat._deletedSnapshot;
+   }catch(err){
+    chat._deleted=false;
+    chat._deletedSnapshot=null;
+    deletedChatIds.delete(id);
+    if(typeof onFailed==='function')onFailed(err);
+    return null;
+   }
+  });
   return chat._deleteOp;
  }
 
@@ -590,12 +599,21 @@ const harnessShell=(()=>{
   if(!chat)return;
   chat._deleted=false;
   await Promise.resolve(chat._deleteOp).catch(()=>{});
-  if(chat._persistedId)deletedChatIds.delete(chat._persistedId);
   if(chat._deletedSnapshot){
    const snap=chat._deletedSnapshot;
-   chat._deletedSnapshot=null;
-   await harnessClient.call('conversations','restore',{conversation:snap});
-   await harnessClient.refreshConversations();
+   try{
+    await harnessClient.call('conversations','restore',{conversation:snap});
+    chat._deletedSnapshot=null;
+    chat._deleted=false;
+    if(chat._persistedId)deletedChatIds.delete(chat._persistedId);
+    await harnessClient.refreshConversations();
+   }catch(err){
+    chat._deleted=true;
+    if(chat._persistedId)deletedChatIds.add(chat._persistedId);
+    throw err;
+   }
+  }else if(chat._persistedId){
+   deletedChatIds.delete(chat._persistedId);
   }
  }
 

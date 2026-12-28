@@ -103,8 +103,11 @@ const harnessArtifacts=(()=>{
  }
 
  async function openArtifact(id,{split=false}={}){
-  const res=await harnessClient.call('artifacts','get',{id});
-  const doc=res.artifact;
+  const existing=openDocs.get(id)||null;
+  const fetcher=()=>harnessClient.call('artifacts','get',{id});
+  const doc=typeof harnessEditors!=='undefined'&&harnessEditors.loadSerialized
+   ?await harnessEditors.loadSerialized(id,existing,fetcher)
+   :(await fetcher()).artifact;
   openDocs.set(doc.id,doc);
   if(split&&harnessClient.state.activeArtifactId&&harnessClient.state.activeArtifactId!==doc.id){
    harnessClient.state.split=true;

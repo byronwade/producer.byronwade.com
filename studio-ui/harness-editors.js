@@ -80,6 +80,34 @@ const harnessEditors=(()=>{
   return svg;
  }
 
+ function syncOpenArtifactMeta(doc,artifact){
+  const open=typeof harnessArtifacts!=='undefined'&&harnessArtifacts.getDoc?.(doc.id);
+  if(open&&open!==doc){
+   open.version=artifact.version;
+   open.versions=artifact.versions;
+   open.updated_at=artifact.updated_at;
+  }
+ }
+
+ function loadSerialized(id,existingDoc,fetcher){
+  const seqAtEnqueue=editSeqs.get(id)||0;
+  return enqueueArtifactOp(id,async()=>{
+   const res=await fetcher();
+   const fetched=res.artifact;
+   if(existingDoc&&existingDoc.id===fetched.id){
+    if((editSeqs.get(id)||0)===seqAtEnqueue){
+     Object.assign(existingDoc,fetched);
+    }else{
+     existingDoc.version=fetched.version;
+     existingDoc.versions=fetched.versions;
+     existingDoc.updated_at=fetched.updated_at;
+    }
+    return existingDoc;
+   }
+   return fetched;
+  });
+ }
+
  async function saveArtifact(doc,summary,updatedBy='user'){
   const seq=(editSeqs.get(doc.id)||0)+1;
   editSeqs.set(doc.id,seq);
@@ -101,6 +129,7 @@ const harnessEditors=(()=>{
     doc.versions=res.artifact.versions;
     doc.updated_at=res.artifact.updated_at;
    }
+   syncOpenArtifactMeta(doc,res.artifact);
    harnessClient.refreshArtifacts();
    return res.artifact;
   });
@@ -110,7 +139,7 @@ const harnessEditors=(()=>{
   const seq=(editSeqs.get(doc.id)||0)+1;
   editSeqs.set(doc.id,seq);
   return enqueueArtifactOp(doc.id,async()=>{
-   const res=await harnessClient.call('artifacts','undo',{id:doc.id});
+   const res=await harnessClient.call('artifacts','undo',{id:doc.id,expected_version:doc.version});
    if(editSeqs.get(doc.id)===seq){
     Object.assign(doc,res.artifact);
    }else{
@@ -118,6 +147,7 @@ const harnessEditors=(()=>{
     doc.versions=res.artifact.versions;
     doc.updated_at=res.artifact.updated_at;
    }
+   syncOpenArtifactMeta(doc,res.artifact);
    harnessClient.refreshArtifacts();
    return res.artifact;
   });
@@ -591,6 +621,7 @@ const harnessEditors=(()=>{
  return {
   mount,
   saveArtifact,
+  loadSerialized,
   getLive:id=>live.get(id),
   activeIllustration:()=>[...live.values()].find(v=>v.doc.kind==='vector_illustration'||v.doc.kind==='image_canvas')||null,
   allLive:()=>[...live.values()].map(v=>v.getSummary()),

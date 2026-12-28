@@ -650,13 +650,13 @@ const studioActions=(()=>{
    const kind=a.kind||'documentary';
    let prodId=null;
    if(typeof projectDesk!=='undefined'&&projectDesk.available?.()){
+    if(projectDesk.switching?.())throw Error('Wait for the current project switch to finish before creating a new production.');
     const workspace_id=a.workspace_id||harnessClient.state.activeWorkspaceId;
     const doc=await projectDesk.open(null,null,title,false,{kind,workspace_id});
-    if(doc?.id){
-     prodId=doc.id;
-     if(workspace_id){
-      await harnessClient.call('workspaces','link_production',{id:workspace_id,production_id:doc.id}).catch(()=>{});
-     }
+    if(!doc?.id)throw Error('Could not create the new production right now. Try again.');
+    prodId=doc.id;
+    if(workspace_id){
+     await harnessClient.call('workspaces','link_production',{id:workspace_id,production_id:doc.id}).catch(()=>{});
     }
    }else{
     harnessClient.state.productions=[{id:crypto.randomUUID(),title,kind,workspace_id:harnessClient.state.activeWorkspaceId,scenes:state.studio?.scenes?.length||0,updated:new Date().toISOString()},...(harnessClient.state.productions||[])];

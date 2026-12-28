@@ -283,6 +283,22 @@ fn validate_state_bounds(state: &Value) -> StudioResult<()> {
     Ok(())
 }
 
+fn check_expected_version(doc: &ArtifactDocument, args: &Value) -> StudioResult<()> {
+    if let Some(expected_val) = args.get("expected_version").filter(|v| !v.is_null()) {
+        let expected = expected_val
+            .as_u64()
+            .and_then(|v| u32::try_from(v).ok())
+            .ok_or("Invalid expected artifact version.")?;
+        if doc.version != expected {
+            return Err(format!(
+                "Artifact changed while saving (expected v{expected}, current v{}). Reload or retry.",
+                doc.version
+            ));
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn handle(base: &Path, action: &str, args: &Value) -> StudioResult<Value> {
     with_io_lock(|| match action {
         "catalog" => Ok(json!({ "kinds": catalog_entries() })),
@@ -401,16 +417,10 @@ pub(crate) fn handle(base: &Path, action: &str, args: &Value) -> StudioResult<Va
         "update" => {
             let id = validate_uuid(args["id"].as_str().unwrap_or(""), "artifact")?;
             let mut doc = load_one(base, &id)?;
-            if let Some(expected_val) = args.get("expected_version").filter(|v| !v.is_null()) {
-                let expected = expected_val
-                    .as_u64()
-                    .and_then(|v| u32::try_from(v).ok())
-                    .ok_or("Invalid expected artifact version.")?;
-                if doc.version != expected {
-                    return Err(format!(
-                        "Artifact changed while saving (expected v{expected}, current v{}). Reload or retry.",
-                        doc.version
-                    ));
+            check_expected_version(&doc, args)?;
+            if let Some(last) = doc.versions.last_mut() {
+                if last.title.is_none() {
+                    last.title = Some(doc.title.clone());
                 }
             }
             if let Some(raw) = args.get("title").and_then(Value::as_str) {
@@ -447,6 +457,7 @@ pub(crate) fn handle(base: &Path, action: &str, args: &Value) -> StudioResult<Va
         "undo" => {
             let id = validate_uuid(args["id"].as_str().unwrap_or(""), "artifact")?;
             let mut doc = load_one(base, &id)?;
+            check_expected_version(&doc, args)?;
             if doc.versions.len() < 2 {
                 return Err("Nothing to undo in this artifact.".into());
             }
@@ -456,7 +467,7 @@ pub(crate) fn handle(base: &Path, action: &str, args: &Value) -> StudioResult<Va
                 doc.title = title;
             }
             doc.state = prev.state;
-            doc.version = prev.version;
+            doc.version = doc.version.saturating_add(1);
             doc.updated_at = now_iso();
             save_one(base, &doc)?;
             Ok(json!({ "artifact": doc }))
@@ -468,6 +479,7 @@ pub(crate) fn handle(base: &Path, action: &str, args: &Value) -> StudioResult<Va
                 .and_then(|v| u32::try_from(v).ok())
                 .ok_or("Choose a version to restore.")?;
             let mut doc = load_one(base, &id)?;
+            check_expected_version(&doc, args)?;
             let snap = doc
                 .versions
                 .iter()
@@ -638,7 +650,7 @@ mod tests {
         .unwrap();
         assert_eq!(updated["artifact"]["version"], 2);
         let undone = handle(dir.path(), "undo", &json!({"id": id})).unwrap();
-        assert_eq!(undone["artifact"]["version"], 1);
+        assert_eq!(undone["artifact"]["version"], 3);
         assert_eq!(undone["artifact"]["state"]["background"], "#16181d");
         let saved = handle(
             dir.path(),
@@ -712,7 +724,7 @@ mod tests {
         assert_eq!(renamed["artifact"]["title"], "Closing Card");
 
         let undone = handle(dir.path(), "undo", &json!({"id": id})).unwrap();
-        assert_eq!(undone["artifact"]["version"], 1);
+        assert_eq!(undone["artifact"]["version"], 3);
         assert_eq!(undone["artifact"]["title"], "Opening Card");
 
         let renamed_again = handle(
@@ -721,14 +733,67 @@ mod tests {
             &json!({"id": id, "title": "Final Card", "summary": "Renamed again"}),
         )
         .unwrap();
-        assert_eq!(renamed_again["artifact"]["version"], 2);
+        assert_eq!(renamed_again["artifact"]["version"], 4);
         let restored = handle(
             dir.path(),
             "restore_version",
             &json!({"id": id, "version": 1}),
         )
         .unwrap();
-        assert_eq!(restored["artifact"]["version"], 3);
+        assert_eq!(restored["artifact"]["version"], 5);
         assert_eq!(restored["artifact"]["title"], "Opening Card");
+    }
+
+    #[test]
+    fn undo_never_reuses_versions_and_backfills_legacy_title() {
+        let dir = tempfile::tempdir().unwrap();
+        let created = handle(
+            dir.path(),
+            "create",
+            &json!({"kind": "vector_illustration", "title": "Legacy Title"}),
+        )
+        .unwrap();
+        let id = created["artifact"]["id"].as_str().unwrap().to_owned();
+
+        // Simulate a legacy snapshot written before ArtifactSnapshot.title existed.
+        let path = path_for(dir.path(), &id).unwrap();
+        let mut legacy: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        legacy["versions"][0].as_object_mut().unwrap().remove("title");
+        atomic_json_write(&path, &legacy).unwrap();
+
+        let v2 = handle(
+            dir.path(),
+            "update",
+            &json!({"id": id, "title": "Renamed Legacy", "expected_version": 1}),
+        )
+        .unwrap();
+        assert_eq!(v2["artifact"]["version"], 2);
+
+        // Undo rejects stale expected_version and advances version monotonically to 3.
+        assert!(handle(dir.path(), "undo", &json!({"id": id, "expected_version": 1})).is_err());
+        let v3 = handle(dir.path(), "undo", &json!({"id": id, "expected_version": 2})).unwrap();
+        assert_eq!(v3["artifact"]["version"], 3);
+        assert_eq!(v3["artifact"]["title"], "Legacy Title");
+
+        // Stale client holding old v2 cannot overwrite post-undo state.
+        assert!(handle(
+            dir.path(),
+            "update",
+            &json!({"id": id, "title": "Stale Overwrite", "expected_version": 2}),
+        )
+        .is_err());
+        let v4 = handle(
+            dir.path(),
+            "update",
+            &json!({"id": id, "title": "Fresh Edit", "expected_version": 3}),
+        )
+        .unwrap();
+        assert_eq!(v4["artifact"]["version"], 4);
+        assert!(handle(
+            dir.path(),
+            "update",
+            &json!({"id": id, "title": "Still Stale", "expected_version": 2}),
+        )
+        .is_err());
     }
 }

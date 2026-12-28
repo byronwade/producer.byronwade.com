@@ -307,6 +307,20 @@ def main():
             wait_for(page, 'document.documentElement.classList.contains("harness-artifact-custom") && !document.getElementById("artifactHost").hidden')
             check(page.locator('#artifactHost .hi-svg').is_visible(), 'Switching back to custom artifact restores illustration canvas')
 
+            # Reopening an artifact while a save is in flight keeps queued edits synced with no stale version error
+            reopen_result = page.evaluate('''async (id) => {
+                const doc1 = harnessArtifacts.getDoc(id);
+                doc1.state.background = '#20242c';
+                const save1 = harnessEditors.saveArtifact(doc1, 'In-flight edit 1', 'user');
+                const reopen = harnessArtifacts.openArtifact(id);
+                await save1;
+                const doc2 = await reopen;
+                doc2.state.background = '#16181d';
+                const res2 = await harnessEditors.saveArtifact(doc2, 'Post-reopen edit 2', 'user');
+                return { sameRef: doc1 === doc2, bg: res2.state.background, ver: res2.version };
+            }''', illu_id)
+            check(reopen_result['sameRef'] and reopen_result['bg'] == '#16181d', f'Reopen during save preserves canonical doc and next edit succeeds: {reopen_result}')
+
             # 5. Library Hub: scan, search without losing focus, find duplicates
             page.locator('#navLibrary').click()
             wait_for(page, 'document.documentElement.dataset.harnessView === "library" && document.getElementById("harnessHub").classList.contains("active")')

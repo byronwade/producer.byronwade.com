@@ -329,7 +329,10 @@ pub(crate) fn handle(base: &Path, action: &str, args: &Value) -> StudioResult<Va
             }
             conv.id = validate_uuid(&conv.id, "conversation")?;
             let path = path_for(base, &conv.id)?;
-            if !path.exists() && load_all(base)?.len() >= MAX_CONVERSATIONS {
+            if path.exists() {
+                return Err("This conversation already exists on disk and cannot be overwritten.".into());
+            }
+            if load_all(base)?.len() >= MAX_CONVERSATIONS {
                 return Err("Maximum of 200 saved conversations reached. Delete an older chat first.".into());
             }
             let title = clean_single_line(&conv.title, 80);
@@ -432,5 +435,16 @@ mod tests {
         let back = handle(dir.path(), "get", &json!({"id": id})).unwrap();
         assert_eq!(back["conversation"]["title"], "Temp Chat");
         assert_eq!(back["conversation"]["messages"].as_array().unwrap().len(), 1);
+
+        // Once the conversation exists on disk again, restore must refuse to overwrite newer edits.
+        handle(
+            dir.path(),
+            "append_message",
+            &json!({"id": id, "role": "assistant", "text": "Newer edit after restore"}),
+        )
+        .unwrap();
+        assert!(handle(dir.path(), "restore", &json!({"conversation": snap})).is_err());
+        let intact = handle(dir.path(), "get", &json!({"id": id})).unwrap();
+        assert_eq!(intact["conversation"]["messages"].as_array().unwrap().len(), 2);
     }
 }
