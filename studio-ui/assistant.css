@@ -5,6 +5,8 @@
 #aiPanel:has(#chatThread:not(:empty)) .chat-bar {padding-bottom:7px;border-bottom:1px solid var(--chat-soft)}
 #aiPanel .chat-bar button {border-radius:8px}
 #aiPanel .chat-bar button[aria-expanded=true] {background:var(--hover);color:var(--fg)}
+#aiPanel:not(:has(.bookmark-message[aria-pressed=true])) #chatBookmarks {display:none}
+#aiPanel #chatBookmarks .glyph {fill:currentColor}
 #aiPanel .chat-bar .chat-more .glyph {stroke-width:3;transform:rotate(90deg);width:18px;height:18px}
 #aiPanel:has(#sendChat:disabled) .quick-chat {visibility:hidden}
 #aiPanel #chatListToggle {font-size:13px;letter-spacing:-.015em}
@@ -18,22 +20,74 @@ html[data-window=chat] #aiPanel #chatToolsMenu .pop-button {display:none}
 #aiPanel #chatThread {padding:18px 17px 3px;scroll-padding:15px;scrollbar-gutter:stable;--thumb:color-mix(in srgb,var(--fg) 24%,transparent)}
 #aiPanel #chatThread:empty {display:flex;align-items:center;justify-content:center;text-align:center;padding-inline:28px}
 #aiPanel #chatThread:empty:before {content:"Select a layer or use @ to bring it into the conversation.";max-width:245px;line-height:1.55;color:var(--muted);font-size:14px}
-#aiPanel .chat-message {font-size:14px;color:var(--chat-text);line-height:1.53;letter-spacing:-.013em}
+#aiPanel .chat-message {font-size:14px;color:var(--chat-text);line-height:1.55;letter-spacing:-.01em}
 #aiPanel .chat-message small.sr-only {position:absolute;clip-path:inset(50%);width:1px;height:1px;margin:-1px;padding:0;overflow:hidden}
-#aiPanel #chatThread .chat-message.user {border-radius:17px;max-width:86%;margin:2px 0 15px auto;padding:9px 14px;background:var(--chat-soft);color:var(--fg)}
-#chatThread .question-body {overflow-wrap:anywhere;line-height:inherit}
-#aiPanel #chatThread .chat-message.assistant {padding:0 4px 0 1px;margin:0 0 18px}
+#aiPanel #chatThread .chat-message.user {border:0;max-width:88%;margin:2px 0 4px auto;padding:0;background:transparent;color:var(--fg)}
+#chatThread .question-body {width:fit-content;max-width:100%;margin-left:auto;padding:9px 13px;border-radius:15px;background:var(--chat-soft);overflow-wrap:anywhere;line-height:inherit}
+#aiPanel #chatThread .chat-message.assistant {padding:0;margin:0 0 20px}
 #aiPanel #chatThread .chat-message.assistant:last-child {margin-bottom:3px}
+#aiPanel #chatThread .chat-message.assistant.notice {display:flex;flex-direction:column;align-items:stretch;min-height:260px;max-height:100%;gap:6px;box-shadow:none;white-space:normal}
+#aiPanel #chatThread .notice .assistant-notice {overflow:auto;min-height:6lh;overscroll-behavior:contain}
+#aiPanel #chatThread .notice .notice-words {flex:none;white-space:pre-wrap}
+#aiPanel:has(.chat-message.notice) {--say-room:8px}
+#aiPanel:has(.chat-message.notice) :is(#chatSays,#chatLatest) {display:none}
+#aiPanel #chatThread .notice .safety-actions {flex:none;border-top:var(--line);position:static}
 #aiPanel #chatThread .chat-message.muted {color:var(--muted);padding:0 4px;margin-bottom:10px;font-size:13px}
-#aiPanel #chatThread .reply-actions {display:flex;gap:2px;align-items:center;margin:5px -4px 0;color:var(--muted);flex-wrap:wrap;min-height:23px}
-#aiPanel #chatThread :is(.reply-actions button,.reuse-prompt) {display:inline-flex;align-items:center;justify-content:center;gap:5px;background:transparent;font-size:12px;color:var(--muted);min-height:25px;min-width:25px;margin:0;padding:3px 5px;border-radius:6px;font-weight:460;border:none;width:auto}
-#aiPanel #chatThread :is(.reply-actions button,.reuse-prompt) .glyph {width:14px;height:14px;flex:none}
-#aiPanel #chatThread :is(.reply-actions button,.reuse-prompt):hover {color:var(--fg);background:var(--chat-soft)}
-#aiPanel #chatThread .reuse-prompt {position:absolute;left:-30px;right:auto;top:calc(50% - 12px);opacity:0}
-#aiPanel #chatThread .chat-message.user:is(:hover,:focus-within) .reuse-prompt {opacity:1}
-#aiPanel #chatThread .engine-label {font-size:var(--meta-text);opacity:0;margin-left:auto}
-#aiPanel #chatThread .assistant:is(:hover,:focus-within) .engine-label {opacity:.8}
-#aiPanel #chatThread .assistant:not(:last-child):not(:hover):not(:focus-within) .reply-actions {opacity:.65}
+#chatThread ::highlight(chat-match) {background-color:var(--fg);color:var(--bg)}
+#chatThread .chat-message.hit.word-hit {outline:none;background:transparent}
+#aiPanel #chatSearchRow button {display:grid;place-items:center;width:28px;min-height:28px;border-radius:7px;color:var(--fg)}
+#aiPanel #chatSearchRow button[aria-disabled=true] {color:var(--muted);opacity:.55;cursor:default;background:none}
+#aiPanel #chatSearchRow .glyph {width:16px;height:16px;stroke-width:1.6}
+#aiPanel #hitCount {font-variant-numeric:tabular-nums;white-space:nowrap}
+#chatThread .chat-pending {display:flex;align-items:center;gap:8px}
+#chatThread .chat-pending::before {content:"";flex:none;width:12px;height:12px;border:2px solid var(--rim);border-top-color:var(--fg);border-radius:50%}
+#chatThread .chat-pending[data-elapsed]::after {content:attr(data-elapsed);margin-left:auto;font-size:var(--meta-text);font-variant-numeric:tabular-nums}
+@keyframes replyProgress {to{transform:rotate(1turn)}}
+@media (prefers-reduced-motion:no-preference) {
+ #chatThread .chat-pending::before {animation:replyProgress .9s linear infinite}
+}
+/* Keep the action row in the layout, including when navigating by keyboard. */
+#aiPanel #chatThread .message-actions {display:flex;gap:2px;align-items:center;margin:6px 0 0 -6px;color:var(--muted);flex-wrap:wrap;white-space:nowrap}
+#aiPanel #chatThread .prompt-actions {justify-content:flex-end;margin:3px -5px 0 0}
+#aiPanel #chatThread :is(.message-actions,.code-actions) button {display:inline-flex;align-items:center;justify-content:center;gap:5px;background:transparent;font-size:var(--meta-text);color:var(--muted);min-height:28px;min-width:28px;margin:0;padding:4px 6px;border-radius:7px;font-weight:480;border:0;width:auto}
+#aiPanel #chatThread :is(.message-actions,.code-actions) .glyph {width:16px;height:16px;stroke-width:1.6;flex:none}
+#aiPanel #chatThread :is(.message-actions,.code-actions) button:is(:hover,:focus-visible) {color:var(--fg);background:var(--hover)}
+#aiPanel #chatThread .bookmark-message[aria-pressed=true] .glyph {color:var(--fg);fill:currentColor}
+#aiPanel #chatThread .engine-label {font-size:var(--meta-text);margin-left:auto;overflow:hidden;text-overflow:ellipsis;min-width:0;max-width:48%}
+#aiPanel #chatThread .reply-actions:has(.show-change,.revert-change) .engine-label {display:none}
+#aiPanel #chatThread .show-change {margin-left:auto}
+#aiPanel #chatThread .revert-change {padding:0 10px;background:var(--selected);color:var(--fg);font-size:var(--ui-text)}
+#aiPanel #chatThread .reply-actions:not(:has(.show-change)) .revert-change {margin-left:auto}
+#aiPanel #chatThread .revert-change:hover {background:color-mix(in srgb,var(--fg) 16%,transparent)}
+@media (hover:hover) and (pointer:fine) {
+ #aiPanel #chatThread .chat-message:not(:hover,:focus-within,.hit):not(:has(.bookmark-message[aria-pressed=true],.revert-change,.show-change)):not(.assistant:last-child) .message-actions {opacity:0}
+}
+/* Local scrolling keeps wide shot lists and pasted code inside the dock. */
+#chatThread .reply-body {min-width:0}
+#chatThread .reply-body h4 {font-size:1.07em;font-weight:620;letter-spacing:-.018em;line-height:1.4;margin:12px 0 5px}
+#chatThread .reply-body h4:first-child {margin-top:0}
+#chatThread .reply-body :is(ul,ol) {padding-left:1.45em;margin:4px 0}
+#chatThread .reply-body li+li {margin-top:4px}
+#chatThread .reply-body li::marker {color:var(--muted)}
+#chatThread .reply-body blockquote {margin:6px 0;border-left:2px solid var(--muted);padding-left:12px;color:var(--muted)}
+#chatThread .reply-body .reply-break {height:.65em}
+#chatThread .reply-body .reply-break:last-child {display:none}
+#chatThread :is(.reply-table,.reply-code) {margin:6px 0;max-width:100%;border:var(--line);border-radius:9px;overflow:auto;overscroll-behavior:contain;white-space:normal;font-size:max(13px,.93em);letter-spacing:0}
+#chatThread .reply-table table {border-collapse:collapse;width:100%;line-height:1.42;overflow-wrap:normal;text-align:left;font-variant-numeric:tabular-nums}
+#chatThread .reply-table :is(td,th) {padding:8px 10px;vertical-align:top;text-align:left}
+#chatThread .reply-table td {border-top:var(--line)}
+#chatThread .reply-table th {font-weight:580;background:var(--hover)}
+#chatThread .code-actions {display:flex;justify-content:space-between;align-items:center;padding:3px 4px 3px 11px;background:var(--hover);color:var(--muted);font-size:var(--meta-text)}
+#chatThread .reply-code pre {max-height:min(280px,38vh);padding:11px;margin:0;border-radius:0;font-size:1em;line-height:1.5}
+#aiPanel :is(button,summary,#chatThread,.reply-table,pre):focus-visible {outline:2px solid var(--fg);outline-offset:-2px}
+#aiPanel :is(.message-actions,.code-actions,.chat-bar,#chatForm,#chatWelcome) button:active:not(:disabled,#chatLatest,[aria-disabled=true]) {transform:scale(.95)}
+@media (prefers-reduced-motion:no-preference) {
+ #aiPanel .message-actions,#aiPanel button {transition:opacity .13s ease-out,transform .13s var(--ease)}
+}
+@media (prefers-reduced-motion:reduce) {
+ #aiPanel .chat-message,#aiPanel button {animation:none!important;transition:none!important}
+ #aiPanel button:active:not(#chatLatest) {transform:none!important}
+}
 #aiPanel #chatThread .answer-options {display:none}
 #aiPanel #chatThread .assistant:last-child .answer-options {display:flex;gap:6px;flex-wrap:wrap;padding:5px 0}
 #aiPanel #chatThread .answer-options button {font-size:12px;line-height:1.3;padding:6px 10px;min-height:28px;background:transparent;border:1px solid var(--chat-rule);display:flex;align-items:center;gap:7px;border-radius:18px}
@@ -52,13 +106,21 @@ html[data-window=chat] #aiPanel #chatToolsMenu .pop-button {display:none}
 #aiPanel #chatThread .step-row .glyph {align-self:center}
 #aiPanel #chatThread .step-detail {margin-left:auto;max-width:55%;text-align:right;color:var(--fg)}
 #aiPanel #chatForm {border:1px solid var(--chat-rule);border-radius:16px;padding:9px 10px;margin:9px 10px 10px;background:var(--field);column-gap:5px;row-gap:6px}
-#aiPanel #chatForm:focus-within {border-color:color-mix(in srgb,var(--fg) 21%,transparent)}
+#aiPanel #chatForm:focus-within {border-color:color-mix(in srgb,var(--fg) 46%,transparent)}
+#aiPanel #chatForm #chatSays {bottom:calc(100% + 2px)}
+#aiPanel #chatForm:has([aria-invalid=true]) {border-color:var(--danger)}
+#chatLength {grid-column:1/-1;color:var(--muted);font-variant-numeric:tabular-nums;font-size:var(--meta-text)}
+#chatForm:has([aria-invalid=true]) #chatLength {color:var(--danger)}
+#aiPanel #sendChat[aria-disabled=true] {background:var(--selected);color:var(--muted);cursor:default}
+#aiPanel #chatForm #chatPrompt {field-sizing:content;width:100%;max-height:min(180px,30dvh);height:auto;min-width:0}
+#aiPanel #chatForm #chatPrompt::placeholder {color:var(--muted);opacity:1}
+#aiPanel #chatForm #clearTarget {width:26px;height:26px;min-height:26px;padding:2px;border-radius:6px}
+#aiPanel #chatForm #clearTarget:hover {background:var(--hover);color:var(--fg)}
 #aiPanel :is(#chatContext,#chatTarget) {min-width:0;max-width:100%;font-size:12px}
-#aiPanel #chatContext {grid-column:1/-1;border-radius:7px;gap:7px;padding:0 1px 0 8px;background:var(--chat-soft);color:var(--fg);height:25px}
+#aiPanel #chatContext {grid-column:1/-1;border-radius:8px;gap:7px;padding:0 1px 0 8px;background:var(--chat-soft);color:var(--fg);height:28px}
 #aiPanel #chatContext>.glyph {width:14px;height:14px;color:var(--muted);flex:none}
 #aiPanel #chatContext button {color:var(--muted);height:23px;min-height:23px}
 #aiPanel #chatPrompt {font-size:14px;padding:5px 2px;min-height:33px;line-height:1.48;letter-spacing:-.015em}
-#aiPanel #chatPrompt::placeholder {opacity:.91}
 #aiPanel #chatForm .model-row {align-items:center;gap:2px;min-width:0;max-width:100%;display:flex}
 #aiPanel #chatForm .model-row button {flex:none;min-height:27px;min-width:27px;padding:0;display:inline-flex;justify-content:center;align-items:center;border-radius:8px;background:none;gap:4px;width:auto;color:var(--muted)}
 #aiPanel #chatForm .model-row .glyph {width:16px;height:16px}
@@ -75,10 +137,14 @@ html[data-window=chat] #aiPanel #chatToolsMenu .pop-button {display:none}
 @container (max-width:365px) {
  #aiPanel .chat-bar {gap:0}
  #aiPanel #chatThread {padding-inline:12px}
- #aiPanel #chatThread .chat-message.user {max-width:88%}
- #aiPanel #chatThread .engine-label {display:none}
+ #chatThread .reply-table :is(td,th) {padding:7px 8px}
  #aiPanel #chatForm .model-row {gap:2px}
  #aiPanel #chatForm .model-row #recentScope span {display:none}
+}
+@media (pointer:coarse) {
+ #aiPanel #chatThread :is(.message-actions,.code-actions) button {min-height:38px;min-width:38px}
+ #aiPanel #chatForm :is(#sendChat,#stopChat,#modelButton,#suggestChat#suggestChat) {min-height:38px;min-width:38px}
+ #aiPanel #chatForm #chatPrompt {font-size:16px}
 }
 /* One plus for everything that goes along with a message. */
 #aiPanel #chatForm .model-row #suggestChat#suggestChat {display:grid;place-items:center;width:30px;height:30px;min-width:30px;min-height:30px;margin-left:-3px;border-radius:8px;background:none;color:var(--muted);transform:none}
@@ -93,5 +159,10 @@ html[data-window=chat] #aiPanel #chatToolsMenu .pop-button {display:none}
 #appMenu#appMenu.with-signs button {padding-left:10px}
 #appMenu#appMenu.with-signs [aria-checked=true]::before {left:auto;right:14px}
 #appMenu#appMenu.with-signs [role=menuitemcheckbox] {padding-right:34px}
-#contextMatches button {justify-content:flex-start}
+#aiPanel #contextMatches {--row-size:34px;--rows:7;max-height:calc(var(--rows)*var(--row-size))}
+#contextMatches button {justify-content:flex-start;min-height:var(--row-size)}
 #contextMatches button span {flex:1;text-align:left}
+@media (pointer:coarse){#aiPanel #contextMatches {--row-size:40px}}
+@media (max-height:760px){#aiPanel #contextMatches {--rows:5}}
+@media (max-height:600px){#aiPanel #contextMatches {--rows:3}}
+@media (max-height:440px){#aiPanel #contextMatches {--rows:2}}

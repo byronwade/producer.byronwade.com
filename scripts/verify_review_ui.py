@@ -310,12 +310,13 @@ def small_window(browser, url):
             page.wait_for_timeout(700)
             check(page.evaluate("studio.state.studio.studio.audio_sources.find(s=>s.name==='Intro media').audio.muted"), f'Mute all works at {height}')
             page.locator('#liveMore').click()
-            mixer = page.locator('.stream-controls').get_by_role('button', name='Full mixer')
+            mixer = page.get_by_role('menuitemcheckbox', name='Mixer', exact=True)
             mixer.click()
             page.wait_for_timeout(500)
             check(page.locator('#liveMixer').is_visible(), f'More opens the full mixer at {height}')
             page.wait_for_timeout(1200)
-            check(mixer.get_attribute('aria-pressed') == 'true', 'More shows that the mixer is open')
+            page.locator('#liveMore').click()
+            check(mixer.get_attribute('aria-checked') == 'true', 'More shows that the mixer is open')
             # With the chat open there is no space for the panel. Mute all is then one press away.
             page.keyboard.press('Escape')
             room(page, 'live')
@@ -333,7 +334,10 @@ def small_window(browser, url):
             page.wait_for_timeout(700)
             check(page.evaluate("studio.state.studio.studio.audio_sources.find(s=>s.name==='Intro media').audio.muted"), f'Mute all works beside the chat at {height}')
     with studio(browser, url, (1440, 900)) as page:
+        # Restore the default layout after the short window opened chat.
+        page.evaluate('studio.toggleAI(false)')
         room(page, 'live')
+        page.locator('#liveAudio').get_by_role('button', name='Mute all capture audio').wait_for()
         names = page.evaluate("[...document.querySelectorAll('#liveAudio button')].filter(b=>b.checkVisibility()&&/Mute all/.test(b.getAttribute('aria-label'))).length")
         check(names == 1, 'A tall window has one Mute all')
     with studio(browser, url, (960, 540)) as page:
