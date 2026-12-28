@@ -79,13 +79,27 @@ fn name(part: Option<&std::ffi::OsStr>) -> String {
 #[cfg(windows)]
 fn short(path: &Path) -> Option<PathBuf> {
     use std::os::windows::ffi::{OsStrExt, OsStringExt};
-    let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
-    let mut out = [0u16; 1024];
-    // SAFETY: `wide` ends with a zero, and `out` is as long as it says.
-    let n = unsafe {
-        windows_sys::Win32::Storage::FileSystem::GetShortPathNameW(wide.as_ptr(), out.as_mut_ptr(), out.len() as u32)
-    } as usize;
-    (n > 0 && n < out.len()).then(|| std::ffi::OsString::from_wide(&out[..n]).into())
+    use std::sync::OnceLock;
+    static SHORT_HOME: OnceLock<(PathBuf, Option<PathBuf>)> = OnceLock::new();
+    let query = |p: &Path| -> Option<PathBuf> {
+        let wide: Vec<u16> = p.as_os_str().encode_wide().chain([0]).collect();
+        let mut out = [0u16; 1024];
+        // SAFETY: `wide` ends with a zero, and `out` is as long as it says.
+        let n = unsafe {
+            windows_sys::Win32::Storage::FileSystem::GetShortPathNameW(
+                wide.as_ptr(),
+                out.as_mut_ptr(),
+                out.len() as u32,
+            )
+        } as usize;
+        (n > 0 && n < out.len()).then(|| std::ffi::OsString::from_wide(&out[..n]).into())
+    };
+    let (cached_path, cached_short) = SHORT_HOME.get_or_init(|| (path.to_path_buf(), query(path)));
+    if cached_path == path {
+        cached_short.clone()
+    } else {
+        query(path)
+    }
 }
 #[cfg(not(windows))]
 fn short(_: &Path) -> Option<PathBuf> {

@@ -103,17 +103,33 @@ struct Job {
     hold: Option<File>,
     /// Finished, but the disk still says it is running.
     unsaved: bool,
+    resumable: bool,
+}
+fn check_resumable(record: &Record, folder: &Path) -> bool {
+    record.tool == speech::TOOL
+        && record.status == Status::Interrupted
+        && folder.join("work/parts/00000.json").is_file()
 }
 impl Job {
     fn new(record: Record, folder: PathBuf, hold: Option<File>) -> Self {
-        Self { record, folder, stop: Default::default(), live: Default::default(), begun: None, hold, unsaved: false }
+        let resumable = check_resumable(&record, &folder);
+        Self {
+            record,
+            folder,
+            stop: Default::default(),
+            live: Default::default(),
+            begun: None,
+            hold,
+            unsaved: false,
+            resumable,
+        }
     }
     fn files(&self) -> &[Value] {
         self.record.result["files"].as_array().map_or(&[], Vec::as_slice)
     }
     /// Hours of listening are worth more than a few small files.
     fn resumable(&self) -> bool {
-        self.record.tool == speech::TOOL && self.record.status == Status::Interrupted && self.folder.join("work/parts/00000.json").is_file()
+        self.resumable
     }
     fn view(&self) -> Value {
         let r = &self.record;
@@ -137,6 +153,7 @@ impl Job {
         self.record.status = status;
         self.record.error = error;
         if let Some(t) = self.begun.take() { self.record.seconds = t.elapsed().as_secs_f64(); }
+        self.resumable = check_resumable(&self.record, &self.folder);
         self.unsaved = true;
         self.settle();
     }
@@ -545,6 +562,7 @@ impl Desk {
                     continue;
                 };
                 job.record.status = Status::Running;
+                job.resumable = false;
                 job.begun = Some(Instant::now());
                 (job.record.id.clone(), job.folder.clone(), tool, job.record.clone(), job.stop.clone(), job.live.clone())
             };
@@ -573,6 +591,9 @@ impl Desk {
                         Stopped::Cancelled => job.finish(Status::Cancelled, None),
                         Stopped::Closing => job.finish(Status::Interrupted, Some(CLOSED.into())),
                         Stopped::Failed(raw) => {
+                            if record.tool == speech::TOOL {
+                                speech::invalidate_setup_cache();
+                            }
                             // Parts that cannot be used once will not be usable later.
                             done = record.from.clone();
                             let Why { text, detail, unreadable } = tools::explain(tool.takes, &raw);
@@ -583,9 +604,16 @@ impl Desk {
                 }
             }
             // Every earlier attempt this one was built on, back to the first.
-            while let Some(old) = done.take().and_then(|id| shelf.jobs.iter().find(|j| j.record.id == id && !j.record.status.open())) {
-                clear(&old.folder, &[]);
-                done = old.record.from.clone();
+            while let Some(prev_id) = done.take() {
+                if let Some(old) = shelf
+                    .jobs
+                    .iter_mut()
+                    .find(|j| j.record.id == prev_id && !j.record.status.open())
+                {
+                    clear(&old.folder, &[]);
+                    old.resumable = false;
+                    done = old.record.from.clone();
+                }
             }
         }
     }

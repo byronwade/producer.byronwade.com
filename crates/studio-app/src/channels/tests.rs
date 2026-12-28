@@ -200,3 +200,30 @@ fn interrupted_youtube_transfer_uses_server_confirmed_range_and_fails_on_changed
     assert!(run("resume",args).unwrap_err().contains("changed"));
     studio.shutdown().unwrap();
 }
+
+#[cfg(windows)]
+#[test]
+fn channel_status_cache_hits_and_invalidates_on_store_or_clear(){
+    let temp=tempfile::tempdir().unwrap();let root=temp.path();
+    let studio=StudioState::mock().unwrap();let gateway=Phase6::new(studio.clone(),root.into());
+    let (hub,_)=mock();
+    let mut a=details(Provider::Twitch);
+    a.save(root).unwrap();
+    let first=hub.run(&gateway,Provider::Twitch,"status",Value::Null).unwrap();
+    assert_eq!(first["twitch"]["connected"],true);
+    assert_eq!(first["twitch"]["name"],"My test channel");
+    let second=hub.run(&gateway,Provider::Twitch,"status",Value::Null).unwrap();
+    assert_eq!(first["twitch"],second["twitch"]);
+    a.name="Renamed channel".into();
+    a.save(root).unwrap();
+    let third=hub.run(&gateway,Provider::Twitch,"status",Value::Null).unwrap();
+    assert_eq!(third["twitch"]["name"],"Renamed channel");
+    clear(&Provider::Twitch.path(root)).unwrap();
+    let fourth=hub.run(&gateway,Provider::Twitch,"status",Value::Null).unwrap();
+    assert_eq!(fourth["twitch"]["connected"],false);
+    // Corrupt DPAPI bytes must not poison STATUS_CACHE once valid data is saved.
+    std::fs::write(Provider::Twitch.path(root),b"corrupt-dpapi").unwrap();
+    assert_eq!(hub.run(&gateway,Provider::Twitch,"status",Value::Null).unwrap()["twitch"]["connected"],false);
+    assert!(!STATUS_CACHE.lock().unwrap().contains_key(&Provider::Twitch.path(root)));
+    studio.shutdown().unwrap();
+}

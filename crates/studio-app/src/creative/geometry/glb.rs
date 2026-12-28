@@ -154,9 +154,71 @@ impl<'a> Access<'a> {
             f
         }
     }
+    #[inline]
     fn point(&self, i: usize) -> Point {
+        if self.kind == 5126 && self.stride == 12 && !self.normalized {
+            let bytes = &self.src[i * 12..][..12];
+            return std::array::from_fn(|j| {
+                f32::from_le_bytes(bytes[j * 4..][..4].try_into().unwrap())
+            });
+        }
         std::array::from_fn(|j| self.value(i, j))
     }
+}
+
+fn append_faces(
+    model: &mut Mesh,
+    mode: usize,
+    n: usize,
+    vertices: usize,
+    base: u32,
+    reverse: bool,
+    read: impl Fn(usize) -> usize,
+) -> Result<()> {
+    let index = |i: usize| -> Result<u32> {
+        let id = read(i);
+        if id >= vertices {
+            return Err(BAD.into());
+        }
+        Ok(base + id as u32)
+    };
+    match mode {
+        0 => {}
+        4 if n % 3 == 0 => model.t.reserve(n / 3),
+        5 | 6 => model.t.reserve(n.saturating_sub(2)),
+        _ => return Err(UNSUPPORTED.into()),
+    }
+    let mut tri = |i, j, k| {
+        if reverse {
+            model.tri(index(i)?, index(k)?, index(j)?)
+        } else {
+            model.tri(index(i)?, index(j)?, index(k)?)
+        }
+    };
+    match mode {
+        0 => (),
+        4 => {
+            for i in (0..n).step_by(3) {
+                tri(i, i + 1, i + 2)?
+            }
+        }
+        5 => {
+            for i in 2..n {
+                if i % 2 == 0 {
+                    tri(i - 2, i - 1, i)?
+                } else {
+                    tri(i - 1, i - 2, i)?
+                }
+            }
+        }
+        6 => {
+            for i in 2..n {
+                tri(0, i - 1, i)?
+            }
+        }
+        _ => return Err(UNSUPPORTED.into()),
+    }
+    Ok(())
 }
 
 struct Scene<'a> {
@@ -193,6 +255,7 @@ impl Scene<'_> {
         if !det.is_finite() || det.abs() < 1.0e-18 {
             return Err(BAD.into());
         }
+        let inv_det = 1.0 / det;
         for part in obj["primitives"].as_array().ok_or(BAD)? {
             if !part["extensions"]["KHR_draco_mesh_compression"].is_null() {
                 return Err(UNSUPPORTED.into());
@@ -223,12 +286,15 @@ impl Scene<'_> {
             }
             let base = self.model.p.len() as u32;
             let start_face = self.model.t.len() * 3;
+            self.model.p.reserve(pos.n);
+            self.model.n.reserve(pos.n);
+            self.model.c.reserve(pos.n);
             for i in 0..pos.n {
                 let [x, y, z] = pos.point(i);
                 let p = std::array::from_fn(|k| a[k] * x + b[k] * y + c[k] * z + m[12 + k]);
                 let n = normal.as_ref().map_or(EMPTY, |reader| {
                     let [x, y, z] = reader.point(i);
-                    std::array::from_fn(|k| (u[k] * x + v[k] * y + w[k] * z) / det)
+                    std::array::from_fn(|k| (u[k] * x + v[k] * y + w[k] * z) * inv_det)
                 });
                 let raw = color.as_ref().map_or(WHITE, |a| a.point(i));
                 self.model
@@ -247,42 +313,25 @@ impl Scene<'_> {
             // Repeated instances can reference the same long index array.
             // Count all supplied indices, even those forming zero-area faces.
             self.remaining_indices = self.remaining_indices.checked_sub(n).ok_or(LARGE)?;
-            let index = |i: usize| -> Result<u32> {
-                let id = ids.as_ref().map_or(i, |a| a.value(i, 0) as usize);
-                if id >= pos.n {
-                    return Err(BAD.into());
+            let mode = optional(&part["mode"], 4)?;
+            // Select the decoder once per primitive. Access::new validated
+            // every range, including interleaved views with a shorter last row.
+            if let Some(view) = ids {
+                let data = |i: usize| &view.src[i * view.stride..];
+                let reverse = det < 0.;
+                match view.kind {
+                    5123 => append_faces(&mut self.model, mode, n, pos.n, base, reverse, |i| {
+                        u16::from_le_bytes(data(i)[..2].try_into().unwrap()) as usize
+                    })?,
+                    5125 => append_faces(&mut self.model, mode, n, pos.n, base, reverse, |i| {
+                        u32::from_le_bytes(data(i)[..4].try_into().unwrap()) as usize
+                    })?,
+                    _ => append_faces(&mut self.model, mode, n, pos.n, base, reverse, |i| {
+                        data(i)[0] as usize
+                    })?,
                 }
-                Ok(base + id as u32)
-            };
-            let mut tri = |i, j, k| {
-                if det < 0. {
-                    self.model.tri(index(i)?, index(k)?, index(j)?)
-                } else {
-                    self.model.tri(index(i)?, index(j)?, index(k)?)
-                }
-            };
-            match optional(&part["mode"], 4)? {
-                0 => (),
-                4 if n % 3 == 0 => {
-                    for i in (0..n).step_by(3) {
-                        tri(i, i + 1, i + 2)?
-                    }
-                }
-                5 => {
-                    for i in 2..n {
-                        if i % 2 == 0 {
-                            tri(i - 2, i - 1, i)?
-                        } else {
-                            tri(i - 1, i - 2, i)?
-                        }
-                    }
-                }
-                6 => {
-                    for i in 2..n {
-                        tri(0, i - 1, i)?
-                    }
-                }
-                _ => return Err(UNSUPPORTED.into()),
+            } else {
+                append_faces(&mut self.model, mode, n, pos.n, base, det < 0., |i| i)?;
             }
             self.surface(part, base as usize, pos.n, start_face)?;
         }
@@ -348,6 +397,7 @@ impl Scene<'_> {
             let [ox, oy] = vec(&transform["offset"], [0., 0.])?;
             let (s, c) = (transform["rotation"].as_f64().unwrap_or(0.) as f32).sin_cos();
             surface.coords.resize(base, [0., 0.]);
+            surface.coords.reserve(n);
             for i in 0..n {
                 let u = reader.value(i, 0) * sx;
                 let v = reader.value(i, 1) * sy;
@@ -428,4 +478,43 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Mesh> {
         }
     }
     Ok(scene.model)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn packed_and_strided_face_readers_preserve_winding_and_bounds() {
+        for (kind, stride) in [(5123, 2), (5123, 4), (5125, 4), (5125, 8)] {
+            let mut data = vec![0u8; 36 + 2 * stride + if kind == 5123 { 2 } else { 4 }];
+            data[12..16].copy_from_slice(&2.5f32.to_le_bytes());
+            data[36 + stride] = 1;
+            data[36 + 2 * stride] = 2;
+            let doc = json!({
+                "bufferViews":[{"buffer":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":data.len()-36,"byteStride":stride}],
+                "accessors":[{"bufferView":0,"count":3,"type":"VEC3","componentType":5126},
+                             {"bufferView":1,"count":3,"type":"SCALAR","componentType":kind}],
+                "meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1}]}]
+            });
+            let read = |bin: &[u8]| -> Result<Mesh> {
+                let mut scene = Scene {
+                    doc: &doc,
+                    bin,
+                    model: Mesh::default(),
+                    visited: HashSet::new(),
+                    remaining_indices: 3,
+                };
+                let mut transform = transform(&json!({}))?;
+                transform[0] = -1.;
+                scene.include(0, transform)?;
+                Ok(scene.model)
+            };
+            let mesh = read(&data).unwrap();
+            assert_eq!(mesh.p[1], [-2.5, 0., 0.]);
+            assert_eq!(mesh.t, [[0, 2, 1]]);
+            data[36 + 2 * stride] = 3;
+            assert!(read(&data).is_err());
+        }
+    }
 }
