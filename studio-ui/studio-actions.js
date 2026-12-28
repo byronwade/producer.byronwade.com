@@ -591,7 +591,7 @@ const studioActions=(()=>{
   if(typeof harnessArtifacts==='undefined')throw Error('The artifact runtime is unavailable.');
   const op=a.op||'open';
   if(op==='close'){
-   if(harnessClient.state.split){harnessClient.state.split=false;harnessClient.state.secondaryArtifactId=null;harnessArtifacts.syncLayoutFlags();}
+   if(harnessClient.state.split){harnessArtifacts.closeSplit();}
    else if(typeof harnessShell!=='undefined')await harnessShell.setView('chat');
    step(run,'Close artifact',a.kind||'artifact');
    return 'Closed the active artifact view.';

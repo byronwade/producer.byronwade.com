@@ -567,6 +567,31 @@ def main():
             page.keyboard.press('Escape')
             wait_for(page, 'document.getElementById("artifactSecondary").hidden && !harnessClient.state.split')
 
+            # Promoting a split illustration (via Swap or non-split openArtifact) must preserve its live editor registration.
+            illus_id = page.evaluate('harnessClient.state.artifacts.find(a => a.kind === "vector_illustration")?.id')
+            check(bool(illus_id), 'Existing vector_illustration artifact available for promotion test')
+            page.evaluate(f'harnessArtifacts.openArtifact("{scopes_id}");')
+            wait_for(page, f'harnessArtifacts.activeDoc()?.id === "{scopes_id}"')
+            page.evaluate(f'harnessArtifacts.openArtifact("{illus_id}", {{ split: true }});')
+            wait_for(page, f'harnessClient.state.secondaryArtifactId === "{illus_id}" && !!harnessEditors.getLive("{illus_id}")')
+            page.locator('#artifactSecondary button[aria-label="Swap split panes"]').click()
+            wait_for(page, f'harnessArtifacts.activeDoc()?.id === "{illus_id}" && !!harnessEditors.getLive("{illus_id}") && harnessEditors.activeIllustration()?.doc?.id === "{illus_id}"')
+            check(True, 'Swapping split illustration to primary preserves live editor registration')
+            page.evaluate(f'harnessArtifacts.openArtifact("{scopes_id}");')
+            wait_for(page, f'harnessArtifacts.activeDoc()?.id === "{scopes_id}"')
+            page.evaluate(f'harnessArtifacts.openArtifact("{illus_id}", {{ split: true }});')
+            wait_for(page, f'harnessClient.state.secondaryArtifactId === "{illus_id}" && !!harnessEditors.getLive("{illus_id}")')
+            page.evaluate(f'harnessArtifacts.openArtifact("{illus_id}");')
+            wait_for(page, f'harnessArtifacts.activeDoc()?.id === "{illus_id}" && document.getElementById("artifactSecondary").hidden && document.querySelectorAll("#artifactSecondary .he-shell").length === 0 && !!harnessEditors.getLive("{illus_id}") && harnessEditors.activeIllustration()?.doc?.id === "{illus_id}"')
+            check(True, 'Opening secondary illustration as primary preserves live editor registration')
+
+            # Assistant close action must dispose the secondary scopes pane identically to Close/Escape.
+            page.evaluate(f'harnessArtifacts.openForRoom("edit"); harnessArtifacts.openArtifact("{scopes_id}", {{ split: true }});')
+            wait_for(page, 'document.querySelectorAll("#artifactSecondary .he-scopes-mount .scope").length === 4')
+            page.evaluate('studioActions.dispatch({ tool: "artifact", op: "close" }, { steps: [] })')
+            wait_for(page, 'document.getElementById("artifactSecondary").hidden && document.querySelectorAll("#artifactSecondary .scopes").length === 0 && !harnessClient.state.split')
+            check(True, 'Assistant close action destroys secondary scopes pane and clears split state')
+
             # Reopen and confirm explicit Close button cleans up identically.
             page.evaluate(f'harnessArtifacts.openForRoom("edit"); harnessArtifacts.openArtifact("{scopes_id}", {{ split: true }});')
             wait_for(page, 'document.querySelectorAll("#artifactSecondary .he-scopes-mount .scope").length === 4')

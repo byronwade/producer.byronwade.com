@@ -84,6 +84,7 @@ const harnessArtifacts=(()=>{
 
  function mountActive(){
   if(cleanupPrimary){cleanupPrimary();cleanupPrimary=null;}
+  if(cleanupSecondary){cleanupSecondary();cleanupSecondary=null;}
   const doc=openDocs.get(harnessClient.state.activeArtifactId);
   const el=hostEl();
   if(!doc||!el){

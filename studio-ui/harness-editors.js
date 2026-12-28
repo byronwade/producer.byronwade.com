@@ -352,7 +352,7 @@ const harnessEditors=(()=>{
   }
 
   // Register live API for typed AI orchestration.
-  live.set(doc.id,{
+  const entry={
    doc,
    getSummary:()=>({id:doc.id,kind:doc.kind,title:doc.title,layers:(doc.state.layers||[]).map(l=>({id:l.id,name:l.name,type:l.type,text:l.text,fill:l.fill,visible:l.visible!==false,x:l.x,y:l.y}))}),
    applyAction:async(op,args)=>{
@@ -386,13 +386,14 @@ const harnessEditors=(()=>{
      ver.textContent='v'+doc.version;paint();
     }};
    }
-  });
+  };
+  live.set(doc.id,entry);
 
   body.append(stage,side);
   wrap.append(head,body);
   host.replaceChildren(wrap);
   paint();
-  return ()=>live.delete(doc.id);
+  return ()=>{if(live.get(doc.id)===entry)live.delete(doc.id);};
  }
 
  // ── Script Document Editor ───────────────────────────────────────────────
