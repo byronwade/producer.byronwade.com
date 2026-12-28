@@ -39,6 +39,7 @@ const commandDesk = (() => {
   'Design a scene':'crop|resize|rotate|arrange',
   'Animate layers':'moving|fly in|slide in|zoom in',
   'Color room':'brighter|darker|warm|cold|exposure',
+  'Video scopes':'waveform|parade|vectorscope|histogram|exposure|skin tone|clipping',
   'Edit room':'cut|crop|fade|speed|slow motion',
   'Open media':'cut a video|shorten',
   'Outputs room':'my recordings|last recording|saved recordings|my videos',
@@ -99,7 +100,7 @@ const commandDesk = (() => {
    edit:['Open media','Export selection','Export video','Producer processing'],
    live:['Find a scene','Streaming destinations','Connect microphone','Preview first'],
    audio:['Connect microphone','Filter microphones','Producer processing'],
-   color:['Cycle composition guides','Cinema mode','Settings'],
+   color:['Video scopes','Cycle composition guides','Cinema mode','Settings'],
    deliver:['Choose video for export','Shorts export','Streaming destinations']
   };
   const openChat=()=>{toggleAI(true);$('chatPrompt').focus();};
@@ -163,7 +164,7 @@ const commandDesk = (() => {
   add('New workflow','Workspace',()=>pluginsPage.create(),'create plugin|macro|extension|automation');
   if(native)add('Scene lighting','Scenes',()=>lightsDesk.open(),'lights|lamps|panels|keylight');
   add('Live controls','Live',()=>liveDesk.controls(),'more|replay|marker|broadcast|streamer|virtual camera|separate feeds|guides');
-  pluginsPage.commands(add);projectDesk.commands(add);director.commands(add);crewDesk.commands(add);appAudio.commands(add);streamer.commands(add);liveBoard.commands(add);soundboard.commands(add);streamSetup.commands(add);toolDesk.commands(add);channelDesk.commands(add);
+  pluginsPage.commands(add);projectDesk.commands(add);director.commands(add);crewDesk.commands(add);appAudio.commands(add);streamer.commands(add);liveBoard.commands(add);soundboard.commands(add);streamSetup.commands(add);toolDesk.commands(add);scopesDesk.commands(add);channelDesk.commands(add);
 
   for(const room of roomNames){
    const name=room==='deliver'?'Outputs':room==='design'?'Scenes':room==='edit'?'Edit':room[0].toUpperCase()+room.slice(1);

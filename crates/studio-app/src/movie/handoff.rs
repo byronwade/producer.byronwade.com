@@ -90,6 +90,209 @@ pub(crate) fn copy_checked(file: &Path, target: &Path, sha256: Option<&str>) -> 
 }
 pub(crate) const DAMAGED: &str = "This version is damaged. Make it again.";
 
+pub(crate) const FOLDER_GRANT_PREFIX: &str = "producer.movie.folder/1\n";
+pub(crate) const RELINK_TICKET_PREFIX: &str = "producer.movie.relink/1\n";
+pub(crate) const TIMELINE_GRANT_PREFIX: &str = "producer.movie.timeline/1\n";
+const TIMELINE_EXTS: &[&str] = &["otio", "edl", "xml", "fcpxml"];
+const MAX_TIMELINE_BYTES: u64 = 256 << 20;
+
+fn fold_path(path: &Path) -> String {
+    let text = path.to_string_lossy().replace('\\', "/");
+    let text = text.strip_prefix("//?/").unwrap_or(&text).trim_end_matches('/');
+    if cfg!(windows) {
+        text.to_lowercase()
+    } else {
+        text.to_owned()
+    }
+}
+
+fn is_private_dir(path: &Path, root: &Path) -> bool {
+    let base = artifact_dir(root);
+    let cand = fold_path(path);
+    [crate::ai_chat::ACCOUNT_FOLDER, crate::startup::WINDOW_FOLDER]
+        .iter()
+        .map(|name| base.join(name))
+        .any(|own| {
+            let own_raw = fold_path(&own);
+            if cand == own_raw || cand.starts_with(&(own_raw + "/")) {
+                return true;
+            }
+            if let Ok(own_real) = own.canonicalize() {
+                let own_real = fold_path(&own_real);
+                if cand == own_real || cand.starts_with(&(own_real + "/")) {
+                    return true;
+                }
+            }
+            false
+        })
+}
+
+/// Validate a local directory before searching it for moved media.
+/// Rejects relative/UNC paths, symlinks, redirected library folders, and Studio private folders.
+pub(crate) fn check_folder(raw: &str, root: &Path) -> StudioResult<PathBuf> {
+    if !normal(raw) {
+        return Err("Choose an ordinary folder on a local drive.".into());
+    }
+    let path = Path::new(raw);
+    if fs::symlink_metadata(path).is_ok_and(|m| m.is_symlink()) {
+        return Err(crate::linked_media::LINKED.into());
+    }
+    let canonical = path
+        .canonicalize()
+        .map_err(|_| "This folder is no longer available.")?;
+    if !canonical.is_dir() {
+        return Err("Choose an existing local folder.".into());
+    }
+    let plain = display_path(&canonical)?;
+    if crate::linked_media::linked(&artifact_dir(root), path)
+        || is_private_dir(&canonical, root)
+        || is_private_dir(Path::new(&plain), root)
+    {
+        return Err("Studio cannot search this folder. Choose another folder.".into());
+    }
+    Ok(canonical)
+}
+
+pub(crate) fn seal_folder(path: &Path, root: &Path) -> StudioResult<String> {
+    let plain = display_path(path)?;
+    let canonical = check_folder(&plain, root)?;
+    let clean = display_path(&canonical)?;
+    crate::phase6::protect(&format!("{FOLDER_GRANT_PREFIX}{clean}"))
+}
+
+pub(crate) fn unseal_folder(ticket: &str, root: &Path) -> StudioResult<PathBuf> {
+    if ticket.is_empty() || ticket.len() > 16384 {
+        return Err("Choose a folder again.".into());
+    }
+    let saved = crate::phase6::unprotect(ticket).map_err(|_| "Choose a folder again.")?;
+    let raw = saved
+        .strip_prefix(FOLDER_GRANT_PREFIX)
+        .ok_or("Choose a folder again.")?;
+    check_folder(raw, root)
+}
+
+/// Validate a candidate media file returned by `media-proxy relink`.
+pub(crate) fn check_relink_file(path: &Path, root: &Path) -> StudioResult<PathBuf> {
+    let raw = display_path(path)?;
+    if fs::symlink_metadata(path).is_ok_and(|m| m.is_symlink()) {
+        return Err(crate::linked_media::LINKED.into());
+    }
+    let (_, canonical) = check_path(&raw, false)?;
+    let plain = display_path(&canonical)?;
+    if crate::linked_media::linked(&artifact_dir(root), path)
+        || is_private_dir(&canonical, root)
+        || is_private_dir(Path::new(&plain), root)
+    {
+        return Err("Studio cannot link a file from that folder.".into());
+    }
+    a_recording(&canonical)?;
+    Ok(canonical)
+}
+
+pub(crate) fn seal_relink(path: &Path, root: &Path) -> StudioResult<String> {
+    let canonical = check_relink_file(path, root)?;
+    let clean = display_path(&canonical)?;
+    crate::phase6::protect(&format!("{RELINK_TICKET_PREFIX}{clean}"))
+}
+
+pub(crate) fn unseal_relink(ticket: &str, root: &Path) -> StudioResult<String> {
+    if ticket.is_empty() || ticket.len() > 16384 {
+        return Err("Find moved files again before relinking.".into());
+    }
+    let saved =
+        crate::phase6::unprotect(ticket).map_err(|_| "Find moved files again before relinking.")?;
+    let raw = saved
+        .strip_prefix(RELINK_TICKET_PREFIX)
+        .ok_or("Find moved files again before relinking.")?;
+    let canonical = check_relink_file(Path::new(raw), root)?;
+    display_path(&canonical)
+}
+
+/// Unseal a standard media grant path without requiring the file to still exist or match its
+/// old stamp. Used for `proxy-check` and `proxy-discard` after a file moved or was relinked.
+pub(crate) fn unseal_media_path(asset: &Value) -> StudioResult<PathBuf> {
+    let ticket = asset["grant"]
+        .as_str()
+        .filter(|t| !t.is_empty() && t.len() <= 16384)
+        .ok_or("Find this file in the media library first.")?;
+    let saved = crate::phase6::unprotect(ticket)
+        .map_err(|_| "Find this file in the media library first.")?;
+    let name = saved
+        .strip_prefix(&grant(""))
+        .ok_or("Find this file in the media library first.")?;
+    if !normal(name) {
+        return Err("Choose a local media file.".into());
+    }
+    Ok(PathBuf::from(name))
+}
+
+/// True when `file` resolves strictly inside `dir` (never equal to `dir`, never escaping).
+pub(crate) fn is_inside_dir(file: &Path, dir: &Path) -> bool {
+    let (Ok(file_real), Ok(dir_real)) = (file.canonicalize(), dir.canonicalize()) else {
+        return false;
+    };
+    let f = fold_path(&file_real);
+    let d = fold_path(&dir_real);
+    !d.is_empty() && f.starts_with(&(d + "/"))
+}
+
+/// Validate a local editorial timeline file (`.otio`, `.edl`, `.xml`, `.fcpxml`).
+/// Rejects relative/UNC paths, symlinks, non-timeline extensions, oversized files,
+/// redirected library folders, and Studio private folders.
+pub(crate) fn check_timeline_file(raw: &str, root: &Path) -> StudioResult<PathBuf> {
+    if !normal(raw) {
+        return Err("Choose an ordinary timeline file on a local drive.".into());
+    }
+    let path = Path::new(raw);
+    if fs::symlink_metadata(path).is_ok_and(|m| m.is_symlink()) {
+        return Err(crate::linked_media::LINKED.into());
+    }
+    let ext = suffix(path);
+    if !TIMELINE_EXTS.contains(&ext.as_str()) {
+        return Err("Choose an OTIO, EDL, Final Cut XML or FCPXML timeline file.".into());
+    }
+    let canonical = path
+        .canonicalize()
+        .map_err(|_| "This timeline file is no longer available.")?;
+    if !canonical.is_file() || suffix(&canonical) != ext {
+        return Err("Choose an existing timeline file.".into());
+    }
+    let len = fs::metadata(&canonical)
+        .map_err(|_| "This timeline file is no longer available.")?
+        .len();
+    if len > MAX_TIMELINE_BYTES {
+        return Err(
+            "This timeline file is larger than 256 MB, which is too large to open safely.".into(),
+        );
+    }
+    let plain = display_path(&canonical)?;
+    if crate::linked_media::linked(&artifact_dir(root), path)
+        || is_private_dir(&canonical, root)
+        || is_private_dir(Path::new(&plain), root)
+    {
+        return Err("Studio cannot open a timeline from that folder.".into());
+    }
+    Ok(canonical)
+}
+
+pub(crate) fn seal_timeline(path: &Path, root: &Path) -> StudioResult<String> {
+    let plain = display_path(path)?;
+    let canonical = check_timeline_file(&plain, root)?;
+    let clean = display_path(&canonical)?;
+    crate::phase6::protect(&format!("{TIMELINE_GRANT_PREFIX}{clean}"))
+}
+
+pub(crate) fn unseal_timeline(ticket: &str, root: &Path) -> StudioResult<PathBuf> {
+    if ticket.is_empty() || ticket.len() > 16384 {
+        return Err("Choose a timeline file again.".into());
+    }
+    let saved = crate::phase6::unprotect(ticket).map_err(|_| "Choose a timeline file again.")?;
+    let raw = saved
+        .strip_prefix(TIMELINE_GRANT_PREFIX)
+        .ok_or("Choose a timeline file again.")?;
+    check_timeline_file(raw, root)
+}
+
 /// Ask where to put a copy. An existing file is never replaced.
 pub(crate) fn save_copy(owner: usize, file: &Path, sha256: Option<&str>) -> StudioResult<Value> {
     #[cfg(windows)]

@@ -21,7 +21,7 @@ pub(crate) mod exports;
 pub(crate) mod handoff;
 
 const MEDIA: &str = "mp4 m4v mov mkv webm avi mpg mpeg m2v mxf m2ts ts mts flv ogv 3gp gif vob dv wmv mp3 mp2 flac aif aiff wav m4a aac ogg opus weba wma ac3 caf dts mka alac png bmp tga jpg jpeg tif tiff webp exr dpx avif";
-const PROJECTS: &str = "prproj xml fcpxml lcmovie srt vtt";
+const PROJECTS: &str = "prproj xml fcpxml otio edl lcmovie srt vtt";
 const MAX_PAYLOAD: usize = 48 * 1024 * 1024;
 const MAX_QUEUED: usize = 10;
 const IN_PROGRESS: &[&str] = &["queued", "running"];
@@ -1065,6 +1065,104 @@ mod picker {
         }
         Ok(paths[1..].iter().map(|name| paths[0].join(name)).collect())
     }
+
+    pub(super) fn timeline_dialog(owner: usize) -> StudioResult<Option<PathBuf>> {
+        let filters = "Editorial timelines (*.otio;*.edl;*.xml;*.fcpxml)\0*.otio;*.edl;*.xml;*.fcpxml\0OpenTimelineIO (*.otio)\0*.otio\0CMX3600 EDL (*.edl)\0*.edl\0Final Cut Pro XML (*.xml;*.fcpxml)\0*.xml;*.fcpxml\0\0";
+        let filter: Vec<u16> = filters.encode_utf16().collect();
+        let title: Vec<u16> = "Choose a timeline file\0".encode_utf16().collect();
+        let mut buffer = vec![0u16; 32768];
+        let mut dlg = OPENFILENAMEW {
+            lStructSize: std::mem::size_of::<OPENFILENAMEW>() as u32,
+            hwndOwner: owner as _,
+            lpstrTitle: title.as_ptr(),
+            lpstrFilter: filter.as_ptr(),
+            nFilterIndex: 1,
+            lpstrFile: buffer.as_mut_ptr(),
+            nMaxFile: buffer.len() as u32,
+            Flags: OFN_DONTADDTORECENT
+                | OFN_EXPLORER
+                | OFN_FILEMUSTEXIST
+                | OFN_HIDEREADONLY
+                | OFN_NOCHANGEDIR
+                | OFN_PATHMUSTEXIST,
+            ..Default::default()
+        };
+        // SAFETY: all dialog pointers refer to live UTF-16 buffers. The synchronous
+        // API writes at most nMaxFile code units to the mutable buffer.
+        let success = unsafe { GetOpenFileNameW(&mut dlg) };
+        if success == 0 {
+            // SAFETY: retrieve the extended error on the dialog thread immediately.
+            return match unsafe { CommDlgExtendedError() } {
+                0 => Ok(None),
+                code => Err(format!("Windows could not open the picker ({code}).")),
+            };
+        }
+        let len = buffer
+            .iter()
+            .position(|&c| c == 0)
+            .unwrap_or(buffer.len());
+        let text = String::from_utf16(&buffer[..len])
+            .map_err(|_| "Choose a timeline name that can be displayed.")?;
+        Ok(Some(PathBuf::from(text)))
+    }
+
+    pub(super) fn folder_dialog(owner: usize) -> StudioResult<Option<PathBuf>> {
+        use windows_sys::Win32::System::Com::{
+            CoInitializeEx, CoTaskMemFree, CoUninitialize, COINIT_APARTMENTTHREADED,
+            COINIT_DISABLE_OLE1DDE,
+        };
+        use windows_sys::Win32::UI::Shell::{
+            SHBrowseForFolderW, SHGetPathFromIDListW, BIF_NEWDIALOGSTYLE, BIF_NONEWFOLDERBUTTON,
+            BIF_RETURNONLYFSDIRS, BROWSEINFOW,
+        };
+        struct ComGuard(bool);
+        impl Drop for ComGuard {
+            fn drop(&mut self) {
+                if self.0 {
+                    // SAFETY: balances the matching successful CoInitializeEx on this thread.
+                    unsafe { CoUninitialize() };
+                }
+            }
+        }
+        // SAFETY: initializes COM on this blocking worker thread for the shell folder picker.
+        let hr = unsafe {
+            CoInitializeEx(
+                std::ptr::null(),
+                (COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) as u32,
+            )
+        };
+        let _com = ComGuard(hr >= 0);
+        let title: Vec<u16> = "Choose a folder to search for moved media\0"
+            .encode_utf16()
+            .collect();
+        let mut display = vec![0u16; 260];
+        let bi = BROWSEINFOW {
+            hwndOwner: owner as _,
+            pszDisplayName: display.as_mut_ptr(),
+            lpszTitle: title.as_ptr(),
+            ulFlags: BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE | BIF_NONEWFOLDERBUTTON,
+            ..Default::default()
+        };
+        // SAFETY: title and display buffers stay alive and valid for the modal dialog call.
+        let pidl = unsafe { SHBrowseForFolderW(&bi) };
+        if pidl.is_null() {
+            return Ok(None);
+        }
+        let mut path_buf = vec![0u16; 32768];
+        // SAFETY: pidl is non-null and returned by SHBrowseForFolderW; freed immediately below.
+        let ok = unsafe { SHGetPathFromIDListW(pidl, path_buf.as_mut_ptr()) };
+        unsafe { CoTaskMemFree(pidl.cast()) };
+        if ok == 0 {
+            return Err("Studio could not read the chosen folder.".into());
+        }
+        let len = path_buf
+            .iter()
+            .position(|&ch| ch == 0)
+            .unwrap_or(path_buf.len());
+        let text = String::from_utf16(&path_buf[..len])
+            .map_err(|_| "Choose a folder name that can be displayed.")?;
+        Ok(Some(PathBuf::from(text)))
+    }
 }
 
 fn request(
@@ -1107,6 +1205,91 @@ fn request(
                 let _ = owner;
                 Err("Drop local files on the editing workspace.".into())
             }
+        }
+        "choose-timeline" => {
+            #[cfg(windows)]
+            {
+                let Some(raw) = picker::timeline_dialog(owner)? else {
+                    return Ok(json!({"timeline": Value::Null}));
+                };
+                let plain = display_path(&raw)?;
+                let canonical = handoff::check_timeline_file(&plain, &root)?;
+                let grant = handoff::seal_timeline(&canonical, &root)?;
+                let ext = suffix(&canonical);
+                let label = canonical
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("timeline")
+                    .chars()
+                    .take(120)
+                    .collect::<String>();
+                Ok(json!({"timeline": {"label": label, "ext": ext, "grant": grant}}))
+            }
+            #[cfg(not(windows))]
+            {
+                let _ = owner;
+                Err("Timeline selection needs the Windows app.".into())
+            }
+        }
+        "seal-timeline" => {
+            let path = approved(&window, &root, &args, true)?;
+            let canonical = handoff::check_timeline_file(&path, &root)?;
+            let grant = handoff::seal_timeline(&canonical, &root)?;
+            let ext = suffix(&canonical);
+            let label = canonical
+                .file_name()
+                .and_then(|n| n.to_str())
+                .filter(|s| !s.is_empty())
+                .unwrap_or("timeline")
+                .chars()
+                .take(120)
+                .collect::<String>();
+            Ok(json!({"timeline": {"label": label, "ext": ext, "grant": grant}}))
+        }
+        "choose-folder" => {
+            #[cfg(windows)]
+            {
+                let Some(raw) = picker::folder_dialog(owner)? else {
+                    return Ok(json!({"folder": Value::Null}));
+                };
+                let plain = display_path(&raw)?;
+                let canonical = handoff::check_folder(&plain, &root)?;
+                let grant = handoff::seal_folder(&canonical, &root)?;
+                let label = canonical
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("Folder")
+                    .chars()
+                    .take(80)
+                    .collect::<String>();
+                Ok(json!({"folder": {"label": label, "grant": grant}}))
+            }
+            #[cfg(not(windows))]
+            {
+                let _ = owner;
+                Err("Folder selection needs the Windows app.".into())
+            }
+        }
+        "relink-adopt" => {
+            let tickets = args["tickets"]
+                .as_array()
+                .filter(|list| !list.is_empty() && list.len() <= 256)
+                .ok_or("Find moved files again before relinking.")?;
+            let scope = window.asset_protocol_scope();
+            let mut paths = Vec::with_capacity(tickets.len());
+            for item in tickets {
+                let ticket = item
+                    .as_str()
+                    .ok_or("Find moved files again before relinking.")?;
+                let path = handoff::unseal_relink(ticket, &root)?;
+                if !scope.is_allowed(&path) {
+                    scope.allow_file(&path).map_err(|e| e.to_string())?;
+                }
+                paths.push(path);
+            }
+            Ok(json!({"paths": paths}))
         }
         "save" => {
             let file = output_for_save(&root, &args)?;
@@ -1197,7 +1380,10 @@ pub async fn studio_movie(
         return Err("Open the editing workspace in Studio.".into());
     }
     #[cfg(windows)]
-    let owner = if action == "choose" || action == "save" {
+    let owner = if matches!(
+        action.as_str(),
+        "choose" | "choose-folder" | "choose-timeline" | "save"
+    ) {
         window.hwnd().map_err(|e| e.to_string())?.0 as usize
     } else {
         0
@@ -1206,7 +1392,16 @@ pub async fn studio_movie(
     let owner = 0;
     let lease = if matches!(
         action.as_str(),
-        "save" | "render" | "preview" | "write" | "archive" | "restore" | "choose" | "read"
+        "save"
+            | "render"
+            | "preview"
+            | "write"
+            | "archive"
+            | "restore"
+            | "choose"
+            | "choose-folder"
+            | "choose-timeline"
+            | "read"
     ) {
         Some(claim_write()?)
     } else {
@@ -1345,5 +1540,73 @@ mod tests {
         waiter.join().unwrap();
         assert!(entered.load(Ordering::Acquire));
         drop((p2, p3));
+    }
+
+    #[test]
+    fn folder_and_relink_grants_enforce_prefix_privacy_and_media_checks() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let media_dir = root.join("takes");
+        let private_dir = artifact_dir(root).join(crate::ai_chat::ACCOUNT_FOLDER);
+        let web_dir = artifact_dir(root).join(crate::startup::WINDOW_FOLDER);
+        fs::create_dir_all(&media_dir).unwrap();
+        fs::create_dir_all(&private_dir).unwrap();
+        fs::create_dir_all(&web_dir).unwrap();
+
+        let clip = media_dir.join("camera.mp4");
+        fs::write(&clip, b"\0\0\0\x18ftypmp42\0\0\0\0mp42isom").unwrap();
+        let playlist = media_dir.join("list.mp4");
+        fs::write(&playlist, b"ffconcat version 1.0\nfile camera.mp4\n").unwrap();
+        let secret = private_dir.join("secret.mp4");
+        fs::write(&secret, b"\0\0\0\x18ftypmp42\0\0\0\0mp42isom").unwrap();
+
+        let folder_ticket = handoff::seal_folder(&media_dir, root).unwrap();
+        assert!(handoff::unseal_folder(&folder_ticket, root).is_ok());
+        assert!(handoff::unseal_relink(&folder_ticket, root).is_err());
+        assert!(handoff::seal_folder(&private_dir, root).is_err());
+        assert!(handoff::seal_folder(&web_dir, root).is_err());
+
+        let relink_ticket = handoff::seal_relink(&clip, root).unwrap();
+        assert!(handoff::unseal_relink(&relink_ticket, root).is_ok());
+        assert!(handoff::unseal_folder(&relink_ticket, root).is_err());
+        assert!(handoff::seal_relink(&playlist, root).is_err());
+        assert!(handoff::seal_relink(&secret, root).is_err());
+
+        let media_grant = crate::phase6::protect(&grant(&display_path(&clip).unwrap())).unwrap();
+        assert!(handoff::unseal_relink(&media_grant, root).is_err());
+        assert!(handoff::unseal_folder(&media_grant, root).is_err());
+        assert!(handoff::unseal_media_path(&json!({"grant": media_grant})).is_ok());
+        assert!(handoff::unseal_media_path(&json!({"grant": "forged"})).is_err());
+
+        // Timeline grants reject wrong prefixes, non-timeline extensions, and private folders.
+        let otio = media_dir.join("cut.otio");
+        fs::write(&otio, b"{}").unwrap();
+        let bad_txt = media_dir.join("notes.txt");
+        fs::write(&bad_txt, b"hello").unwrap();
+        let bad_aaf = media_dir.join("cut.aaf");
+        fs::write(&bad_aaf, b"aaf").unwrap();
+        let bad_json = media_dir.join("cut.json");
+        fs::write(&bad_json, b"{}").unwrap();
+        let secret_otio = private_dir.join("secret.otio");
+        fs::write(&secret_otio, b"{}").unwrap();
+        let web_otio = web_dir.join("web.otio");
+        fs::write(&web_otio, b"{}").unwrap();
+
+        let tl_ticket = handoff::seal_timeline(&otio, root).unwrap();
+        assert!(handoff::unseal_timeline(&tl_ticket, root).is_ok());
+        assert!(handoff::unseal_timeline(&folder_ticket, root).is_err());
+        assert!(handoff::unseal_timeline(&relink_ticket, root).is_err());
+        assert!(handoff::unseal_timeline(&media_grant, root).is_err());
+        assert!(handoff::unseal_folder(&tl_ticket, root).is_err());
+        assert!(handoff::unseal_relink(&tl_ticket, root).is_err());
+        assert!(handoff::seal_timeline(&bad_txt, root).is_err());
+        assert!(handoff::seal_timeline(&bad_aaf, root).is_err());
+        assert!(handoff::seal_timeline(&bad_json, root).is_err());
+        assert!(handoff::seal_timeline(&secret_otio, root).is_err());
+        assert!(handoff::seal_timeline(&web_otio, root).is_err());
+
+        assert!(handoff::is_inside_dir(&otio, &media_dir));
+        assert!(!handoff::is_inside_dir(&media_dir, &media_dir));
+        assert!(!handoff::is_inside_dir(&secret_otio, &media_dir));
     }
 }

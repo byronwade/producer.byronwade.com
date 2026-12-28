@@ -15,11 +15,26 @@ use tauri::Manager;
 use uuid::Uuid;
 
 mod carry;
+pub(crate) mod assemble;
+pub(crate) mod check;
+pub(crate) mod color;
 mod copies;
 mod cut;
+pub(crate) mod interchange;
+pub(crate) mod library;
+pub(crate) mod master;
+pub(crate) mod music;
+pub(crate) mod notes;
+pub(crate) mod proxy;
+pub(crate) mod reframe;
 pub(crate) mod run;
+pub(crate) mod speakers;
 pub(crate) mod speech;
+pub(crate) mod steady;
+pub(crate) mod sync;
+pub(crate) mod thumbs;
 pub(crate) mod tools;
+pub(crate) mod voice;
 use run::{Live, Stopped, Used};
 use tools::{About, Takes, Tool, Why};
 
@@ -61,6 +76,12 @@ struct Record {
     about: About,
     asked: Value,
     source: Value,
+    /// Optional verified reference media for tools such as shot matching and look copying.
+    #[serde(default, skip_serializing_if = "Value::is_null")]
+    reference: Value,
+    /// Optional verified secondary media sources for multi-track tools such as mix assistant.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    sources: Vec<Value>,
     status: Status,
     created: String,
     seconds: f64,
@@ -138,7 +159,10 @@ impl Job {
         let running = r.status == Status::Running;
         json!({
             "id":r.id, "tool":r.tool, "subject":r.subject, "title":r.about.title, "status":r.status,
-            "created":r.created, "asked":r.asked, "source":{"size":r.source["size"],"modified":r.source["modified"]}, "result":result, "resumable":!r.status.open() && self.resumable(), "error":r.error,
+            "created":r.created, "asked":r.asked, "source":{"size":r.source["size"],"modified":r.source["modified"]},
+            "reference":if r.reference.is_null() { Value::Null } else { json!({"id":r.reference["id"],"size":r.reference["size"],"modified":r.reference["modified"]}) },
+            "sources":r.sources.iter().map(|s| json!({"id":s["id"],"size":s["size"],"modified":s["modified"]})).collect::<Vec<_>>(),
+            "result":result, "resumable":!r.status.open() && self.resumable(), "error":r.error,
             "detail":r.detail, "unreadable":r.unreadable, "unsaved":self.unsaved,
             "bytes":self.files().iter().filter_map(|f| f["bytes"].as_u64()).sum::<u64>(),
             "seconds":self.begun.filter(|_|running).map_or(r.seconds, |t| t.elapsed().as_secs_f64()),
@@ -162,7 +186,26 @@ impl Job {
     fn settle(&mut self) {
         if !self.unsaved || self.save().is_err() { return; }
         self.unsaved = false;
-        let keep: Vec<String> = self.files().iter().filter_map(|f| f["name"].as_str().map(str::to_owned)).collect();
+        let mut keep: Vec<String> = self.files().iter().filter_map(|f| f["name"].as_str().map(str::to_owned)).collect();
+        if self.record.tool == reframe::TRACK && self.record.status == Status::Done {
+            keep.push(reframe::TRACK_FILE.to_owned());
+        }
+        if self.record.tool == speakers::TOOL && self.record.status == Status::Done {
+            keep.push(speakers::SPEAKERS_FILE.to_owned());
+        }
+        if self.record.tool == proxy::MAKE
+            && self.record.status == Status::Done
+            && self.record.result["discarded"] != true
+        {
+            keep.push(proxy::RECEIPT_FILE.to_owned());
+        }
+        if self.record.tool == thumbs::DESIGN && self.record.status == Status::Done {
+            keep.push(thumbs::PRIVATE_DIR.to_owned());
+        }
+        if self.record.tool == master::BUILD && self.record.status == Status::Done {
+            keep.push(master::MANIFEST_FILE.to_owned());
+            keep.push(master::FRAMES_CSV_FILE.to_owned());
+        }
         if !self.resumable() { clear(&self.folder, &keep); }
         self.hold = None;
     }
@@ -173,6 +216,12 @@ impl Job {
             let file = self.folder.join("work/receipt.json");
             if fs::metadata(&file).ok()?.len() > 16 * 1024 * 1024 { return None; }
             handoff::linked(&self.record.source).ok()?;
+            if !self.record.reference.is_null() {
+                handoff::linked(&self.record.reference).ok()?;
+            }
+            for s in &self.record.sources {
+                handoff::linked(s).ok()?;
+            }
             let raw: Value = serde_json::from_slice(&fs::read(file).ok()?).ok()?;
             let tool = tools::find(&self.record.tool).ok()?;
             (tool.result)(&raw, &self.record.about, &files).ok().filter(|r| !failed(tool, r))
@@ -338,6 +387,26 @@ fn read(folder: &Path) -> Option<Record> {
     if fs::symlink_metadata(folder).ok()?.is_symlink() { return None; }
     match examine(folder) { Found::Whole(record) => Some(*record), _ => None }
 }
+pub(super) fn verified_track_job(job_folder: &Path, project: &str, subject: &str, source: &Value) -> bool {
+    let Some(r) = read(job_folder) else { return false };
+    if r.project != project || r.tool != reframe::TRACK || r.status != Status::Done {
+        return false;
+    }
+    r.subject == subject
+        || ["size", "modified"]
+            .iter()
+            .all(|k| !source[k].is_null() && r.source[k] == source[k])
+}
+pub(super) fn verified_speakers_job(job_folder: &Path, project: &str, subject: &str, source: &Value) -> bool {
+    let Some(r) = read(job_folder) else { return false };
+    if r.project != project || r.tool != speakers::TOOL || r.status != Status::Done {
+        return false;
+    }
+    r.subject == subject
+        || ["size", "modified"]
+            .iter()
+            .all(|k| !source[k].is_null() && r.source[k] == source[k])
+}
 /// Another Studio is still making this folder, or at work in it.
 fn unfinished(folder: &Path) -> bool {
     let young = fs::metadata(folder).and_then(|m| m.created()).map_or(true, |t| t.elapsed().map_or(true, |t| t < 2 * STUCK));
@@ -472,6 +541,8 @@ struct Request {
     tool: &'static Tool,
     source: handoff::Source,
     subject: String,
+    reference: Option<(String, handoff::Source)>,
+    sources: Vec<(String, handoff::Source)>,
     about: About,
     asked: Value,
     /// The interrupted job this one continues.
@@ -507,10 +578,38 @@ impl Desk {
             if once && shelf.waiting() > 0 { Err((true, HELD.into())) } else { Ok(shelf) }
         })?;
         let source = ask.source.asset()?;
+        let reference = match ask.reference {
+            Some((id, src)) => {
+                let mut ref_asset = src.asset()?;
+                ref_asset["id"] = json!(id);
+                ref_asset
+            }
+            None => Value::Null,
+        };
+        let sources_val: Vec<Value> = ask
+            .sources
+            .into_iter()
+            .map(|(id, src)| {
+                let mut item = src.asset()?;
+                item["id"] = json!(id);
+                Ok::<_, String>(item)
+            })
+            .collect::<StudioResult<_>>()?;
         // Only words are about the file alone. Cuts and versions stay with the clip they were made for.
         let same = |j: &Job| j.record.project == project && j.record.tool == ask.tool.id
             && if ask.tool.id == speech::TOOL { j.record.of_same(&ask.subject, &source, &ask.about.title) } else { j.record.subject == ask.subject };
-        let twin = shelf.jobs.iter().chain(&shelf.away).find(|j| same(j) && j.record.status.open() && j.record.asked == ask.asked);
+        let same_ref = |j: &Job| {
+            j.record.reference.is_null() == reference.is_null()
+                && (reference.is_null()
+                    || ["id", "size", "modified"].iter().all(|k| j.record.reference[k] == reference[k]))
+        };
+        let same_sources = |j: &Job| {
+            j.record.sources.len() == sources_val.len()
+                && j.record.sources.iter().zip(&sources_val).all(|(a, b)| {
+                    ["id", "size", "modified"].iter().all(|k| a[k] == b[k])
+                })
+        };
+        let twin = shelf.jobs.iter().chain(&shelf.away).find(|j| same(j) && same_ref(j) && same_sources(j) && j.record.status.open() && j.record.asked == ask.asked);
         if let Some(job) = twin { return Ok(shelf.show(job)); }
         let heard = shelf.jobs.iter().rev().find(|j| once && same(j) && j.record.status == Status::Done && speech::answers(&j.record.asked, &ask.asked)
             && ["size", "modified"].iter().all(|k| j.record.source[k] == source[k]));
@@ -522,7 +621,7 @@ impl Desk {
         let job = Job::new(
             Record {
                 format: FORMAT.into(), id, tool: ask.tool.id.into(), project: project.into(), subject: ask.subject,
-                about: ask.about, asked: ask.asked, source, status: Status::Queued,
+                about: ask.about, asked: ask.asked, source, reference, sources: sources_val, status: Status::Queued,
                 created: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
                 seconds: 0., result: Value::Null, error: None, detail: None, unreadable: false, edits: Value::Null, from: ask.from, peak_memory: 0, processes: 0,
             },
@@ -771,8 +870,40 @@ fn attempt(root: &Path, folder: &Path, tool: &Tool, record: &Record, stop: &Atom
     let files = folder.join("files");
     let result = (|| {
         let source = handoff::linked(&record.source)?;
+        let ref_src = (!record.reference.is_null()).then(|| handoff::linked(&record.reference)).transpose()?;
+        let extra_sources: Vec<(String, handoff::Source)> = record
+            .sources
+            .iter()
+            .map(|s| Ok::<_, String>((name(&s["id"])?, handoff::linked(s)?)))
+            .collect::<StudioResult<_>>()?;
         let mut settings = (tool.settings)(&record.asked, &record.about)?;
-        settings[tool.source] = json!(source.path());
+        if !tool.source.is_empty() {
+            settings[tool.source] = json!(source.path());
+        }
+        if let Some(r) = &ref_src {
+            color::prepare(&mut settings, r.path());
+        }
+        if tool.id == voice::MIX {
+            voice::prepare_mix(&mut settings, &extra_sources)?;
+        }
+        if tool.id == sync::CAMERAS {
+            sync::prepare_cameras(&mut settings, &extra_sources)?;
+        }
+        if tool.id == reframe::REFRAME {
+            reframe::prepare_reframe(folder, &record.project, &record.subject, &record.source, &mut settings)?;
+        }
+        if tool.id == speakers::TOOL {
+            speakers::prepare_diarize(folder, record, &mut settings)?;
+        }
+        if tool.id == thumbs::PICK {
+            thumbs::prepare_pick(&mut settings, source.path())?;
+        }
+        if tool.id == thumbs::DESIGN {
+            thumbs::prepare_design(folder, record, source.path(), &mut settings)?;
+        }
+        if tool.id == music::RETIME {
+            music::prepare_retime(folder, record, &mut settings)?;
+        }
         if let Some(parts) = record.from.as_ref().and_then(|id| Some(folder.parent()?.join(id).join("work"))).filter(|p| p.join("parts").is_dir()) {
             settings["resume_from"] = json!(parts);
         }
@@ -784,8 +915,11 @@ fn attempt(root: &Path, folder: &Path, tool: &Tool, record: &Record, stop: &Atom
         let limits = run::Limits { output: tool.limits.output.max(need.saturating_mul(2)), ..tool.limits };
         let (answer, spent) = play(root, folder, &Tool { limits, ..*tool }, &settings, stop, live);
         used = spent;
-        // The answer is about the file that was chosen, not one that replaced it.
-        let same = source.verify();
+        // The answer is about the file(s) that were chosen, not replacements.
+        let same = source
+            .verify()
+            .and_then(|()| ref_src.as_ref().map_or(Ok(()), handoff::Source::verify))
+            .and_then(|()| extra_sources.iter().try_for_each(|(_, s)| s.verify()));
         whole = same.is_ok();
         let answer = answer?;
         same?;
@@ -815,14 +949,15 @@ fn name(value: &Value) -> StudioResult<String> {
 }
 const SOUND: &[&str] = &["wav", "mp3", "m4a", "flac", "ogg", "opus", "aac", "aiff", "caf", "mp2", "ac3"];
 const MOVIE: &[&str] = &["mp4", "mov", "mkv", "webm", "avi", "ts"];
+const IMAGE: &[&str] = &["png", "jpg", "jpeg", "webp", "tif", "tiff", "bmp", "avif"];
 fn asked(root: &Path, args: &Value, origin: &Origin) -> StudioResult<Request> {
-    let known = ["tool", "media", "export", "settings", "again"];
+    let known = ["tool", "media", "export", "reference", "sources", "settings", "again"];
     if args.as_object().is_none_or(|o| o.keys().any(|k| !known.contains(&k.as_str()))) {
         return Err("Choose a tool in Studio.".into());
     }
     let tool = tools::find(args["tool"].as_str().unwrap_or(""))?;
     let mut about = About::default();
-    let (source, subject, title) = match tool.takes {
+    let (source, subject, mut title) = match tool.takes {
         Takes::Clip if args["export"].is_null() => {
             let asset = &args["media"];
             let source = handoff::linked(asset)?;
@@ -837,18 +972,65 @@ fn asked(root: &Path, args: &Value, origin: &Origin) -> StudioResult<Request> {
         }
         _ => return Err("This tool works on something else.".into()),
     };
+    let reference = if color::needs_reference(tool.id) {
+        let ref_asset = &args["reference"];
+        let ref_source = handoff::linked(ref_asset)?;
+        let ref_ext = ref_source.path().extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+        if SOUND.contains(&ref_ext.as_str()) {
+            return Err("Choose a video or image as the reference.".into());
+        }
+        Some((name(&ref_asset["id"])?, ref_source))
+    } else if !args["reference"].is_null() {
+        return Err("This tool does not take a reference clip.".into());
+    } else {
+        None
+    };
+    let settings = if args["settings"].is_null() { json!({}) } else { args["settings"].clone() };
+    let sources = if voice::takes_sources(tool.id) || sync::takes_sources(tool.id) {
+        let items = args["sources"]
+            .as_array()
+            .filter(|a| !a.is_empty() && a.len() <= voice::MAX_MIX_TRACKS.max(sync::MAX_SYNC_SOURCES))
+            .ok_or("Choose 1 to 16 audio or video clips.")?;
+        let mut seen = HashSet::new();
+        let mut out = Vec::with_capacity(items.len());
+        for item in items {
+            let id = name(&item["id"])?;
+            if !seen.insert(id.clone()) {
+                return Err("Each source clip must appear only once.".into());
+            }
+            let src = handoff::linked(item)?;
+            let ext = src.path().extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+            if IMAGE.contains(&ext.as_str()) || ext == "gif" {
+                return Err("Still images cannot be used here.".into());
+            }
+            out.push((id, src));
+        }
+        if voice::takes_sources(tool.id) {
+            voice::validate_mix_sources(&settings, &out)?;
+        } else {
+            sync::validate_sources(&settings, &out)?;
+        }
+        if let Some(custom_title) = settings["title"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+            title = custom_title.to_owned();
+        }
+        out
+    } else if !args["sources"].is_null() {
+        return Err("This tool does not take multiple source clips.".into());
+    } else {
+        Vec::new()
+    };
     let kind = source.path().extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
     let (video, audio) = match kind.as_str() {
         k if SOUND.contains(&k) => (false, true),
+        k if IMAGE.contains(&k) => (true, false),
         k if MOVIE.contains(&k) => (true, true),
         "gif" => (true, false),
         _ if tool.takes == Takes::Export => return Err("Choose a movie or sound export.".into()),
         _ => (true, true),
     };
-    let settings = if args["settings"].is_null() { json!({}) } else { args["settings"].clone() };
     about.title = title.chars().filter(|c| !c.is_control()).take(100).collect();
     (about.video, about.audio) = (video, audio);
-    Ok(Request { tool, source, subject, about, asked: settings, from: None, again: args["again"] == true })
+    Ok(Request { tool, source, subject, reference, sources, about, asked: settings, from: None, again: args["again"] == true })
 }
 
 impl Phase6 {
@@ -877,7 +1059,17 @@ impl Phase6 {
                     let from = if job.resumable() { Some(job.record.id.clone()) } else { job.record.from.clone() };
                     let r = &job.record;
                     if r.status.open() { return Err("This is still running.".into()); }
-                    Request { tool: tools::find(&r.tool)?, source: handoff::linked(&r.source)?, subject: r.subject.clone(), about: r.about.clone(), asked: r.asked.clone(), from, again: true }
+                    let reference = if !r.reference.is_null() {
+                        Some((name(&r.reference["id"])?, handoff::linked(&r.reference)?))
+                    } else {
+                        None
+                    };
+                    let sources = r
+                        .sources
+                        .iter()
+                        .map(|s| Ok::<_, String>((name(&s["id"])?, handoff::linked(s)?)))
+                        .collect::<StudioResult<Vec<_>>>()?;
+                    Request { tool: tools::find(&r.tool)?, source: handoff::linked(&r.source)?, subject: r.subject.clone(), reference, sources, about: r.about.clone(), asked: r.asked.clone(), from, again: true }
                 };
                 desk.add(root, &open, again, play)
             }
@@ -889,6 +1081,38 @@ impl Phase6 {
             "fit" => speech::fit(root, args),
             "cut" => desk.cut(root, &open, args, cut::go),
             "cut-stop" => desk.stop_cut(),
+            "speakers-edit" => desk.edit_speakers(root, &open, args, speakers::run_sub),
+            "speakers-match" => desk.match_speakers(root, &open, args, speakers::run_sub),
+            "speakers-export" => desk.export_speakers(root, &open, args, owner, speakers::run_sub),
+            "proxy-check" => desk.check_proxy(root, &open, args, proxy::run_sub),
+            "proxy-discard" => desk.discard_proxy(root, &open, args, proxy::run_sub),
+            "proxy-relink" => desk.relink_media(root, &open, args, proxy::run_sub),
+            "thumbs-render" => desk.render_thumb(root, &open, args, thumbs::run_sub),
+            "interchange-export" => desk.interchange_export(root, &open, args, interchange::run_sub),
+            "interchange-import" => desk.interchange_import(root, &open, args, interchange::run_sub),
+            "interchange-convert" => desk.interchange_convert(root, &open, args, interchange::run_sub),
+            "interchange-save" => desk.interchange_save(root, &open, args, owner),
+            "music-lengths" => desk.music_lengths(root, &open, args, music::run_sub),
+            "music-align" => desk.music_align(root, &open, args, music::run_sub),
+            "library-scan" => desk.library_scan(root, &open, args, library::run_sub),
+            "library-stop" => desk.stop_library(),
+            "library-query" => desk.library_query(root, &open, args, library::run_sub),
+            "library-edit" => desk.library_edit(root, &open, args, library::run_sub),
+            "library-check" => desk.library_check(root, &open, args, library::run_sub),
+            "library-backup-save" => desk.library_backup_save(root, &open, args, owner),
+            "library-duplicates" => desk.library_duplicates(root, &open, args, library::run_sub),
+            "library-prepare-import" => desk.library_prepare_import(root, &open, args),
+            "check-frame" => desk.check_frame(root, &open, args, check::run_sub),
+            "check-story" => desk.check_story(root, &open, args, check::run_sub),
+            "check-stop" => desk.stop_check(),
+            "assemble-run" => desk.assemble_run(root, &open, args, assemble::run_sub),
+            "assemble-stop" => desk.stop_assemble(),
+            "notes-review" => desk.notes_review(root, &open, args, notes::run_sub),
+            "notes-apply" => desk.notes_apply(root, &open, args, notes::run_sub),
+            "notes-report-save" => desk.notes_report_save(root, &open, args, owner),
+            "notes-stop" => desk.stop_notes(),
+            "master-verify" => desk.master_verify(root, &open, args, master::run_sub),
+            "master-save-sidecar" => desk.master_save_sidecar(root, &open, args, owner),
             // Where the page may play this version from. The command opens the way.
             "look" => {
                 let file = desk.file(root, &open, args)?.0;
@@ -916,9 +1140,9 @@ pub async fn studio_tool(
         return Err("Use this tool in the main Studio window.".into());
     }
     // Only the file dialog holds up closing. A running tool never does.
-    let lease = (action == "save").then(crate::claim_write).transpose()?;
+    let lease = matches!(action.as_str(), "save" | "speakers-export" | "interchange-save" | "library-backup-save" | "notes-report-save" | "master-save-sidecar").then(crate::claim_write).transpose()?;
     #[cfg(windows)]
-    let owner = if action == "save" { window.hwnd().map_err(|e| e.to_string())?.0 as usize } else { 0 };
+    let owner = if matches!(action.as_str(), "save" | "speakers-export" | "interchange-save" | "library-backup-save" | "notes-report-save" | "master-save-sidecar") { window.hwnd().map_err(|e| e.to_string())?.0 as usize } else { 0 };
     #[cfg(not(windows))]
     let owner = 0;
     let (phase, desk) = (phase.inner().clone(), desk.inner().clone());
@@ -1699,7 +1923,7 @@ mod tests {
     }
     fn versions(h: &Home, desk: &Desk, project: &Value, play: Play) -> Value {
         let source = handoff::linked(&h.media).unwrap();
-        let ask = Request { tool: tools::find("versions").unwrap(), source, subject: "export-1".into(),
+        let ask = Request { tool: tools::find("versions").unwrap(), source, subject: "export-1".into(), reference: None, sources: Vec::new(),
             about: About { title: "Film".into(), video: true, audio: true, ..About::default() }, asked: json!({"places":["square","vertical"],"framing":"fit"}), from: None, again: false };
         desk.add(h.dir.path(), project["id"].as_str().unwrap(), ask, play).unwrap()
     }
@@ -1892,7 +2116,7 @@ mod tests {
         let h = home();
         let (desk, project) = (Desk::default(), h.save("A", &Value::Null));
         let film = About { title: "Film".into(), video: true, seconds: 1e9, width: 3840, height: 2160, fps: 30., ..About::default() };
-        let ask = Request { tool: tools::find("versions").unwrap(), source: handoff::linked(&h.media).unwrap(), subject: "e".into(), about: film, asked: json!({"places":["master"],"framing":"fit"}), from: None, again: false };
+        let ask = Request { tool: tools::find("versions").unwrap(), source: handoff::linked(&h.media).unwrap(), subject: "e".into(), reference: None, sources: Vec::new(), about: film, asked: json!({"places":["master"],"framing":"fit"}), from: None, again: false };
         assert!(desk.add(h.dir.path(), project["id"].as_str().unwrap(), ask, makes).unwrap_err().contains("on this drive first"));
         assert_eq!(fs::read_dir(storage(h.dir.path()).unwrap()).unwrap().count(), 0);
     }
@@ -2002,5 +2226,1906 @@ mod tests {
         clear(&job, &["kept.mp4".into()]);
         clear(&job, &[]);
         assert!(other.join("original.mp4").exists() && !job.join("work").exists());
+    }
+    #[test]
+    fn reference_media_is_validated_hidden_and_verified() {
+        fn color_ok(_: &Path, folder: &Path, _: &Tool, settings: &Value, _: &AtomicBool, _: &Mutex<Live>) -> (Result<Value, Stopped>, Used) {
+            assert!(settings["reference"]["file"].as_str().is_some_and(|p| p.ends_with("ref.mp4")));
+            fs::write(folder.join("work/receipt.json"), "{}").unwrap();
+            (Ok(json!({
+                "shots":[{
+                    "file": settings["file"],
+                    "grade":{"exposure":0.2,"contrast":0.0,"temperature":0.1,"tint":0.0,"saturation":0.0,"look":"neutral"},
+                    "slider_difference":0.4,
+                    "measured":{"distance_before":10.0,"distance_after":2.0,"shared_colors":0.9,"exposure_stops":0.2},
+                    "warnings":[]
+                }],
+                "warnings":[]
+            })), Used::default())
+        }
+        fn swap_ref(root: &Path, folder: &Path, tool: &Tool, settings: &Value, stop: &AtomicBool, live: &Mutex<Live>) -> (Result<Value, Stopped>, Used) {
+            let res = color_ok(root, folder, tool, settings, stop, live);
+            fs::write(root.join("ref.mp4"), b"\0\0\0 replaced reference").unwrap();
+            res
+        }
+        let h = home();
+        let desk = Desk::default();
+        let project = h.save("Color", &Value::Null);
+        let ref_media = link(&h.dir.path().join("ref.mp4"), "asset-ref");
+        let audio_ref = link(&h.dir.path().join("voice.wav"), "asset-wav");
+        // Missing, forged, audio-only, or unexpected reference must fail cleanly.
+        for bad in [
+            json!({"tool":"match-color","media":h.media}),
+            json!({"tool":"copy-look","media":h.media,"reference":{"id":"r","path":ref_media["path"]}}),
+            json!({"tool":"match-color","media":h.media,"reference":audio_ref}),
+            json!({"tool":"shots","media":h.media,"reference":ref_media}),
+            json!({"tool":"auto-color","media":h.media,"reference":ref_media}),
+        ] {
+            assert!(h.go(&desk, "start", bad.clone(), &project).is_err(), "{bad}");
+        }
+        let req = asked(h.dir.path(), &json!({"tool":"match-color","media":h.media,"reference":ref_media,"settings":{}}), &Origin::default()).unwrap();
+        let job = desk.add(h.dir.path(), project["id"].as_str().unwrap(), req, color_ok).unwrap();
+        until(|| state(&desk, &job) == Status::Done);
+        let view = h.go(&desk, "watch", json!({}), &project).unwrap()["jobs"][0].clone();
+        assert_eq!(view["reference"]["id"], "asset-ref");
+        assert!(view["reference"].get("grant").is_none());
+        assert!(!view.to_string().contains("ref.mp4"));
+        let disk = fs::read_to_string(h.folder(&job).join(RECORD)).unwrap();
+        assert!(!disk.contains("ref.mp4"));
+        assert_eq!(view["result"]["grade"]["exposure"], 0.2);
+
+        // Changing the reference file mid-job discards the stale result.
+        let req2 = asked(h.dir.path(), &json!({"tool":"match-color","media":h.media,"reference":ref_media,"settings":{}}), &Origin::default()).unwrap();
+        let stale = desk.add(h.dir.path(), project["id"].as_str().unwrap(), req2, swap_ref).unwrap();
+        until(|| !state(&desk, &stale).open());
+        assert_eq!(state(&desk, &stale), Status::Failed);
+        assert!(h.go(&desk, "watch", json!({}), &project).unwrap()["jobs"].as_array().unwrap().iter().find(|j| j["id"] == stale["id"]).unwrap()["result"].is_null());
+    }
+    #[test]
+    fn multi_source_media_is_validated_hidden_and_verified() {
+        fn mix_ok(_: &Path, folder: &Path, _: &Tool, settings: &Value, _: &AtomicBool, _: &Mutex<Live>) -> (Result<Value, Stopped>, Used) {
+            let tracks = settings["tracks"].as_array().unwrap();
+            assert_eq!(tracks.len(), 2);
+            assert!(tracks[0]["file"].as_str().is_some_and(|p| p.ends_with("voice.wav")));
+            assert!(tracks[1]["file"].as_str().is_some_and(|p| p.ends_with("music.wav")));
+            assert!(tracks[0].get("asset_id").is_none());
+            fs::write(folder.join("work/preview.wav"), b"RIFFwav-after").unwrap();
+            fs::write(folder.join("work/before.wav"), b"RIFFwav-before").unwrap();
+            let answer = json!({
+                "preset": "mix",
+                "preview": folder.join("work/preview.wav"),
+                "before_preview": {"file": folder.join("work/before.wav"), "lufs": -16.0, "gain_db": -1.0},
+                "stems": [],
+                "settings": {
+                    "version": 1,
+                    "tracks": [
+                        {"name": "Voice", "role": "voice", "file": tracks[0]["file"], "audio_track": 0, "start": 0.0, "mute": false, "gain_db": 0.0, "balance_db": 0.0, "channels": "both", "eq": [], "duck": null},
+                        {"name": "Music", "role": "music", "file": tracks[1]["file"], "audio_track": 0, "start": 0.0, "mute": false, "gain_db": -9.0, "balance_db": 0.0, "channels": "both", "eq": [], "duck": {"depth_db": 5.0, "lookahead_ms": 60.0, "attack_ms": 150.0, "hold_ms": 350.0, "release_ms": 600.0}}
+                    ],
+                    "speech": [[0.5, 2.0]],
+                    "master": {"target_lufs": -16.0, "true_peak": -1.5, "gain_db": null}
+                },
+                "automation": [],
+                "notes": [],
+                "warnings": [],
+                "before": {"lufs": -14.0, "true_peak": -0.5, "voice_over_rest_db": 4.0},
+                "after": {"lufs": -16.0, "true_peak": -1.6, "voice_over_rest_db": 15.0},
+                "master": {"gain_db": -1.0, "on_target": true, "limiter_deepest_db": 0.2, "limiter_busy_share": 0.0},
+                "duration": 4.0
+            });
+            fs::write(folder.join("work/receipt.json"), answer.to_string()).unwrap();
+            (Ok(answer), Used::default())
+        }
+        fn swap_secondary(root: &Path, folder: &Path, tool: &Tool, settings: &Value, stop: &AtomicBool, live: &Mutex<Live>) -> (Result<Value, Stopped>, Used) {
+            let res = mix_ok(root, folder, tool, settings, stop, live);
+            fs::write(root.join("music.wav"), b"RIFF\x24\x00\x00\x00WAVE replaced music track").unwrap();
+            res
+        }
+        let h = home();
+        let desk = Desk::default();
+        let project = h.save("Mix", &Value::Null);
+        let voice_path = h.dir.path().join("voice.wav");
+        let music_path = h.dir.path().join("music.wav");
+        fs::write(&voice_path, b"RIFF\x24\x00\x00\x00WAVEfmt voice").unwrap();
+        fs::write(&music_path, b"RIFF\x24\x00\x00\x00WAVEfmt music").unwrap();
+        let voice_media = json!({"id":"asset-voice","path":voice_path.canonicalize().unwrap().to_str().unwrap().trim_start_matches(r"\\?\"),"grant":crate::phase6::protect(&format!("producer.movie.media/1\n{}", voice_path.canonicalize().unwrap().to_str().unwrap().trim_start_matches(r"\\?\"))).unwrap()});
+        let music_media = json!({"id":"asset-music","path":music_path.canonicalize().unwrap().to_str().unwrap().trim_start_matches(r"\\?\"),"grant":crate::phase6::protect(&format!("producer.movie.media/1\n{}", music_path.canonicalize().unwrap().to_str().unwrap().trim_start_matches(r"\\?\"))).unwrap()});
+        let settings = json!({
+            "title": "Podcast Mix",
+            "tracks": [
+                {"asset_id": "asset-voice", "role": "voice", "name": "Voice", "audio_track": 0, "start": 0.0},
+                {"asset_id": "asset-music", "role": "music", "name": "Music", "audio_track": 0, "start": 0.0}
+            ]
+        });
+        for bad in [
+            json!({"tool":"voice-mix","media":voice_media,"settings":settings}),
+            json!({"tool":"voice-mix","media":voice_media,"sources":[voice_media,{"id":"asset-music","path":music_path}],"settings":settings}),
+            json!({"tool":"voice-mix","media":voice_media,"sources":[voice_media],"settings":settings}),
+            json!({"tool":"voice-mix","media":voice_media,"sources":[voice_media,voice_media],"settings":settings}),
+            json!({"tool":"shots","media":h.media,"sources":[voice_media]}),
+        ] {
+            assert!(h.go(&desk, "start", bad.clone(), &project).is_err(), "{bad}");
+        }
+        let req = asked(h.dir.path(), &json!({"tool":"voice-mix","media":voice_media,"sources":[voice_media,music_media],"settings":settings}), &Origin::default()).unwrap();
+        let job = desk.add(h.dir.path(), project["id"].as_str().unwrap(), req, mix_ok).unwrap();
+        until(|| state(&desk, &job) == Status::Done);
+        let view = h.go(&desk, "watch", json!({}), &project).unwrap()["jobs"][0].clone();
+        assert_eq!(view["sources"].as_array().unwrap().len(), 2);
+        assert!(view["sources"][0].get("grant").is_none());
+        let text = view.to_string();
+        assert!(!text.contains("voice.wav") && !text.contains("music.wav"));
+        let disk = fs::read_to_string(h.folder(&job).join(RECORD)).unwrap();
+        assert!(!disk.contains("voice.wav") && !disk.contains("music.wav"));
+
+        let req2 = asked(h.dir.path(), &json!({"tool":"voice-mix","media":voice_media,"sources":[voice_media,music_media],"settings":settings}), &Origin::default()).unwrap();
+        let stale = desk.add(h.dir.path(), project["id"].as_str().unwrap(), req2, swap_secondary).unwrap();
+        until(|| !state(&desk, &stale).open());
+        assert_eq!(state(&desk, &stale), Status::Failed);
+        assert!(h.go(&desk, "watch", json!({}), &project).unwrap()["jobs"].as_array().unwrap().iter().find(|j| j["id"] == stale["id"]).unwrap()["result"].is_null());
+    }
+    #[test]
+    fn sync_multi_source_is_validated_hidden_and_verified() {
+        fn sync_ok(_: &Path, folder: &Path, _: &Tool, settings: &Value, _: &AtomicBool, _: &Mutex<Live>) -> (Result<Value, Stopped>, Used) {
+            assert!(settings["reference"]["file"].as_str().is_some_and(|p| p.ends_with("ref.wav")));
+            assert!(settings["cameras"][0]["file"].as_str().is_some_and(|p| p.ends_with("cam.wav")));
+            assert!(settings["reference"].get("asset_id").is_none());
+            let answer = json!({
+                "preset": "sync",
+                "reference": settings["reference"]["file"],
+                "synced": 1,
+                "refused": 0,
+                "cameras": [{
+                    "file": settings["cameras"][0]["file"],
+                    "synced": true,
+                    "method": "waveform",
+                    "offset_seconds": 2.0,
+                    "drift_ppm": 0.0,
+                    "speed": 1.0,
+                    "confidence": 0.95,
+                    "residual": {"start": {"camera_seconds": 0.0, "ms": 0.1}, "end": {"camera_seconds": 10.0, "ms": -0.1}, "worst_ms": 0.1},
+                    "overlap": {"camera_start": 0.0, "camera_end": 10.0, "seconds": 10.0, "matched_from": 0.0, "matched_to": 10.0},
+                    "parts": [],
+                    "windows": {"tested": 10, "with_sound": 10, "matched": 10, "steady": 10},
+                    "warnings": []
+                }]
+            });
+            fs::write(folder.join("work/receipt.json"), answer.to_string()).unwrap();
+            (Ok(answer), Used::default())
+        }
+        fn swap_cam(root: &Path, folder: &Path, tool: &Tool, settings: &Value, stop: &AtomicBool, live: &Mutex<Live>) -> (Result<Value, Stopped>, Used) {
+            let res = sync_ok(root, folder, tool, settings, stop, live);
+            fs::write(root.join("cam.wav"), b"RIFF\x24\x00\x00\x00WAVE replaced cam").unwrap();
+            res
+        }
+        let h = home();
+        let desk = Desk::default();
+        let project = h.save("Sync", &Value::Null);
+        let ref_path = h.dir.path().join("ref.wav");
+        let cam_path = h.dir.path().join("cam.wav");
+        fs::write(&ref_path, b"RIFF\x24\x00\x00\x00WAVEfmt ref").unwrap();
+        fs::write(&cam_path, b"RIFF\x24\x00\x00\x00WAVEfmt cam").unwrap();
+        let ref_clean = ref_path.canonicalize().unwrap().to_str().unwrap().trim_start_matches(r"\\?\").to_owned();
+        let cam_clean = cam_path.canonicalize().unwrap().to_str().unwrap().trim_start_matches(r"\\?\").to_owned();
+        let ref_media = json!({"id":"asset-ref","path":ref_clean,"grant":crate::phase6::protect(&format!("producer.movie.media/1\n{ref_clean}")).unwrap()});
+        let cam_media = json!({"id":"asset-cam","path":cam_clean,"grant":crate::phase6::protect(&format!("producer.movie.media/1\n{cam_clean}")).unwrap()});
+        let settings = json!({
+            "title": "Scene Sync",
+            "reference": {"asset_id": "asset-ref", "audio_track": 0},
+            "cameras": [{"asset_id": "asset-cam", "audio_track": 0, "name": "Cam B"}],
+            "method": "auto",
+            "render": false
+        });
+        let req = asked(h.dir.path(), &json!({"tool":"sync-cameras","media":ref_media,"sources":[ref_media,cam_media],"settings":settings}), &Origin::default()).unwrap();
+        let job = desk.add(h.dir.path(), project["id"].as_str().unwrap(), req, sync_ok).unwrap();
+        until(|| state(&desk, &job) == Status::Done);
+        let view = h.go(&desk, "watch", json!({}), &project).unwrap()["jobs"][0].clone();
+        assert!(!view.to_string().contains("ref.wav") && !view.to_string().contains("cam.wav"));
+        assert!(view["sources"][0].get("grant").is_none());
+        let disk = fs::read_to_string(h.folder(&job).join(RECORD)).unwrap();
+        assert!(!disk.contains("ref.wav") && !disk.contains("cam.wav"));
+        let req2 = asked(h.dir.path(), &json!({"tool":"sync-cameras","media":ref_media,"sources":[ref_media,cam_media],"settings":settings}), &Origin::default()).unwrap();
+        let stale = desk.add(h.dir.path(), project["id"].as_str().unwrap(), req2, swap_cam).unwrap();
+        until(|| !state(&desk, &stale).open());
+        assert_eq!(state(&desk, &stale), Status::Failed);
+        assert!(h.go(&desk, "watch", json!({}), &project).unwrap()["jobs"].as_array().unwrap().iter().find(|j| j["id"] == stale["id"]).unwrap()["result"].is_null());
+    }
+    #[test]
+    fn reframe_track_job_id_is_validated_scoped_and_hidden() {
+        fn track_ok(_: &Path, folder: &Path, _: &Tool, settings: &Value, _: &AtomicBool, _: &Mutex<Live>) -> (Result<Value, Stopped>, Used) {
+            assert!(settings["box"]["width"].as_f64().is_some());
+            fs::write(folder.join("work/track.json"), b"{\"frames\":[[0,0.1,0.2,0.2,0.3,1.0,\"person\"]]}").unwrap();
+            let answer = json!({
+                "preset": "track",
+                "source": settings["file"],
+                "source_mark": "m1",
+                "track": folder.join("work/track.json"),
+                "box": settings["box"],
+                "corrections": [],
+                "frames": 1,
+                "duration": 0.0,
+                "found": 1,
+                "guessed": 0,
+                "lost": 0,
+                "last_seen": null,
+                "damaged": false,
+                "cuts": [],
+                "stretches": [],
+                "review": [],
+                "unsure": [],
+                "keyframes": [],
+                "note": "Watch every result.",
+                "review_required": true
+            });
+            fs::write(folder.join("work/receipt.json"), answer.to_string()).unwrap();
+            (Ok(answer), Used::default())
+        }
+        fn reframe_ok(_: &Path, folder: &Path, _: &Tool, settings: &Value, _: &AtomicBool, _: &Mutex<Live>) -> (Result<Value, Stopped>, Used) {
+            assert!(settings["track"].as_str().is_some_and(|p| p.ends_with("track.json")));
+            assert!(settings.get("track_job_id").is_none());
+            let answer = json!({
+                "preset": "reframe",
+                "source": settings["file"],
+                "source_mark": "m1",
+                "damaged": false,
+                "aspect": "9:16",
+                "mode": "fill",
+                "output": null,
+                "camera": folder.join("work/camera.json"),
+                "width": 1080,
+                "height": 1920,
+                "fps": 30.0,
+                "frames": 30,
+                "followed": "subject",
+                "subject_visible": {"percent": 100.0, "frames_fully_visible_percent": 100.0, "worst_percent": 100.0, "worst_time": 0.0, "frames": 30},
+                "keep": [],
+                "clear_area_covered_percent": 0.0,
+                "shots": [],
+                "path": [],
+                "keyframes": [],
+                "motion": {"max_speed": 0.2, "max_acceleration": 0.5, "speed_limit": 1.5, "acceleration_limit": 3.0, "still_percent": 20.0},
+                "advice": [],
+                "unsure": [],
+                "note": "Watch every result.",
+                "review_required": true
+            });
+            fs::write(folder.join("work/receipt.json"), answer.to_string()).unwrap();
+            (Ok(answer), Used::default())
+        }
+        let h = home();
+        let desk = Desk::default();
+        let a = h.save("A", &Value::Null);
+        let t_req = asked(
+            h.dir.path(),
+            &json!({"tool":"track-subject","media":h.media,"settings":{"box":{"x":0.1,"y":0.2,"width":0.2,"height":0.3,"time":0.0}}}),
+            &Origin::default(),
+        ).unwrap();
+        let t_job = desk.add(h.dir.path(), a["id"].as_str().unwrap(), t_req, track_ok).unwrap();
+        until(|| state(&desk, &t_job) == Status::Done);
+        // track.json stays private in files/, work/ is cleaned, and `look` is refused.
+        assert!(h.folder(&t_job).join("files/track.json").is_file());
+        assert!(!h.folder(&t_job).join("work").exists());
+        assert!(h.go(&desk, "look", json!({"id": t_job["id"], "index": 0}), &a).is_err());
+
+        // Reject raw path settings.
+        for bad in [
+            json!({"tool":"reframe-video","media":h.media,"settings":{"track":h.folder(&t_job).join("files/track.json")}}),
+            json!({"tool":"reframe-video","media":h.media,"settings":{"previous":h.folder(&t_job).join("record.json")}}),
+            json!({"tool":"reframe-video","media":h.media,"settings":{"file":h.media["path"]}}),
+        ] {
+            assert!(h.go(&desk, "start", bad.clone(), &a).is_err(), "{bad}");
+        }
+
+        // Same project resolves track_job_id cleanly without leaking paths in record.json.
+        let r_req = asked(
+            h.dir.path(),
+            &json!({"tool":"reframe-video","media":h.media,"settings":{"aspect":"9:16","mode":"fill","track_job_id":t_job["id"],"render":false}}),
+            &Origin::default(),
+        ).unwrap();
+        let r_job = desk.add(h.dir.path(), a["id"].as_str().unwrap(), r_req, reframe_ok).unwrap();
+        until(|| state(&desk, &r_job) == Status::Done);
+        let disk = fs::read_to_string(h.folder(&r_job).join(RECORD)).unwrap();
+        let dir_esc = h.dir.path().to_string_lossy().replace('\\', "\\\\");
+        assert!(!disk.contains("track.json") && !disk.contains(&dir_esc) && !disk.contains(r"\\clip.mp4") && !disk.contains("/clip.mp4"));
+
+        // Different project cannot reference A's track job.
+        let next = h.phase.production_request("new", json!({})).unwrap();
+        h.phase.production_request("activate", json!({"open":next["open"]})).unwrap();
+        let b = h.save("B", &next["open"]);
+        let b_req = asked(
+            h.dir.path(),
+            &json!({"tool":"reframe-video","media":h.media,"settings":{"aspect":"9:16","mode":"fill","track_job_id":t_job["id"],"render":false}}),
+            &Origin::default(),
+        ).unwrap();
+        let b_job = desk.add(h.dir.path(), b["id"].as_str().unwrap(), b_req, reframe_ok).unwrap();
+        until(|| !state(&desk, &b_job).open());
+        assert_eq!(state(&desk, &b_job), Status::Failed);
+    }
+    #[test]
+    fn speakers_find_edit_match_and_isolation() {
+        fn diarize_ok(_: &Path, folder: &Path, _: &Tool, settings: &Value, _: &AtomicBool, _: &Mutex<Live>) -> (Result<Value, Stopped>, Used) {
+            assert_eq!(settings["engine"], "built-in");
+            assert!(settings["project"].is_string());
+            let doc = json!({"format":"producer-speakers-1","project":settings["project"],"analysis":"0123456789abcdef","revision":1});
+            fs::write(folder.join("work/speakers.json"), doc.to_string()).unwrap();
+            let answer = json!({
+                "preset": "diarize",
+                "speakers_file": folder.join("work/speakers.json"),
+                "project": settings["project"],
+                "analysis": "0123456789abcdef",
+                "revision": 1,
+                "source": settings["file"],
+                "duration": 10.0,
+                "engine": {"name": "built-in", "trained_model": false},
+                "speakers": [
+                    {"id": "A", "name": null, "label": "Speaker A", "seconds": 5.0, "turns": 1},
+                    {"id": "B", "name": null, "label": "Speaker B", "seconds": 5.0, "turns": 1}
+                ],
+                "turns": [
+                    {"id": "t0001", "speaker": "A", "start": 0.5, "end": 5.5, "uncertainty": 0.1, "overlap": 0.0, "by": "program", "check": false},
+                    {"id": "t0002", "speaker": "B", "start": 5.6, "end": 10.0, "uncertainty": 0.4, "overlap": 0.0, "by": "program", "check": true}
+                ],
+                "words": 0,
+                "words_without_speaker": 0,
+                "voices": [{"a": "A", "b": "B", "alike": false}],
+                "speech_over_background_db": 20.0,
+                "reliability": {"level": "clear", "reasons": [], "note": "Found without a trained voice model."},
+                "review_required": true
+            });
+            fs::write(folder.join("work/receipt.json"), answer.to_string()).unwrap();
+            (Ok(answer), Used::default())
+        }
+        fn sub_ok(_: &Path, folder: &Path, preset: &str, settings: &Value) -> Result<Value, Stopped> {
+            match preset {
+                "edit-speakers" => {
+                    assert_eq!(settings["changes"][0]["confirmed"], true);
+                    let doc = json!({"format":"producer-speakers-1","project":settings["project"],"analysis":"0123456789abcdef","revision":2});
+                    fs::write(folder.join("work/speakers.json"), doc.to_string()).unwrap();
+                    Ok(json!({
+                        "preset": "edit-speakers",
+                        "speakers_file": folder.join("work/speakers.json"),
+                        "project": settings["project"],
+                        "analysis": "0123456789abcdef",
+                        "revision": 2,
+                        "duration": 10.0,
+                        "engine": {"name": "built-in", "trained_model": false},
+                        "speakers": [
+                            {"id": "A", "name": "Maya", "label": "Maya", "seconds": 5.0, "turns": 1},
+                            {"id": "B", "name": null, "label": "Speaker B", "seconds": 5.0, "turns": 1}
+                        ],
+                        "turns": [
+                            {"id": "t0001", "speaker": "A", "start": 0.5, "end": 5.5, "uncertainty": 0.1, "overlap": 0.0, "by": "program", "check": false},
+                            {"id": "t0002", "speaker": "B", "start": 5.6, "end": 10.0, "uncertainty": 0.4, "overlap": 0.0, "by": "program", "check": true}
+                        ],
+                        "words": 0,
+                        "words_without_speaker": 0,
+                        "reliability": {"level": "clear", "reasons": [], "note": "Found without a trained voice model."},
+                        "changed": [{"change": "name", "speaker": "A", "name": "Maya"}],
+                        "joined_turns": [],
+                        "review_required": true
+                    }))
+                }
+                "match-turns" => Ok(json!({
+                    "preset": "match-turns",
+                    "project": settings["project"],
+                    "analysis": "0123456789abcdef",
+                    "revision": 2,
+                    "turn": {"turn": "t0001", "speaker": "A", "start": 0.5, "end": 5.5, "alike": 1.0, "text": ""},
+                    "to": settings["to"],
+                    "matches": [],
+                    "unsure": [],
+                    "not_compared": [],
+                    "seconds": 0.0,
+                    "change": {"change": "move", "turns": ["t0001"], "to": settings["to"]},
+                    "review_required": true
+                })),
+                _ => Err(Stopped::Failed("unexpected".into())),
+            }
+        }
+        let h = home();
+        let desk = Desk::default();
+        let a = h.save("A", &Value::Null);
+        let a_id = a["id"].as_str().unwrap();
+        let req = asked(
+            h.dir.path(),
+            &json!({"tool":"find-speakers","media":h.media,"settings":{"people":2}}),
+            &Origin::default(),
+        ).unwrap();
+        let job = desk.add(h.dir.path(), a_id, req, diarize_ok).unwrap();
+        until(|| state(&desk, &job) == Status::Done);
+        // speakers.json stays private inside files/, work/ is cleaned, `look` is refused.
+        assert!(h.folder(&job).join("files/speakers.json").is_file());
+        assert!(!h.folder(&job).join("work").exists());
+        assert!(h.go(&desk, "look", json!({"id": job["id"], "index": 0}), &a).is_err());
+
+        // Require confirmed: true when naming a speaker.
+        assert!(desk.edit_speakers(
+            h.dir.path(), a_id,
+            &json!({"id": job["id"], "analysis": "0123456789abcdef", "revision": 1, "changes": [{"change":"name","speaker":"A","name":"Maya"}]}),
+            sub_ok
+        ).is_err());
+
+        // Edit succeeds, persists revision 2, preserves voices/speech_over_background_db, and leaks no paths.
+        let edited = desk.edit_speakers(
+            h.dir.path(), a_id,
+            &json!({"id": job["id"], "analysis": "0123456789abcdef", "revision": 1, "changes": [{"change":"name","speaker":"A","name":"Maya","confirmed":true}]}),
+            sub_ok
+        ).unwrap();
+        assert_eq!(edited["job"]["result"]["revision"], 2);
+        assert_eq!(edited["job"]["result"]["speakers"][0]["label"], "Maya");
+        assert_eq!(edited["job"]["result"]["speech_over_background_db"], 20.0);
+        assert!(!edited.to_string().contains("speakers.json"));
+
+        // Match preview verifies source and returns clean result without paths.
+        let matched = desk.match_speakers(
+            h.dir.path(), a_id,
+            &json!({"id": job["id"], "turn": "t0001", "to": "B"}),
+            sub_ok
+        ).unwrap();
+        assert_eq!(matched["revision"], 2);
+        assert!(!matched.to_string().contains("speakers.json"));
+
+        // Cross-project edit and previous_job_id are refused.
+        let next = h.phase.production_request("new", json!({})).unwrap();
+        h.phase.production_request("activate", json!({"open":next["open"]})).unwrap();
+        let b = h.save("B", &next["open"]);
+        let b_id = b["id"].as_str().unwrap();
+        assert!(desk.edit_speakers(
+            h.dir.path(), b_id,
+            &json!({"id": job["id"], "analysis": "0123456789abcdef", "revision": 2, "changes": [{"change":"confirm","turns":["t0001"]}]}),
+            sub_ok
+        ).is_err());
+        let b_req = asked(
+            h.dir.path(),
+            &json!({"tool":"find-speakers","media":h.media,"settings":{"previous_job_id":job["id"]}}),
+            &Origin::default(),
+        ).unwrap();
+        let b_job = desk.add(h.dir.path(), b_id, b_req, diarize_ok).unwrap();
+        until(|| !state(&desk, &b_job).open());
+        assert_eq!(state(&desk, &b_job), Status::Failed);
+    }
+
+    #[test]
+    fn proxy_make_check_discard_relink_and_isolation() {
+        fn make_ok(
+            _: &Path,
+            folder: &Path,
+            _: &Tool,
+            _: &Value,
+            _: &AtomicBool,
+            _: &Mutex<Live>,
+        ) -> (Result<Value, Stopped>, Used) {
+            let work = folder.join("work");
+            let bytes = b"\0\0\0\x18ftypmp42\0\0\0\0mp42isom";
+            fs::write(work.join(proxy::PROXY_FILE), bytes).unwrap();
+            fs::write(work.join(proxy::RECEIPT_FILE), b"{\"preset\":\"proxy-make\"}").unwrap();
+            let sha = {
+                use sha2::{Digest, Sha256};
+                format!("{:x}", Sha256::digest(bytes))
+            };
+            (
+                Ok(json!({
+                    "preset": "proxy-make",
+                    "source": {"path": "C:\\private\\clip.mp4", "bytes": 24, "modified_ms": 1, "sha256": "a".repeat(64), "duration": 4.0},
+                    "proxy": {"file": proxy::PROXY_FILE, "path": work.join(proxy::PROXY_FILE), "id": "b".repeat(32), "bytes": bytes.len(), "sha256": sha, "width": 640, "height": 360},
+                    "video": {"frames": 120, "frame_rate": "30/1", "average_frame_rate": "30/1", "variable_frame_rate": false, "time_base": "1/30000", "start_timecode": null, "rotation": 0.0, "source_time_at_zero": 0.0},
+                    "audio_tracks": 1,
+                    "gpu": false,
+                    "frame_times_match": true,
+                    "source_damaged": false,
+                    "times_smaller": 1.0,
+                    "speed": 2.0,
+                    "notes": []
+                })),
+                Used::default(),
+            )
+        }
+        fn sub_ok(_: &Path, _: &Path, preset: &str, settings: &Value) -> Result<Value, Stopped> {
+            match preset {
+                "proxy-check" => Ok(json!({
+                    "preset": "proxy-check",
+                    "status": "ready",
+                    "message": "The proxy and its original match.",
+                    "edit_with": "C:\\secret\\proxy.mp4",
+                    "export_with": "C:\\secret\\clip.mp4",
+                    "source_time_at_zero": 0.0,
+                    "reconnected": settings.get("source").is_some(),
+                    "checked": "content"
+                })),
+                "proxy-discard" => Ok(json!({
+                    "preset": "proxy-discard",
+                    "deleted": "C:\\secret\\proxy.mp4",
+                    "freed_bytes": 24,
+                    "original_preserved": true
+                })),
+                "relink" => {
+                    let folder = settings["folders"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(PathBuf::from)
+                        .find(|p| p.file_name().and_then(|n| n.to_str()) == Some("takes"))
+                        .unwrap();
+                    let hit = folder.join("renamed.mp4");
+                    let bad = folder.join("note.mp4");
+                    assert_eq!(settings["missing"][0]["sha256"], "a".repeat(64));
+                    Ok(json!({
+                        "preset": "relink",
+                        "items": [
+                            {"id": "m1", "path": "clip.mp4", "status": "matched", "message": "The content is identical.", "match": hit, "proof": "content", "candidates": [], "candidate_count": 0},
+                            {"id": "m2", "path": "other.mp4", "status": "matched", "message": "The content is identical.", "match": bad, "proof": "content", "candidates": [], "candidate_count": 0}
+                        ],
+                        "matched": 2, "choose": 0, "not_found": 0,
+                        "searched_files": 2, "read_files": 2, "read_bytes": 48, "probed_files": 0,
+                        "skipped_folders": [{"folder": folder, "reason": "Skipped"}],
+                        "seconds": 0.01
+                    }))
+                }
+                _ => Err(Stopped::Failed("unexpected".into())),
+            }
+        }
+        let h = home();
+        let desk = Desk::default();
+        let a = h.save("A", &Value::Null);
+        let a_id = a["id"].as_str().unwrap();
+        let req = asked(
+            h.dir.path(),
+            &json!({"tool": "make-proxy", "media": h.media, "settings": {"height": 360}}),
+            &Origin::default(),
+        )
+        .unwrap();
+        let job = desk.add(h.dir.path(), a_id, req, make_ok).unwrap();
+        until(|| state(&desk, &job) == Status::Done);
+
+        // proxy.mp4 and receipt.json staged; receipt.json never exposed via look or record.json.
+        assert!(h.folder(&job).join("files/proxy.mp4").is_file());
+        assert!(h.folder(&job).join("files/receipt.json").is_file());
+        assert!(!h.folder(&job).join("work").exists());
+        assert!(h.go(&desk, "look", json!({"id": job["id"], "index": 0}), &a).is_ok());
+        assert!(h.go(&desk, "look", json!({"id": job["id"], "index": 1}), &a).is_err());
+        let rec_text = fs::read_to_string(h.folder(&job).join("record.json")).unwrap();
+        assert!(!rec_text.contains("receipt.json"));
+        assert!(!rec_text.contains("C:\\\\private"));
+
+        // proxy-check strips edit_with/export_with paths.
+        let checked = desk
+            .check_proxy(h.dir.path(), a_id, &json!({"id": job["id"], "quick": false}), sub_ok)
+            .unwrap();
+        assert_eq!(checked["check"]["status"], "ready");
+        assert_eq!(checked["check"]["edit_ready"], true);
+        assert!(!checked.to_string().contains("C:\\\\secret"));
+
+        // Relink seals valid candidate tickets, downgrades text playlists, and strips skipped paths.
+        let takes = artifact_dir(h.dir.path()).join("takes");
+        fs::create_dir_all(&takes).unwrap();
+        fs::write(takes.join("renamed.mp4"), b"\0\0\0\x18ftypmp42\0\0\0\0mp42isom").unwrap();
+        fs::write(takes.join("note.mp4"), b"ffconcat version 1.0\nfile x.mp4\n").unwrap();
+        let relink = desk
+            .relink_media(
+                h.dir.path(),
+                a_id,
+                &json!({
+                    "items": [
+                        {"id": "m1", "name": "clip.mp4", "size": 24, "proxy_job_id": job["id"]},
+                        {"id": "m2", "name": "other.mp4", "size": 31}
+                    ],
+                    "library": true
+                }),
+                sub_ok,
+            )
+            .unwrap();
+        assert_eq!(relink["items"][0]["status"], "matched");
+        assert_eq!(relink["items"][0]["match"]["file_name"], "renamed.mp4");
+        assert_eq!(relink["items"][1]["status"], "not_found");
+        assert_eq!(relink["matched"], 1);
+        assert_eq!(relink["not_found"], 1);
+        assert_eq!(relink["skipped_folders"]["count"], 1);
+        let relink_text = relink.to_string();
+        assert!(!relink_text.contains(&takes.to_string_lossy().replace('\\', "\\\\")));
+        let ticket = relink["items"][0]["match"]["ticket"].as_str().unwrap();
+        assert!(handoff::unseal_relink(ticket, h.dir.path()).is_ok());
+
+        // Discard proxy on A while A is active, then confirm cross-project isolation on B.
+        let discarded = desk
+            .discard_proxy(h.dir.path(), a_id, &json!({"id": job["id"]}), sub_ok)
+            .unwrap();
+        assert_eq!(discarded["freed_bytes"], 24);
+        assert_eq!(discarded["job"]["result"]["discarded"], true);
+        assert_eq!(discarded["job"]["result"]["files"], json!([]));
+        assert!(!h.folder(&job).join("files/receipt.json").exists());
+
+        // Cross-project check/discard/relink rejected.
+        let next = h.phase.production_request("new", json!({})).unwrap();
+        h.phase.production_request("activate", json!({"open": next["open"]})).unwrap();
+        let b = h.save("B", &next["open"]);
+        let b_id = b["id"].as_str().unwrap();
+        assert!(desk.check_proxy(h.dir.path(), b_id, &json!({"id": job["id"]}), sub_ok).is_err());
+        assert!(desk.discard_proxy(h.dir.path(), b_id, &json!({"id": job["id"]}), sub_ok).is_err());
+        assert!(desk
+            .relink_media(
+                h.dir.path(),
+                b_id,
+                &json!({"items": [{"id": "m1", "name": "clip.mp4", "size": 24, "proxy_job_id": job["id"]}], "library": true}),
+                sub_ok,
+            )
+            .is_err());
+    }
+
+    #[test]
+    fn thumbs_pick_design_consent_render_and_isolation() {
+        fn pick_ok(
+            _: &Path,
+            folder: &Path,
+            _: &Tool,
+            settings: &Value,
+            _: &AtomicBool,
+            _: &Mutex<Live>,
+        ) -> (Result<Value, Stopped>, Used) {
+            assert!(settings["sources"].is_array());
+            let work = folder.join("work");
+            fs::create_dir_all(work.join("pictures")).unwrap();
+            fs::write(work.join("sheet.jpg"), b"\xff\xd8\xff\xe0sheet").unwrap();
+            fs::write(work.join("pictures/frame-1.png"), b"\x89PNG\r\n\x1a\nf1").unwrap();
+            (
+                Ok(json!({
+                    "preset": "pick",
+                    "sheet": work.join("sheet.jpg"),
+                    "frames": [{
+                        "file": work.join("pictures/frame-1.png"),
+                        "id": "pic1",
+                        "time": 1.0,
+                        "width": 1280,
+                        "height": 720,
+                        "score": 0.9,
+                        "sharpness": 0.8,
+                        "light": 0.7,
+                        "eyes": "no face found",
+                        "faces": [],
+                        "subject": {"x": 0.1, "y": 0.1, "width": 0.5, "height": 0.5},
+                        "subject_by": "color and detail",
+                        "subject_sure": 0.8,
+                        "why": "Sharp"
+                    }],
+                    "looked_at": 10, "compared_closely": 5, "shots": 2,
+                    "left_out": {"eyes_closing": 0, "fading": 0, "blank": 0, "damaged": 0},
+                    "faces_checked": true, "notes": [], "people": "Approval required."
+                })),
+                Used::default(),
+            )
+        }
+        fn design_needs_approval(
+            _: &Path,
+            _: &Path,
+            _: &Tool,
+            _: &Value,
+            _: &AtomicBool,
+            _: &Mutex<Live>,
+        ) -> (Result<Value, Stopped>, Used) {
+            (
+                Ok(json!({
+                    "preset": "design",
+                    "status": "needs_approval",
+                    "questions": [{"picture": "pic1", "faces_found": 0, "question": "Any person?", "answers": ["approved","nobody","not_real"]}],
+                    "designs": [],
+                    "notes": ["Nothing was made yet."]
+                })),
+                Used::default(),
+            )
+        }
+        fn design_ok(
+            _: &Path,
+            folder: &Path,
+            _: &Tool,
+            settings: &Value,
+            _: &AtomicBool,
+            _: &Mutex<Live>,
+        ) -> (Result<Value, Stopped>, Used) {
+            assert!(settings["pictures"][0]["file"].as_str().unwrap().ends_with("frame-1.png"));
+            let work = folder.join("work");
+            fs::create_dir_all(work.join("pictures")).unwrap();
+            fs::create_dir_all(work.join("finished")).unwrap();
+            fs::create_dir_all(work.join("designs")).unwrap();
+            fs::write(work.join("compare.png"), b"\x89PNG\r\n\x1a\ncmp").unwrap();
+            fs::write(work.join("pictures/picture-1.png"), b"\x89PNG\r\n\x1a\np1").unwrap();
+            fs::write(work.join("finished/full-youtube.jpg"), b"\xff\xd8\xff\xe0v1").unwrap();
+            fs::write(work.join("finished/full-youtube.png"), b"\x89PNG\r\n\x1a\nv1").unwrap();
+            fs::write(
+                work.join("designs/full-youtube.json"),
+                serde_json::to_vec(&json!({
+                    "kind": "producer_thumbnail", "version": 1, "name": "full", "format": "youtube",
+                    "background": "#000000", "people": [{"picture": "pic1", "answer": "nobody"}],
+                    "layers": [{"id": "title", "type": "text", "text": "Cut", "typeface": "solid", "capitals": false, "align": "left", "ink": "#FFFFFF", "outline": 0, "outlineInk": "#000000", "label": null, "visible": true}]
+                }))
+                .unwrap(),
+            )
+            .unwrap();
+            (
+                Ok(json!({
+                    "preset": "design", "status": "made",
+                    "designs": [{
+                        "name": "full-youtube", "layout": "full", "format": "youtube",
+                        "width": 1280, "height": 720, "ready": true, "png_fits": true,
+                        "jpeg_quality": 92, "jpeg_limit": 2000000, "problems": [], "cautions": [],
+                        "promise": "Every picture is a real frame.", "promise_limit": null
+                    }],
+                    "left_out": [], "notes": [], "faces_checked": true,
+                    "promise": "Every picture is a real frame.", "promise_limit": null
+                })),
+                Used::default(),
+            )
+        }
+        fn render_ok(_: &Path, tmp: &Path, preset: &str, settings: &Value) -> Result<Value, Stopped> {
+            assert_eq!(preset, "render");
+            assert_eq!(settings["design"]["layers"][0]["text"], "Updated");
+            let work = tmp.join("work");
+            fs::create_dir_all(work.join("finished")).unwrap();
+            fs::create_dir_all(work.join("designs")).unwrap();
+            let jpg = work.join("finished/full-youtube.jpg");
+            let png = work.join("finished/full-youtube.png");
+            let des = work.join("designs/full-youtube.json");
+            fs::write(&jpg, b"\xff\xd8\xff\xe0v2longer").unwrap();
+            fs::write(&png, b"\x89PNG\r\n\x1a\nv2longer").unwrap();
+            fs::write(&des, serde_json::to_vec(&settings["design"]).unwrap()).unwrap();
+            Ok(json!({
+                "preset": "render", "status": "made",
+                "designs": [{
+                    "name": "full-youtube", "layout": "full", "format": "youtube",
+                    "width": 1280, "height": 720, "ready": true, "png_fits": true,
+                    "jpeg_quality": 92, "jpeg_limit": 2000000, "problems": [], "cautions": [],
+                    "jpeg": jpg, "png": png, "design": des,
+                    "promise": "Every picture is a real frame.", "promise_limit": null
+                }]
+            }))
+        }
+
+        let h = home();
+        let desk = Desk::default();
+        let a = h.save("A", &Value::Null);
+        let a_id = a["id"].as_str().unwrap();
+
+        let p_req = asked(h.dir.path(), &json!({"tool": "pick-thumbs", "media": h.media, "settings": {"count": 4}}), &Origin::default()).unwrap();
+        let p_job = desk.add(h.dir.path(), a_id, p_req, pick_ok).unwrap();
+        until(|| state(&desk, &p_job) == Status::Done);
+        assert!(h.folder(&p_job).join("files/sheet.jpg").is_file());
+        assert!(h.folder(&p_job).join("files/frame-1.png").is_file());
+        assert!(h.go(&desk, "look", json!({"id": p_job["id"], "index": 1}), &a).is_ok());
+
+        let d_req1 = asked(
+            h.dir.path(),
+            &json!({"tool": "design-thumbs", "media": h.media, "settings": {"title": "Cut", "pictures": [{"pick_job_id": p_job["id"], "frame_index": 1}]}}),
+            &Origin::default(),
+        )
+        .unwrap();
+        let d_job1 = desk.add(h.dir.path(), a_id, d_req1, design_needs_approval).unwrap();
+        until(|| state(&desk, &d_job1) == Status::Done);
+        assert_eq!(read(&h.folder(&d_job1)).unwrap().result["status"], "needs_approval");
+
+        let d_req2 = asked(
+            h.dir.path(),
+            &json!({"tool": "design-thumbs", "media": h.media, "settings": {"title": "Cut", "pictures": [{"pick_job_id": p_job["id"], "frame_index": 1}], "people": [{"picture": "pic1", "answer": "nobody"}]}}),
+            &Origin::default(),
+        )
+        .unwrap();
+        let d_job2 = desk.add(h.dir.path(), a_id, d_req2, design_ok).unwrap();
+        until(|| state(&desk, &d_job2) == Status::Done);
+        assert!(h.folder(&d_job2).join("files/private/designs/full-youtube.json").is_file());
+        assert!(h.go(&desk, "look", json!({"id": d_job2["id"], "index": 1}), &a).is_ok());
+        assert!(h.go(&desk, "look", json!({"id": d_job2["id"], "index": 9}), &a).is_err());
+        let rec_text = fs::read_to_string(h.folder(&d_job2).join("record.json")).unwrap();
+        assert!(!rec_text.contains("private") && !rec_text.contains(".json"));
+
+        let rendered = desk
+            .render_thumb(
+                h.dir.path(),
+                a_id,
+                &json!({"id": d_job2["id"], "design": "full-youtube", "edits": {"text": "Updated"}}),
+                render_ok,
+            )
+            .unwrap();
+        assert_eq!(rendered["design"]["revision"], 2);
+        assert_eq!(rendered["design"]["editable"]["text_layer"]["text"], "Updated");
+
+        // Cross-project render and pick_job_id rejected.
+        let next = h.phase.production_request("new", json!({})).unwrap();
+        h.phase.production_request("activate", json!({"open": next["open"]})).unwrap();
+        let b = h.save("B", &next["open"]);
+        let b_id = b["id"].as_str().unwrap();
+        assert!(desk.render_thumb(h.dir.path(), b_id, &json!({"id": d_job2["id"], "design": "full-youtube", "edits": {"text": "No"}}), render_ok).is_err());
+        let b_req = asked(
+            h.dir.path(),
+            &json!({"tool": "design-thumbs", "media": h.media, "settings": {"title": "Cut", "pictures": [{"pick_job_id": p_job["id"], "frame_index": 1}]}}),
+            &Origin::default(),
+        )
+        .unwrap();
+        let b_job = desk.add(h.dir.path(), b_id, b_req, design_ok).unwrap();
+        until(|| !state(&desk, &b_job).open());
+        assert_eq!(state(&desk, &b_job), Status::Failed);
+    }
+
+    #[test]
+    fn interchange_export_import_convert_and_isolation() {
+        let h = home();
+        let staged_exe = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/debug/media-interchange.exe");
+        let bin_dir = h.dir.path().join("bin");
+        fs::create_dir_all(&bin_dir).unwrap();
+        fs::copy(&staged_exe, bin_dir.join("media-interchange.exe")).unwrap();
+        let desk = Desk::default();
+        let opened = h.phase.production_request("new", json!({})).unwrap();
+        h.phase.production_request("activate", json!({"open": opened["open"]})).unwrap();
+        let a = h.save("A", &opened["open"]);
+        let a_id = a["id"].as_str().unwrap();
+
+        let movie = json!({
+            "format": "producer.movie/1",
+            "title": "Roundtrip Demo",
+            "width": 1280,
+            "height": 720,
+            "rate": "30",
+            "assets": [{
+                "id": "ast1",
+                "kind": "video",
+                "name": "clip.mp4",
+                "grant": h.media["grant"],
+                "size": fs::metadata(h.media["path"].as_str().unwrap()).unwrap().len(),
+                "modified": fs::metadata(h.media["path"].as_str().unwrap()).unwrap().modified().unwrap().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos().to_string(),
+                "duration": 10.0,
+                "audio": [{"channels": 2}],
+                "offline": false
+            }],
+            "tracks": [
+                {"id": "v1", "name": "Picture", "role": "picture", "hidden": false, "mute": false},
+                {"id": "t1", "name": "Titles", "role": "title", "hidden": false, "mute": false}
+            ],
+            "clips": [
+                {"id": "c1", "track": "v1", "asset": "ast1", "kind": "video", "at": 0, "n": 60, "src": 0.0, "speed": 1.0},
+                {"id": "c2", "track": "t1", "kind": "title", "at": 10, "n": 30, "text": "Title"}
+            ],
+            "markers": [{"id": "m1", "name": "Start", "at": 0}]
+        });
+
+        let mut otio_token = String::new();
+        for fmt in ["otio", "fcp7", "fcpxml", "edl"] {
+            let exported = desk
+                .interchange_export(
+                    h.dir.path(),
+                    a_id,
+                    &json!({"movie": movie, "format": fmt, "verify": true}),
+                    interchange::run_sub,
+                )
+                .unwrap();
+            assert_eq!(exported["format"], fmt);
+            assert_eq!(exported["verified_roundtrip"]["ok"], true, "{fmt}: {exported}");
+            let dump = exported.to_string();
+            assert!(!dump.contains(&h.dir.path().to_string_lossy().to_string()), "{fmt} leaked temp dir");
+            if fmt == "otio" {
+                let imported = desk
+                    .interchange_import(
+                        h.dir.path(),
+                        a_id,
+                        &json!({"stage_token": exported["save_token"]}),
+                        interchange::run_sub,
+                    )
+                    .unwrap();
+                assert_eq!(imported["movie"]["format"], "producer.movie/1");
+                assert_eq!(imported["movie"]["assets"][0]["offline"], true);
+                assert!(imported["movie"]["clips"].as_array().unwrap().len() >= 1);
+                otio_token = exported["save_token"].as_str().unwrap().to_owned();
+            }
+        }
+
+        // AAF refused cleanly.
+        assert!(desk
+            .interchange_export(h.dir.path(), a_id, &json!({"movie": movie, "format": "aaf"}), interchange::run_sub)
+            .unwrap_err()
+            .contains("AAF is not supported"));
+
+        // EDL missing rate rejected cleanly through media-interchange.
+        let edl = h.dir.path().join("no_rate.edl");
+        fs::write(&edl, b"TITLE: Test\n001  AX V C 00:00:00:00 00:00:01:00 00:00:00:00 00:00:01:00\n").unwrap();
+        let grant = handoff::seal_timeline(&edl, h.dir.path()).unwrap();
+        assert!(desk
+            .interchange_import(h.dir.path(), a_id, &json!({"timeline_grant": grant}), interchange::run_sub)
+            .unwrap_err()
+            .contains("EDL frame rate"));
+
+        // Convert EDL -> FCPXML with explicit rate works and verifies roundtrip.
+        let conv = desk
+            .interchange_convert(
+                h.dir.path(),
+                a_id,
+                &json!({"timeline_grant": grant, "format": "fcpxml", "rate": 30, "verify": true}),
+                interchange::run_sub,
+            )
+            .unwrap();
+        assert_eq!(conv["format"], "fcpxml");
+        assert_eq!(conv["verified_roundtrip"]["ok"], true);
+
+        // Cross-project save token rejected.
+        let next = h.phase.production_request("new", json!({})).unwrap();
+        h.phase.production_request("activate", json!({"open": next["open"]})).unwrap();
+        let b = h.save("B", &next["open"]);
+        let b_id = b["id"].as_str().unwrap();
+        assert!(desk.interchange_import(h.dir.path(), b_id, &json!({"stage_token": otio_token}), interchange::run_sub).is_err());
+    }
+
+    #[test]
+    fn music_retime_lengths_align_and_isolation() {
+        let h = home();
+        let desk = Desk::default();
+        let opened = h.phase.production_request("new", json!({})).unwrap();
+        h.phase.production_request("activate", json!({"open": opened["open"]})).unwrap();
+        let a = h.save("A", &opened["open"]);
+        let a_id = a["id"].as_str().unwrap();
+
+        let beats_ok: Play = |_, folder, _, _, _, _| {
+            let answer = json!({
+                "seconds": 24.0,
+                "steady_beat": true,
+                "guided": false,
+                "beats": [0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0],
+                "downbeats": [0.0, 2.0, 4.0],
+                "tempo": [{"seconds": 0.0, "bpm": 120.0}],
+                "sections": [],
+            });
+            let _ = fs::write(folder.join("work/receipt.json"), answer.to_string());
+            (Ok(answer), Used::default())
+        };
+        let retime_ok: Play = |_, folder, _, settings, _, _| {
+            assert!(settings["beats"].is_array());
+            fs::write(folder.join("work/music.wav"), b"RIFF0000WAVEfmt ").unwrap();
+            let answer = json!({
+                "preset": "retime",
+                "source_seconds": 24.0,
+                "target_seconds": 16.0,
+                "seconds": 16.0,
+                "length_error_seconds": 0.0,
+                "speed_change_percent": 0.0,
+                "sections": [],
+                "joins": [{"at": 8.0, "source_from": 8.0, "source_to": 16.0, "beat_error_ms": 0.2, "beat_measured_from": "sound"}],
+                "largest_beat_error_ms": 0.2,
+                "largest_join_jump": 0.05,
+                "ordinary_bar_jump": {"usual": 0.05, "largest": 0.1},
+                "whole_phrases": true,
+                "beats": [0.0, 0.5, 1.0, 1.5, 2.0],
+                "downbeats": [0.0, 2.0],
+                "downbeats_guessed": false,
+                "ending_kept": true,
+                "clean": true,
+                "peak": 0.8,
+                "notes": [],
+            });
+            (Ok(answer), Used::default())
+        };
+        let lengths_sub: music::RunSub = |_, _, preset, settings| {
+            assert_eq!(preset, "lengths");
+            assert!(settings["beats"].is_array());
+            Ok(json!({
+                "preset": "lengths",
+                "seconds": 24.0,
+                "bars": 12,
+                "bar_seconds": 2.0,
+                "lengths": [{"seconds": 16.0, "joins": 1, "roughness": 0.05, "whole_phrases": true}],
+                "downbeats_guessed": false,
+            }))
+        };
+        let align_sub: music::RunSub = |_, _, preset, settings| {
+            assert_eq!(preset, "align");
+            assert!(settings["beats"].is_array());
+            Ok(json!({
+                "preset": "align",
+                "limit_ms": 200.0,
+                "snap_to": "beats",
+                "changes": [
+                    {"index": 0, "id": "c1", "before": 2.1, "after": 2.0, "shift_ms": -100.0, "moved": true, "reason": null, "beat": 2.0, "downbeat": true, "off_beat_ms": 0.0},
+                    {"index": 1, "id": "c2", "before": 4.9, "after": 4.9, "shift_ms": 0.0, "moved": false, "reason": "already inside dialogue", "beat": null, "downbeat": false, "off_beat_ms": null},
+                ],
+                "moved": 1,
+                "on_beat": 1,
+                "left_alone": 1,
+                "downbeats_guessed": false,
+                "protected_ranges": 1,
+            }))
+        };
+
+        let b_req = asked(h.dir.path(), &json!({"tool": "beat-detect", "media": h.media}), &Origin::default()).unwrap();
+        let b_job = desk.add(h.dir.path(), a_id, b_req, beats_ok).unwrap();
+        until(|| state(&desk, &b_job) == Status::Done);
+
+        let r_req = asked(
+            h.dir.path(),
+            &json!({"tool": "retime-music", "media": h.media, "settings": {"seconds": 16.0, "beats_job_id": b_job["id"]}}),
+            &Origin::default(),
+        )
+        .unwrap();
+        let r_job = desk.add(h.dir.path(), a_id, r_req, retime_ok).unwrap();
+        until(|| state(&desk, &r_job) == Status::Done);
+        assert!(h.folder(&r_job).join("files/retimed.wav").is_file());
+        assert!(h.go(&desk, "look", json!({"id": r_job["id"], "index": 0}), &a).is_ok());
+        let rec_text = fs::read_to_string(h.folder(&r_job).join("record.json")).unwrap();
+        assert!(!rec_text.contains(&h.dir.path().to_string_lossy().to_string()));
+
+        let lens = desk
+            .music_lengths(
+                h.dir.path(),
+                a_id,
+                &json!({"media": h.media, "beats_job_id": b_job["id"]}),
+                lengths_sub,
+            )
+            .unwrap();
+        assert_eq!(lens["lengths"][0]["seconds"], 16.0);
+
+        let aligned = desk
+            .music_align(
+                h.dir.path(),
+                a_id,
+                &json!({
+                    "beats_job_id": b_job["id"],
+                    "cuts": [{"id": "c1", "time": 2.1}, {"id": "c2", "time": 4.9}],
+                    "fps": "30",
+                    "protected": [{"start": 4.5, "end": 5.5}],
+                }),
+                align_sub,
+            )
+            .unwrap();
+        assert_eq!(aligned["moved"], 1);
+        assert_eq!(aligned["changes"][1]["reason"], "already inside dialogue");
+
+        // Cross-project beats_job_id rejected.
+        let next = h.phase.production_request("new", json!({})).unwrap();
+        h.phase.production_request("activate", json!({"open": next["open"]})).unwrap();
+        let b = h.save("B", &next["open"]);
+        let b_id = b["id"].as_str().unwrap();
+        assert!(desk.music_lengths(h.dir.path(), b_id, &json!({"media": h.media, "beats_job_id": b_job["id"]}), lengths_sub).is_err());
+        assert!(desk.music_align(h.dir.path(), b_id, &json!({"beats_job_id": b_job["id"], "cuts": [{"id": "c1", "time": 2.1}]}), align_sub).is_err());
+    }
+
+    fn write_test_wav(path: &Path, freq_hz: f64, seconds: f64) {
+        let sr = 48_000u32;
+        let frames = (sr as f64 * seconds) as usize;
+        let data_len = (frames * 2) as u32;
+        let mut buf = Vec::with_capacity(44 + data_len as usize);
+        buf.extend_from_slice(b"RIFF");
+        buf.extend_from_slice(&(36 + data_len).to_le_bytes());
+        buf.extend_from_slice(b"WAVEfmt ");
+        buf.extend_from_slice(&16u32.to_le_bytes());
+        buf.extend_from_slice(&1u16.to_le_bytes()); // PCM
+        buf.extend_from_slice(&1u16.to_le_bytes()); // mono
+        buf.extend_from_slice(&sr.to_le_bytes());
+        buf.extend_from_slice(&(sr * 2).to_le_bytes());
+        buf.extend_from_slice(&2u16.to_le_bytes());
+        buf.extend_from_slice(&16u16.to_le_bytes());
+        buf.extend_from_slice(b"data");
+        buf.extend_from_slice(&data_len.to_le_bytes());
+        for i in 0..frames {
+            let t = i as f64 / sr as f64;
+            let s = (0.4 * (2.0 * std::f64::consts::PI * freq_hz * t).sin() * 32767.0) as i16;
+            buf.extend_from_slice(&s.to_le_bytes());
+        }
+        fs::write(path, buf).unwrap();
+    }
+
+    #[test]
+    fn library_scan_query_edit_check_duplicates_and_isolation() {
+        let h = home();
+        let staged_exe =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/debug/media-library.exe");
+        let bin_dir = h.dir.path().join("bin");
+        fs::create_dir_all(&bin_dir).unwrap();
+        fs::copy(&staged_exe, bin_dir.join("media-library.exe")).unwrap();
+        let desk = Desk::default();
+        let opened = h.phase.production_request("new", json!({})).unwrap();
+        h.phase
+            .production_request("activate", json!({"open": opened["open"]}))
+            .unwrap();
+        let a = h.save("A", &opened["open"]);
+        let a_id = a["id"].as_str().unwrap();
+
+        let ext = tempfile::tempdir().unwrap();
+        let alpha = ext.path().join("Alpha.wav");
+        let alpha_copy = ext.path().join("AlphaCopy.wav");
+        let beta = ext.path().join("Beta.wav");
+        write_test_wav(&alpha, 440.0, 1.0);
+        fs::copy(&alpha, &alpha_copy).unwrap();
+        write_test_wav(&beta, 660.0, 1.0);
+
+        let folder_grant = handoff::seal_folder(ext.path(), h.dir.path()).unwrap();
+        let ext_text = ext.path().to_string_lossy().to_string();
+        let root_text = h.dir.path().to_string_lossy().to_string();
+
+        // Empty query before first scan.
+        let empty = h
+            .go(&desk, "library-query", json!({"overview": true}), &a)
+            .unwrap();
+        assert_eq!(empty["exists"], false);
+        assert_eq!(empty["clips"].as_array().unwrap().len(), 0);
+
+        // Scan external media folder.
+        let scan = h
+            .go(
+                &desk,
+                "library-scan",
+                json!({"folders": [folder_grant]}),
+                &a,
+            )
+            .unwrap();
+        assert_eq!(scan["added"], 3);
+        assert_eq!(scan["clips"], 3);
+        let scan_str = scan.to_string();
+        assert!(!scan_str.contains(&ext_text) && !scan_str.contains(&root_text) && !scan_str.contains("library.lclib"));
+
+        // Query + overview + zero leaked paths.
+        let q = h
+            .go(
+                &desk,
+                "library-query",
+                json!({"overview": true, "sort": "name"}),
+                &a,
+            )
+            .unwrap();
+        assert_eq!(q["exists"], true);
+        assert_eq!(q["total"], 3);
+        let q_str = q.to_string();
+        assert!(!q_str.contains(&ext_text) && !q_str.contains(&root_text) && !q_str.contains("library.lclib"));
+        let clips = q["clips"].as_array().unwrap();
+        let alpha_id = clips.iter().find(|c| c["name"] == "Alpha.wav").unwrap()["id"]
+            .as_i64()
+            .unwrap();
+        let copy_id = clips
+            .iter()
+            .find(|c| c["name"] == "AlphaCopy.wav")
+            .unwrap()["id"]
+            .as_i64()
+            .unwrap();
+
+        // Edit: tag, bin, rating, saved search.
+        let ed = h
+            .go(
+                &desk,
+                "library-edit",
+                json!({
+                    "changes": [
+                        {"do": "tag", "clips": [alpha_id], "tags": ["hero"]},
+                        {"do": "add_to_bin", "clips": [alpha_id], "bin": "Selects/Day 1"},
+                        {"do": "describe", "clips": [alpha_id], "rating": 5, "note": "Clean take"},
+                        {"do": "save_search", "name": "Hero Takes", "query": {"tags": ["hero"]}},
+                    ]
+                }),
+                &a,
+            )
+            .unwrap();
+        assert!(ed["revision"].as_i64().unwrap() > 0);
+        assert!(!ed.to_string().contains(&root_text));
+
+        // Saved search resolves.
+        let hero = h
+            .go(
+                &desk,
+                "library-query",
+                json!({"search": "Hero Takes", "overview": true}),
+                &a,
+            )
+            .unwrap();
+        assert_eq!(hero["total"], 1);
+        assert_eq!(hero["clips"][0]["name"], "Alpha.wav");
+        assert_eq!(hero["clips"][0]["rating"], 5);
+
+        // Relink raw path rejected.
+        assert!(h
+            .go(
+                &desk,
+                "library-edit",
+                json!({"changes": [{"do": "relink", "clip": alpha_id, "path": alpha.to_string_lossy()}]}),
+                &a,
+            )
+            .is_err());
+
+        // Check + backup creates token without leaking paths.
+        let chk = h
+            .go(&desk, "library-check", json!({"backup": true}), &a)
+            .unwrap();
+        assert_eq!(chk["clips"], 3);
+        assert_eq!(chk["missing"], 0);
+        let backup_token = chk["backup"]["token"].as_str().unwrap().to_owned();
+        assert!(!chk.to_string().contains(&ext_text) && !chk.to_string().contains(&root_text));
+
+        // Duplicates detects Alpha.wav & AlphaCopy.wav as exact copy.
+        let dupes = h
+            .go(&desk, "library-duplicates", json!({"quick": true}), &a)
+            .unwrap();
+        let d_str = dupes.to_string();
+        assert!(!d_str.contains(&ext_text) && !d_str.contains(&root_text) && !d_str.contains("library.lclib"));
+        assert_eq!(dupes["groups"].as_array().unwrap().len(), 1);
+        assert_eq!(dupes["groups"][0]["kind"], "exact");
+
+        // Mark not_duplicates -> disappears on rerun.
+        h.go(
+            &desk,
+            "library-edit",
+            json!({"changes": [{"do": "not_duplicates", "clips": [alpha_id, copy_id]}]}),
+            &a,
+        )
+        .unwrap();
+        let dupes2 = h
+            .go(&desk, "library-duplicates", json!({"quick": true}), &a)
+            .unwrap();
+        assert_eq!(dupes2["groups"].as_array().unwrap().len(), 0);
+
+        // Prepare import seals relink ticket without leaking raw path.
+        let prep = h
+            .go(
+                &desk,
+                "library-prepare-import",
+                json!({"clip_ids": [alpha_id]}),
+                &a,
+            )
+            .unwrap();
+        assert_eq!(prep["tickets"].as_array().unwrap().len(), 1);
+        assert!(!prep.to_string().contains(&ext_text));
+
+        // Cross-project isolation: project B sees empty library, cannot use A's backup token or clip IDs.
+        let next = h.phase.production_request("new", json!({})).unwrap();
+        h.phase
+            .production_request("activate", json!({"open": next["open"]}))
+            .unwrap();
+        let b = h.save("B", &next["open"]);
+        let b_id = b["id"].as_str().unwrap();
+        assert_ne!(a_id, b_id);
+        let b_q = h
+            .go(&desk, "library-query", json!({"overview": true}), &b)
+            .unwrap();
+        assert_eq!(b_q["exists"], false);
+        assert!(h
+            .go(&desk, "library-backup-save", json!({"token": backup_token}), &b)
+            .is_err());
+        assert!(h
+            .go(
+                &desk,
+                "library-prepare-import",
+                json!({"clip_ids": [alpha_id]}),
+                &b,
+            )
+            .is_err());
+    }
+
+    #[test]
+    fn check_frame_story_and_path_isolation() {
+        let h = home();
+        let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let bin_dir = h.dir.path().join("bin");
+        let scripts_dir = h.dir.path().join("scripts");
+        fs::create_dir_all(&bin_dir).unwrap();
+        fs::create_dir_all(&scripts_dir).unwrap();
+        fs::copy(
+            repo.join("target/debug/media-check.exe"),
+            bin_dir.join("media-check.exe"),
+        )
+        .unwrap();
+        fs::copy(
+            repo.join("scripts/studio_movie.py"),
+            scripts_dir.join("studio_movie.py"),
+        )
+        .unwrap();
+        fs::copy(
+            repo.join("scripts/studio_movie_exchange.py"),
+            scripts_dir.join("studio_movie_exchange.py"),
+        )
+        .unwrap();
+
+        let media_dir = tempfile::tempdir().unwrap();
+        let shot_a = media_dir.path().join("ShotA.mp4");
+        let shot_b = media_dir.path().join("ShotB.mp4");
+        let ffmpeg = crate::programs::find("ffmpeg");
+        for (dest, expr) in [
+            (&shot_a, "testsrc2=s=320x180:r=30:d=2"),
+            (&shot_b, "smptebars=s=320x180:r=30:d=2"),
+        ] {
+            let status = std::process::Command::new(&ffmpeg)
+                .args([
+                    "-hide_banner", "-nostdin", "-v", "error", "-y",
+                    "-f", "lavfi", "-i", expr,
+                    "-c:v", "libx264", "-crf", "23", "-preset", "veryfast", "-pix_fmt", "yuv420p",
+                    "-threads", "2",
+                ])
+                .arg(dest)
+                .status()
+                .unwrap();
+            assert!(status.success());
+        }
+        let stamp_asset = |id: &str, name: &str, path: &Path| {
+            let real = path.canonicalize().unwrap();
+            let plain = real.to_str().unwrap().trim_start_matches(r"\\?\").to_owned();
+            let meta = fs::metadata(&real).unwrap();
+            let modified = meta
+                .modified()
+                .unwrap()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+                .to_string();
+            let grant = crate::phase6::protect(&format!("producer.movie.media/1\n{plain}")).unwrap();
+            json!({
+                "id": id, "name": name, "kind": "video", "path": plain, "grant": grant,
+                "size": meta.len(), "modified": modified, "duration": 2.0,
+                "width": 320, "height": 180, "fps": "30", "video": "h264", "audio": []
+            })
+        };
+
+        let desk = Desk::default();
+        let opened = h.phase.production_request("new", json!({})).unwrap();
+        h.phase
+            .production_request("activate", json!({"open": opened["open"]}))
+            .unwrap();
+        let proj = h.save("Check", &opened["open"]);
+        let media_root = media_dir.path().to_string_lossy().to_string();
+        let root_str = h.dir.path().to_string_lossy().to_string();
+
+        let movie = json!({
+            "format": "producer.movie/1",
+            "title": "Check Cut",
+            "width": 320, "height": 180, "rate": "30", "background": "#000000",
+            "assets": [
+                stamp_asset("a1", "ShotA.mp4", &shot_a),
+                stamp_asset("a2", "ShotB.mp4", &shot_b),
+            ],
+            "tracks": [
+                {"id": "v1", "name": "Picture", "role": "picture", "hidden": false, "mute": false, "solo": false, "locked": false},
+                {"id": "t1", "name": "Titles", "role": "title", "hidden": false, "mute": false, "solo": false, "locked": false},
+            ],
+            "clips": [
+                {"id": "c1", "track": "v1", "kind": "video", "asset": "a1", "name": "ShotA", "at": 0, "n": 60, "src": 0.0, "speed": 1.0, "gain": 1.0},
+                {"id": "c2", "track": "v1", "kind": "video", "asset": "a2", "name": "ShotB", "at": 60, "n": 60, "src": 0.0, "speed": 1.0, "gain": 1.0},
+                {"id": "c3", "track": "v1", "kind": "video", "asset": "a1", "name": "ShotA", "at": 120, "n": 60, "src": 0.0, "speed": 1.0, "gain": 1.0},
+                {"id": "ti1", "track": "t1", "kind": "title", "name": "Title", "text": "Pariss, 1943", "at": 0, "n": 60, "x": 0.0, "y": 0.0, "w": 320.0, "h": 180.0, "opacity": 1.0},
+            ],
+            "markers": []
+        });
+
+        // Script with forbidden `files` key is rejected before spawning media-check.
+        assert!(h
+            .go(
+                &desk,
+                "check-story",
+                json!({"movie": movie, "script": {"shots": [{"id": "1", "files": [shot_a.to_string_lossy()]}]}}),
+                &proj,
+            )
+            .is_err());
+
+        // Frame check renders inline PNG proof and leaks zero raw paths.
+        let fr = h
+            .go(
+                &desk,
+                "check-frame",
+                json!({"movie": movie, "playhead": 15, "profile": "web", "read_seconds": 30.0}),
+                &proj,
+            )
+            .unwrap();
+        assert_eq!(fr["ready_to_export"], true, "{fr}");
+        assert!(fr["frame"]["picture_data"]
+            .as_str()
+            .unwrap()
+            .starts_with("data:image/png;base64,"));
+        let fr_str = fr.to_string();
+        assert!(
+            !fr_str.contains(&media_root)
+                && !fr_str.contains(&root_str)
+                && !fr_str.contains("studio_movie.py"),
+            "frame-check leaked raw path"
+        );
+
+        // Story check flags repeated shot & misspelled title with inline evidence PNGs and zero leaked paths.
+        let st = h
+            .go(
+                &desk,
+                "check-story",
+                json!({
+                    "movie": movie,
+                    "script": {"titles": ["Paris, 1943"], "names_to_spell": ["Paris"]},
+                    "checks": ["repeated_shots", "titles"],
+                }),
+                &proj,
+            )
+            .unwrap();
+        let st_str = st.to_string();
+        assert!(
+            !st_str.contains(&media_root)
+                && !st_str.contains(&root_str)
+                && !st_str.contains("studio_movie.py"),
+            "story-check leaked raw path"
+        );
+        let flags = st["flags"].as_array().unwrap();
+        assert!(!flags.is_empty(), "expected flags: {st}");
+        assert!(flags.iter().any(|f| f["check"] == "repeated_shots"), "{st}");
+        assert!(flags.iter().any(|f| f["check"] == "titles"), "{st}");
+        assert!(flags
+            .iter()
+            .flat_map(|f| f["evidence"].as_array().into_iter().flatten())
+            .any(|ev| ev["picture_data"]
+                .as_str()
+                .is_some_and(|s| s.starts_with("data:image/png;base64,"))));
+    }
+
+    #[test]
+    fn assemble_all_presets_and_path_isolation() {
+        let h = home();
+        let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let bin_dir = h.dir.path().join("bin");
+        fs::create_dir_all(&bin_dir).unwrap();
+        fs::copy(
+            repo.join("target/debug/media-assemble.exe"),
+            bin_dir.join("media-assemble.exe"),
+        )
+        .unwrap();
+
+        let media_dir = tempfile::tempdir().unwrap();
+        let take_a = media_dir.path().join("TakeA.mp4");
+        let take_b = media_dir.path().join("TakeB.mp4");
+        let ffmpeg = crate::programs::find("ffmpeg");
+        for (dest, expr, freq) in [
+            (&take_a, "testsrc2=s=320x180:r=30:d=12", "440"),
+            (&take_b, "smptebars=s=320x180:r=30:d=12", "550"),
+        ] {
+            let status = std::process::Command::new(&ffmpeg)
+                .args([
+                    "-hide_banner", "-nostdin", "-v", "error", "-y",
+                    "-f", "lavfi", "-i", expr,
+                    "-f", "lavfi", "-i", &format!("sine=frequency={freq}:duration=12"),
+                    "-c:v", "libx264", "-crf", "24", "-preset", "veryfast", "-pix_fmt", "yuv420p",
+                    "-c:a", "aac", "-shortest", "-threads", "2",
+                ])
+                .arg(dest)
+                .status()
+                .unwrap();
+            assert!(status.success());
+        }
+        let stamp_media = |id: &str, name: &str, path: &Path| {
+            let real = path.canonicalize().unwrap();
+            let plain = real.to_str().unwrap().trim_start_matches(r"\\?\").to_owned();
+            let meta = fs::metadata(&real).unwrap();
+            let modified = meta
+                .modified()
+                .unwrap()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+                .to_string();
+            let grant = crate::phase6::protect(&format!("producer.movie.media/1\n{plain}")).unwrap();
+            json!({
+                "id": id, "name": name, "grant": grant,
+                "size": meta.len(), "modified": modified,
+            })
+        };
+        let media_a = stamp_media("a1", "TakeA.mp4", &take_a);
+        let media_b = stamp_media("a2", "TakeB.mp4", &take_b);
+        let words = json!([
+            {"text": "One", "start": 0.2, "end": 0.5, "speaker": "Alice"},
+            {"text": "time", "start": 0.5, "end": 0.8, "speaker": "Alice"},
+            {"text": "we", "start": 0.8, "end": 1.0, "speaker": "Alice"},
+            {"text": "built", "start": 1.0, "end": 1.4, "speaker": "Alice"},
+            {"text": "a", "start": 1.4, "end": 1.5, "speaker": "Alice"},
+            {"text": "camera", "start": 1.5, "end": 2.0, "speaker": "Alice"},
+            {"text": "rig", "start": 2.0, "end": 2.4, "speaker": "Alice"},
+            {"text": "in", "start": 2.4, "end": 2.6, "speaker": "Alice"},
+            {"text": "the", "start": 2.6, "end": 2.8, "speaker": "Alice"},
+            {"text": "garage.", "start": 2.8, "end": 3.4, "speaker": "Alice"},
+            {"text": "It", "start": 4.2, "end": 4.4, "speaker": "Alice"},
+            {"text": "turned", "start": 4.4, "end": 4.8, "speaker": "Alice"},
+            {"text": "out", "start": 4.8, "end": 5.1, "speaker": "Alice"},
+            {"text": "amazing", "start": 5.1, "end": 5.6, "speaker": "Alice"},
+            {"text": "and", "start": 5.6, "end": 5.9, "speaker": "Alice"},
+            {"text": "it", "start": 5.9, "end": 6.1, "speaker": "Alice"},
+            {"text": "worked", "start": 6.1, "end": 6.6, "speaker": "Alice"},
+            {"text": "on", "start": 6.6, "end": 6.8, "speaker": "Alice"},
+            {"text": "the", "start": 6.8, "end": 7.0, "speaker": "Alice"},
+            {"text": "first", "start": 7.0, "end": 7.4, "speaker": "Alice"},
+            {"text": "try!", "start": 7.4, "end": 7.9, "speaker": "Alice"},
+            {"text": "Welcome", "start": 8.4, "end": 8.9, "speaker": "Bob"},
+            {"text": "back", "start": 8.9, "end": 9.3, "speaker": "Bob"},
+            {"text": "everyone.", "start": 9.3, "end": 9.9, "speaker": "Bob"}
+        ]);
+
+        let desk = Desk::default();
+        let opened = h.phase.production_request("new", json!({})).unwrap();
+        h.phase
+            .production_request("activate", json!({"open": opened["open"]}))
+            .unwrap();
+        let proj = h.save("Assemble", &opened["open"]);
+        let media_root = media_dir.path().to_string_lossy().to_string();
+        let root_str = h.dir.path().to_string_lossy().to_string();
+        let check_clean = |label: &str, v: &Value| {
+            let s = v.to_string();
+            assert!(!s.contains(&media_root) && !s.contains(&root_str) && !s.contains(r":\"), "{label} leaked path: {s}");
+        };
+
+        // Reject raw path inputs.
+        assert!(h
+            .go(
+                &desk,
+                "assemble-run",
+                json!({"preset": "script-assembly", "takes": [{"media": {"id": "a1", "file": take_a.to_string_lossy()}}], "beats": [{"text": "hello"}]}),
+                &proj,
+            )
+            .is_err());
+
+        // 1. script-assembly
+        let sc = h
+            .go(
+                &desk,
+                "assemble-run",
+                json!({
+                    "preset": "script-assembly",
+                    "takes": [{"media": media_a, "id": "Take A", "words": words}],
+                    "beats": [{"text": "One time we built a camera rig in the garage."}],
+                }),
+                &proj,
+            )
+            .unwrap();
+        check_clean("script-assembly", &sc);
+        assert_eq!(sc["timeline"]["clips"][0]["asset_id"], "a1");
+        assert!(sc["timeline"]["clips"][0].get("source").is_none());
+
+        // 2. selects
+        let sel = h
+            .go(
+                &desk,
+                "assemble-run",
+                json!({
+                    "preset": "selects",
+                    "takes": [{"media": media_a, "id": "Take A", "words": words}],
+                    "options": {"brief": "camera garage", "seconds": 30},
+                }),
+                &proj,
+            )
+            .unwrap();
+        check_clean("selects", &sel);
+        assert_eq!(sel["timeline"]["clips"][0]["asset_id"], "a1");
+
+        // 3. multicam
+        let mc = h
+            .go(
+                &desk,
+                "assemble-run",
+                json!({
+                    "preset": "multicam",
+                    "cameras": [
+                        {"media": media_a, "id": "Cam 1", "speakers": ["Alice"]},
+                        {"media": media_b, "id": "Cam 2", "speakers": ["Bob"]},
+                    ],
+                    "audio_media": media_a,
+                    "turns": [
+                        {"speaker": "Alice", "start": 0.0, "end": 5.5},
+                        {"speaker": "Bob", "start": 5.5, "end": 10.5},
+                    ],
+                    "options": {"pace": "normal", "min_hold": 1.5, "reactions": false},
+                }),
+                &proj,
+            )
+            .unwrap();
+        check_clean("multicam", &mc);
+        assert!(mc["timeline"]["clips"].as_array().unwrap().len() >= 2);
+        assert!(mc["timeline"]["clips"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|c| c.get("source").is_none() && c.get("asset_id").is_some()));
+
+        // 4. highlights
+        let hl = h
+            .go(
+                &desk,
+                "assemble-run",
+                json!({
+                    "preset": "highlights",
+                    "takes": [{"media": media_a, "id": "Take A", "words": words}],
+                    "options": {"min_seconds": 3, "max_seconds": 12, "minimum_score": 0.0, "count": 3},
+                }),
+                &proj,
+            )
+            .unwrap();
+        check_clean("highlights", &hl);
+        assert_eq!(hl["preset"], "highlights");
+
+        // 5. social
+        let soc = h
+            .go(
+                &desk,
+                "assemble-run",
+                json!({
+                    "preset": "social",
+                    "recording": {"media": media_a, "id": "Take A", "words": words},
+                    "options": {"targets": [8], "shapes": ["horizontal", "vertical"], "minimum_score": 0.0, "least_fill": 0.2},
+                }),
+                &proj,
+            )
+            .unwrap();
+        check_clean("social", &soc);
+        assert_eq!(soc["preset"], "social");
+    }
+
+    #[test]
+    fn notes_review_apply_undo_and_path_isolation() {
+        let h = home();
+        let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let bin_dir = h.dir.path().join("bin");
+        fs::create_dir_all(&bin_dir).unwrap();
+        fs::copy(
+            repo.join("target/debug/media-notes.exe"),
+            bin_dir.join("media-notes.exe"),
+        )
+        .unwrap();
+
+        let desk = Desk::default();
+        let opened = h.phase.production_request("new", json!({})).unwrap();
+        h.phase
+            .production_request("activate", json!({"open": opened["open"]}))
+            .unwrap();
+        let proj = h.save("Notes", &opened["open"]);
+
+        let movie = json!({
+            "format": "producer.movie/1",
+            "title": "Notes Cut",
+            "width": 640, "height": 360, "rate": "30", "background": "#000000",
+            "assets": [
+                {"id": "a1", "name": "ShotA.mp4", "kind": "video", "path": r"C:\Secret\ShotA.mp4", "grant": "secret-1", "duration": 6.0, "width": 640, "height": 360, "audio": [{"index": 0}]},
+                {"id": "a2", "name": "ShotB.mp4", "kind": "video", "path": r"C:\Secret\ShotB.mp4", "grant": "secret-2", "duration": 6.0, "width": 640, "height": 360, "audio": [{"index": 0}]},
+            ],
+            "tracks": [
+                {"id": "v1", "name": "Picture", "role": "picture", "hidden": false, "mute": false, "solo": false, "locked": false, "gain": 0, "pan": 0},
+                {"id": "t1", "name": "Titles", "role": "title", "hidden": false, "mute": false, "solo": false, "locked": false, "gain": 0, "pan": 0},
+            ],
+            "clips": [
+                {"id": "c1", "track": "v1", "kind": "video", "asset": "a1", "name": "ShotA", "at": 0, "n": 90, "src": 0, "speed": 1, "x": 0, "y": 0, "w": 640, "h": 360, "fit": "contain", "audioTrack": 0},
+                {"id": "c2", "track": "v1", "kind": "video", "asset": "a2", "name": "ShotB", "at": 90, "n": 90, "src": 0, "speed": 1, "x": 0, "y": 0, "w": 640, "h": 360, "fit": "contain", "audioTrack": 0},
+                {"id": "ti1", "track": "t1", "kind": "title", "name": "Title", "text": "How bread works", "at": 0, "n": 60, "x": 38, "y": 133, "w": 563, "h": 94, "color": "#FFFFFF", "size": 31, "font": "Bold", "align": "center", "background": "#000000", "backgroundOpacity": 0},
+            ],
+            "markers": []
+        });
+
+        let notes_text = "0:01-0:02 cut this\n0:00 title should read \"How bread really works\"\nShot 1 needs to be brighter\n0:04-0:05 cut this\nActually ignore the last note";
+        let rev = h
+            .go(
+                &desk,
+                "notes-review",
+                json!({"movie": movie, "notes": notes_text}),
+                &proj,
+            )
+            .unwrap();
+        let rev_str = rev.to_string();
+        assert!(!rev_str.contains(r"C:\Secret") && !rev_str.contains("secret-1"));
+        assert_eq!(rev["applied"], false);
+        assert!(rev["method"].as_str().unwrap().contains("not a language model"));
+        let sid = rev["session_id"].as_str().unwrap().to_owned();
+        let props = rev["proposals"].as_array().unwrap();
+        assert_eq!(props[0]["status"], "ready");
+        assert_eq!(props[1]["status"], "ready");
+        assert_eq!(props[2]["status"], "question");
+        assert_eq!(props[3]["status"], "withdrawn");
+        assert_eq!(props[4]["status"], "withdrawn");
+
+        // Answering the open question resolves it to ready.
+        let rev_ans = h
+            .go(
+                &desk,
+                "notes-review",
+                json!({"movie": movie, "notes": notes_text, "answers": {"3": "yes"}}),
+                &proj,
+            )
+            .unwrap();
+        assert_eq!(rev_ans["proposals"][2]["status"], "ready");
+
+        // approve: "all" is rejected.
+        assert!(h
+            .go(&desk, "notes-apply", json!({"session_id": sid, "approve": "all"}), &proj)
+            .is_err());
+
+        // Apply note 1 alone.
+        let a1 = h
+            .go(&desk, "notes-apply", json!({"session_id": sid, "approve": ["1"]}), &proj)
+            .unwrap();
+        let a1_str = a1.to_string();
+        assert!(!a1_str.contains(r"C:\Secret") && !a1_str.contains("movie.json") && !a1_str.contains("change.json"));
+        assert_eq!(a1["applied"], json!(["1"]));
+        assert_eq!(a1["length_after"], 150);
+        assert!(a1["report_text"].as_str().unwrap().contains("Note 1"));
+
+        // Simulate JS JSON round-trip (0.0 -> 0) before applying note 2.
+        let mut js_roundtrip = a1["edited_movie"].clone();
+        if let Some(clips) = js_roundtrip["clips"].as_array_mut() {
+            for c in clips {
+                if c.get("src").and_then(Value::as_f64) == Some(0.0) {
+                    c["src"] = json!(0);
+                }
+            }
+        }
+        let a2 = h
+            .go(
+                &desk,
+                "notes-apply",
+                json!({"session_id": sid, "approve": ["2"], "current_movie": js_roundtrip}),
+                &proj,
+            )
+            .unwrap();
+        assert_eq!(a2["applied"], json!(["1", "2"]));
+        let new_title = a2["edited_movie"]["clips"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["id"] == "ti1")
+            .unwrap()["text"]
+            .as_str()
+            .unwrap();
+        assert_eq!(new_title, "How bread really works");
+
+        // Manual drift is rejected cleanly.
+        let mut drifted = a2["edited_movie"].clone();
+        drifted["clips"][0]["gain"] = json!(-3);
+        let drift_err = h
+            .go(
+                &desk,
+                "notes-apply",
+                json!({"session_id": sid, "approve": ["2"], "current_movie": drifted}),
+                &proj,
+            )
+            .unwrap_err();
+        assert!(drift_err.contains("edited after these notes were applied"), "{drift_err}");
+
+        // Undo note 1 while keeping note 2.
+        let u1 = h
+            .go(
+                &desk,
+                "notes-apply",
+                json!({"session_id": sid, "undo": ["1"], "current_movie": a2["edited_movie"]}),
+                &proj,
+            )
+            .unwrap();
+        assert_eq!(u1["applied"], json!(["2"]));
+        assert_eq!(u1["length_after"], 180);
+
+        // Cross-project session_id is rejected.
+        let other_opened = h.phase.production_request("new", json!({})).unwrap();
+        h.phase
+            .production_request("activate", json!({"open": other_opened["open"]}))
+            .unwrap();
+        let other_proj = h.save("OtherNotes", &other_opened["open"]);
+        assert!(h
+            .go(&desk, "notes-apply", json!({"session_id": sid, "approve": ["1"]}), &other_proj)
+            .is_err());
+    }
+
+    #[test]
+    fn master_inspect_build_verify_review_and_isolation() {
+        let h = home();
+        let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let bin_dir = h.dir.path().join("bin");
+        fs::create_dir_all(&bin_dir).unwrap();
+        fs::copy(
+            repo.join("target/debug/media-master.exe"),
+            bin_dir.join("media-master.exe"),
+        )
+        .unwrap();
+
+        let media_dir = tempfile::tempdir().unwrap();
+        let clip_path = media_dir.path().join("Sample.mp4");
+        let ffmpeg = crate::programs::find("ffmpeg");
+        let status = std::process::Command::new(&ffmpeg)
+            .args([
+                "-hide_banner", "-nostdin", "-v", "error", "-y",
+                "-f", "lavfi", "-i", "testsrc2=s=320x180:r=24:d=2",
+                "-f", "lavfi", "-i", "sine=frequency=440:duration=2",
+                "-c:v", "libx264", "-crf", "22", "-preset", "veryfast", "-pix_fmt", "yuv420p",
+                "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
+                "-c:a", "aac", "-shortest", "-threads", "2",
+            ])
+            .arg(&clip_path)
+            .status()
+            .unwrap();
+        assert!(status.success());
+
+        let media_json = {
+            let real = clip_path.canonicalize().unwrap();
+            let plain = real.to_str().unwrap().trim_start_matches(r"\\?\").to_owned();
+            let grant = crate::phase6::protect(&format!("producer.movie.media/1\n{plain}")).unwrap();
+            let meta = fs::metadata(&real).unwrap();
+            let modified = meta
+                .modified()
+                .unwrap()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+                .to_string();
+            json!({"id": "asset-master-1", "path": plain, "grant": grant, "size": meta.len(), "modified": modified})
+        };
+        let media_root = media_dir.path().to_string_lossy().to_string();
+        let desk = Desk::default();
+        let opened = h.phase.production_request("new", json!({})).unwrap();
+        h.phase
+            .production_request("activate", json!({"open": opened["open"]}))
+            .unwrap();
+        let proj = h.save("Master", &opened["open"]);
+
+        let wait_done = |id: &str| {
+            let mut last = Value::Null;
+            for _ in 0..800 {
+                let list = h.go(&desk, "watch", json!({}), &proj).unwrap();
+                if let Some(j) = list["jobs"].as_array().unwrap().iter().find(|j| j["id"] == id) {
+                    last = j.clone();
+                    if matches!(j["status"].as_str(), Some("done" | "failed" | "cancelled")) {
+                        return last;
+                    }
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            panic!("job {id} did not finish: {last}");
+        };
+
+        // 1. master-inspect
+        let insp_start = h
+            .go(
+                &desk,
+                "start",
+                json!({"tool": master::INSPECT, "media": media_json, "settings": {}}),
+                &proj,
+            )
+            .unwrap();
+        let insp = wait_done(insp_start["id"].as_str().unwrap());
+        assert_eq!(insp["status"], "done", "{insp}");
+        assert_eq!(insp["result"]["color"], "bt709");
+        assert_eq!(insp["result"]["histogram"]["percent"].as_array().unwrap().len(), 64);
+        assert!(!insp["result"].to_string().contains(&media_root));
+
+        // 2. master-build (prores-422)
+        let build_start = h
+            .go(
+                &desk,
+                "start",
+                json!({"tool": master::BUILD, "media": media_json, "settings": {"format": "prores-422", "color": "keep", "name": "scene1"}}),
+                &proj,
+            )
+            .unwrap();
+        let build = wait_done(build_start["id"].as_str().unwrap());
+        assert_eq!(build["status"], "done", "{build}");
+        assert_eq!(build["result"]["files"][0]["name"], "scene1.mov");
+        assert!(!build["result"].to_string().contains(&media_root));
+        let build_id = build["id"].as_str().unwrap();
+        let build_dir = h.folder(&build).join("files");
+        assert!(build_dir.join("scene1.mov").is_file());
+        assert!(build_dir.join(master::MANIFEST_FILE).is_file());
+        assert!(build_dir.join(master::FRAMES_CSV_FILE).is_file());
+
+        // Verify manifest
+        let ver = h
+            .go(&desk, "master-verify", json!({"job_id": build_id}), &proj)
+            .unwrap();
+        assert_eq!(ver["ok"], true, "{ver}");
+        assert_eq!(ver["files"], 2);
+        assert_eq!(ver["missing"], json!([]));
+        assert_eq!(ver["changed"], json!([]));
+        assert_eq!(ver["extra"], json!([]));
+
+        // 3. master-review
+        let rev_start = h
+            .go(
+                &desk,
+                "start",
+                json!({"tool": master::REVIEW, "media": media_json, "settings": {"watermark": "TEST WATERMARK", "timecode": true, "height": 180}}),
+                &proj,
+            )
+            .unwrap();
+        let rev = wait_done(rev_start["id"].as_str().unwrap());
+        assert_eq!(rev["status"], "done", "{rev}");
+        assert_eq!(rev["result"]["watermark"], "TEST WATERMARK");
+        assert_eq!(rev["result"]["timecode_shown"], true);
+        assert_eq!(rev["result"]["files"][0]["name"], master::REVIEW_FILE);
+        assert!(!rev["result"].to_string().contains(&media_root));
+        assert!(h.folder(&rev).join("files").join(master::REVIEW_FILE).is_file());
+
+        // Cross-project master-verify rejected.
+        let other_opened = h.phase.production_request("new", json!({})).unwrap();
+        h.phase
+            .production_request("activate", json!({"open": other_opened["open"]}))
+            .unwrap();
+        let other_proj = h.save("OtherMaster", &other_opened["open"]);
+        assert!(h
+            .go(&desk, "master-verify", json!({"job_id": build_id}), &other_proj)
+            .is_err());
     }
 }

@@ -82,27 +82,240 @@ pub(crate) fn command(program: &Path, preset: &str, output: &Path, ffmpeg: &Path
 
 pub(crate) const FULL: &str = "The drive is almost full, so Studio stopped to leave room for recording. Free some space and try again.";
 
+fn is_url_token_stop(b: u8) -> bool {
+    b.is_ascii_whitespace() || b < 0x20 || b == 0x7f || matches!(b, b'"' | b'\'' | b'<' | b'>')
+}
+
+/// Return true in O(1) if an HTTP(S) URL starts at byte offset `start`.
+pub(crate) fn starts_http_url(text: &str, start: usize) -> bool {
+    let bytes = text.as_bytes();
+    if start > 0 && bytes[start - 1].is_ascii_alphanumeric() {
+        return false;
+    }
+    let scheme_len = if bytes.get(start..start + 8).is_some_and(|s| s.eq_ignore_ascii_case(b"https://")) {
+        8
+    } else if bytes.get(start..start + 7).is_some_and(|s| s.eq_ignore_ascii_case(b"http://")) {
+        7
+    } else {
+        return false;
+    };
+    bytes.get(start + scheme_len).is_some_and(|&b| !is_url_token_stop(b))
+}
+
+fn is_hard_delim_break(text: &str, idx: usize) -> bool {
+    let bytes = text.as_bytes();
+    let starts_drive = idx + 3 < bytes.len()
+        && bytes[idx + 1].is_ascii_alphabetic()
+        && bytes[idx + 2] == b':'
+        && matches!(bytes[idx + 3], b'\\' | b'/');
+    let starts_bs_unc = idx + 2 < bytes.len()
+        && bytes[idx + 1] == b'\\'
+        && bytes[idx + 2] == b'\\';
+    starts_drive || starts_bs_unc || starts_http_url(text, idx + 1)
+}
+
+fn seg_first_le(tree: &[usize], node: usize, nl: usize, nr: usize, lo: usize, threshold: usize) -> Option<usize> {
+    if nr < lo || tree[node] > threshold {
+        return None;
+    }
+    if nl == nr {
+        return Some(nl);
+    }
+    let mid = nl + (nr - nl) / 2;
+    seg_first_le(tree, node * 2, nl, mid, lo, threshold)
+        .or_else(|| seg_first_le(tree, node * 2 + 1, mid + 1, nr, lo, threshold))
+}
+
+/// Linear-time scanner that caches each hard-bounded URL segment's exact nested `()`/`[]`
+/// pairs (on a single LIFO stack so crossed delimiters never match) and closer min-segment-tree
+/// so repeated `url_len` calls run in O(n log n) total time.
+#[derive(Default)]
+pub(crate) struct UrlScanner {
+    seg_start: usize,
+    seg_end: usize,
+    open_match: Vec<(usize, usize)>,
+    closer_pos: Vec<usize>,
+    closer_tree: Vec<usize>,
+    closer_cap: usize,
+    open_cursor: usize,
+}
+
+impl UrlScanner {
+    fn ensure_segment(&mut self, text: &str, start: usize) {
+        if start >= self.seg_start && start < self.seg_end {
+            return;
+        }
+        let bytes = text.as_bytes();
+        let mut i = start;
+        self.open_match.clear();
+        self.closer_pos.clear();
+        self.closer_tree.clear();
+        self.closer_cap = 0;
+        let mut open_stack: Vec<(u8, usize)> = Vec::new();
+        let mut closers: Vec<(usize, Option<usize>)> = Vec::new();
+        while i < bytes.len() && !is_url_token_stop(bytes[i]) {
+            match bytes[i] {
+                b',' | b';' if is_hard_delim_break(text, i) => break,
+                b @ (b'(' | b'[') => {
+                    let slot = self.open_match.len();
+                    self.open_match.push((i, usize::MAX));
+                    open_stack.push((b, slot));
+                }
+                b @ (b')' | b']') => {
+                    let expected = if b == b')' { b'(' } else { b'[' };
+                    if open_stack.last().is_some_and(|&(ob, _)| ob == expected) {
+                        let (_, slot) = open_stack.pop().unwrap();
+                        self.open_match[slot].1 = i;
+                        closers.push((i, Some(self.open_match[slot].0)));
+                    } else {
+                        open_stack.clear();
+                        closers.push((i, None));
+                    }
+                }
+                _ => {}
+            }
+            i += 1;
+        }
+        self.seg_start = start;
+        self.seg_end = i;
+        self.open_cursor = 0;
+        if !closers.is_empty() {
+            let cap = closers.len().next_power_of_two();
+            self.closer_cap = cap;
+            self.closer_tree.resize(2 * cap, usize::MAX);
+            self.closer_pos.reserve(closers.len());
+            for (idx, (pos, partner)) in closers.into_iter().enumerate() {
+                self.closer_pos.push(pos);
+                self.closer_tree[cap + idx] = partner.map_or(0, |l| l + 1);
+            }
+            for idx in (1..cap).rev() {
+                self.closer_tree[idx] = self.closer_tree[idx * 2].min(self.closer_tree[idx * 2 + 1]);
+            }
+        }
+    }
+
+    fn effective_end(&self, body_start: usize) -> usize {
+        if self.closer_pos.is_empty() {
+            return self.seg_end;
+        }
+        let lo = self.closer_pos.partition_point(|&r| r < body_start);
+        if lo >= self.closer_pos.len() {
+            return self.seg_end;
+        }
+        seg_first_le(&self.closer_tree, 1, 0, self.closer_cap - 1, lo, body_start)
+            .map_or(self.seg_end, |idx| self.closer_pos[idx])
+    }
+
+    /// Return the byte length of an HTTP(S) URL starting at `start`, keeping balanced
+    /// brackets/parens (e.g. IPv6 literals, wiki paths, nested URL params) and internal path
+    /// commas strictly within the current hard-bounded segment.
+    pub(crate) fn url_len(&mut self, text: &str, start: usize) -> Option<usize> {
+        if !starts_http_url(text, start) {
+            return None;
+        }
+        let bytes = text.as_bytes();
+        let scheme_len = if bytes.get(start..start + 8).is_some_and(|s| s.eq_ignore_ascii_case(b"https://")) {
+            8
+        } else {
+            7
+        };
+        let body_start = start + scheme_len;
+        self.ensure_segment(text, start);
+        let limit = self.effective_end(body_start);
+        if self.open_cursor > 0 && self.open_match.get(self.open_cursor - 1).is_some_and(|&(o, _)| o >= body_start) {
+            self.open_cursor = self.open_match.partition_point(|&(o, _)| o < body_start);
+        } else {
+            while self.open_cursor < self.open_match.len() && self.open_match[self.open_cursor].0 < body_start {
+                self.open_cursor += 1;
+            }
+        }
+        let mut end = body_start;
+        let mut balanced_depth: usize = 0;
+        while end < limit {
+            match bytes[end] {
+                b'(' | b'[' => {
+                    if let Some(&(open, close_pos)) = self.open_match.get(self.open_cursor) {
+                        if open == end {
+                            self.open_cursor += 1;
+                            if close_pos < limit {
+                                balanced_depth += 1;
+                            }
+                        }
+                    }
+                }
+                b')' | b']' => {
+                    if balanced_depth == 0 {
+                        break;
+                    }
+                    balanced_depth -= 1;
+                }
+                b @ (b',' | b';') => {
+                    if is_hard_delim_break(text, end) {
+                        break;
+                    }
+                    let next = bytes.get(end + 1).copied();
+                    let next_ends_token = next.is_none_or(is_url_token_stop);
+                    let stop_next = b == b','
+                        && (next_ends_token || matches!(next, Some(b')' | b']')));
+                    let starts_slash_unc = end + 2 < bytes.len()
+                        && bytes[end + 1] == b'/'
+                        && bytes[end + 2] == b'/';
+                    if (stop_next || starts_slash_unc) && balanced_depth == 0 {
+                        break;
+                    }
+                }
+                _ => {}
+            }
+            end += 1;
+        }
+        (end > body_start).then_some(end - start)
+    }
+}
+
+/// Return the byte length of an HTTP(S) URL starting at `start` in a single pass.
+#[cfg(test)]
+pub(crate) fn http_url_len(text: &str, start: usize) -> Option<usize> {
+    UrlScanner::default().url_len(text, start)
+}
+
 /// Replace every full path in a message. It can hold a person's name.
 fn without_paths(text: &str) -> String {
     let mut out = String::new();
-    let mut rest = text;
-    while let Some(c) = rest.chars().next() {
+    let mut urls = UrlScanner::default();
+    let mut pos = 0;
+    while let Some(c) = text[pos..].chars().next() {
+        let rest = &text[pos..];
         let b = rest.as_bytes();
         let fresh = !out.ends_with(|c: char| c.is_ascii_alphanumeric());
+        if fresh {
+            if let Some(url_len) = urls.url_len(text, pos) {
+                out.push_str(&rest[..url_len]);
+                pos += url_len;
+                continue;
+            }
+        }
         let drive = fresh && b[0].is_ascii_alphabetic() && b.get(1) == Some(&b':') && matches!(b.get(2), Some(b'\\' | b'/'));
         let share = !out.ends_with(':') && (rest.starts_with("\\\\") || rest.starts_with("//"));
         if !drive && !share {
             out.push(c);
-            rest = &rest[c.len_utf8()..];
+            pos += c.len_utf8();
             continue;
         }
         // A path ends at a quote, a line end or the colon before an explanation.
         let from = if drive { 2 } else { 4.min(rest.len()) };
         let from = (from..=rest.len()).find(|i| rest.is_char_boundary(*i)).unwrap_or(rest.len());
         let tail = &rest[from..];
-        let end = [tail.find(": "), tail.find(['"', '\'', '<', '>', '|', '\n', '\r'])].into_iter().flatten().min().unwrap_or(tail.len());
+        let tb = tail.as_bytes();
+        let mut end = 0;
+        while end < tb.len() {
+            match tb[end] {
+                b'"' | b'\'' | b'<' | b'>' | b'|' | b'\n' | b'\r' => break,
+                b':' if tb.get(end + 1) == Some(&b' ') => break,
+                _ => end += 1,
+            }
+        }
         out.push_str("the file");
-        rest = &tail[end..];
+        pos += from + end;
     }
     out
 }
@@ -404,9 +617,50 @@ mod tests {
             (r#"Cannot open "D:/private/a.mov" now"#, r#"Cannot open "the file" now"#),
             (r"C:\\Users\\Jo\\a.mp4", "the file"), (r"Error \\server\share\Jo\a.mp4: gone", "Error the file: gone"),
             (r"\\?\C:\Users\Jo\é.mp4", "the file"), ("Ratio 16:9, see a/b and https://x.y", "Ratio 16:9, see a/b and https://x.y"), ("C:/", "the file"), ("//", "the file"),
+            ("https://example.com/a//b/c", "https://example.com/a//b/c"),
+            ("https://[::1]//b/c", "https://[::1]//b/c"),
+            ("[https://[::1]:8443/a//b/c]", "[https://[::1]:8443/a//b/c]"),
+            (r"See https://[::1]//b/c and C:\Users\Jo\a.mp4", "See https://[::1]//b/c and the file"),
+            ("See https://example.com/help,//server/private/clip.mov", "See https://example.com/help,the file"),
+            (r"See https://example.com/help,C:\private\clip.mov", "See https://example.com/help,the file"),
+            ("https://example.com/w_800,h_600//img.png", "https://example.com/w_800,h_600//img.png"),
+            ("https://example.com/wiki/Foo_(bar,)//baz/thumb.png", "https://example.com/wiki/Foo_(bar,)//baz/thumb.png"),
+            ("https://example.com/wiki/Foo_(bar,//baz/thumb.png)", "https://example.com/wiki/Foo_(bar,//baz/thumb.png)"),
+            ("https://example.com/a(b,//server/private/clip.mov", "https://example.com/a(b,the file"),
+            ("https://example.com/wiki/Foo_(bar),//server/private/clip.mov", "https://example.com/wiki/Foo_(bar),the file"),
+            ("(see https://example.com/a//b/c,)", "(see https://example.com/a//b/c,)"),
+            (r"https://example.com/a(b,C:\private\clip.mov)", "https://example.com/a(b,the file"),
+            (r"https://example.com/a(b,\\server\private\clip.mov)", "https://example.com/a(b,the file"),
+            ("https://example.com/a(b,//x[y]", "https://example.com/a(b,the file"),
+            ("https://example.com/wiki/Foo(,//cdn.example/asset?next=https://other.example/x)", "https://example.com/wiki/Foo(,//cdn.example/asset?next=https://other.example/x)"),
+            ("https://a(b,//server/private/clip.mov,!https://c(d)", "https://a(b,the file"),
+            ("https://example.com/a(b,//server/private/clip.mov,C:/other/end.mov)", "https://example.com/a(b,the file"),
+            ("https://example.com/a(b,//server/private/clip.mov,https://other.example/x)", "https://example.com/a(b,the file"),
+            ("https://example.com/a(b,//server/private/clip.mov]foo)", "https://example.com/a(b,the file"),
+            ("(https://example.com/a(b,//cdn.example/x))", "(https://example.com/a(b,//cdn.example/x))"),
+            ("https://example.com/a([,//server/private/clip.mov)]", "https://example.com/a([,the file"),
+            ("https://example.com/a[(,//server/private/clip.mov])", "https://example.com/a[(,the file"),
+            ("https://example.com/a(b[c,//server/private/clip.mov)", "https://example.com/a(b[c,the file"),
+            ("https://example.com/wiki/Foo_(bar,[1]//baz/thumb.png)", "https://example.com/wiki/Foo_(bar,[1]//baz/thumb.png)"),
+            ("C:/private/a: C:/private/b: C:/private/c", "the file: the file: the file"),
         ] {
             assert_eq!(plain(text, &[]), want);
         }
+        let many_commas = format!("https://example.com/a({})//b", ",".repeat(10_000));
+        assert_eq!(http_url_len(&many_commas, 0), Some(many_commas.len()));
+        assert_eq!(plain(&many_commas, &[]), &many_commas[..400]);
+        let many_urls = vec!["https://a.com/x//y"; 10_000].join(",");
+        assert_eq!(http_url_len(&many_urls, 0), Some("https://a.com/x//y".len()));
+        assert_eq!(without_paths(&many_urls), many_urls);
+        assert_eq!(plain(&many_urls, &[]), &many_urls[..400]);
+        let rewound_urls = "https://a(b,//server/private/clip.mov,!".repeat(5_000);
+        assert_eq!(http_url_len(&rewound_urls, 0), Some("https://a(b".len()));
+        assert_eq!(without_paths(&rewound_urls), "https://a(b,the file");
+        assert_eq!(plain(&rewound_urls, &[]), "https://a(b,the file");
+        let many_paths = "C:\\Users\\Jo\\a.mp4\n".repeat(10_000);
+        assert_eq!(without_paths(&many_paths), "the file\n".repeat(10_000));
+        let colon_paths = vec!["C:/private/a"; 10_000].join(": ");
+        assert_eq!(without_paths(&colon_paths), vec!["the file"; 10_000].join(": "));
     }
     #[test]
     fn a_sleeping_computer_is_not_a_hung_tool() {

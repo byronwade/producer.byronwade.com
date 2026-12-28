@@ -18,10 +18,12 @@ import sys
 
 sys.dont_write_bytecode = True
 from server import ADDRESS, CONFIG, ROOT
+sys.path.insert(0, str(ROOT / 'scripts'))
+from assemble_preview import TOOLS as PACKAGE_TOOLS
 
 TITLE = 'Producer Dev'
 PROGRAM = 'producer-dev.exe'
-TOOLS = ['media-tools', 'media-deliver', 'media-transcript', 'media-captions', 'media-textedit']
+TOOLS = [name.removesuffix('.exe') for name in PACKAGE_TOOLS]
 
 
 def config():
