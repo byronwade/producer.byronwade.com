@@ -85,6 +85,16 @@ def places(page):
     assert page.locator('#side .side-foot').get_by_role('button', name='Plugins', exact=True).is_visible()
 
 
+def sample_scene(page):
+    # The scene may be shown before the idle monitor paints its shared artwork.
+    sample = page.locator('#designSample .mock-layer canvas').first
+    sample.wait_for(state='attached')
+    assert sample.evaluate("""c => {
+        const ctx = c.getContext('2d');
+        return [[1,1],[c.width-2,c.height-2]].every(([x,y]) => ctx.getImageData(x,y,1,1).data[3] === 255);
+    }"""), 'The sample scene is blank or only covers part of its canvas'
+
+
 def film(page):
     page.locator('#filmRow').click()
     wait_for(page, "editorDesk.active() && document.querySelector('#filmRow').ariaCurrent==='page'")
@@ -150,6 +160,7 @@ def layouts():
                     key = f'{name}-{width}'
                     results[key] = page.evaluate(FRAME)
                     if name == 'design':
+                        sample_scene(page)
                         targets = results[key]['targets']
                     elif results[key]['targets'] != targets:
                         results[key]['problems'].append('broadcast controls moved')
@@ -268,6 +279,7 @@ def native():
             places(page)
             frame = page.evaluate(FRAME)
             assert not frame['problems'], frame
+            sample_scene(page)
             page.screenshot(path=OUT/'native.png')
             page.locator('#titlebar .titleSpace').dblclick()
             maximized(True)

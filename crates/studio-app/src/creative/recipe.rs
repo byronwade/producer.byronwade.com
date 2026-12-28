@@ -165,11 +165,32 @@ fn insert_defaults(v: &mut Value) {
     }
 }
 
+struct LimitCounter {
+    used: usize,
+    limit: usize,
+}
+impl std::io::Write for LimitCounter {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.used = self.used.saturating_add(buf.len());
+        if self.used > self.limit {
+            return Err(std::io::Error::other("limit exceeded"));
+        }
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+fn exceeds_serialized_len(v: &Value, limit: usize) -> bool {
+    let mut counter = LimitCounter { used: 0, limit };
+    serde_json::to_writer(&mut counter, v).is_err() || counter.used > limit
+}
+
 /// No path or executable in this representation. Bounds also protect the
 /// compositor from pathological memory and topology growth.
 pub(super) fn validate(mut v: Value) -> Result<Value> {
     fields(&v,"name subject title motion color accent backdrop transparent seconds fps width lens camera light objects keys reach face target sequence track yaw smile intensity exposure blur shutter quality exr depth aperture restitution gravity actors")?;
-    if v.to_string().len() > 3 * 1024 * 1024 {
+    if exceeds_serialized_len(&v, 3 * 1024 * 1024) {
         return Err("Split this shot into smaller takes.".into());
     }
     insert_defaults(&mut v);

@@ -15,7 +15,7 @@ libloading.workspace = true
 thiserror.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Graphics_Imaging", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Ole", "Win32_System_Variant"] }
+windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Graphics_Imaging", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_Variant"] }
 
 [target.'cfg(not(windows))'.dependencies]
 jpeg-encoder = { version = "0.6", features = ["simd"] }
@@ -25,3 +25,4 @@ bindgen = "0.72"
 
 [dev-dependencies]
 tempfile.workspace = true
+jpeg-encoder = { version = "0.6", features = ["simd"] }

@@ -3,7 +3,7 @@
 // one copy while a gesture is active. Wait for every accepted move before
 // rebasing against another client, scene or history entry.
 const sceneDesk=(()=>{
- const copy=o=>structuredClone(o),el=id=>document.getElementById(id),rect=()=>el('designSurface').getBoundingClientRect();
+ const copy=o=>structuredClone(o),el=id=>document.getElementById(id),rect=()=>gesture?.rect||el('designSurface').getBoundingClientRect();
  const visible=()=>!panels.mode&&state.room==='design';
  const tools=()=>roomTools;
  const byId=id=>state.studio?.scenes.find(g=>g.id===id);
@@ -338,6 +338,7 @@ const sceneDesk=(()=>{
   studioHeader.title();sceneBoard.controls();
  }
  function fit(reset=false){
+  if(gesture)gesture.rect=null;
   if(reset){if(sceneBoard.on())sceneBoard.end();zoom=1;shift=[0,0];}
   if(sceneBoard.on()){
    if(document.documentElement.classList.contains('cinema'))sceneBoard.end();
@@ -404,7 +405,9 @@ const sceneDesk=(()=>{
     const s=i.source,v=node('div','mock-layer');v.dataset.item=i.id;
     if(webGraphics.is(s))v.append(webGraphics.imageFor(s));
     else if(!painted&&(s.name==='Blueprint backdrop'||sourceType(s)==='camera'||sourceType(s)==='scene')){
-     const canvas=node('canvas');canvas.width=1440;canvas.height=810;canvas.getContext('2d').drawImage(el('landscape'),0,0);
+     const sampleImage=idleLandscape(),canvas=node('canvas');
+     canvas.width=sampleImage.width;canvas.height=sampleImage.height;
+     canvas.getContext('2d').drawImage(sampleImage,0,0);
      v.append(canvas);painted=true;
     }else if(s.kind==='color')v.style.background=layerHex(s.settings?.color??0xff202020);
     else if(s.kind==='text')v.append(node('span','',s.settings?.text||s.name));
@@ -1065,7 +1068,7 @@ const sceneDesk=(()=>{
   }
   const selected=pan?[]:picked(true);
   const base=selected.map(layer=>({i:layer,b:box(layer),t:copy(layer.transform)}));
-  gesture={id:e.pointerId,pan,p,x:e.clientX,y:e.clientY,shift:[...shift],handle,base,selected,before:snapshot(selected),moved:false,last:0};
+  gesture={id:e.pointerId,pan,p,x:e.clientX,y:e.clientY,shift:[...shift],handle,base,selected,before:snapshot(selected),moved:false,last:0,rect:pan?null:rect()};
   vp.setPointerCapture(e.pointerId);vp.focus({preventScroll:true});e.preventDefault();vp.classList.add('dragging');
  }
  function offset(p,d,axis,e){
@@ -1091,8 +1094,16 @@ const sceneDesk=(()=>{
   return d+gap;
  }
  function clearSnaps(){for(const n of el('designHandles').querySelectorAll('.snap-vertical,.snap-horizontal'))n.remove();}
+ // Pointer moves are applied once per frame; finish() flushes the last one.
+ let moveQueued=null,moveFrame=0;
+ function flushMove(){if(moveFrame)cancelAnimationFrame(moveFrame);moveFrame=0;const e=moveQueued;moveQueued=null;if(e)applyMove(e);}
  function move(e){
   if(ink)return extendStroke(e);
+  const drag=gesture;
+  if(!drag||drag.id!==e.pointerId)return;
+  moveQueued=e;if(!moveFrame)moveFrame=requestAnimationFrame(flushMove);
+ }
+ function applyMove(e){
   const drag=gesture;
   if(!drag||drag.id!==e.pointerId)return;
   if(!drag.moved&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<2)return;
@@ -1133,6 +1144,7 @@ const sceneDesk=(()=>{
  async function finish(e,rollback=false){
   if(ink)return endStroke(rollback);
   if(!gesture||e&&e.pointerId!==gesture.id)return;
+  flushMove();
   const g=gesture;gesture=null;clearSnaps();
   const vp=el('designViewport');
   vp.classList.remove('dragging');if(vp.hasPointerCapture(g.id))vp.releasePointerCapture(g.id);
@@ -1206,7 +1218,12 @@ const sceneDesk=(()=>{
    execute(()=>change(t=>{t.pos[0]+=step*Number((k==='arrowright')-(k==='arrowleft'));t.pos[1]+=step*Number((k==='arrowdown')-(k==='arrowup'));},'nudge'));
   }
  }
- function renderView(v){
+ // A poll that brings back the very same view, with no local edit since, changes nothing.
+ let viewKey='',viewDirty=-1;
+ function renderView(v,fresh=true){
+  const key=JSON.stringify(v);
+  if(!fresh&&view&&key===viewKey&&dirty===viewDirty){stream();return;}
+  viewKey=key;viewDirty=dirty;
   view=v;
   const g=byId(sid);
   if(g)g.items=copy(v.scene.items);
@@ -1228,7 +1245,7 @@ const sceneDesk=(()=>{
   try{
    const v=await api('design_view',{scene:sid});
    if(!visible()||epoch!==currentEpoch||token!==dirty||gesture||pump)return;
-   lastSync=performance.now();renderView(v);
+   lastSync=performance.now();renderView(v,force);
   }finally{if(epoch===currentEpoch)refreshing=false;}
  }
  async function reconcile(){
@@ -1250,6 +1267,7 @@ const sceneDesk=(()=>{
   if(changed||itemId){
    if(!opts.outline)el('findLayer').value='';outline?.openScenes.add(sid);rightColumn.settle();
   }
+  arm();
   await pull(true);
   if(!view||sid!==g.id)return;
   if(sceneBoard.on()){
@@ -1271,6 +1289,20 @@ const sceneDesk=(()=>{
    epoch++;refreshing=false;lastSync=0;el('designStream').removeAttribute('src');
    guarded(async()=>{if(gesture)await finish(null);await drain();if(!visible())await api('design_close');})();
   }
+ }
+ // Polling runs only while the design room is showing and the page is visible.
+ let poller=0;
+ function arm(){
+  if(poller||document.hidden||!visible())return;
+  poller=setInterval(()=>{
+   if(document.hidden||!visible()){clearInterval(poller);poller=0;return;}
+   if(view)guarded(()=>pull())();
+  },600);
+ }
+ function resume(){
+  if(document.hidden)return;
+  arm();
+  if(visible()&&view)guarded(()=>pull())();
  }
  function install(){
   if(panels.mode)return;
@@ -1313,7 +1345,7 @@ const sceneDesk=(()=>{
   window.addEventListener('blur',()=>{pinch=false;if(gesture)guarded(()=>finish(null,true))();});
   sceneBoard.install({sceneMenu,layerMenu:menu,stream});
   new ResizeObserver(()=>fit()).observe(vp);
-  setInterval(()=>{if(!visible()||!view||document.hidden)return;guarded(()=>pull())();},600);
+  document.addEventListener('visibilitychange',resume);arm();
  }
  return {install,pop,scene,removeScene,showRemoved,removedCount:()=>recent.length,drawing,inlineEdit,open,room,nest,insert,menu,jump,box,choose,arrange,change,undo,changeState:patch,selected:()=>picked(),labelOf:label,properties,reconcile,fit,
   drag:dragRow,nested,added,routed,refreshOutline:()=>drawTree(true),reveal:(id,focus)=>outline?.reveal(id,null,focus),follow:()=>{if(outline?.follow())controls();},

@@ -12,6 +12,24 @@ from hashlib import sha256
 from math import isfinite, sqrt, pi
 from struct import Struct, pack, unpack_from
 import json
+import sys
+
+
+_NP = False  # Not probed yet. The isolated worker can run without site packages.
+
+
+def _numpy():
+    global _NP
+    if sys.byteorder != "little":
+        return None
+    if _NP is False:
+        try:
+            import numpy as np
+        except ImportError:
+            _NP = None
+        else:
+            _NP = np
+    return _NP
 
 
 class Rejected(ValueError):
@@ -74,6 +92,7 @@ SUPPORTED = {
 }
 SHAPE = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
 CODE = {5120: "b", 5121: "B", 5122: "h", 5123: "H", 5125: "I", 5126: "f"}
+DTYPE = {5120: "<i1", 5121: "<u1", 5122: "<i2", 5123: "<u2", 5125: "<u4", 5126: "<f4"}
 CHANNEL = {
     "translation": "VEC3",
     "rotation": "VEC4",
@@ -305,19 +324,36 @@ class Set:
         for i in range(len(m["bufferViews"])):
             self.view(i)
         budget = 36_000_000
+        little = sys.byteorder == "little"
         for i, accessor in enumerate(m["accessors"]):
-            self.layout(accessor)
+            data, row, offset, stride, n = self.layout(accessor)
             budget -= SHAPE[accessor["type"]] * accessor["count"]
             check(budget >= 0, "Expanded accessor limit")
             if accessor["componentType"] == 5126 or "sparse" in accessor:
-                check(
-                    all(
-                        isfinite(x) and abs(x) < 1e20
-                        for row in self.rows(i)
-                        for x in row
-                    ),
-                    "Bad floating point data",
-                )
+                if (
+                    "sparse" not in accessor
+                    and data is not None
+                    and stride == row.size
+                    and accessor["componentType"] == 5126
+                    and little
+                ):
+                    block = data[offset : offset + n * row.size]
+                    np = _numpy()
+                    if np is None:
+                        valid = all(-1e20 < x < 1e20 for x in block.cast("f"))
+                    else:
+                        arr = np.frombuffer(block, dtype="<f4")
+                        valid = bool(np.all((arr > -1e20) & (arr < 1e20)))
+                    check(valid, "Bad floating point data")
+                else:
+                    check(
+                        all(
+                            isfinite(x) and abs(x) < 1e20
+                            for row_vals in self.rows(i)
+                            for x in row_vals
+                        ),
+                        "Bad floating point data",
+                    )
         for image in m.get("images", []):
             view, _ = self.view(image["bufferView"])
             fmt = image["mimeType"]
@@ -392,10 +428,30 @@ class Set:
                 index_limit -= num
                 check(num % 3 == 0 and index_limit >= 0)
                 if "indices" in prim:
-                    check(
-                        all(row[0] < count for row in self.rows(ref)),
-                        "Triangle references a missing vertex",
-                    )
+                    idx_acc = pick(access, ref)
+                    idx_data, idx_row, idx_off, idx_stride, idx_n = self.layout(idx_acc)
+                    if (
+                        "sparse" not in idx_acc
+                        and idx_data is not None
+                        and idx_stride == idx_row.size
+                        and little
+                    ):
+                        block = idx_data[
+                            idx_off : idx_off + idx_n * idx_row.size
+                        ]
+                        component = idx_acc["componentType"]
+                        np = _numpy()
+                        if np is None:
+                            valid = max(block.cast(CODE[component])) < count
+                        else:
+                            arr = np.frombuffer(block, dtype=DTYPE[component])
+                            valid = idx_n == 0 or int(arr.max()) < count
+                        check(valid, "Triangle references a missing vertex")
+                    else:
+                        check(
+                            all(row[0] < count for row in self.rows(ref)),
+                            "Triangle references a missing vertex",
+                        )
                 if "material" in prim:
                     pick(m["materials"], prim["material"])
                 targets = prim.get("targets", [])
@@ -522,15 +578,24 @@ class Set:
                 check(ref not in self.parent, "A scene root is also a child")
                 roots.add(ref)
         pick(m["scenes"], m.get("scene", 0))
+        depths = {r: 0 for r in roots}
         for index in range(len(self.nodes)):
+            if index in depths:
+                continue
             seen = set()
-            while index in self.parent:
-                check(
-                    index not in seen and len(seen) < 96, "Circular or deep hierarchy"
-                )
-                seen.add(index)
-                index = self.parent[index]
-            check(index in roots, "Unreachable object")
+            path = []
+            cur = index
+            while cur not in depths:
+                check(cur not in seen and len(seen) < 96, "Circular or deep hierarchy")
+                seen.add(cur)
+                path.append(cur)
+                check(cur in self.parent, "Unreachable object")
+                cur = self.parent[cur]
+            base_depth = depths[cur]
+            for step, node_idx in enumerate(reversed(path), 1):
+                d = base_depth + step
+                check(d <= 96, "Circular or deep hierarchy")
+                depths[node_idx] = d
         self.tracks = {}
         remaining = 1_000_000
         for clip, anim in enumerate(m.get("animations", [])):
@@ -760,6 +825,58 @@ class Set:
                         rows.insert(at, entry)
                 else:
                     raise Rejected("Unknown edit type")
+            if not updated:
+                metadata(m)
+                lights = m.get("extensions", {}).get(LIGHT, {}).get("lights", [])
+                for group, minimum, limit in (
+                    ("meshes", 1, 4096),
+                    ("materials", 0, 2048),
+                    ("cameras", 0, 256),
+                ):
+                    rows = m.get(group, [])
+                    check(
+                        isinstance(rows, list)
+                        and minimum <= len(rows) <= limit
+                        and all(isinstance(e, dict) for e in rows),
+                        "Invalid collection",
+                    )
+                check(isinstance(lights, list) and len(lights) <= 256, "Invalid collection")
+                access = m["accessors"]
+                vertex_limit = 1_500_000
+                index_limit = 9_000_000
+                morphs = []
+                for mesh in m["meshes"]:
+                    for prim in mesh["primitives"]:
+                        count = pick(access, prim["attributes"]["POSITION"])["count"]
+                        vertex_limit -= count
+                        check(vertex_limit >= 0)
+                        num = pick(access, prim["indices"])["count"] if "indices" in prim else count
+                        index_limit -= num
+                        check(index_limit >= 0)
+                    morphs.append(len(mesh["primitives"][0].get("targets", [])))
+                checked_skins = set()
+                skin_budget = 1_500_000
+                for node in m["nodes"]:
+                    if "skin" in node:
+                        pair = (node["mesh"], node["skin"])
+                        if pair not in checked_skins:
+                            checked_skins.add(pair)
+                            for part in m["meshes"][node["mesh"]]["primitives"]:
+                                skin_budget -= pick(access, part["attributes"]["JOINTS_0"])["count"]
+                                check(skin_budget >= 0, "Expanded skin budget")
+                raw = assemble(m, self.binary)
+                result = Set.__new__(Set)
+                result.original = raw
+                result.revision = sha256(raw).digest()
+                result.m = m
+                result.binary = self.binary
+                result.morphs = morphs
+                result.nodes = m["nodes"]
+                result.parent = self.parent
+                result.joints = self.joints
+                result.lights = lights
+                result.tracks = self.tracks
+                return result
             updated_binary = bytearray(self.binary)
 
             def put(rows, shape, clock=False):

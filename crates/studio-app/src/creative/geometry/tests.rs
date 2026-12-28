@@ -355,3 +355,29 @@ fn rejects_truncated_remote_and_oversized_textures() {
     bad[56..60].copy_from_slice(&f32::NAN.to_le_bytes());
     assert!(glb::parse(&pack_glb(&doc, &bad)).is_err());
 }
+
+#[test]
+fn srgb_u8_lut_matches_reference_curve_and_prepopulated_normals_validate_faces() {
+    let mut header = String::from(
+        "ply\nformat binary_little_endian 1.0\nelement vertex 256\nproperty float x\nproperty float y\nproperty float z\nproperty float nx\nproperty float ny\nproperty float nz\nproperty uchar red\nproperty uchar green\nproperty uchar blue\nelement face 1\nproperty list uchar uint vertex_indices\nend_header\n",
+    )
+    .into_bytes();
+    for i in 0..=255u8 {
+        for v in [i as f32, (i % 7) as f32, 0f32, 0f32, 0f32, 2f32] {
+            header.extend_from_slice(&v.to_le_bytes());
+        }
+        header.extend_from_slice(&[i, 255 - i, i / 2]);
+    }
+    header.push(3);
+    for idx in [0u32, 1, 2] {
+        header.extend_from_slice(&idx.to_le_bytes());
+    }
+    let mut mesh = ply::parse(&header).unwrap();
+    for i in 0..=255u8 {
+        assert!((mesh.c[i as usize][0] - srgb(i as f32 / 255.0)).abs() <= 1.0e-7);
+    }
+    mesh.finish(false).unwrap();
+    assert_eq!(mesh.n[0], [0.0, 0.0, 1.0]);
+    mesh.t.push([0, 1, 999]);
+    assert!(mesh.finish(false).is_err());
+}

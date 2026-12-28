@@ -31,7 +31,7 @@
 :root #main .transition-row :is(select,button){height:30px;min-height:30px;padding-block:0;flex-shrink:0}
 #main #cueAction{font-size:var(--meta-text);margin:0 4px 0 10px}
 #main #cutButton:not(:disabled){color:var(--fg);background:var(--hover)}
-:root:has(#goLive.on) #main #cutButton:not(:disabled){color:var(--bg);background:var(--fg)}
+:root.go-live-on:not(#goLiveFlag) #main #cutButton:not(:disabled){color:var(--bg);background:var(--fg)}
 #main #fadeButton:not(:disabled){background:var(--field)}
 #main #studioMode[aria-pressed=true]{background:var(--wash);color:var(--fg)}
 #main #liveHeading{font-size:var(--ui-text);letter-spacing:-.25px}

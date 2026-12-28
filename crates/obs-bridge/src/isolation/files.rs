@@ -255,10 +255,11 @@ impl Files {
     }
     fn text(&self, path: &Path) -> Result<Vec<u8>> {
         let too_large = || Error::Invalid("Unexpected recording history size.".into());
-        if self.inside(path)?.bytes > MAX_BYTES as u64 {
+        let stamp = self.inside(path)?;
+        if stamp.bytes > MAX_BYTES as u64 {
             return Err(too_large());
         }
-        let mut data = vec![];
+        let mut data = Vec::with_capacity(stamp.bytes as usize);
         fs::File::open(path)?
             .take(MAX_BYTES as u64 + 1)
             .read_to_end(&mut data)?;
@@ -266,6 +267,36 @@ impl Files {
             return Err(too_large());
         }
         Ok(data)
+    }
+    pub(super) fn verify_master(
+        &mut self,
+        root: &Path,
+        id: Uuid,
+        doc: &journal::Receipt,
+        gate: &RecordingGate,
+    ) -> Result<()> {
+        self.master = root.join(format!("{id}.{}", doc.extension));
+        if fs::symlink_metadata(&self.master)
+            .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+        {
+            return Err(recover::take(recover::GONE));
+        }
+        if gate.writing(&self.master) {
+            gate.check_path(&self.master)?;
+        }
+        // The details say the program finished. Being held open says nothing.
+        if fs::File::open(self.master.with_extension("studio.json")).is_err_and(|e| busy(&e.into()))
+        {
+            return Err(recover::take(recover::BUSY));
+        }
+        gate.check_path(&self.master)
+            .and_then(|()| recording::verify_media(&self.master))
+            .map_err(|_| recover::take(recover::UNCONFIRMED))?;
+        match doc.program_file.compare(&self.master) {
+            Kept::Same => Ok(()),
+            Kept::Changed => Err(recover::take(recover::PROGRAM)),
+            Kept::Busy | Kept::Unread => Err(recover::take(recover::BUSY)),
+        }
     }
     pub(super) fn read(
         root: &Path,
@@ -278,27 +309,7 @@ impl Files {
         let Some(doc) = files.history(id)? else {
             return Ok(None);
         };
-        files.master = root.join(format!("{id}.{}", doc.extension));
-        if fs::symlink_metadata(&files.master)
-            .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
-        {
-            return Err(recover::take(recover::GONE));
-        }
-        if gate.writing(&files.master) {
-            gate.check_path(&files.master)?;
-        }
-        // The details say the program finished. Being held open says nothing.
-        if fs::File::open(files.master.with_extension("studio.json")).is_err_and(|e| busy(&e.into()))
-        {
-            return Err(recover::take(recover::BUSY));
-        }
-        gate.check_path(&files.master)
-            .and_then(|()| recording::verify_media(&files.master))
-            .map_err(|_| recover::take(recover::UNCONFIRMED))?;
-        match doc.program_file.compare(&files.master) {
-            Kept::Same => Ok(Some((files, doc))),
-            Kept::Changed => Err(recover::take(recover::PROGRAM)),
-            Kept::Busy | Kept::Unread => Err(recover::take(recover::BUSY)),
-        }
+        files.verify_master(root, id, &doc, gate)?;
+        Ok(Some((files, doc)))
     }
 }

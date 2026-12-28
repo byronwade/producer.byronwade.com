@@ -96,6 +96,126 @@ pub(super) enum PendingTake {
     Sidecar(StudioManifest),
 }
 
+enum PartialJob {
+    Write {
+        manifest: Box<StudioManifest>,
+        error: Option<String>,
+        approved: Option<PathBuf>,
+        ours: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    },
+    Flush(std::sync::mpsc::SyncSender<()>),
+}
+
+#[derive(Default)]
+pub(super) struct PartialWriter {
+    tx: Option<std::sync::mpsc::Sender<PartialJob>>,
+    handle: Option<std::thread::JoinHandle<()>>,
+}
+
+impl PartialWriter {
+    fn sender(&mut self) -> &std::sync::mpsc::Sender<PartialJob> {
+        if self.tx.is_none() {
+            let (tx, rx) = std::sync::mpsc::channel::<PartialJob>();
+            let handle = std::thread::Builder::new()
+                .name("obs-partial-writer".into())
+                .spawn(move || {
+                    let mut pending: Option<PartialJob> = None;
+                    loop {
+                        let job = match pending.take() {
+                            Some(job) => job,
+                            None => match rx.recv() {
+                                Ok(job) => job,
+                                Err(_) => break,
+                            },
+                        };
+                        match job {
+                            PartialJob::Write {
+                                mut manifest,
+                                mut error,
+                                mut approved,
+                                mut ours,
+                            } => {
+                                while let Ok(next) = rx.try_recv() {
+                                    match next {
+                                        PartialJob::Write {
+                                            manifest: next_m,
+                                            error: next_e,
+                                            approved: next_a,
+                                            ours: next_o,
+                                        } if error.is_none()
+                                            && next_e.is_none()
+                                            && std::sync::Arc::ptr_eq(&ours, &next_o) =>
+                                        {
+                                            manifest = next_m;
+                                            error = next_e;
+                                            approved = next_a;
+                                            ours = next_o;
+                                        }
+                                        other => {
+                                            pending = Some(other);
+                                            break;
+                                        }
+                                    }
+                                }
+                                let is_ours = ours.load(std::sync::atomic::Ordering::Acquire);
+                                if persist_partial(
+                                    &manifest,
+                                    error.as_deref(),
+                                    approved.as_deref(),
+                                    is_ours,
+                                )
+                                .is_ok()
+                                {
+                                    ours.store(true, std::sync::atomic::Ordering::Release);
+                                }
+                            }
+                            PartialJob::Flush(ack) => {
+                                let _ = ack.send(());
+                            }
+                        }
+                    }
+                })
+                .expect("spawn obs-partial-writer");
+            self.tx = Some(tx);
+            self.handle = Some(handle);
+        }
+        self.tx.as_ref().unwrap()
+    }
+
+    pub(super) fn enqueue(
+        &mut self,
+        manifest: StudioManifest,
+        error: Option<String>,
+        approved: Option<PathBuf>,
+        ours: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    ) {
+        let _ = self.sender().send(PartialJob::Write {
+            manifest: Box::new(manifest),
+            error,
+            approved,
+            ours,
+        });
+    }
+
+    pub(super) fn flush(&self) {
+        if let Some(tx) = &self.tx {
+            let (ack_tx, ack_rx) = std::sync::mpsc::sync_channel(1);
+            if tx.send(PartialJob::Flush(ack_tx)).is_ok() {
+                let _ = ack_rx.recv();
+            }
+        }
+    }
+}
+
+impl Drop for PartialWriter {
+    fn drop(&mut self) {
+        drop(self.tx.take());
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
 /// Resolve the approved output directory before opening the muxer. A new
 /// subdirectory may not exist yet. Pin its nearest existing ancestor as well.
 pub(crate) fn authorized_parent(path: &Path) -> Result<PathBuf> {
@@ -261,19 +381,31 @@ impl<B: StudioBackend> ObsController<B> {
         }
     }
     pub(crate) fn save_partial(&mut self, take: &StudioManifest, error: Option<&str>) {
-        let parent = self.recording_parent.as_deref();
-        if persist_partial(take, error, parent, self.partial_saved).is_ok() {
-            self.partial_saved = true;
-        }
+        self.partial_writer.enqueue(
+            take.clone(),
+            error.map(str::to_owned),
+            self.recording_parent.clone(),
+            self.partial_saved.clone(),
+        );
+        self.partial_writer.flush();
     }
     pub(crate) fn save_marks(&mut self) {
         if let Some(status) = self.recording_status() {
             let take = self.capture(&status);
-            self.save_partial(&take, None);
+            self.partial_writer.enqueue(
+                take,
+                None,
+                self.recording_parent.clone(),
+                self.partial_saved.clone(),
+            );
         }
     }
     fn discard_partial(&mut self, media: &Path) {
-        if std::mem::take(&mut self.partial_saved) {
+        self.partial_writer.flush();
+        if self
+            .partial_saved
+            .swap(false, std::sync::atomic::Ordering::AcqRel)
+        {
             let _ = std::fs::remove_file(partial_path(media));
         }
     }
@@ -359,6 +491,7 @@ impl<B: StudioBackend> ObsController<B> {
         }
 
         // A sidecar retry must never bless a file removed or truncated after Stop.
+        self.partial_writer.flush();
         let manifest = match self.pending_manifest.as_ref() {
             Some(PendingTake::Sidecar(manifest)) => manifest.clone(),
             _ => return Err(Error::State("The recording is still finalizing.".into())),
@@ -552,7 +685,8 @@ mod tests {
         }
     }
 
-    fn details(config: &RecordingConfig) -> Value {
+    fn details<B: StudioBackend>(studio: &ObsController<B>, config: &RecordingConfig) -> Value {
+        studio.partial_writer.flush();
         serde_json::from_slice(&std::fs::read(partial_path(&config.output_path)).unwrap()).unwrap()
     }
 
@@ -564,13 +698,13 @@ mod tests {
         for n in 1..=3 {
             studio.add_marker(&format!("Mark {n}")).unwrap();
             // A crash from here on keeps what was marked so far.
-            let v = details(&config);
+            let v = details(&studio, &config);
             assert_eq!(v["markers"].as_array().unwrap().len(), n);
             assert_eq!(v["incomplete"], true);
         }
         studio.backend_mut().issue = Some(RecordingInterruption::now("The disk is full.".into()));
         studio.sync_interruption();
-        let v = details(&config);
+        let v = details(&studio, &config);
         assert_eq!(v["error"], "The disk is full.");
         assert_eq!(v["markers"][2]["label"], "Mark 3");
         assert!(serde_json::from_value::<StudioManifest>(v).is_ok());
@@ -583,11 +717,31 @@ mod tests {
             studio.start_recording(next.clone()).unwrap();
             std::fs::write(&next.output_path, b"recorded").unwrap();
             studio.add_marker("Good").unwrap();
-            assert_eq!(details(&config)["markers"].as_array().unwrap().len(), 3);
+            assert_eq!(details(&studio, &config)["markers"].as_array().unwrap().len(), 3);
             studio.stop_recording().unwrap();
             // A finished take has one details file.
             assert!(!partial_path(&next.output_path).exists() && next.manifest_path().exists());
         }
+    }
+
+    #[test]
+    fn add_marker_flushes_on_drop_and_preserves_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let path;
+        {
+            let (mut studio, config) = take(&dir);
+            path = partial_path(&config.output_path);
+            std::fs::write(&config.output_path, b"partial").unwrap();
+            for n in 1..=10 {
+                studio.add_marker(&format!("Rapid {n}")).unwrap();
+            }
+            // Drop joins the background writer without losing queued markers.
+        }
+        let v: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        let markers = v["markers"].as_array().unwrap();
+        assert_eq!(markers.len(), 10);
+        assert_eq!(markers[0]["label"], "Rapid 1");
+        assert_eq!(markers[9]["label"], "Rapid 10");
     }
 
     #[test]
@@ -598,6 +752,7 @@ mod tests {
         // Someone else's file under this name is left alone. The take goes on.
         std::fs::write(partial_path(&config.output_path), b"theirs").unwrap();
         studio.add_marker("One").unwrap();
+        studio.partial_writer.flush();
         assert_eq!(std::fs::read(partial_path(&config.output_path)).unwrap(), b"theirs");
         std::fs::remove_file(partial_path(&config.output_path)).unwrap();
         studio.backend_mut().fail_once = Some(Error::RecordingPending {
@@ -607,7 +762,7 @@ mod tests {
         assert!(studio.stop_recording().is_err());
         studio.backend_mut().fail_once = Some(Error::Native("The disk is full.".into()));
         assert!(studio.stop_recording().is_err());
-        assert_eq!(details(&config)["markers"][0]["label"], "One");
+        assert_eq!(details(&studio, &config)["markers"][0]["label"], "One");
 
         let dir = tempfile::tempdir().unwrap();
         let (mut studio, config) = take(&dir);

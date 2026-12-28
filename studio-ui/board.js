@@ -57,15 +57,16 @@ const sceneBoard=(()=>{
    const stream=preview=new Image();
    const {columns,rows}=meta;
    const paint=()=>{
-    if(!available()||token!==revision||!stream.naturalWidth||!stream.naturalHeight||preview!==stream)return;
+    if(!available()||token!==revision||document.hidden||!stream.naturalWidth||!stream.naturalHeight||preview!==stream)return;
     const sw=stream.naturalWidth/columns,sh=stream.naturalHeight/rows;
+    const dpr=Math.min(devicePixelRatio||1,2);
     let done=0;
     for(const [i,p]of entries.entries()){
      if(!p.el.isConnected||!p.canvas)continue;
      const c=p.canvas,cap=Math.min(sw,Math.floor(Math.sqrt(MAX_CACHED_PIXELS/Math.max(1,visible.length)*16/9)));
-     const w=Math.max(16,Math.min(cap,Math.ceil(p.w*devicePixelRatio))),h=Math.round(w*sh/sw);
+     const w=Math.max(16,Math.min(cap,Math.ceil(p.w*dpr))),h=Math.round(w*sh/sw);
      if(c.width!==w||c.height!==h){c.width=w;c.height=h;}
-     const ctx=c.getContext('2d',{alpha:false});if(!ctx)continue;
+     const ctx=p.ctx||(p.ctx=c.getContext('2d',{alpha:false}));if(!ctx)continue;
      ctx.drawImage(stream,(i%columns)*sw,Math.floor(i/columns)*sh,sw,sh,0,0,w,h);
      c.hidden=false;p.el.classList.add('ready');
      p.el.classList.toggle('no-input',!!meta.slots?.[i]?.error);done++;
@@ -82,7 +83,7 @@ const sceneBoard=(()=>{
     clearTimeout(heartbeat);heartbeat=setTimeout(()=>request(true),1400);
    }};
    stream.src=meta.preview_url;
-   paintTimer=setInterval(paint,84);paint();status();
+   paintTimer=setInterval(()=>requestAnimationFrame(paint),84);paint();status();
   }catch(err){
    if(token!==revision)return;
    issue=String(err.message||err);status();clearTimeout(heartbeat);heartbeat=setTimeout(()=>request(true),2000);
@@ -125,7 +126,7 @@ const sceneBoard=(()=>{
   const s=record.item?.source;
   if(s&&webGraphics.is(s)){p.el.append(webGraphics.imageFor(s));return;}
   const c=p.canvas;if(!c)return;
-  const sample=$('landscape');c.width=480;c.height=270;
+  const sample=idleLandscape();c.width=480;c.height=270;
   const ctx=c.getContext('2d');
   if(sample?.width)ctx.drawImage(sample,0,0,c.width,c.height);
   if(s?.kind==='color'){ctx.fillStyle=layerHex(s.settings.color);ctx.fillRect(0,0,c.width,c.height);}

@@ -3,7 +3,7 @@
 The default workspace uses dark gray panels, a black monitor, and a left sidebar. Studio keeps your existing preferences. To try the new arrangement, click the sliders in the title bar.
 
 1. In **Appearance**, choose **Dark** and set **Room position** to **Left sidebar**.
-2. In **Assistant**, set **Placement** to **Floating** and **Chat position** to **Automatic**.
+2. Open **Chats** in the sidebar to work with Producer alongside the picture.
 3. In **Monitor**, choose **Black** for a blank idle monitor, or **Dusk** for the landscape. Press **Escape** to return to the workspace.
 
 ## Give the picture room
@@ -25,23 +25,23 @@ Choose **Add input** or the **+** beside Sources. Type to filter the choices and
 
 ## Ask Producer
 
-Click **Ask Producer**. Drag its title bar to move the floating window. Drag the lower-right grip to resize it. Before the first message the composer fits its contents. After the conversation opens, the grip adjusts height as well. Automatic placement keeps playback controls clear and uses the space beside portrait video when it fits. Choose a fixed position or drag to override it.
+Open **Chats** in the sidebar. You can work beside the picture or expand the conversation with **Full screen**. Choose **Back to work** to restore the workspace. Closing the panel keeps your messages and draft for this session.
 
-- **Double-click the title bar** to reset size and position. Focus the grip or move handle and press the arrow keys for precise adjustments. Hold **Shift** for larger steps.
-- **+** opens suggestions. The first suggestion changes with your room. **List my scenes** runs a local query immediately. Other suggestions insert drafts. A **Local** label means Studio handled the command directly. Expand an action to see its command and result.
-- Select a source or drag across the picture to include its name and region coordinates. The name in the command bar shows the current assistant selection. It can differ from the file in Edit. A region includes coordinates only. Use the × above the draft to clear the selection and keep your draft.
-- Pick a model below the draft. **Enter** sends, **Shift+Enter** inserts a line. Use the account icon to check or refresh the connection.
-- **Ctrl+F** in the assistant searches the current conversation. Press **Enter** or **Shift+Enter** to cycle through matches. **Reuse** inserts a previous message as a draft. **Copy** copies a reply. **Quote** adds it to your draft so you can ask a follow-up. Edit or remove the quoted text before sending.
-- While Producer is working, use the square **Stop reply** button to cancel the response. You can already type your next draft. Actions that have finished stay in effect. An action underway may finish before the assistant stops.
-- Use **−** to hide message history, the diagonal arrow to minimize to a bubble, or the panel icon to dock on the right. The × closes the assistant. Reopening keeps your draft and messages in this session.
+- Start with a suggestion or type `/` in an empty draft. For example, `/shot-list` starts a shot list and `/intro` starts an opening. Use the arrow keys and **Tab** or **Enter** to insert a draft. Nothing is sent when you pick a suggestion. **Escape** closes the list.
+- Type `@` or choose **+ → Scene or source** to choose context. Selecting a region on the picture includes its coordinates. Use the × on the selection to clear the target without losing your draft.
+- Pick a model below the draft. **Enter** sends by default and **Shift+Enter** adds a line. If you use the modified send shortcut, press **Ctrl+Enter** or **Cmd+Enter**. The composer warns you when you approach the 16,000-byte message limit.
+- While Producer works, you can type your next draft. **Stop reply** cancels the remaining work where possible. Changes already made stay in effect. Expand a progress row to see the steps. Use **Show** or **Undo** on supported changes.
+- A shot list can scroll sideways inside a reply. **Copy code** copies just the code. To quote a passage, select it and press **Quote**. Without a selection, **Quote** appends the full reply. **Reuse** adds an earlier prompt to your draft. Hover over an earlier message or focus its buttons with **Tab** to see its actions. On touch screens the actions stay visible.
 
-## Keep separate conversations
+## Find and revise conversations
 
-Click **Producer** or the conversation title at the top of chat. **New chat** opens a fresh draft. Return to the list to resume an earlier chat with its draft, model and selection. The pencil renames a chat. Press **Enter** to save or **Escape** to cancel. Removing a chat takes two clicks. You can also search for **New chat** or **Session conversations** with **Ctrl+K**.
+Choose the title at the top of chat to search session titles and messages. **Enter** opens the first match. A separate chat window searches titles only. Within a chat, **Ctrl+F** or **Cmd+F** finds a message. **Enter** and **Shift+Enter** move between matching messages. Bookmark a message to add it to the bookmark menu in the chat header. The down arrow above the draft returns to the latest reply.
 
-- Studio keeps up to ten conversations in memory until you close the app. Closing the floating panel keeps the session available. Wait for a reply to finish or stop it before switching.
-- Previous exchanges are excluded from follow-up requests by default. Turn on **Include recent messages** for the active chat to include text from the last three completed exchanges, up to 1,400 characters per message. Use the × on the reminder above the draft to stop including them. For a single passage, use **Quote**.
-- Scroll up to read earlier messages. The down arrow above your draft returns to the latest reply.
+- **New chat** starts a fresh conversation. Each chat keeps its draft, selected model and target. The pencil renames it. Finish or stop an active reply before switching chats.
+- **Branch from this response** makes a separate chat through the selected reply. **Edit in a new chat** copies the discussion before a question and puts that question in the new draft. Neither action sends a message or runs a tool. Use **Conversation options → Go to original message** while the original is still available.
+- A branch starts without a selected target. Choose a scene or source again before requesting a change. Past changes and their undo controls belong to the original chat.
+- **Remember this conversation** is on by default. Follow-ups may include the last 12 completed exchanges in that chat, with up to 1,400 characters from each question and reply. Turning it off clears that context. The visible thread stays available to read. A branch carries forward only eligible exchanges through its starting point. It cannot restore cleared context.
+- Studio keeps up to ten conversations in memory for the session. Bookmarks belong to their chat. Quitting Studio ends the session.
 
 ## Preview, edit and export
 

@@ -338,8 +338,10 @@ def small_window(browser, url):
             page.wait_for_timeout(700)
             check(page.evaluate("studio.state.studio.studio.audio_sources.find(s=>s.name==='Intro media').audio.muted"), f'Mute all works beside the chat at {height}')
     with studio(browser, url, (1440, 900)) as page:
+        # Restore the default layout after the short window opened chat.
         page.evaluate('studio.toggleAI(false)')
         room(page, 'live')
+        page.locator('#liveAudio').get_by_role('button', name='Mute all capture audio').wait_for()
         mute = page.get_by_role('button', name='Mute all capture audio', exact=True)
         check(mute.count() == 1 and mute.is_visible(), 'A tall window has one Mute all')
     with studio(browser, url, (960, 540)) as page:

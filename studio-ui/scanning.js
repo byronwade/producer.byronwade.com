@@ -10,6 +10,7 @@ const turntable=(()=>{
   return btoa(text);
  };
  function view(canvas,mesh){
+  if(typeof sceneKit==='undefined')throw Error('The 3D renderer is unavailable.');
   const k=sceneKit;
   const renderer=new k.WebGLRenderer({canvas,alpha:true,antialias:true,powerPreference:'low-power'});
   renderer.setPixelRatio(Math.min(devicePixelRatio||1,2));
@@ -197,6 +198,7 @@ const turntable=(()=>{
      if(d.type==='error'){fail(d.message);return;}
      if(d.type==='progress'){progress.value=d.value;feedback(d.message);return;}
      if(d.type==='preview'){
+      if(typeof sceneKit==='undefined'){await stage3D.ensureKit();if(task!==worker||closed)return;}
       if(!same())return close();
       const canvas=node('canvas','scan-canvas');
       canvas.setAttribute('aria-label','3D scan. Drag to inspect from any side.');

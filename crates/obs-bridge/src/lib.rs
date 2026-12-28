@@ -70,7 +70,8 @@ pub struct ObsController<B: StudioBackend> {
     markers: Vec<RecordingMarker>,
     pending_manifest: Option<recording::PendingTake>,
     recording_parent: Option<std::path::PathBuf>,
-    partial_saved: bool,
+    partial_saved: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    partial_writer: recording::PartialWriter,
     sidecar_failed: bool,
     track_names: BTreeMap<u8, String>,
     active_scene: Option<String>,
@@ -91,7 +92,8 @@ impl<B: StudioBackend> ObsController<B> {
             markers: vec![],
             pending_manifest: None,
             recording_parent: None,
-            partial_saved: false,
+            partial_saved: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            partial_writer: Default::default(),
             sidecar_failed: false,
             track_names: (1..=6).map(|i| (i, format!("Track {i}"))).collect(),
             active_scene: None,
@@ -111,8 +113,12 @@ impl<B: StudioBackend> ObsController<B> {
     pub fn backend(&self) -> &B {
         &self.backend
     }
-    pub fn scenes(&self)->&[SceneInfo]{&self.scenes}
-    pub fn program_id(&self)->Option<&str>{self.active_scene.as_deref()}
+    pub fn scenes(&self) -> &[SceneInfo] {
+        &self.scenes
+    }
+    pub fn program_id(&self) -> Option<&str> {
+        self.active_scene.as_deref()
+    }
     pub fn list_scenes(&self) -> Vec<SceneInfo> {
         self.scenes.clone()
     }
@@ -354,10 +360,11 @@ impl<B: StudioBackend> ObsController<B> {
             error: None,
             finalize_pending: false,
         };
+        self.partial_writer.flush();
         self.recording = Some(status.clone());
         self.clock = Some(Instant::now());
         self.markers.clear();
-        self.partial_saved = false;
+        self.partial_saved = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         self.sidecar_failed = false;
         Ok(status)
     }
@@ -443,12 +450,31 @@ fn export_uuid(id: &str) -> String {
     uuid::Uuid::from_u128(n).to_string()
 }
 
-fn items_ref(items: &[SceneItem]) -> Box<dyn Iterator<Item = &SceneItem> + '_> {
-    Box::new(
-        items
-            .iter()
-            .flat_map(|i| std::iter::once(i).chain(items_ref(&i.children))),
-    )
+pub(crate) struct ItemsRef<'a> {
+    current: std::slice::Iter<'a, SceneItem>,
+    stack: Vec<std::slice::Iter<'a, SceneItem>>,
+}
+impl<'a> Iterator for ItemsRef<'a> {
+    type Item = &'a SceneItem;
+    #[inline]
+    fn next(&mut self) -> Option<Self::Item> {
+        loop {
+            if let Some(item) = self.current.next() {
+                if !item.children.is_empty() {
+                    self.stack
+                        .push(std::mem::replace(&mut self.current, item.children.iter()));
+                }
+                return Some(item);
+            }
+            self.current = self.stack.pop()?;
+        }
+    }
+}
+pub(crate) fn items_ref(items: &[SceneItem]) -> ItemsRef<'_> {
+    ItemsRef {
+        current: items.iter(),
+        stack: Vec::new(),
+    }
 }
 fn find_item_mut<'a>(items: &'a mut [SceneItem], id: &str) -> Option<&'a mut SceneItem> {
     for item in items {
@@ -462,10 +488,100 @@ fn find_item_mut<'a>(items: &'a mut [SceneItem], id: &str) -> Option<&'a mut Sce
     None
 }
 
-fn sources_mut(items: &mut [SceneItem]) -> Box<dyn Iterator<Item = &mut SourceInfo> + '_> {
-    Box::new(
-        items
-            .iter_mut()
-            .flat_map(|i| std::iter::once(&mut i.source).chain(sources_mut(&mut i.children))),
-    )
+pub(crate) struct SourcesMut<'a> {
+    current: std::slice::IterMut<'a, SceneItem>,
+    stack: Vec<std::slice::IterMut<'a, SceneItem>>,
+}
+impl<'a> Iterator for SourcesMut<'a> {
+    type Item = &'a mut SourceInfo;
+    #[inline]
+    fn next(&mut self) -> Option<Self::Item> {
+        loop {
+            if let Some(item) = self.current.next() {
+                if !item.children.is_empty() {
+                    self.stack.push(std::mem::replace(
+                        &mut self.current,
+                        item.children.iter_mut(),
+                    ));
+                }
+                return Some(&mut item.source);
+            }
+            self.current = self.stack.pop()?;
+        }
+    }
+}
+pub(crate) fn sources_mut(items: &mut [SceneItem]) -> SourcesMut<'_> {
+    SourcesMut {
+        current: items.iter_mut(),
+        stack: Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod perf_bench {
+    use super::*;
+    use std::time::Instant;
+
+    #[test]
+    #[ignore]
+    fn bench_obs_bridge() {
+        // 1. redact() on large JSON payload (bootstrap-like)
+        let mut items = Vec::new();
+        for i in 0..200 {
+            items.push(json!({
+                "id": format!("item-{i}"),
+                "name": format!("Layer {i}"),
+                "kind": "color",
+                "settings": {"width": 1920, "height": 1080, "color": 4280000000u64, "notes": "ordinary text value without secrets"},
+                "transform": {"x": 0.0, "y": 0.0, "scale_x": 1.0, "scale_y": 1.0, "rotation": 0.0}
+            }));
+        }
+        let payload = json!({"scenes": items, "status": "ok"});
+        let t0 = Instant::now();
+        for _ in 0..500 {
+            std::hint::black_box(redact(payload.clone()));
+        }
+        let redact_us = t0.elapsed().as_secs_f64() * 1e6 / 500.0;
+
+        // 2. feature_status() on 10 scenes x 15 items with imported collection JSON
+        let mut ctrl = ObsController::new(MockBackend::default());
+        for s in 0..10 {
+            let sname = format!("Scene {s}");
+            let sc = ctrl.create_scene(&sname).unwrap();
+            for i in 0..15 {
+                ctrl.add_source(&sc.id, &format!("Src {s}-{i}"), SourceKind::Color, json!({"color": 0xff000000u32})).unwrap();
+            }
+        }
+        let collection = ctrl.export_scene_collection();
+        ctrl.import_scene_collection(collection).unwrap();
+        let _ = ctrl.feature_status();
+        let t0 = Instant::now();
+        for _ in 0..200 {
+            std::hint::black_box(ctrl.feature_status());
+        }
+        let fstatus_us = t0.elapsed().as_secs_f64() * 1e6 / 200.0;
+
+        // 3. items_ref walking 150 items
+        let scenes = ctrl.list_scenes();
+        let t0 = Instant::now();
+        let mut total = 0usize;
+        for _ in 0..2000 {
+            for s in &scenes {
+                total += items_ref(&s.items).count();
+            }
+        }
+        std::hint::black_box(total);
+        let walk_us = t0.elapsed().as_secs_f64() * 1e6 / 2000.0;
+
+        // 4. feature_tools() build
+        let t0 = Instant::now();
+        for _ in 0..50 {
+            std::hint::black_box(feature_tools());
+        }
+        let ftools_us = t0.elapsed().as_secs_f64() * 1e6 / 50.0;
+
+        println!(
+            "PERF_BENCH_OBS={{\"redact_200_items_us\":{redact_us:.2},\"feature_status_150_items_us\":{fstatus_us:.2},\"items_ref_walk_150_us\":{walk_us:.2},\"feature_tools_build_us\":{ftools_us:.2}}}"
+        );
+    }
 }

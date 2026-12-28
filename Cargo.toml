@@ -41,3 +41,14 @@ opt-level = 2
 [profile.dev.package.jpeg-encoder]
 debug = false
 opt-level = 2
+
+[profile.dev.package.serde_json]
+opt-level = 2
+
+[profile.dev.package.flate2]
+opt-level = 2
+
+[profile.fast]
+inherits = "release"
+lto = "thin"
+codegen-units = 16
