@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Producer — Research operator</title>
+<link rel="stylesheet" href="/research/operator/app.css">
+<script src="/research/operator/app.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#workspace">Skip to content</a>
+<header class="topbar">
+  <div class="brand-group">
+    <span class="brand-name">Producer</span>
+    <span class="brand-sep" aria-hidden="true">|</span>
+    <span class="brand-role">Research operator</span>
+  </div>
+  <div class="header-actions" id="header-actions" hidden>
+    <span class="badge" id="mode-badge">Read only</span>
+    <span class="badge" id="live-badge">Live disabled</span>
+    <button type="button" class="btn btn-outline" id="btn-refresh">Refresh</button>
+    <button type="button" class="btn btn-danger" id="btn-emergency" hidden>Emergency stop</button>
+    <button type="button" class="btn btn-outline" id="btn-logout">Lock</button>
+  </div>
+</header>
+
+<main id="workspace" class="shell">
+  <section id="login-view" class="card login-card" aria-labelledby="login-title">
+    <h1 id="login-title">Private operator console</h1>
+    <p class="muted">Loopback-only session. Enter the temporary passphrase printed at startup (24–128 printable ASCII characters).</p>
+    <form id="login-form" class="stack" autocomplete="off">
+      <label class="field">
+        <span>Temporary passphrase</span>
+        <input id="passphrase" type="password" minlength="24" maxlength="128" required autocomplete="off">
+      </label>
+      <p id="login-error" class="alert" role="alert" hidden></p>
+      <button type="submit" class="btn btn-primary">Unlock console</button>
+    </form>
+  </section>
+
+  <section id="app-view" class="layout" hidden aria-label="Research operator workspace">
+    <aside class="sidebar card" aria-label="Registered investigations">
+      <h2>Investigations</h2>
+      <ul id="study-list" class="study-list"></ul>
+      <div class="divider"></div>
+      <div id="offline-summary" class="stack-sm"></div>
+    </aside>
+
+    <div class="main-col">
+      <p id="app-error" class="alert" role="alert" hidden></p>
+      <p id="app-notice" class="notice" role="status" hidden></p>
+
+      <section class="card">
+        <div class="study-header">
+          <div>
+            <p class="mono muted" id="active-id"></p>
+            <h1 id="active-title">Select an investigation</h1>
+          </div>
+          <span class="badge" id="active-status"></span>
+        </div>
+
+        <div class="tablist" role="tablist" aria-label="Investigation views">
+          <button type="button" role="tab" id="tab-protocol" aria-selected="true" aria-controls="panel-protocol">Protocol</button>
+          <button type="button" role="tab" id="tab-approvals" aria-selected="false" aria-controls="panel-approvals">Approvals</button>
+          <button type="button" role="tab" id="tab-execution" aria-selected="false" aria-controls="panel-execution">Execution &amp; evidence</button>
+          <button type="button" role="tab" id="tab-usage" aria-selected="false" aria-controls="panel-usage">Usage</button>
+        </div>
+
+        <div id="panel-protocol" role="tabpanel" aria-labelledby="tab-protocol" class="tabpanel"></div>
+        <div id="panel-approvals" role="tabpanel" aria-labelledby="tab-approvals" class="tabpanel" hidden></div>
+        <div id="panel-execution" role="tabpanel" aria-labelledby="tab-execution" class="tabpanel" hidden></div>
+        <div id="panel-usage" role="tabpanel" aria-labelledby="tab-usage" class="tabpanel" hidden></div>
+      </section>
+    </div>
+  </section>
+</main>
+</body>
+</html>

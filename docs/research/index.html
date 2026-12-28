@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en" data-theme="dark" data-research-portal="producer-v1">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Producer Research — Scientific Record</title>
+<meta name="description" content="Explore the Producer scientific record, preregistered deterministic verification protocols, and publication boundaries.">
+<meta name="theme-color" content="#0a0a0a">
+<link rel="canonical" href="https://producer.byronwade.com/research/">
+<link rel="icon" type="image/svg+xml" href="../assets/logo-mark.svg">
+<link rel="preload" href="../assets/fonts/Inter-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../styles.css">
+<link rel="stylesheet" href="research.css">
+<script src="research.js" type="module"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="nav"><div class="wrap">
+<a class="brand" href="../"><img src="../assets/logo-mark.svg" width="26" height="26" alt="">Producer</a>
+<nav aria-label="Primary">
+<a class="nav-link wide" href="../">Studio</a>
+<a class="nav-link wide" href="../compare.html">Compare</a>
+<a class="nav-link" href="./" aria-current="page">Research</a>
+<a class="nav-link wide" href="https://github.com/byronwade/producer.byronwade.com">GitHub</a>
+</nav>
+<button class="theme" type="button" id="theme-toggle" aria-label="Change theme"><svg class="sun" viewBox="0 0 256 256" fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round" aria-hidden="true"><circle cx="128" cy="128" r="52"/><path d="M128 28v12M128 216v12M57 57l9 9M190 190l9 9M28 128h12M216 128h12M57 199l9-9M190 66l9-9"/></svg><svg class="moon" viewBox="0 0 256 256" fill="none" stroke="currentColor" stroke-width="16" stroke-linejoin="round" aria-hidden="true"><path d="M108 28a92 92 0 0 0 120 120A100 100 0 1 1 108 28Z"/></svg></button>
+</div></header>
+
+<main id="main" class="wrap research-main">
+  <section class="research-hero" aria-labelledby="hero-title">
+    <p class="eyebrow"><span class="rule" aria-hidden="true"></span> Scientific record</p>
+    <h1 id="hero-title">Checkable AI filmmaking, measured before it changes your edit.</h1>
+    <p class="lede">Producer studies long-horizon agentic editing, deterministic pre-execution verification, token-efficient multimodal orchestration, multi-camera sync, and human-in-the-loop control. This static portal reads only the signed public projection at <code>catalog.json</code>.</p>
+    <div class="actions">
+      <a class="commit" href="#catalog">Published editions</a>
+      <a class="quiet" href="https://github.com/byronwade/producer.byronwade.com/blob/main/RESEARCH.md">Read RESEARCH.md</a>
+    </div>
+  </section>
+
+  <section class="research-section" id="catalog" aria-labelledby="catalog-title">
+    <div class="section-head">
+      <h2 class="title" id="catalog-title">Published editions</h2>
+      <p class="note mono" id="catalog-rev" data-research-revision="">Loading catalog…</p>
+    </div>
+    <div id="catalog-status" class="callout" role="status" aria-live="polite">
+      <strong>No completed public studies yet.</strong>
+      <p>The scientific research engine V1 is installed offline for verification only. Execution remains disabled and no benchmark results, user studies, or live provider findings have been approved for publication.</p>
+    </div>
+    <ul id="editions-list" class="editions-list" aria-label="Published investigation editions"></ul>
+  </section>
+
+  <section class="research-section" aria-labelledby="priorities-title">
+    <h2 class="title" id="priorities-title">Standing priorities</h2>
+    <div class="table-wrap">
+      <table class="research-table">
+        <thead>
+          <tr>
+            <th scope="col">Direction</th>
+            <th scope="col">Open question</th>
+            <th scope="col">Evidence that matters</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row">Long-horizon agentic editing</th>
+            <td>How reliably can an agent carry out multi-step edits without drifting from the request?</td>
+            <td>Fixed task sets, full run accounting including abandoned runs, and deterministic timeline checks.</td>
+          </tr>
+          <tr>
+            <th scope="row">Deterministic pre-execution verification</th>
+            <td>Does dry-run validation prevent unintended state mutations compared with fail-fast sequential dispatch?</td>
+            <td>Direct vs replay trace equality, zero-leak invariants, and matched baseline comparisons.</td>
+          </tr>
+          <tr>
+            <th scope="row">Token-efficient multimodal orchestration</th>
+            <td>Can transcripts, shot boundaries, and thumbnails replace sending full recordings?</td>
+            <td>Byte/token counts, recall on edit targets, and independent quality checks.</td>
+          </tr>
+          <tr>
+            <th scope="row">Real-time multi-camera production</th>
+            <td>How reliably can cameras and mics stay synchronized under live switching?</td>
+            <td>Measured clock drift, interruption recovery, and hardware provenance.</td>
+          </tr>
+          <tr>
+            <th scope="row">Human control and disclosure</th>
+            <td>How should proposed edits and AI-generated content be reviewed and disclosed?</td>
+            <td>Reviewable plans, safe undo, and verified provenance records (C2PA).</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="research-section" aria-labelledby="boundary-title">
+    <h2 class="title" id="boundary-title">Methodology and boundaries</h2>
+    <div class="boundary-grid">
+      <article class="boundary-card">
+        <h3>Fixed inputs and falsification</h3>
+        <p>Every investigation preregisters hypotheses, nulls, controls, tolerances, and stopping rules in Git before outcomes are inspected. Negative findings and counterexamples are preserved permanently.</p>
+      </article>
+      <article class="boundary-card">
+        <h3>Immutable record</h3>
+        <p><code>research/index.jsonl</code> is append-only and SHA-256 pinned to Git objects. Private ledgers, raw prompts, credentials, and billing records stay outside version control and this site.</p>
+      </article>
+      <article class="boundary-card">
+        <h3>Separate approvals</h3>
+        <p>Scientific review, publication approval, and production promotion require distinct Ed25519 signing identities. This static site has no worker control, execution endpoint, or live API access.</p>
+      </article>
+    </div>
+  </section>
+</main>
+
+<footer class="foot"><div class="wrap">
+<nav aria-label="Footer">
+<a href="https://www.youtube.com/@leaksandlogic?sub_confirmation=1">Leaks&nbsp;&amp;&nbsp;Logic on YouTube</a>
+<a href="https://github.com/byronwade/producer.byronwade.com">Source code</a>
+<a href="https://github.com/byronwade/producer.byronwade.com/releases/latest">Releases</a>
+<a href="https://github.com/byronwade/producer.byronwade.com/issues">Report a problem</a>
+<a href="../compare.html">Full comparison</a>
+<a href="./" aria-current="page">Research</a>
+<a href="https://github.com/byronwade/producer.byronwade.com/blob/main/LICENSE">GPL-2.0 license</a>
+<a href="https://github.com/byronwade/producer.byronwade.com/blob/main/THIRD_PARTY_NOTICES.md">Third-party notices</a>
+</nav>
+<p class="note">Producer is made by Byron Wade. Independent open-source project built on libobs. No institutional affiliation or unpublished results are claimed.</p>
+</div></footer>
+</body>
+</html>

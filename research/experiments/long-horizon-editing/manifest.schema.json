@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://producer.byronwade.com/schemas/prod-inv-0004-manifest.schema.json",
+  "title": "PROD-INV-0004 Offline Phase Manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "round",
+    "phase",
+    "record_id",
+    "revision",
+    "predecessor",
+    "api_requests",
+    "external_spend_usd",
+    "status",
+    "cases",
+    "resources"
+  ],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "round": { "const": "PROD-INV-0004-R01" },
+    "phase": {
+      "enum": [
+        "inventory",
+        "controls",
+        "development",
+        "prediction-lock",
+        "test",
+        "transfer",
+        "verification",
+        "replication",
+        "adjudication"
+      ]
+    },
+    "record_id": { "type": "string", "minLength": 4, "maxLength": 70 },
+    "revision": { "type": "string", "pattern": "^[a-f0-9]{40}$" },
+    "predecessor": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "api_requests": { "const": 0 },
+    "external_spend_usd": { "const": 0 },
+    "status": { "enum": ["complete", "interrupted", "failed", "quarantined"] },
+    "cases": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "family", "drift_class", "leaked_mutations", "detected", "elapsed_ns"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "family": { "type": "string", "minLength": 1 },
+          "drift_class": { "enum": ["none", "schema", "stale_revision", "unintended_target", "invalid_tool"] },
+          "leaked_mutations": { "type": "integer", "minimum": 0 },
+          "detected": { "type": "boolean" },
+          "elapsed_ns": { "type": "integer", "minimum": 0 }
+        }
+      }
+    },
+    "resources": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["core_seconds", "wall_seconds", "ram_bytes", "storage_bytes"],
+      "properties": {
+        "core_seconds": { "type": "integer", "minimum": 0 },
+        "wall_seconds": { "type": "integer", "minimum": 0 },
+        "ram_bytes": { "type": "integer", "minimum": 0 },
+        "storage_bytes": { "type": "integer", "minimum": 0 }
+      }
+    }
+  }
+}
