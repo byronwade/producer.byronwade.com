@@ -236,17 +236,27 @@ fn read_project_summary(lcs: &Path, expected_id: &str) -> StudioResult<Value> {
                 }
                 let project = read_project(lcs)?;
                 let summary = project["summary"].clone();
-                if valid_summary(&summary, expected_id) {
-                    cache_summary(lcs, stamp, &summary);
+                if !valid_summary(&summary, expected_id) {
+                    return Err("The saved project ID does not match this folder.".into());
                 }
+                cache_summary(lcs, stamp, &summary);
                 return Ok(summary);
             }
         }
     }
-    read_project(lcs).map(|v| v["summary"].clone())
+    let project = read_project(lcs)?;
+    let summary = project["summary"].clone();
+    if !valid_summary(&summary, expected_id) {
+        return Err("The saved project ID does not match this folder.".into());
+    }
+    Ok(summary)
 }
 
 fn index(dir: &Path, versions: bool) -> StudioResult<Value> {
+    index_limited(dir, versions, 4096)
+}
+
+fn index_limited(dir: &Path, versions: bool, limit: usize) -> StudioResult<Value> {
     let dir_canon = dir.canonicalize().map_err(|e| e.to_string())?;
     let dir_id = dir
         .file_name()
@@ -254,19 +264,20 @@ fn index(dir: &Path, versions: bool) -> StudioResult<Value> {
         .filter(|s| Uuid::parse_str(s).is_ok());
     let mut rows = Vec::new();
     let mut unreadable = 0usize;
-    for entry in fs::read_dir(dir)
+    let names = fs::read_dir(dir)
         .map_err(|e| e.to_string())?
         .filter_map(|entry| entry.ok())
-        .take(4096)
-    {
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if versions {
-            if !name.ends_with(".lcs") || name == "working.lcs" {
-                continue;
-            }
-        } else if Uuid::parse_str(&name).is_err() {
-            continue;
-        }
+        .filter_map(|entry| {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let eligible = if versions {
+                name.ends_with(".lcs") && name != "working.lcs"
+            } else {
+                Uuid::parse_str(&name).is_ok()
+            };
+            eligible.then_some(name)
+        })
+        .take(limit);
+    for name in names {
         let Ok((p, p_canon)) = secure_child_canon(dir, &dir_canon, &name) else {
             continue;
         };
@@ -1142,6 +1153,66 @@ mod tests {
         fs::write(&working, b"corrupt").unwrap();
         let listed = request("list", json!({})).unwrap();
         assert_eq!(listed["unreadable"], 1);
+        studio.shutdown().unwrap();
+    }
+
+    #[test]
+    fn copied_project_with_mismatched_id_is_rejected_and_sidecars_do_not_consume_history_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        let studio = crate::StudioState::mock().unwrap();
+        let api = Phase6::new(studio.clone(), dir.path().into());
+        let request = |action, args| api.production_request(action, args);
+
+        let saved = request("save", json!({"title":"Original Show","edit":{},"checkpoint":true})).unwrap();
+        let id = saved["id"].as_str().unwrap().to_owned();
+        let rev1 = saved["revision"].as_str().unwrap().to_owned();
+        let opened = request("open", json!({"id":id})).unwrap();
+        request("activate", json!({"id":id,"open":opened["open"]})).unwrap();
+        let saved2 = request(
+            "save",
+            json!({"title":"Original Show 2","id":id,"revision":rev1,"open":opened["open"],"edit":{},"checkpoint":true}),
+        )
+        .unwrap();
+        let rev2 = saved2["revision"].as_str().unwrap().to_owned();
+        let saved3 = request(
+            "save",
+            json!({"title":"Original Show 3","id":id,"revision":rev2,"open":opened["open"],"edit":{},"checkpoint":true}),
+        )
+        .unwrap();
+        assert!(saved3["revision"].is_string());
+
+        let prod_root = library(dir.path()).unwrap();
+        let orig_dir = prod_root.join(&id);
+        let foreign_id = Uuid::new_v4().to_string();
+        let foreign_dir = prod_root.join(&foreign_id);
+        fs::create_dir_all(&foreign_dir).unwrap();
+        // Copy valid encrypted .lcs files (without sidecars) into a mismatched UUID folder.
+        fs::copy(orig_dir.join("working.lcs"), foreign_dir.join("working.lcs")).unwrap();
+        fs::copy(
+            orig_dir.join(format!("{rev1}.lcs")),
+            foreign_dir.join(format!("{rev1}.lcs")),
+        )
+        .unwrap();
+        SUMMARY_CACHE.lock().unwrap().clear();
+
+        let listed = request("list", json!({})).unwrap();
+        let rows = listed["projects"].as_array().unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["id"], id);
+        assert_eq!(listed["unreadable"], 1);
+
+        let hist_foreign = request("history", json!({"id":foreign_id})).unwrap();
+        assert_eq!(hist_foreign["projects"].as_array().unwrap().len(), 0);
+        assert_eq!(hist_foreign["unreadable"], 1);
+
+        // Add many dotfile sidecars that sort before UUID .lcs names and verify they don't consume `limit`.
+        for i in 0..10 {
+            fs::write(orig_dir.join(format!(".0000-junk-{i:02}.lcs.summary")), b"x").unwrap();
+        }
+        SUMMARY_CACHE.lock().unwrap().clear();
+        let limited = index_limited(&orig_dir, true, 2).unwrap();
+        assert_eq!(limited["projects"].as_array().unwrap().len(), 2);
+        assert_eq!(limited["unreadable"], 0);
         studio.shutdown().unwrap();
     }
 }
