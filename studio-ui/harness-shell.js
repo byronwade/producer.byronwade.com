@@ -766,6 +766,45 @@ const harnessShell=(()=>{
   return op;
  }
 
+ async function restoreFromTrashAtomic(chat,restoreId){
+  const pendingMsgs=Array.isArray(chat._inheritedMessages)?chat._inheritedMessages.slice():[];
+  const pendingTitle=chat._pendingTitle||null;
+  if(!pendingMsgs.length&&!pendingTitle){
+   await harnessClient.call('conversations','restore',{id:restoreId});
+   return;
+  }
+  let committed=false;
+  while(pendingMsgs.length){
+   const chunk=takeMessageChunk('restore',{id:restoreId,commit:false},pendingMsgs);
+   if(!chunk.length)break;
+   const isLast=!pendingMsgs.length;
+   const finalArgs={
+    id:restoreId,
+    messages:chunk,
+    ...(pendingTitle?{title:pendingTitle}:{}),
+    commit:true,
+   };
+   const fitsFinal=isLast&&harnessBodyBytes('restore',finalArgs)<=GATEWAY_BODY_BUDGET;
+   if(fitsFinal){
+    await harnessClient.call('conversations','restore',finalArgs);
+    removeCommittedMessages(chat,chunk);
+    if(pendingTitle&&chat._pendingTitle===pendingTitle)chat._pendingTitle=null;
+    committed=true;
+   }else{
+    await harnessClient.call('conversations','restore',{id:restoreId,messages:chunk,commit:false});
+    removeCommittedMessages(chat,chunk);
+   }
+  }
+  if(!committed){
+   await harnessClient.call('conversations','restore',{
+    id:restoreId,
+    ...(pendingTitle?{title:pendingTitle}:{}),
+    commit:true,
+   });
+   if(pendingTitle&&chat._pendingTitle===pendingTitle)chat._pendingTitle=null;
+  }
+ }
+
  function restoreConversation(chat,onRestored=null){
   if(!chat)return Promise.resolve();
   const gen=(chat._lifecycleGen=(chat._lifecycleGen||0)+1);
@@ -777,7 +816,7 @@ const harnessShell=(()=>{
    const restoreId=chat._trashedId;
    try{
     if(restoreId){
-     await harnessClient.call('conversations','restore',{id:restoreId});
+     await restoreFromTrashAtomic(chat,restoreId);
      if(chat._lifecycleGen!==gen)return;
      chat._persistedId=restoreId;
      chat._storageId=restoreId;

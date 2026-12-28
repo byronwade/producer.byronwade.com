@@ -93,6 +93,40 @@ fn path_for(base: &Path, id: &str) -> StudioResult<std::path::PathBuf> {
     safe_child_file(&dir(base)?, &format!("{valid}.json"))
 }
 
+fn merge_pending(
+    conv: &mut Conversation,
+    extra: Vec<StoredMessage>,
+    new_title: Option<String>,
+    now: &str,
+) -> bool {
+    let mut changed = false;
+    if !extra.is_empty() {
+        let existing_ids: HashSet<String> = conv.messages.iter().map(|m| m.id.clone()).collect();
+        let unseen: Vec<StoredMessage> = extra
+            .into_iter()
+            .filter(|m| !existing_ids.contains(&m.id))
+            .collect();
+        if !unseen.is_empty() {
+            conv.messages.extend(unseen);
+            if conv.messages.len() > MAX_MESSAGES {
+                let overflow = conv.messages.len() - MAX_MESSAGES;
+                conv.messages.drain(..overflow);
+            }
+            changed = true;
+        }
+    }
+    if let Some(title) = new_title {
+        if conv.title != title {
+            conv.title = title;
+            changed = true;
+        }
+    }
+    if changed {
+        conv.updated_at = now.to_owned();
+    }
+    changed
+}
+
 fn trash_dir(base: &Path) -> StudioResult<std::path::PathBuf> {
     safe_dir(base, "conversations/trash")
 }
@@ -505,22 +539,50 @@ pub(crate) fn handle(base: &Path, action: &str, args: &Value) -> StudioResult<Va
                     let id = validate_uuid(raw_id, "conversation")?;
                     let path = path_for(base, &id)?;
                     let tpath = trash_path_for(base, &id)?;
+                    let commit = args["commit"].as_bool().unwrap_or(true);
+                    let now = now_iso();
+                    let extra_messages = match args["messages"].as_array() {
+                        Some(items) => parse_stored_messages(items, &now)?,
+                        None => Vec::new(),
+                    };
+                    let new_title = args["title"]
+                        .as_str()
+                        .map(|s| clean_single_line(s, 80))
+                        .filter(|s| !s.is_empty());
                     return match (path.exists(), tpath.exists()) {
                         (false, true) => {
-                            if load_all(base)?.len() >= MAX_CONVERSATIONS {
-                                return Err("Maximum of 200 saved conversations reached. Delete an older chat first.".into());
-                            }
-                            let conv: Conversation = read_bounded_json(&tpath)?
+                            let mut conv: Conversation = read_bounded_json(&tpath)?
                                 .ok_or_else(|| "This conversation can no longer be restored.".to_string())?;
                             if conv.format != FORMAT || conv.id != id {
                                 return Err("Unsupported conversation format.".into());
                             }
-                            fs::rename(&tpath, &path)
-                                .map_err(|e| format!("Could not restore conversation. {e}"))?;
+                            if !commit {
+                                if merge_pending(&mut conv, extra_messages, new_title, &now) {
+                                    atomic_json_write(&tpath, &conv)?;
+                                }
+                                return Ok(json!({ "conversation": conv.summary(), "restored": false, "staged": true }));
+                            }
+                            if load_all(base)?.len() >= MAX_CONVERSATIONS {
+                                return Err("Maximum of 200 saved conversations reached. Delete an older chat first.".into());
+                            }
+                            if extra_messages.is_empty() && new_title.is_none() {
+                                fs::rename(&tpath, &path)
+                                    .map_err(|e| format!("Could not restore conversation. {e}"))?;
+                                return Ok(json!({ "conversation": conv, "restored": true }));
+                            }
+                            merge_pending(&mut conv, extra_messages, new_title, &now);
+                            save_one(base, &conv)?;
+                            let _ = fs::remove_file(&tpath);
                             Ok(json!({ "conversation": conv, "restored": true }))
                         }
                         (true, false) => {
-                            Ok(json!({ "conversation": load_one(base, &id)?, "restored": false }))
+                            let mut conv = load_one(base, &id)?;
+                            if (!extra_messages.is_empty() || new_title.is_some())
+                                && merge_pending(&mut conv, extra_messages, new_title, &now)
+                            {
+                                save_one(base, &conv)?;
+                            }
+                            Ok(json!({ "conversation": conv, "restored": false }))
                         }
                         (true, true) => {
                             Err("This conversation already exists on disk and cannot be overwritten.".into())
@@ -993,5 +1055,100 @@ mod tests {
         let restored = handle(dir.path(), "restore", &json!({"id": old_id})).unwrap();
         assert_eq!(restored["restored"], true);
         assert_eq!(fs::read(&old_live_path).unwrap(), original_old_bytes);
+    }
+
+    #[test]
+    fn conversation_atomic_trash_restore_merges_pending_messages_and_title() {
+        let dir = tempfile::tempdir().unwrap();
+        let created = handle(
+            dir.path(),
+            "create",
+            &json!({
+                "title": "Original Title",
+                "messages": [
+                    { "role": "user", "text": "Base question" }
+                ]
+            }),
+        )
+        .unwrap();
+        let id = created["conversation"]["id"].as_str().unwrap().to_owned();
+        handle(dir.path(), "delete", &json!({"id": id})).unwrap();
+
+        let m_staged = new_id();
+        let m_final = new_id();
+
+        // Stage first chunk in trash (commit: false): live get/list must still exclude the chat.
+        let staged = handle(
+            dir.path(),
+            "restore",
+            &json!({
+                "id": id,
+                "commit": false,
+                "messages": [
+                    { "message_id": m_staged, "role": "assistant", "text": "Staged reply", "engine": "Local" }
+                ]
+            }),
+        )
+        .unwrap();
+        assert_eq!(staged["restored"], false);
+        assert_eq!(staged["staged"], true);
+        assert!(handle(dir.path(), "get", &json!({"id": id})).is_err());
+        assert_eq!(
+            handle(dir.path(), "list", &json!({})).unwrap()["conversations"]
+                .as_array()
+                .unwrap()
+                .len(),
+            0
+        );
+
+        // Final commit atomically creates live file with staged + final messages (deduped) + title and removes trash.
+        let committed = handle(
+            dir.path(),
+            "restore",
+            &json!({
+                "id": id,
+                "commit": true,
+                "title": "Updated Title",
+                "messages": [
+                    { "message_id": m_staged, "role": "assistant", "text": "Staged reply", "engine": "Local" },
+                    { "message_id": m_final, "role": "user", "text": "Final follow-up" }
+                ]
+            }),
+        )
+        .unwrap();
+        assert_eq!(committed["restored"], true);
+        assert!(!trash_path_for(dir.path(), &id).unwrap().exists());
+
+        let live = handle(dir.path(), "get", &json!({"id": id})).unwrap();
+        assert_eq!(live["conversation"]["title"], "Updated Title");
+        let msgs = live["conversation"]["messages"].as_array().unwrap();
+        assert_eq!(msgs.len(), 3);
+        assert_eq!(msgs[0]["text"], "Base question");
+        assert_eq!(msgs[1]["text"], "Staged reply");
+        assert_eq!(msgs[2]["text"], "Final follow-up");
+
+        // Retrying the same commit payload after completion is idempotent with zero duplicates.
+        let retried = handle(
+            dir.path(),
+            "restore",
+            &json!({
+                "id": id,
+                "commit": true,
+                "title": "Updated Title",
+                "messages": [
+                    { "message_id": m_staged, "role": "assistant", "text": "Staged reply", "engine": "Local" },
+                    { "message_id": m_final, "role": "user", "text": "Final follow-up" }
+                ]
+            }),
+        )
+        .unwrap();
+        assert_eq!(retried["restored"], false);
+        assert_eq!(
+            handle(dir.path(), "get", &json!({"id": id})).unwrap()["conversation"]["messages"]
+                .as_array()
+                .unwrap()
+                .len(),
+            3
+        );
     }
 }

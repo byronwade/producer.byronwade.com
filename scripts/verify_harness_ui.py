@@ -1279,19 +1279,14 @@ def main():
                 }''')
             page.evaluate('''() => {
                 window.__origFetch = window.fetch;
-                window.__g2AppendFailed = false;
-                window.__g2RenameFailed = false;
+                window.__g2RestoreFailed = false;
                 window.fetch = async (url, opts) => {
                     if (url === '/api' && opts?.body) {
                         try {
                             const body = JSON.parse(opts.body);
-                            if (!window.__g2AppendFailed && body.op === 'harness' && body.args?.domain === 'conversations' && body.args?.action === 'append_messages') {
-                                window.__g2AppendFailed = true;
-                                throw new TypeError('Simulated G2 append failure');
-                            }
-                            if (!window.__g2RenameFailed && body.op === 'harness' && body.args?.domain === 'conversations' && body.args?.action === 'rename') {
-                                window.__g2RenameFailed = true;
-                                throw new TypeError('Simulated G2 rename failure');
+                            if (!window.__g2RestoreFailed && body.op === 'harness' && body.args?.domain === 'conversations' && body.args?.action === 'restore') {
+                                window.__g2RestoreFailed = true;
+                                throw new TypeError('Simulated G2 restore failure');
                             }
                         } catch (err) {
                             if (err instanceof TypeError && err.message.startsWith('Simulated G2 ')) throw err;
@@ -1302,18 +1297,18 @@ def main():
             }''')
             try:
                 page.locator('#undoBar:not([hidden]) button').click()
-                wait_for(page, 'window.__g2AppendFailed === true && !document.getElementById("undoBar").hidden')
-                check(not page.evaluate(f'conversations.some(c => c._persistedId === "{g2_id}")'), 'Failed append during Undo keeps chat retryable and re-offers Undo')
-                page.locator('#undoBar:not([hidden]) button').click()
-                wait_for(page, 'window.__g2RenameFailed === true && !document.getElementById("undoBar").hidden')
-                check(not page.evaluate(f'conversations.some(c => c._persistedId === "{g2_id}")'), 'Failed rename during Undo keeps chat retryable and re-offers Undo')
+                wait_for(page, 'window.__g2RestoreFailed === true && !document.getElementById("undoBar").hidden')
+                check(not page.evaluate(f'conversations.some(c => c._persistedId === "{g2_id}")'), 'Failed atomic restore keeps chat hidden and re-offers Undo')
+                g2_list_while_failed = page.evaluate('harnessClient.call("conversations","list",{})')
+                check(g2_id not in [c['id'] for c in g2_list_while_failed.get('conversations', [])], 'Failed atomic restore exposes no incomplete chat in backend list')
+                g2_get_failed = page.evaluate('harnessClient.call("conversations","get",{id:"' + g2_id + '"}).then(() => false, () => true)')
+                check(g2_get_failed, 'Failed atomic restore leaves no incomplete live chat on disk')
                 page.locator('#undoBar:not([hidden]) button').click()
                 wait_for(page, f'harnessClient.state.conversations.some(c => c.id === "{g2_id}") && conversations.some(c => c._persistedId === "{g2_id}")')
             finally:
                 page.evaluate('''() => {
                     if (window.__origFetch) { window.fetch = window.__origFetch; delete window.__origFetch; }
-                    delete window.__g2AppendFailed;
-                    delete window.__g2RenameFailed;
+                    delete window.__g2RestoreFailed;
                     delete window.__g2Target;
                 }''')
             g2_saved = page.evaluate('harnessClient.call("conversations","get",{id:"' + g2_id + '"}).then(r => ({ title: r.conversation?.title, texts: (r.conversation?.messages || []).map(m => m.text) }))')
