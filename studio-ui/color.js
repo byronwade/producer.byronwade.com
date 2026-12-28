@@ -3,6 +3,15 @@
 // value waits behind the in-flight update. Never send the last drag to a new target.
 const grading=(()=>{
  const saved=new Map(),defaults={exposure:0,contrast:0,saturation:0,temperature:0,tint:0,look:'neutral'};
+ const bloodshotLooks={
+  kodak_5219:[1.015,1.003,.980],
+  kodak_5247:[1.028,1.006,.962],
+  kodak_2383_warm:[1.038,1.008,.948],
+  kodak_2383_cool:[.958,1.006,1.034],
+  super16:[1.012,1.002,.984],
+  agx_digital:[1,1,1]
+ };
+ const customLutList=[],customLutMap=new Map();
  let unsaved,targetKey='',currentGrade,lastChoices='',mediaMode=false,beforeKey='',pop=null,gradeTimer;
  const inputs=()=>[...document.querySelectorAll('[data-grade]')];
  const path=()=>$('producerFile').value.trim();
@@ -13,16 +22,35 @@ const grading=(()=>{
   const existing=source?.filters?.find(f=>f.name==='Studio primaries')?.settings;
   const look=source?.filters?.find(f=>f.name==='Studio look')?.settings.image_path;
   if(!existing)return {...defaults};
+  const stock=typeof look==='string'?Object.keys(bloodshotLooks).find(id=>look.includes(id+'-17')):null;
+  const customMatch=typeof look==='string'?look.match(/(custom_[a-z0-9_-]{1,48})-v1\.cube/i):null;
   return {exposure:Math.round((existing.brightness||0)*100/.15)/100,
    contrast:existing.contrast||0,saturation:existing.saturation||0,
    temperature:existing.producer_temperature||0,tint:existing.producer_tint||0,
-   look:/warm-17/.test(look)?'warm':/cool-17/.test(look)?'cool':'neutral'};
+   look:stock||(customMatch?customMatch[1].toLowerCase():(/warm-17/.test(look)?'warm':/cool-17/.test(look)?'cool':'neutral'))};
+ }
+ function customLuts(){return customLutList.slice();}
+ async function loadCustomLuts(){
+  try{
+   const res=await api('luts');
+   const list=Array.isArray(res?.items)?res.items:[];
+   customLutList.length=0;customLutMap.clear();
+   const group=$('customLutGroup');
+   if(group){group.replaceChildren();group.hidden=!list.length;}
+   for(const item of list){
+    const rgb=Array.isArray(item.preview_rgb)?item.preview_rgb:[1,1,1];
+    customLutList.push(item);
+    customLutMap.set(item.id,rgb);
+    if(typeof colorGpu!=='undefined'&&colorGpu.registerLookGain)colorGpu.registerLookGain(item.id,rgb);
+    if(group){const o=node('option','',item.label||item.id);o.value=item.id;group.append(o);}
+   }
+  }catch(_){}
  }
  function matrix(v){
   const sat=1+v.saturation,c=1+v.contrast,ex=.15*v.exposure+.5*(1-c);
   const warm=v.temperature,tint=v.tint;
   const mult=[1+Math.min(0,warm)*.3-Math.max(0,tint)*.1,1-Math.abs(tint)*.25,1-Math.max(0,warm)*.3+Math.min(0,tint)*.1];
-  const look=({neutral:[1,1,1],warm:[1,.97,.88],cool:[.9,.98,1]})[v.look];
+  const look=({neutral:[1,1,1],warm:[1,.97,.88],cool:[.9,.98,1],...bloodshotLooks})[v.look]||customLutMap.get(v.look)||[1,1,1];
   const m=[];
   for(let j=0;j<3;j++){
    const gain=mult[j]*look[j];
@@ -173,6 +201,7 @@ const grading=(()=>{
  function room(){
   unsavedEdits.paint();
   if(!active()){compareEnd();filterSync();if(typeof scopesDesk!=='undefined')scopesDesk.sync();return;}
+  void loadCustomLuts().then(()=>{if(currentGrade)paint();});
   refreshTargets();paint();
  }
  function prepare(previous){
@@ -262,6 +291,27 @@ const grading=(()=>{
   $('gradeUndo').onclick=()=>undo(false);$('gradeRedo').onclick=()=>undo(true);
   $('resetGrade').onclick=()=>change({...defaults},'reset',false);
   $('gradeLook').onchange=e=>change({look:e.target.value},'look',false);
+  const importBtn=$('importLut');
+  if(importBtn)importBtn.onclick=guarded(async()=>{
+   if(!native)throw Error('Import .cube LUTs in the desktop app.');
+   const imported=await native('studio_import_lut');
+   if(!imported)return;
+   await loadCustomLuts();
+   if(currentGrade){change({look:imported.id},'look',false);toast('Imported LUT: '+imported.label);}
+  });
+  const matchBtn=$('matchShotColor');
+  if(matchBtn)matchBtn.onclick=guarded(async()=>{
+   if(!native)throw Error('Shot matching runs inside the desktop app.');
+   if(!currentGrade)throw Error('Select a video source or open a clip first.');
+   const ref=await native('studio_choose_media',{videoOnly:false,imageOnly:false});
+   if(!ref)return;
+   const target=onFile()?path():null;
+   if(!target)throw Error('Open a video clip in Timeline and switch to Color to match shots.');
+   info('Matching shot color…');
+   const delta=await native('studio_bloodshot',{action:'match_color',args:{reference_file:ref,target_file:target}});
+   change({exposure:delta.exposure,contrast:delta.contrast,temperature:delta.temperature,tint:delta.tint,saturation:delta.saturation},'match',false);
+   info('Matched to reference · Undo reverts');
+  });
   const filmic=$('gradeFilmic');
   if(filmic){
    const canGpu=!!navigator.gpu&&typeof colorGpu!=='undefined';
@@ -308,5 +358,5 @@ const grading=(()=>{
    if(s&&JSON.stringify(getInitial(s))!==JSON.stringify(g.base))rebase(s);
   }
  }
- return {getInitial,rebase,recheck,install,drain,resetProject,tick,room,prepare,target,onFile,window:separate,detached,output,currentMatrix,fileGrade,restore,matrix,change,undo};
+ return {getInitial,rebase,recheck,install,drain,resetProject,tick,room,prepare,target,onFile,window:separate,detached,output,currentMatrix,fileGrade,restore,matrix,change,undo,customLuts,loadCustomLuts};
 })();

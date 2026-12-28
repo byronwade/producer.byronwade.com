@@ -1,7 +1,7 @@
 /* Panels for the tools that run beside Studio. They stay below the title bar. */
-#utility:is([data-panel=movie-check],[data-panel=movie-versions],[data-panel=movie-color-assist]){width:min(400px,calc(100vw - 24px))}
+#utility:is([data-panel=movie-check],[data-panel=movie-versions],[data-panel=movie-broadcast_qa],[data-panel=movie-color-assist]){width:min(400px,calc(100vw - 24px))}
 #utility:is([data-panel=movie-voice-assist],[data-panel=movie-sync-assist],[data-panel=movie-steady-assist],[data-panel=movie-reframe-assist],[data-panel=movie-speakers-assist]){width:min(420px,calc(100vw - 24px))}
-#utility:is([data-panel=movie-check],[data-panel=movie-versions],[data-panel=movie-queue],[data-panel=movie-color-assist],[data-panel=movie-voice-assist],[data-panel=movie-sync-assist],[data-panel=movie-steady-assist],[data-panel=movie-reframe-assist],[data-panel=movie-speakers-assist]){max-height:calc(100dvh - 92px)}
+#utility:is([data-panel=movie-check],[data-panel=movie-versions],[data-panel=movie-broadcast_qa],[data-panel=movie-queue],[data-panel=movie-color-assist],[data-panel=movie-voice-assist],[data-panel=movie-sync-assist],[data-panel=movie-steady-assist],[data-panel=movie-reframe-assist],[data-panel=movie-speakers-assist]){max-height:calc(100dvh - 92px)}
 .tool-state,.tool-busy{display:flex;flex-direction:column;gap:12px;min-width:0}
 :is(.tool-sheet,.movie-job) .movie-row{flex-wrap:wrap;justify-content:flex-start}
 :root :is(.tool-sheet,#movieQueueList) .movie-row>button{flex:none}

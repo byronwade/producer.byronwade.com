@@ -104,5 +104,33 @@ const graphicStyle=(()=>{
   range('layerOpacity','Layer opacity',0,100);
   wrap.append(styles);
  }
- return {defaults,fonts,shapes,family,labelSize,tools,body};
+ return {defaults,fonts,shapes,family,labelSize,tools,body,parseHex,relLum,contrastRatio,contrastStatus,suggestInk};
+ function parseHex(raw){
+  if(typeof raw!=='string')return null;
+  let h=raw.trim();
+  if(/^#[0-9a-fA-F]{3}$/.test(h))h='#'+h[1]+h[1]+h[2]+h[2]+h[3]+h[3];
+  if(!/^#[0-9a-fA-F]{6}$/.test(h))return null;
+  return [parseInt(h.slice(1,3),16),parseInt(h.slice(3,5),16),parseInt(h.slice(5,7),16)];
+ }
+ function lin(c){const x=Math.min(1,Math.max(0,c/255));return x<=0.04045?x/12.92:Math.pow((x+0.055)/1.055,2.4);}
+ function relLum(rgb){return 0.2126*lin(rgb[0])+0.7152*lin(rgb[1])+0.0722*lin(rgb[2]);}
+ function blend(bgHex,bgAlpha=1,stageHex='#101113'){
+  const bg=parseHex(bgHex)||[16,17,19],st=parseHex(stageHex)||[16,17,19];
+  const a=Math.min(1,Math.max(0,Number.isFinite(Number(bgAlpha))?Number(bgAlpha):1));
+  return [bg[0]*a+st[0]*(1-a),bg[1]*a+st[1]*(1-a),bg[2]*a+st[2]*(1-a)];
+ }
+ function contrastRatio(fgHex,bgHex,bgAlpha=1,stageHex='#101113'){
+  const fg=parseHex(fgHex)||[255,255,255],bg=blend(bgHex,bgAlpha,stageHex);
+  const l1=relLum(fg),l2=relLum(bg);
+  return (Math.max(l1,l2)+0.05)/(Math.min(l1,l2)+0.05);
+ }
+ function contrastStatus(ratio){
+  const level=ratio>=7?'AAA':ratio>=4.5?'AA':ratio>=3?'AA Large':'Low';
+  return {ratio,level,ok:ratio>=4.5};
+ }
+ function suggestInk(bgHex,bgAlpha=1,stageHex='#101113'){
+  const light=contrastRatio('#faf9f6',bgHex,bgAlpha,stageHex);
+  const dark=contrastRatio('#101113',bgHex,bgAlpha,stageHex);
+  return light>=dark?'#faf9f6':'#101113';
+ }
 })();

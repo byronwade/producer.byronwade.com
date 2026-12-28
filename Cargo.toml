@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/libobs-sys", "crates/obs-bridge", "crates/producer-mcp", "crates/studio-app"]
+members = ["crates/bloodshot-core", "crates/libobs-sys", "crates/obs-bridge", "crates/producer-mcp", "crates/studio-app"]
 resolver = "2"
 
 [workspace.package]

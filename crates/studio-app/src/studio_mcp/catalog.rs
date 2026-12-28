@@ -45,7 +45,7 @@ fn motion() -> Value {
         json!({
             "frame":integer(0,72000),"x":decimal(-65536.,65536.),"y":decimal(-65536.,65536.),
             "width":decimal(1.,32768.),"height":decimal(1.,32768.),"rotation":decimal(-3600.,3600.),
-            "ease":choices(&["linear","smooth","in","out","hold"])
+            "ease":choices(&["linear","smooth","in","out","hold","snap","whip","glide","crisp","exit","expo_out","back_out","anticipate","spring_settle","spring_tactile","spring_jelly"])
         }),
         &["frame"],
     );
@@ -467,7 +467,7 @@ fn catalog() -> &'static [Entry] {
        "Revise one existing layer by exact reference. Set text, ink or fill on graphics. Move, resize, rotate, crop or reorder visual layers. Use visible false to hide. Shared styles affect every placement.",graphic(false),&["scene","layer"]),
    entry("studio_grade",Write,
        "Adjust visual color. Use exposure stops, normalized contrast, saturation, temperature and tint, a look, or reset. A shared source affects all its placements.",
-       json!({"scene":id('s'),"layer":id('l'),"exposure":decimal(-2.,2.),"contrast":decimal(-1.,1.),"saturation":decimal(-1.,2.),"temperature":decimal(-1.,1.),"tint":decimal(-1.,1.),"look":choices(&["neutral","warm","cool"]),"reset":flag()}),&["scene","layer"]),
+       json!({"scene":id('s'),"layer":id('l'),"exposure":decimal(-2.,2.),"contrast":decimal(-1.,1.),"saturation":decimal(-1.,2.),"temperature":decimal(-1.,1.),"tint":decimal(-1.,1.),"look":choices(&["neutral","warm","cool","kodak_5219","kodak_5247","kodak_2383_warm","kodak_2383_cool","super16","agx_digital"]),"reset":flag()}),&["scene","layer"]),
    entry("studio_motion",Review,
        "Draft a reviewed visual layer animation. Replace its track with 1–128 sorted keys, frames from 0, up to ten minutes. Omitted coordinates inherit the preceding pose or the authored layout. Width and height are bounds in pixels. Ease leads to the next key. Use scene fps when other tracks exist. Remove needs no keys or fps. Never starts playback or changes visibility.",
        motion(),&["op","scene","layer"]),

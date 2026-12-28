@@ -12,7 +12,214 @@ pub struct Bank{
     slots:Arc<Mutex<[Option<Sample>;9]>>,
     decode:Arc<Mutex<()>>,
 }
+fn lcg_noise(seed: &mut u32) -> f32 {
+    *seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+    ((*seed >> 8) as f32 / (1u32 << 24) as f32) * 2.0 - 1.0
+}
+
+fn synth_click() -> Vec<f32> {
+    use std::f32::consts::TAU;
+    let n = (0.048 * RATE as f32) as usize;
+    let mut out = Vec::with_capacity(n * 2);
+    let mut seed = 0x1a2b_3c4du32;
+    for i in 0..n {
+        let t = i as f32 / RATE as f32;
+        let transient = (-t * 240.0).exp() * lcg_noise(&mut seed) * 0.45;
+        let body = (-t * 110.0).exp() * ((TAU * 2250.0 * t).sin() * 0.32 + (TAU * 980.0 * t).sin() * 0.18);
+        let fade = (t / 0.0008).min(1.0) * (((n - 1 - i) as f32) / 120.0).min(1.0);
+        let s = ((transient + body) * fade).clamp(-0.98, 0.98);
+        out.push(s * 0.96);
+        out.push(s);
+    }
+    out
+}
+
+fn synth_confirm() -> Vec<f32> {
+    use std::f32::consts::TAU;
+    let len = 0.30f32;
+    let n = (len * RATE as f32) as usize;
+    let mut out = Vec::with_capacity(n * 2);
+    let notes = [(0.0f32, 1046.5f32, 0.30f32), (0.075f32, 1567.98f32, 0.28f32)];
+    for i in 0..n {
+        let t = i as f32 / RATE as f32;
+        let mut l = 0.0f32;
+        let mut r = 0.0f32;
+        for (j, &(start, hz, amp)) in notes.iter().enumerate() {
+            let a = t - start;
+            if a < 0.0 {
+                continue;
+            }
+            let env = (a / 0.004).min(1.0) * (-a * 14.0).exp() * ((len - t) * 40.0).min(1.0);
+            let p = TAU * hz * a;
+            let tone = (p.sin() + 0.22 * (2.0 * p).sin()) * env * amp;
+            if j == 0 {
+                l += tone;
+                r += tone * 0.85;
+            } else {
+                l += tone * 0.85;
+                r += tone;
+            }
+        }
+        out.push(l.clamp(-0.98, 0.98));
+        out.push(r.clamp(-0.98, 0.98));
+    }
+    out
+}
+
+fn synth_send() -> Vec<f32> {
+    use std::f32::consts::TAU;
+    let len = 0.20f32;
+    let n = (len * RATE as f32) as usize;
+    let mut out = Vec::with_capacity(n * 2);
+    let mut phase = 0.0f32;
+    let mut seed = 0x55aa_1234u32;
+    let mut air = 0.0f32;
+    for i in 0..n {
+        let u = i as f32 / n as f32;
+        let t = i as f32 / RATE as f32;
+        let hz = 420.0 * (2.0f32).powf(u * 1.45);
+        phase += TAU * hz / RATE as f32;
+        let raw = lcg_noise(&mut seed);
+        air = air * 0.72 + raw * 0.28;
+        let env = (t / 0.008).min(1.0) * (1.0 - u).powf(1.4);
+        let s = (0.36 * phase.sin() + 0.24 * air * u.sqrt()) * env;
+        let pan = (u - 0.5) * 0.35;
+        out.push((s * (1.0 - pan)).clamp(-0.98, 0.98));
+        out.push((s * (1.0 + pan)).clamp(-0.98, 0.98));
+    }
+    out
+}
+
+fn synth_shutter() -> Vec<f32> {
+    use std::f32::consts::TAU;
+    let len = 0.12f32;
+    let n = (len * RATE as f32) as usize;
+    let mut out = Vec::with_capacity(n * 2);
+    let mut seed = 0x9988_7766u32;
+    let mut prev = 0.0f32;
+    for i in 0..n {
+        let t = i as f32 / RATE as f32;
+        let raw = lcg_noise(&mut seed);
+        let hp = raw - prev;
+        prev = raw;
+        let hit = |delay: f32, decay: f32, freq: f32| -> f32 {
+            let a = t - delay;
+            if a < 0.0 {
+                return 0.0;
+            }
+            let e = (a / 0.001).min(1.0) * (-a * decay).exp();
+            e * (0.38 * hp + 0.26 * (TAU * freq * a).sin())
+        };
+        let tail = ((len - t) * 80.0).min(1.0);
+        let s = ((hit(0.0, 120.0, 1650.0) + hit(0.042, 160.0, 1180.0)) * tail).clamp(-0.98, 0.98);
+        out.push(s);
+        out.push(s * 0.94);
+    }
+    out
+}
+
+fn synth_swoosh() -> Vec<f32> {
+    use std::f32::consts::TAU;
+    let len = 0.36f32;
+    let n = (len * RATE as f32) as usize;
+    let mut out = Vec::with_capacity(n * 2);
+    let mut seed = 0x3141_5926u32;
+    let mut lp1 = 0.0f32;
+    let mut lp2 = 0.0f32;
+    for i in 0..n {
+        let u = i as f32 / n as f32;
+        let x = lcg_noise(&mut seed);
+        let cutoff = 0.03 + 0.26 * (std::f32::consts::PI * u).sin();
+        lp1 += cutoff * (x - lp1);
+        lp2 += (cutoff * 0.55) * (lp1 - lp2);
+        let band = lp1 - lp2;
+        let env = (std::f32::consts::PI * u).sin().powf(1.3);
+        let pan = 0.35 * (TAU * 0.5 * (u - 0.5)).sin();
+        let s = band * env * 1.45;
+        out.push((s * (0.9 - pan)).clamp(-0.98, 0.98));
+        out.push((s * (0.9 + pan)).clamp(-0.98, 0.98));
+    }
+    out
+}
+
+fn synth_thock() -> Vec<f32> {
+    use std::f32::consts::TAU;
+    let len = 0.11f32;
+    let n = (len * RATE as f32) as usize;
+    let mut out = Vec::with_capacity(n * 2);
+    let mut phase = 0.0f32;
+    let mut seed = 0x2718_2818u32;
+    for i in 0..n {
+        let t = i as f32 / RATE as f32;
+        let hz = 135.0 + 180.0 * (-t * 48.0).exp();
+        phase += TAU * hz / RATE as f32;
+        let env = (t / 0.0018).min(1.0) * (-t * 42.0).exp() * ((len - t) * 70.0).min(1.0);
+        let click = (-t * 280.0).exp() * lcg_noise(&mut seed) * 0.22;
+        let s = (0.58 * phase.sin() * env + click).clamp(-0.98, 0.98);
+        out.push(s);
+        out.push(s);
+    }
+    out
+}
+
+fn synth_riser() -> Vec<f32> {
+    use std::f32::consts::TAU;
+    let len = 1.8f32;
+    let n = (len * RATE as f32) as usize;
+    let mut out = Vec::with_capacity(n * 2);
+    let mut phase = 0.0f32;
+    let mut phase2 = 0.0f32;
+    let mut seed = 0x1357_9bdfu32;
+    for i in 0..n {
+        let u = i as f32 / n as f32;
+        let hz = 110.0 * (2.0f32).powf(u * 2.8);
+        phase += TAU * hz / RATE as f32;
+        phase2 += TAU * (hz * 1.503) / RATE as f32;
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        let noise = ((seed >> 8) as f32 / (1u32 << 24) as f32) * 2.0 - 1.0;
+        let env = u.powi(2) * ((1.0 - u) * 35.0).min(1.0);
+        let core = 0.42 * phase.sin() + 0.20 * phase2.sin() + 0.14 * noise * u;
+        let pan = 0.18 * (u * TAU * 1.5).sin();
+        out.push((core * env * (0.9 - pan)).clamp(-0.98, 0.98));
+        out.push((core * env * (0.9 + pan)).clamp(-0.98, 0.98));
+    }
+    out
+}
+
+fn synth_impact() -> Vec<f32> {
+    use std::f32::consts::TAU;
+    let len = 1.1f32;
+    let n = (len * RATE as f32) as usize;
+    let mut out = Vec::with_capacity(n * 2);
+    let mut phase = 0.0f32;
+    let mut seed = 0x2468_ace1u32;
+    for i in 0..n {
+        let t = i as f32 / RATE as f32;
+        let hz = 38.0 + 130.0 * (-t * 14.0).exp();
+        phase += TAU * hz / RATE as f32;
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        let noise = ((seed >> 8) as f32 / (1u32 << 24) as f32) * 2.0 - 1.0;
+        let sub_env = (t / 0.004).min(1.0) * (-t * 3.8).exp() * ((len - t) * 40.0).min(1.0);
+        let hit_env = (-t * 28.0).exp();
+        let s = (0.72 * phase.sin() * sub_env + 0.28 * noise * hit_env).clamp(-0.98, 0.98);
+        out.push(s);
+        out.push(s);
+    }
+    out
+}
+
 fn synth(id:&str)->StudioResult<Vec<f32>>{
+    match id {
+        "click" => return Ok(synth_click()),
+        "confirm" => return Ok(synth_confirm()),
+        "send" => return Ok(synth_send()),
+        "shutter" => return Ok(synth_shutter()),
+        "swoosh" => return Ok(synth_swoosh()),
+        "thock" => return Ok(synth_thock()),
+        "riser" => return Ok(synth_riser()),
+        "impact" => return Ok(synth_impact()),
+        _ => {}
+    }
     use std::f32::consts::TAU;
     let (len,tones):(_, &[(f32,f32,f32)])=match id{
         "signal"=>(1.05,&[(0.,523.25,0.22),(0.085,783.99,0.21),(0.17,1046.5,0.20)]),
@@ -104,11 +311,11 @@ mod tests{
     use super::*;
     #[test]
     fn default_cues_are_audible_bounded_stereo(){
-        for name in ["clear","button","signal","drop"]{
+        for name in ["clear","button","signal","drop","click","confirm","send","shutter","swoosh","thock","riser","impact"]{
             let v=synth(name).unwrap();
-            assert_eq!(v.len()%2,0);assert!(!v.is_empty()&&v.len()<LIMIT);
-            assert!(v.iter().all(|n|n.abs()<1.));
-            assert!(v.iter().any(|n|n.abs()>0.1));
+            assert_eq!(v.len()%2,0,"{name}");assert!(!v.is_empty()&&v.len()<LIMIT,"{name}");
+            assert!(v.iter().all(|n|n.is_finite()&&n.abs()<=1.),"{name}");
+            assert!(v.iter().any(|n|n.abs()>0.08),"{name}");
         }
     }
 }

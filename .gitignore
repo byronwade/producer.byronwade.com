@@ -3,3 +3,4 @@
 **/__pycache__/
 phase2-*.log
 /docs/Feature-tracker.md
+/.cache/

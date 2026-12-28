@@ -19,7 +19,7 @@ pub(crate) fn catalog()->Value{
   "scene":"op:create|duplicate|edit|cue|cut|fade|nest, name (new name or destination, for nest this is the child), scene? (parent or scene to duplicate)",
   "reuse":"from:scene, layer:existing layer, scene:target. Shares content, independent transform.",
   "audio":"layer:mic or app audio name, muted? bool, db? dB, relative? dB change, sync? delay ms, tracks? array 1 to 6. Discord always needs an operator for private routing.",
-  "grade":"layer?, scene?, exposure? -2..2, contrast?, temperature?, tint?, saturation? -1..1, look? neutral|cool|warm, reset? bool.",
+  "grade":"layer?, scene?, exposure? -2..2, contrast?, temperature?, tint?, saturation? -1..1, look? neutral|cool|warm|kodak_5219|kodak_5247|kodak_2383_warm|kodak_2383_cool|super16|agx_digital, reset? bool.",
   "effect":"scene?, layer?, kind:green|blue|denoise|compressor|limiter|gate|sharpen, enabled? bool, amount? 0..100",
   "input":"kind:camera|microphone, name:exact connected device name from devices, op:add|switch, scene?. Studio reviews active outputs.",
   "open":"name:exact control from controls. Opens a workspace or tool. broadcast opens a manual review only.",

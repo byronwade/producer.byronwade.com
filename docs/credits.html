@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Credits &amp; Acknowledgments — Producer</title>
+<meta name="description" content="Credits and acknowledgments for the open-source creators, researchers, designers, and communities whose work powers Producer.">
+<meta name="theme-color" content="#0a0a0a">
+<link rel="canonical" href="https://producer.byronwade.com/credits.html">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://producer.byronwade.com/credits.html">
+<meta property="og:title" content="Credits &amp; Acknowledgments — Producer">
+<meta property="og:description" content="Credits for OBS Studio, Bloodshot &amp; Blood, FFmpeg, x264, AgX, Blender, Three.js, Tauri, graphics researchers, and open standards.">
+<meta property="og:image" content="https://producer.byronwade.com/assets/og-card.jpg?v=20261224v1">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/svg+xml" href="assets/logo-mark.svg">
+<link rel="icon" type="image/png" href="assets/icon-256.png">
+<script>(function(){var t;try{t=localStorage.getItem('theme')}catch(e){}document.documentElement.dataset.theme=t||(matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');})()</script>
+<link rel="preload" href="assets/fonts/Inter-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="styles.css?v=20261224v1">
+<script src="app.js?v=20261224v1" type="module"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="nav"><div class="wrap">
+<a class="brand" href="./"><img src="assets/logo-mark.svg" width="26" height="26" alt="">Producer</a>
+<nav aria-label="Primary"><a class="nav-link wide" href="./#studio">The app</a>
+<a class="nav-link wide" href="./#why">Why</a>
+<a class="nav-link wide" href="./#for">Create</a>
+<a class="nav-link wide" href="./#assistant">AI</a>
+<a class="nav-link wide" href="./#status">Features</a>
+<a class="nav-link wide" href="compare.html">Compare</a>
+<a class="nav-link" href="credits.html" aria-current="page">Credits</a>
+<a class="nav-link wide" href="https://github.com/byronwade/producer.byronwade.com">GitHub</a>
+<a class="nav-link wide" href="./#download">Download</a></nav>
+<button class="theme" type="button" aria-label="Change theme"><svg class="sun" viewBox="0 0 256 256" fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round" aria-hidden="true"><circle cx="128" cy="128" r="52"/><path d="M128 28v12M128 216v12M57 57l9 9M190 190l9 9M28 128h12M216 128h12M57 199l9-9M190 66l9-9"/></svg><svg class="moon" viewBox="0 0 256 256" fill="none" stroke="currentColor" stroke-width="16" stroke-linejoin="round" aria-hidden="true"><path d="M108 28a92 92 0 0 0 120 120A100 100 0 1 1 108 28Z"/></svg></button>
+</div></header>
+<main id="main" class="wrap">
+<div class="page-head">
+<h1>Credits &amp; acknowledgments</h1>
+<p class="lede">Producer is created by Byron Wade and built on the code, algorithms, research, and ideas of generous open-source creators and communities. Thank you to everyone below.</p>
+</div>
+<section class="credits-grid" aria-label="Open-source credits">
+<article class="credit-card">
+<div class="credit-head"><h2>OBS Studio &amp; libobs</h2><span>GPL-2.0-or-later</span></div>
+<p><strong>Hugh &ldquo;Jim&rdquo; Bailey</strong> and the OBS Project contributors.</p>
+<p class="note">Live capture, hardware-accelerated video compositing, scenes, filters, WASAPI audio routing, replay buffer, and RTMP/RTMPS streaming.</p>
+<a class="quiet" href="https://github.com/obsproject/obs-studio">github.com/obsproject/obs-studio</a>
+</article>
+
+<article class="credit-card">
+<div class="credit-head"><h2>Bloodshot &amp; Blood</h2><span>MIT</span></div>
+<p><strong>Kit Langton</strong>, <strong>Luke Parker</strong>, <strong>Dax Raad</strong>, <strong>Rafa&#322; Krzywa&#380;nia</strong>, <strong>Tony (Gijung) Kim</strong>, <strong>erKam</strong>, <strong>Adam Hearn</strong>, <strong>James Long</strong>, <strong>Simon Klee</strong>, and Anomaly contributors.</p>
+<p class="note">Native Rust ports of 6 CinemaGrade AgX film stocks, .cube LUT parsing, easing &amp; spring curves, BeatGrid timing, CPU motion verification, WCAG 2.3.1 flash/flicker &amp; stereo audio QA, BS.1770-4 loudness/mastering/ducking, and 12-viseme lip-sync.</p>
+<a class="quiet" href="https://github.com/anomalyco/bloodshot">github.com/anomalyco/bloodshot</a>
+</article>
+
+<article class="credit-card">
+<div class="credit-head"><h2>FFmpeg &amp; x264</h2><span>LGPL / GPL</span></div>
+<p><strong>Fabrice Bellard</strong>, <strong>Michael Niedermayer</strong>, <strong>Gyan Doshi</strong> (Windows builds), <strong>Laurent Aimar</strong>, <strong>Loren Merritt</strong>, <strong>Fiona Glaser</strong>, and VideoLAN contributors.</p>
+<p class="note">Offline timeline rendering, transcoding, audio processing, QA frame/audio decoding, and H.264 encoding.</p>
+<a class="quiet" href="https://ffmpeg.org/">ffmpeg.org</a>
+</article>
+
+<article class="credit-card">
+<div class="credit-head"><h2>AgX, Blender &amp; OpenColorIO</h2><span>Open source</span></div>
+<p><strong>Troy James Sobotka</strong> (AgX &amp; Filmic), <strong>Eary Chow / Zijun Eary Zhou</strong> (OCIO implementation &amp; Blender integration), <strong>Ton Roosendaal</strong> &amp; Blender Foundation, and Academy Software Foundation.</p>
+<p class="note">Scene-referred AgX display transform math used in CinemaGrade film stocks and optional external 3D rendering.</p>
+<a class="quiet" href="https://www.blender.org/">blender.org</a>
+</article>
+
+<article class="credit-card">
+<div class="credit-head"><h2>Three.js</h2><span>MIT</span></div>
+<p><strong>Ricardo Cabello (mrdoob)</strong> and the Three.js authors (r188).</p>
+<p class="note">Local 3D viewport, OrbitControls, TransformControls, and RoundedBoxGeometry.</p>
+<a class="quiet" href="https://github.com/mrdoob/three.js/tree/r188">github.com/mrdoob/three.js</a>
+</article>
+
+<article class="credit-card">
+<div class="credit-head"><h2>vgpu &amp; OKLab</h2><span>MIT</span></div>
+<p><strong>Vercel Labs</strong> (<code>vgpu</code> 0.7.1) and <strong>Bj&ouml;rn Ottosson</strong> (OKLab matrices).</p>
+<p class="note">WebGPU scopes, 3D LUT color grading, Codefilm shader pass bundles, and perceptual OKLab color conversion.</p>
+<a class="quiet" href="https://github.com/vercel-labs/vgpu">github.com/vercel-labs/vgpu</a>
+</article>
+
+<article class="credit-card">
+<div class="credit-head"><h2>Tauri 2 &amp; Rust ecosystem</h2><span>Apache-2.0 / MIT</span></div>
+<p><strong>Daniel Thompson-Yvetot</strong>, <strong>Lucas Fernandes Nogueira</strong>, the Tauri Programme, and Rust crate maintainers (<code>serde</code>, <code>tokio</code>, <code>ring</code>, <code>wgpu-native</code>, <code>jsonschema</code>, and more).</p>
+<p class="note">Lightweight native Windows shell, security isolation, and Rust backend services.</p>
+<a class="quiet" href="https://tauri.app/">tauri.app</a>
+</article>
+
+<article class="credit-card">
+<div class="credit-head"><h2>Python, speech &amp; protocols</h2><span>PSF / MIT / Open</span></div>
+<p><strong>Guido van Rossum</strong> &amp; PSF (CPython 3.14), <strong>Guillaume Klein &amp; SYSTRAN</strong> (faster-whisper), <strong>OpenAI</strong> (Whisper &amp; Codex/ChatGPT), <strong>Anthropic &amp; MCP community</strong>, and <strong>Dev47Apps</strong> (DroidCam).</p>
+<p class="note">Offline movie worker runtime, optional local speech captions, assistant integration, MCP tool protocol, and phone camera support.</p>
+<a class="quiet" href="https://github.com/SYSTRAN/faster-whisper">github.com/SYSTRAN/faster-whisper</a>
+</article>
+
+<article class="credit-card">
+<div class="credit-head"><h2>Typography</h2><span>SIL OFL 1.1</span></div>
+<p><strong>Rasmus Andersson</strong> &amp; Inter Project Authors (Inter) and <strong>Vercel &amp; basement.studio</strong> (Geist Mono).</p>
+<p class="note">Interface and monospace fonts across Producer and documentation.</p>
+<a class="quiet" href="https://github.com/rsms/inter">github.com/rsms/inter</a>
+</article>
+
+<article class="credit-card">
+<div class="credit-head"><h2>Open standards</h2><span>Specifications</span></div>
+<p><strong>W3C</strong> Accessibility Guidelines Working Group (WCAG 2.3.1 &amp; 2.1), <strong>ITU-R</strong> (BS.1770-4 loudness &amp; BT.1702 flash safety), and <strong>Adobe</strong> (.cube 3D LUT format).</p>
+<p class="note">Public specifications informing broadcast QA, contrast checks, loudness normalization, and color look interoperability.</p>
+<a class="quiet" href="https://www.w3.org/WAI/standards-guidelines/wcag/">w3.org/WAI/standards-guidelines/wcag</a>
+</article>
+</section>
+<p class="note credits-foot">Full source-level attributions live in <a href="https://github.com/byronwade/producer.byronwade.com/blob/main/CREDITS.md">CREDITS.md</a> and verbatim license texts live in <a href="https://github.com/byronwade/producer.byronwade.com/blob/main/THIRD_PARTY_NOTICES.md">THIRD_PARTY_NOTICES.md</a>.</p>
+</main>
+<footer class="foot"><div class="wrap">
+<nav aria-label="Footer"><a href="https://www.youtube.com/@leaksandlogic?sub_confirmation=1">Leaks &amp; Logic on YouTube</a>
+<a href="https://github.com/byronwade/producer.byronwade.com">Source code</a>
+<a href="https://github.com/byronwade/producer.byronwade.com/releases/latest">Releases</a>
+<a href="https://github.com/byronwade/producer.byronwade.com/issues">Report a problem</a>
+<a href="compare.html">Full comparison</a>
+<a href="credits.html" aria-current="page">Credits</a>
+<a href="https://github.com/byronwade/producer.byronwade.com/blob/main/LICENSE">GPL-2.0 license</a>
+<a href="https://github.com/byronwade/producer.byronwade.com/blob/main/THIRD_PARTY_NOTICES.md">Third-party notices</a></nav>
+<p class="note">Producer is made by Byron Wade. All third-party product names and trademarks belong to their respective owners. Producer is an independent open-source project and is not affiliated with or endorsed by those organizations.</p>
+</div></footer>
+</body>
+</html>

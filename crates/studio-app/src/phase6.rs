@@ -8,6 +8,7 @@ use std::{
 };
 #[path = "phase7.rs"]
 mod phase7;
+pub use phase7::import_custom_lut;
 #[path = "stream_guard.rs"]
 mod stream_guard;
 #[path = "settings_store.rs"]
@@ -386,7 +387,7 @@ impl Phase6 {
                 let inner = args.get("args").cloned().unwrap_or_else(|| json!({}));
                 crate::harness::dispatch(self, domain, action, inner, false)
             }
-            "grade" | "retry_edit" | "recordings" | "recording_recover" | "proposal" | "proposal_review" | "proposal_dismiss"
+            "grade" | "luts" | "lut_delete" | "record_preflight" | "retry_edit" | "recordings" | "recording_recover" | "proposal" | "proposal_review" | "proposal_dismiss"
             | "proposal_apply" | "export" => self.phase7(op, args),
             _ => Err(format!("Unknown Studio operation: {op}")),
         }

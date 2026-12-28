@@ -591,7 +591,13 @@ const captionDesk=(()=>{
      for(const [id,name,s,,edge] of STYLES){
       const b=key(ui.btn(name,null,()=>{look=id;foot();},name,'cap-style'),'style-'+id),t=ui.el('span','cap-sample'),x=ui.el('span','','Your words');
       Object.assign(x.style,{color:s.color,fontWeight:s.font==='Bold'?700:400,background:s.backgroundOpacity?s.background+Math.round(s.backgroundOpacity*255).toString(16).padStart(2,'0'):'none',webkitTextStroke:edge?'3px black':''});
-      ui.attr(t,'aria-hidden','true');t.append(x);b.prepend(t);ui.attr(b,'aria-pressed',look===id);cards.append(b);
+      ui.attr(t,'aria-hidden','true');t.append(x);b.prepend(t);ui.attr(b,'aria-pressed',look===id);
+      if(typeof graphicStyle!=='undefined'){
+       const cst=graphicStyle.contrastStatus(graphicStyle.contrastRatio(s.color,s.background,s.backgroundOpacity||0));
+       const pill=ui.el('small',cst.ok?'cap-contrast contrast-ok':'cap-contrast contrast-warn',cst.ratio.toFixed(1)+':1 · '+cst.level);
+       b.append(pill);
+      }
+      cards.append(b);
      }
      f.append(cards,ui.row(key(ui.choice('Place on the picture',PLACES,place,v=>{place=v;foot();}),'place'),key(more(),'more')));
      if(relisten)f.append(relisten);

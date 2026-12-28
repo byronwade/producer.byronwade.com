@@ -1,0 +1,10 @@
+[package]
+name = "bloodshot-core"
+version.workspace = true
+edition.workspace = true
+license = "MIT"
+description = "Native Rust ports of anomalyco/bloodshot core engines: OCIO AgX film stocks, .cube LUT parsing, precision easing/springs, BeatGrid, motion/layout verification, WCAG 2.3.1 flash/flicker QA, and signal-level audio QA"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true

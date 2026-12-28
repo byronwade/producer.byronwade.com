@@ -436,6 +436,59 @@ const toolDesk=(()=>{
   await ui.readExports();mine.draw();
   return mine;
  }
+ const qaRun=(id,settings={})=>start('broadcast_qa',id,{tool:'broadcast_qa',export:id,settings});
+ async function openBroadcastQa(id,title){
+  let x=ui.exportOf(id);
+  const mine=sheet('broadcast_qa',id,'Flash & Signal QA · '+title,(state,error)=>{
+   const last=latest('broadcast_qa',id),done=of('broadcast_qa',id).findLast(j=>j.status==='done'),working=busy('broadcast_qa',id);
+   x=ui.exportOf(id);
+   if(!working&&(error||last&&last!==done))trouble(state,last,error,done?null:()=>qaRun(id));
+   if(done&&(!working||!last||last===done)){
+    unsaved(state,done);
+    const r=done.result,fresh=unchanged(done,x),n=r.found.length;
+    if(fresh!==true)state.append(ui.el('p','tool-line strong tool-warn',fresh===false?'This file changed after the scan, so the result below is old.':'This export has moved or was deleted. The result below is from '+when(done.created)+'.'));
+    const status=ui.el('p','tool-line strong',r.passed?'Passed Bloodshot broadcast QA':plural(n,'signal issue')+' detected');
+    ui.attr(status,'role','status');state.append(status);
+    if(r.loudness&&typeof r.loudness.integrated_lufs==='number'){
+     const l=r.loudness;
+     const lufs=Number.isFinite(l.integrated_lufs)?l.integrated_lufs.toFixed(1)+' LUFS':'—';
+     const lra=Number.isFinite(l.lra_lu)?l.lra_lu.toFixed(1)+' LU':'—';
+     const tp=Number.isFinite(l.true_peak_dbtp)?l.true_peak_dbtp.toFixed(1)+' dBTP':'—';
+     state.append(ui.el('p','tool-line muted','Integrated: '+lufs+' · LRA: '+lra+' · True Peak: '+tp));
+    }
+    if(n){
+     const list=ui.el('ul','tool-list found');
+     for(const f of r.found.slice(0,200)){
+      const li=ui.el('li'),at=f.start==null?'':f.end-f.start>=.1?clock(f.start)+' to '+clock(f.end):'at '+clock(f.start);
+      li.append((f.severity==='advisory'?'[Advisory] ':'')+f.text);
+      if(at)li.append(ui.el('small','muted',' · '+at));
+      list.append(li);
+     }
+     state.append(list);
+    }
+    const lists=[['Looked at',r.checked],['Not checked',r.unchecked]].flatMap(([name,items])=>{
+     if(!items.length)return [];
+     const ul=ui.el('ul','tool-list');for(const t of items)ul.append(ui.el('li','',t));
+     return [ui.el('h3','',name),ul];
+    });
+    details(state,'What was checked',...lists);
+   }
+   if(!working){
+    const row=ui.row();
+    if(x)row.append(task(ui.btn(done?'Scan again':'Run QA scan','check',()=>qaRun(id),done?'Scan again':'Run QA scan',done?'':'commit'),'qa-again'));
+    if(x)row.append(task(ui.btn('Scan as loop','redo',()=>qaRun(id,{is_loop:true}),'Scan as loop'),'qa-loop'));
+    row.append(task(ui.btn('Back to exports','back',()=>back('check-'+id),'Back to exports'),'back'));
+    state.append(row);
+   }
+  });
+  mine.back=()=>back('check-'+id);mine.extra=()=>JSON.stringify(ui.exportOf(id)?.made?.file??null);
+  await ui.readExports();mine.draw();
+  return mine;
+ }
+ async function broadcastQa(id,title){
+  await openBroadcastQa(id,title);
+  if(!busy('broadcast_qa',id)&&!of('broadcast_qa',id).length)return qaRun(id);
+ }
  async function checkFile(id,title){
   await openCheck(id,title);
   const last=latest('check',id);
@@ -564,9 +617,12 @@ const toolDesk=(()=>{
    error||newest&&['failed','interrupted'].includes(newest.status)?'Versions failed':'Make versions';
   // A tick would read as passed.
   const icon=!busy('check',j.id)&&state!=='Check this file'&&state!=='No problems found'?'alert':'check';
+  const qaDone=of('broadcast_qa',j.id).findLast(c=>c.status==='done');
+  const qaLabel=busy('broadcast_qa',j.id)?'Scanning Flash & Signal QA…':qaDone?(qaDone.result.passed?'Flash & Signal QA: Passed':'Flash & Signal QA: Issues'):'Flash & Signal QA (Bloodshot)';
   return {check:task(ui.btn(state+' · '+name,icon,()=>checkFile(j.id,title),state,'tool-status'),'check-'+j.id),
    versions:task(ui.btn(text+' · '+name,'film',()=>makeVersions(j.id,title),text),'versions-'+j.id),
-   more:check&&!busy('check',j.id)?[['Check again','redo',async()=>{await openCheck(j.id,title);return checking(j.id);}]]:[]};
+   more:[...(check&&!busy('check',j.id)?[['Check again','redo',async()=>{await openCheck(j.id,title);return checking(j.id);}]]:[]),
+    [qaLabel,'check',()=>broadcastQa(j.id,title)]]};
  }
  // Checks and versions whose export is no longer here, and folders that can only be removed.
  function earlier(known){
@@ -579,7 +635,7 @@ const toolDesk=(()=>{
    const item=ui.el('div','movie-job');
    item.append(ui.el('strong','',j.title),ui.el('span','muted',[open(j)?'Working':plural(of('versions',j.subject).reduce((n,v)=>n+files(v).length,0),'file'),when(j.created)].join(' · ')));
    const text=open(j)?'Open':'See versions';
-   item.append(ui.row(task(ui.btn(text+' of '+j.title+', '+when(j.created),'film',()=>j.tool==='check'?openCheck(j.subject,j.title):openVersions(j.subject,j.title),text),'old-'+j.id)));box.append(item);
+   item.append(ui.row(task(ui.btn(text+' of '+j.title+', '+when(j.created),'film',()=>j.tool==='check'?openCheck(j.subject,j.title):j.tool==='broadcast_qa'?openBroadcastQa(j.subject,j.title):openVersions(j.subject,j.title),text),'old-'+j.id)));box.append(item);
   }
   if(lost.count){
    const size=ui.size(lost.bytes),item=ui.el('div','movie-job');
@@ -638,6 +694,7 @@ const toolDesk=(()=>{
   add('Make watermarked review copy','Deliver',()=>{editorDesk.open();return masterAssist.openHere('review');},'review copy|watermark|timecode|burn in|screener|client review|master');
   add('Make captions from speech','Edit',()=>{editorDesk.open();return captionDesk.open();},'captions|subtitles|transcript|transcribe|srt|speech to text|words');
   add('Check this file','Deliver',()=>newest(checkFile),'check export|problems|quality|silence|black frames');
+  add('Flash & Signal QA (Bloodshot)','Deliver',()=>newest(broadcastQa),'flash|strobe|wcag|flicker|dc offset|phase|bloodshot qa|signal qa');
   add('Make versions','Deliver',()=>newest(makeVersions),'versions|vertical|square|youtube|podcast|shorts|reels');
  }
  function install(){
@@ -681,5 +738,5 @@ const toolDesk=(()=>{
    opened:()=>look().then(()=>ui.queueChanged()).catch(()=>{}),
   };});
  }
- return {install,findCuts,checkFile,makeVersions,openColor:(id,mode)=>colorAssist.open(id,mode),openVoice:(id,mode)=>voiceAssist.open(id,mode),openMix:()=>voiceAssist.openMix(),openSync:(id,mode)=>syncAssist.open(id,mode),openBeats:id=>syncAssist.open(id,'beats'),openSteady:(id,mode)=>steadyAssist.open(id,mode),openCheckTake:id=>steadyAssist.open(id,'check'),openReframe:(id,mode)=>reframeAssist.open(id,mode),openTrack:id=>reframeAssist.open(id,'track'),openSpeakers:id=>speakersAssist.open(id),openProxy:(id,tab)=>proxyAssist.open(id,tab),openRelink:()=>proxyAssist.open(null,'relink'),openThumbs:(id,tab)=>thumbsAssist.open(id,tab),openInterchange:(tab,tl)=>interchangeAssist.open(tab,tl),openMusic:(id,tab)=>musicAssist.open(id,tab),openLibrary:tab=>libraryAssist.open(tab),openPreflight:tab=>checkAssist.open(tab),openAssemble:preset=>assembleAssist.open(preset),openNotes:tab=>notesAssist.open(tab),openMaster:(id,tab)=>masterAssist.open(id,tab),jobs:all,refresh:look,commands,model:{frameOf,splitAll}};
+ return {install,findCuts,checkFile,broadcastQa,makeVersions,openColor:(id,mode)=>colorAssist.open(id,mode),openVoice:(id,mode)=>voiceAssist.open(id,mode),openMix:()=>voiceAssist.openMix(),openSync:(id,mode)=>syncAssist.open(id,mode),openBeats:id=>syncAssist.open(id,'beats'),openSteady:(id,mode)=>steadyAssist.open(id,mode),openCheckTake:id=>steadyAssist.open(id,'check'),openReframe:(id,mode)=>reframeAssist.open(id,mode),openTrack:id=>reframeAssist.open(id,'track'),openSpeakers:id=>speakersAssist.open(id),openProxy:(id,tab)=>proxyAssist.open(id,tab),openRelink:()=>proxyAssist.open(null,'relink'),openThumbs:(id,tab)=>thumbsAssist.open(id,tab),openInterchange:(tab,tl)=>interchangeAssist.open(tab,tl),openMusic:(id,tab)=>musicAssist.open(id,tab),openLibrary:tab=>libraryAssist.open(tab),openPreflight:tab=>checkAssist.open(tab),openAssemble:preset=>assembleAssist.open(preset),openNotes:tab=>notesAssist.open(tab),openMaster:(id,tab)=>masterAssist.open(id,tab),jobs:all,refresh:look,commands,model:{frameOf,splitAll}};
 })();

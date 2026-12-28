@@ -193,6 +193,11 @@ pub(crate) const TOOLS: &[Tool] = &[
         limits: Limits { memory: 4096 * MB, processes: 16, output: 4096 * MB, reserve: 512 * MB, idle: 900. },
         settings: super::master::review_settings, need: super::master::review_need, result: super::master::review_result,
     },
+    Tool {
+        id: "broadcast_qa", program: "bloodshot-qa", preset: "qa", stage: "Scanning flashes",
+        takes: Takes::Export, source: "file", makes_files: false, limits: REPORT,
+        settings: broadcast_qa_settings, need: little, result: broadcast_qa_result,
+    },
 ];
 pub(crate) fn find(id: &str) -> StudioResult<&'static Tool> {
     TOOLS.iter().find(|t| t.id == id).ok_or("Choose a tool in Studio.".into())
@@ -209,6 +214,78 @@ fn little(_: &Value, _: &About) -> u64 { 0 }
 fn check(asked: &Value, about: &About) -> StudioResult<Value> {
     nothing(asked, about)?;
     Ok(json!({"expect_video":about.video,"expect_audio":about.audio}))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BroadcastQaSettings {
+    #[serde(default)]
+    max_flashes: Option<u32>,
+    #[serde(default)]
+    is_loop: Option<bool>,
+}
+fn broadcast_qa_settings(asked: &Value, _: &About) -> StudioResult<Value> {
+    let s: BroadcastQaSettings =
+        serde_json::from_value(asked.clone()).map_err(|_| "Check the broadcast QA settings.")?;
+    let max_flashes = s.max_flashes.unwrap_or(3);
+    if !(1..=5).contains(&max_flashes) {
+        return Err("Choose between 1 and 5 flashes per second.".into());
+    }
+    Ok(json!({"max_flashes":max_flashes,"is_loop":s.is_loop.unwrap_or(false)}))
+}
+fn broadcast_qa_result(raw: &Value, about: &About, _: &Path) -> StudioResult<Value> {
+    let passed = raw["passed"].as_bool().ok_or(UNREADABLE)?;
+    let findings = raw["findings"].as_array().ok_or(UNREADABLE)?;
+    let found: Vec<_> = findings
+        .iter()
+        .take(500)
+        .map(|f| {
+            let text = f["text"]
+                .as_str()
+                .unwrap_or("Needs review")
+                .chars()
+                .filter(|c| !c.is_control())
+                .take(180)
+                .collect::<String>();
+            json!({
+                "text": text,
+                "severity": f["severity"].as_str().unwrap_or("error"),
+                "start": f["start"].as_f64(),
+                "end": f["end"].as_f64(),
+            })
+        })
+        .collect();
+    let has_video = raw["has_video"].as_bool().unwrap_or(about.video);
+    let has_audio = raw["has_audio"].as_bool().unwrap_or(about.audio);
+    let audio_truncated = raw["audio_truncated"].as_bool().unwrap_or(false);
+    let mut done = Vec::new();
+    let mut not = Vec::new();
+    if has_video {
+        done.push("WCAG 2.3.1 general and saturated-red flashes (up to 320x180)");
+        done.push("Single-frame flicker pops");
+    } else {
+        not.push("Flashing and flicker (this file has no picture)");
+    }
+    if has_audio {
+        done.push("DC offset, audio clicks, stereo phase, sub-bass width, fade edges, and noise-floor jumps");
+        done.push("ITU-R BS.1770-4 loudness (LUFS), loudness range (LRA), and 4x true peak (dBTP)");
+        if audio_truncated {
+            not.push("Audio after the first 10 minutes");
+        }
+    } else {
+        not.push("Audio signal checks (this file has no sound)");
+    }
+    not.push("Color accuracy, focus, spelling, and lip sync");
+    Ok(json!({
+        "passed": passed,
+        "found": found,
+        "checked": done,
+        "unchecked": not,
+        "duration": raw["duration"].as_f64(),
+        "picture": raw["picture"],
+        "audio": raw["audio"],
+        "loudness": raw["loudness"],
+    }))
 }
 
 const PLACES: &[(&str, &str)] = &[
@@ -1044,5 +1121,18 @@ mod tests {
         assert_eq!(delivered(&raw("film.mp4", 4), &about(true, true), &folder).unwrap()["files"][0]["label"], "Square");
         assert!(delivered(&raw("film.mp4", 5), &about(true, true), &folder).is_err());
         assert!(delivered(&raw("../other.mp4", 4), &about(true, true), &folder).is_err());
+    }
+    #[test]
+    fn broadcast_qa_validates_settings_and_explains_unchecked_items() {
+        let tool = find("broadcast_qa").unwrap();
+        assert_eq!((tool.settings)(&json!({}), &about(true, true)).unwrap(), json!({"max_flashes":3,"is_loop":false}));
+        assert_eq!((tool.settings)(&json!({"max_flashes":5,"is_loop":true}), &about(true, true)).unwrap(), json!({"max_flashes":5,"is_loop":true}));
+        assert!((tool.settings)(&json!({"max_flashes":0}), &about(true, true)).is_err());
+        assert!((tool.settings)(&json!({"max_flashes":6}), &about(true, true)).is_err());
+        assert!((tool.settings)(&json!({"file":"C:/bad.mp4"}), &about(true, true)).is_err());
+        let ok = (tool.result)(&json!({"passed":true,"has_video":true,"has_audio":true,"audio_truncated":true,"findings":[],"duration":2.0}), &about(true, true), Path::new("")).unwrap();
+        assert_eq!(ok["passed"], true);
+        assert!(ok["unchecked"].to_string().contains("first 10 minutes"));
+        assert!((tool.result)(&json!({}), &about(true, true), Path::new("")).is_err());
     }
 }

@@ -16,6 +16,12 @@ const colorGpu = (() => {
     neutral: [1, 1, 1],
     warm: [1, 0.97, 0.88],
     cool: [0.9, 0.98, 1],
+    kodak_5219: [1.015, 1.003, 0.98],
+    kodak_5247: [1.028, 1.006, 0.962],
+    kodak_2383_warm: [1.038, 1.008, 0.948],
+    kodak_2383_cool: [0.958, 1.006, 1.034],
+    super16: [1.012, 1.002, 0.984],
+    agx_digital: [1, 1, 1],
   };
 
   let gpu = null;
@@ -418,6 +424,18 @@ const colorGpu = (() => {
     return true;
   }
 
+  function registerLookGain(name, gain) {
+    if (!name || !Array.isArray(gain) || gain.length !== 3) return;
+    const clamped = gain.map((v) => (Number.isFinite(Number(v)) ? Math.max(0.25, Math.min(2, Number(v))) : 1));
+    LOOK_GAINS[name] = clamped;
+    if (gpu) {
+      uploadLut(name, makeLookData(clamped, LUT_SIZE), LUT_SIZE);
+      for (const entry of entries.values()) {
+        if (entry.active && entry.values?.look === name) render(entry);
+      }
+    }
+  }
+
   function status() {
     return {
       backend: gpu ? 'webgpu' : failed ? 'svg-fallback' : 'initializing',
@@ -442,6 +460,7 @@ const colorGpu = (() => {
     setFilmic,
     filmic: () => filmicMode,
     setCustomLut,
+    registerLookGain,
     active: (video) => !!entries.get(video)?.active,
     status,
     ensureInit,

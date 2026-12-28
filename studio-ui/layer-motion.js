@@ -4,8 +4,63 @@
 const layerMotion=(()=>{
  const clip=(n,lo,hi)=>Math.min(hi,Math.max(lo,n)),copy=o=>structuredClone(o);
  const sizes={x:[-65536,65536],y:[-65536,65536],w:[1,32768],h:[1,32768],rotation:[-3600,3600]};
- const curves=[['smooth','Smooth'],['linear','Linear'],['in','Ease in'],['out','Ease out'],['hold','Hold']];
- const ease={smooth:t=>t*t*(3-2*t),linear:t=>t,in:t=>t*t*t,out:t=>1-(1-t)**3,hold:t=>0};
+ const curves=[
+  ['smooth','Smooth'],['linear','Linear'],['in','Ease in'],['out','Ease out'],['hold','Hold'],
+  ['snap','Snap (Bloodshot)'],['whip','Whip 85/85'],['glide','Glide (QuintOut)'],
+  ['crisp','Crisp (CircOut)'],['exit','Exit'],['expo_out','Expo Out'],
+  ['back_out','Back Out'],['anticipate','Anticipate & Snap'],
+  ['spring_settle','Spring · Settle'],['spring_tactile','Spring · Tactile'],['spring_jelly','Spring · Jelly']
+ ];
+ function bezierEase(x1,y1,x2,y2){
+  return t=>{
+   if(!(t>0))return 0;if(t>=1)return 1;
+   let u=t;
+   for(let i=0;i<8;i++){
+    const m=1-u,bx=3*m*m*u*x1+3*m*u*u*x2+u*u*u;
+    const dx=3*m*m*x1+6*m*u*(x2-x1)+3*u*u*(1-x2);
+    if(Math.abs(dx)<1e-6)break;
+    u=Math.min(1,Math.max(0,u-(bx-t)/dx));
+   }
+   const m=1-u;
+   return 3*m*m*u*y1+3*m*u*u*y2+u*u*u;
+  };
+ }
+ function springEase(duration,bounce){
+  const step=(t,wn,z)=>{
+   if(z<1-1e-6){
+    const wd=wn*Math.sqrt(1-z*z);
+    return 1-Math.exp(-z*wn*t)*(Math.cos(wd*t)+(z*wn/wd)*Math.sin(wd*t));
+   }
+   if(z>1+1e-6){
+    const r=Math.sqrt(z*z-1),r1=-wn*(z-r),r2=-wn*(z+r);
+    return 1-(r2*Math.exp(r1*t)-r1*Math.exp(r2*t))/(r2-r1);
+   }
+   return 1-Math.exp(-wn*t)*(1+wn*t);
+  };
+  return u=>{
+   if(!(u>0))return 0;if(u>=1)return 1;
+   const d=Math.max(.05,duration),z=Math.min(2,Math.max(.05,1-bounce)),wn=2*Math.PI/d;
+   const settle=Math.max(d,z<1?6.9/(z*wn):9.2/wn);
+   return step(u*settle,wn,z)+(1-step(settle,wn,z))*u;
+  };
+ }
+ const ease={
+  smooth:t=>t*t*(3-2*t),linear:t=>t,in:t=>t*t*t,out:t=>1-(1-t)**3,hold:t=>0,
+  snap:bezierEase(.16,1,.3,1),whip:bezierEase(.83,0,.17,1),
+  glide:t=>1-(1-t)**5,crisp:t=>Math.sqrt(Math.max(0,1-(t-1)**2)),
+  exit:bezierEase(.7,0,.84,0),
+  expo_out:t=>!(t>0)?0:t>=1?1:(1-2**(-10*t))/(1-0.0009765625),
+  back_out:t=>{const s=1.25,k=t-1;return 1+(s+1)*k*k*k+s*k*k;},
+  anticipate:t=>{
+   if(!(t>0))return 0;if(t>=1)return 1;
+   if(t<.22){const w=t/.22;return -.15*w*w*(3-2*w);}
+   const v=(t-.22)/.78;
+   return 1.15*((1-2**(-10*v))/(1-0.0009765625))-.15;
+  },
+  spring_settle:springEase(.30,.20),
+  spring_tactile:springEase(.36,.14),
+  spring_jelly:springEase(.28,.62)
+ };
  const presets=[['rise','Rise'],['pop','Pop in'],['left','Enter left'],['right','Enter right'],['sweep','Cross frame'],
   ['spin','Spin in'],['push','Push in'],['drop','Drop in'],['exit','Exit right'],['sink','Exit down']];
  const paths={play:'M7 5v14l12-7z',stop:'M6 6h12v12H6z',start:'M5 5v14M18 5v14L8 12z',
@@ -26,6 +81,27 @@ const layerMotion=(()=>{
  let owner=null,at=0,selected=[],version=0,epoch=0,installed=false,busy=false,gesture=null;
  let dock,overlay,rows,lanes,clock,pin,playButton,stopButton,summary,undoButton,redoButton,inspector;
  let toolsOpen=false,pathsOn=true,stagger=0,span=1,lastCurve='smooth',resizeHeight=0,drafting=false;
+ let bpmOn=false,bpm=120,lintNote='',lintBusy=false;
+ function snapToBeat(frame){
+  const d=data();if(!d||!bpmOn)return frame;
+  const period=d.fps*60/clip(bpm,40,240);
+  return clip(Math.round(Math.round(frame/period)*period),0,d.end);
+ }
+ async function checkMotion(){
+  if(!owner||lintBusy)return;
+  lintBusy=true;lintNote='Checking motion…';paintInspector();
+  try{
+   const seq=sequence();
+   if(!seq.tracks.length){lintNote='Add a keyframe or preset first.';return;}
+   const rep=await call('verify',{sequence:seq});
+   if(rep.passed){lintNote='Passed · '+rep.frames_checked+' frames';}
+   else{
+    const first=rep.defects?.[0];
+    lintNote=rep.defects.length+' issue'+(rep.defects.length===1?'':'s')+(first?' · '+first.layer+' f'+first.frame+': '+first.rule:'');
+   }
+  }catch(e){lintNote=String(e.message||e);}
+  finally{lintBusy=false;if(owner)paintInspector();}
+ }
  const data=()=>catalog.get(owner),track=id=>data()?.tracks.find(t=>t.id===id);
  const targets=()=>selected.map(find).filter(editable),label=i=>i?studioActions.alias(i):'Missing layer';
  const pad=v=>String(v).padStart(2,'0');
@@ -692,8 +768,18 @@ const layerMotion=(()=>{
   const duration=n(round(d.end/d.fps),.01,600,v=>retime(d.fps,Math.max(1,Math.round(v*d.fps)),false),.01);
   const length=n(span,.05,600,v=>span=v,.01),delay=n(stagger,0,120,v=>stagger=v,.01);
   const path=icon('path','Show motion path',()=>{pathsOn=!pathsOn;paintInspector();selectionPose();});path.setAttribute('aria-pressed',String(pathsOn));
+  const beatToggle=button(bpmOn?'BPM on':'BPM','Snap playhead to BeatGrid BPM',()=>{bpmOn=!bpmOn;paintInspector();});
+  beatToggle.setAttribute('aria-pressed',String(bpmOn));
+  const beatInput=n(bpm,40,240,v=>bpm=clip(Math.round(v),40,240),1);
+  beatInput.disabled=!bpmOn;
+  const beatSnap=button('Snap','Snap current frame to nearest beat',()=>seek(snapToBeat(at)));
+  beatSnap.disabled=!bpmOn;
+  const checkBtn=button(lintBusy?'Checking…':'Check motion','Run Bloodshot motion kinematics check',checkMotion);
+  checkBtn.id='motionCheck';checkBtn.disabled=lintBusy;
+  const statusEl=node('span','motion-lint muted',lintNote);statusEl.setAttribute('role','status');
   inspector.append(control('End','Sequence duration in seconds',duration),rate,finish,node('hr'),
-   control('Span','Preset duration in seconds',length),control('Stagger','Stagger layers in seconds',delay),path);
+   control('Span','Preset duration in seconds',length),control('Stagger','Stagger layers in seconds',delay),path,
+   node('hr'),beatToggle,control('BPM','Beats per minute (40-240)',beatInput),beatSnap,checkBtn,statusEl);
   if(i){
    const keys=node('div','motion-pose');inspector.append(node('hr'),keys);
    const curve=roomTools.select('Interpolation to next key',curves,k.ease,v=>{lastCurve=v;return addKey({ease:v});});

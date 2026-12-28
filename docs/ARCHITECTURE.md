@@ -38,16 +38,17 @@ The user's creative toolchain spans separate, independent repositories. **Do not
 
 Classification categories: **Production ready**, **Working but incomplete**, **Experimental**, **Research only**, **Missing**, **Replaced or obsolete**.
 
-### 3.1 Root Cargo Workspace (4 Crates — Built & Checked Together)
+### 3.1 Root Cargo Workspace (5 Crates — Built & Checked Together)
 
 | Crate | Classification | Verified Scope | Limits / Notes |
 | --- | --- | --- | --- |
+| `crates/bloodshot-core` | **Production ready** | Native Rust AgX film stocks, `.cube` LUT parser, easing/springs, BeatGrid, motion/layout lint, WCAG 2.3.1 flash/signal QA, BS.1770-4 loudness, tracking, contact sheets, landmarks, 12-viseme lip-sync | Pure MIT Rust library, zero external toolchain |
 | `crates/libobs-sys` | **Production ready** | Dynamic `libloading` loader for OBS 33.0.3 headers, BGR/RGB conversion, WIC JPEG preview encoder, `stand-in` test feature | Windows x64 runtime DLLs bundled externally in `obs-runtime/` |
 | `crates/obs-bridge` | **Production ready** | `ObsController<B>`, `MockBackend` + `LibObsBackend`, 31 typed feature ops, redaction, isolated multi-track recording engine, scene history, layer motion, sound level blocks | Real hardware capture/RTMP requires Windows + physical devices |
 | `crates/producer-mcp` | **Production ready** | Stdio JSON-RPC 2.0 MCP server (12 core + 31 OBS feature tools) and `--studio` relay to desktop Connected Apps bridge | Standalone mock/real modes separate from live desktop session |
 | `crates/studio-app` | **Production ready** | Tauri v2 desktop host (`producer`), single-owner OBS thread, `Phase6` gateway, loopback `--serve-ui` server, DPAPI vault, `.lcs` projects, movie editor service, tool job runner, AI chat (Codex/BYOK/Ollama/Claude), Channels, Lighting, Creative 3D/GLB, Connected Apps MCP (14 tools), and **Phase 1 `harness` subsystem** | 24 queued tools run via `tool_jobs::TOOLS`; direct-dispatch tools (`captions-fit`, `cut`, `interchange`, `library`, `check`, `assemble`, `notes`) run via dedicated `tool_jobs` handlers |
 
-### 3.2 Connected Media Crates (21 Crates / 20 Executables — Invoked via `tool_jobs`)
+### 3.2 Connected Media Crates (22 Crates / 21 Executables — Invoked via `tool_jobs`)
 
 PR #19 connected 15 additional offline media crates alongside the original 6 (`media-core` shared library + 5 tool binaries), leaving 19 standalone experimental crates documented in [README.md](../README.md) and [crates/CONNECTED.md](../crates/CONNECTED.md).
 
@@ -74,6 +75,7 @@ PR #19 connected 15 additional offline media crates alongside the original 6 (`m
 | `crates/media-assemble` | **Production ready** | `assemble-run` (`script-assembly, selects, multicam, highlights, social`) | Rough assembly via `assemble-assist.js` + `tool_jobs/assemble.rs` (PR #19) |
 | `crates/media-notes` | **Production ready** | `notes-review` (`review-notes`), `notes-apply` (`apply-notes`) | Review notes apply/undo via `notes-assist.js` + `tool_jobs/notes.rs` (PR #19) |
 | `crates/media-master` | **Production ready** | `master-inspect` (`inspect`), `master-build` (`master`), `master-review` (`review`) | Integrated via `master-assist.js` + `tool_jobs/master.rs` (PR #19) |
+| `crates/bloodshot-qa` | **Production ready** | `broadcast_qa` (`qa`) | Offline WCAG 2.3.1 flash, flicker, stereo signal, and BS.1770-4 loudness QA |
 
 ### 3.3 Experimental Standalone Crates (19 Remaining — Not Wired Into `studio-app` Yet)
 
@@ -106,7 +108,7 @@ Breakdown: **8 Production ready (standalone)** + **8 Working but incomplete** + 
 | Path | Classification | Purpose |
 | --- | --- | --- |
 | `studio-ui/media/` | **Experimental** | Standalone ES-module media review workspace with synthetic demo clips |
-| `studio-ui/scopes/` | **Production ready** (wired) | WebGL2 + CPU fallback waveform, RGB parade, vectorscope, and histogram engine | Wired into the `video_scopes` dynamic artifact, PR #19's `scopes-desk.js` across Movie Editor, Color room, and monitor panels, and embedded in `control_server.rs` |
+| `studio-ui/scopes/` | **Production ready** (wired) | WebGPU (`vgpu`) + WebGL2 + CPU fallback waveform, RGB parade, vectorscope, and histogram engine | Wired into the `video_scopes` dynamic artifact, PR #19's `scopes-desk.js` across Movie Editor, Color room, and monitor panels, and embedded in `control_server.rs` |
 | `studio-ui/story/` | **Experimental** | Sample-backed AI storyboard & generation UI (awaits `media-generate` bridge) |
 | `studio-ui/codefilm/` | **Working but incomplete** | Three.js procedural motion-film renderer (awaits `media-codefilm` job bridge) |
 

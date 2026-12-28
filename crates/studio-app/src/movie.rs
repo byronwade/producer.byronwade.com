@@ -157,6 +157,7 @@ fn generated_canon(base_canon: Option<&Path>, file: &Path) -> bool {
                 | "producer-jobs"
                 | "productions"
                 | "shots"
+                | "bloodshot"
                 | "generated"
                 | "post"
                 | "isolated"
@@ -316,6 +317,7 @@ fn worker_cmd(root: &Path, dir: &Path) -> StudioResult<Command> {
         }
     }
     cmd.env_remove("FFREPORT").env_remove("AV_LOG_FORCE_COLOR");
+    cmd.env("PRODUCER_LOOKS_DIR", crate::artifact_dir(root).join("looks"));
     Ok(cmd)
 }
 

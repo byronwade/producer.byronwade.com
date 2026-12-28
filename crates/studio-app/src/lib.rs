@@ -279,6 +279,7 @@ mod camera_awake;
 mod camera_hold;
 mod app_audio;
 pub mod soundboard;
+pub mod bloodshot;
 mod scene_designer;
 mod scene_history;
 mod layer_motion;

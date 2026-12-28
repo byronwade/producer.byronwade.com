@@ -74,7 +74,11 @@ fn smooth(x: f64) -> f64 {
     x * x * (3. - 2. * x)
 }
 fn ease(name: &str, t: f64) -> f64 {
+    use bloodshot_core::ease::{
+        anticipate_and_snap, ease_at, Ease as BEase, SpringSpec, ANTICIPATE_PULLBACK,
+    };
     let x = unit(t);
+    let xf = x as f32;
     match name {
         "smooth" => smooth(x),
         "in" => x * x,
@@ -86,6 +90,17 @@ fn ease(name: &str, t: f64) -> f64 {
                 1.
             }
         }
+        "snap" => ease_at(BEase::snap(), xf) as f64,
+        "whip" => ease_at(BEase::whip(), xf) as f64,
+        "glide" => ease_at(BEase::glide(), xf) as f64,
+        "crisp" => ease_at(BEase::crisp(), xf) as f64,
+        "exit" => ease_at(BEase::exit(), xf) as f64,
+        "expo_out" => ease_at(BEase::ExpoOut, xf) as f64,
+        "back_out" => ease_at(BEase::BackOut, xf) as f64,
+        "anticipate" => anticipate_and_snap(xf, ANTICIPATE_PULLBACK) as f64,
+        "spring_settle" => SpringSpec::settle().eval_unit(xf) as f64,
+        "spring_tactile" => SpringSpec::tactile().eval_unit(xf) as f64,
+        "spring_jelly" => SpringSpec::jelly().eval_unit(xf) as f64,
         _ => x,
     }
 }

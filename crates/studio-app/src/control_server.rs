@@ -437,6 +437,7 @@ static_assets! {
     "/says.js" => ("says.js", "text/javascript; charset=utf-8"),
     "/wave.js" => ("wave.js", "text/javascript; charset=utf-8"),
     "/soundboard.js" => ("soundboard.js", "text/javascript; charset=utf-8"),
+    "/bloodshot.js" => ("bloodshot.js", "text/javascript; charset=utf-8"),
     "/assistant-notes.js" => ("assistant-notes.js", "text/javascript; charset=utf-8"),
     "/channels.js" => ("channels.js", "text/javascript; charset=utf-8"),
     "/stream-setup.js" => ("stream-setup.js", "text/javascript; charset=utf-8"),
@@ -477,6 +478,7 @@ static_assets! {
     "/assistant.css" => ("assistant.css", "text/css; charset=utf-8"),
     "/says.css" => ("says.css", "text/css; charset=utf-8"),
     "/soundboard.css" => ("soundboard.css", "text/css; charset=utf-8"),
+    "/bloodshot.css" => ("bloodshot.css", "text/css; charset=utf-8"),
     "/assistant-notes.css" => ("assistant-notes.css", "text/css; charset=utf-8"),
     "/channels.css" => ("channels.css", "text/css; charset=utf-8"),
     "/streamer.css" => ("streamer.css", "text/css; charset=utf-8"),
@@ -1685,6 +1687,10 @@ mod tests {
                 include_bytes!("../../../studio-ui/soundboard.js"),
             ),
             (
+                "/bloodshot.js",
+                include_bytes!("../../../studio-ui/bloodshot.js"),
+            ),
+            (
                 "/assistant-notes.js",
                 include_bytes!("../../../studio-ui/assistant-notes.js"),
             ),
@@ -1840,6 +1846,10 @@ mod tests {
             (
                 "/soundboard.css",
                 include_bytes!("../../../studio-ui/soundboard.css"),
+            ),
+            (
+                "/bloodshot.css",
+                include_bytes!("../../../studio-ui/bloodshot.css"),
             ),
             (
                 "/assistant-notes.css",

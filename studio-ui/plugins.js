@@ -181,6 +181,7 @@ const pluginsPage=(()=>{
   rows.push({id:'chatgpt',kind:'ai',name:'ChatGPT',line:trouble?me.text:'Plans, writes and edits with you',icon:signs.person,on:!!v.connected,who:v.account_label,verb:trouble?me.step:'Connect',run:()=>v.connected||!me.run?settingsPage.open('account'):me.run()});
   if(native&&studioMcp.mount)rows.push({id:'apps',kind:'ai',name:'Connected apps',line:'Let other AI apps work in your studio',icon:signs.link,verb:'Set up',run:()=>settingsPage.open('apps')});
   rows.push({id:'phone',kind:'devices',name:'Phone camera',line:'Use your phone as a camera, with DroidCam',icon:signs.phone,verb:'Set up',run:()=>droidcam()});
+  if(native&&!panels.mode)rows.push({id:'bloodshot',kind:'devices',name:'Bloodshot Studio',line:'AgX film stocks, motion curves, broadcast QA and procedural renders',icon:signs.overlay,verb:'Open',run:()=>bloodshotDesk.open()});
   const feeds=feedDesk.connected();
   rows.push({id:'data',kind:'devices',name:'Live data',line:'Scores, stats or a file in your overlays',icon:signs.data,on:feeds.length>0,who:feeds.join(', '),verb:'Set up',run:()=>feedDesk.settings()});
   for(const sample of samples)if(!list.some(p=>same(p.name,sample.name)))

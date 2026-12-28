@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PYTHON_SHA = "52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964"
 HASH_FILE = "checksums.sha256"
 # Every program that crates/studio-app/src/tool_jobs starts.
-TOOLS = ["media-tools.exe", "media-deliver.exe", "media-transcript.exe", "media-captions.exe", "media-textedit.exe", "media-color.exe", "media-voice.exe", "media-sync.exe", "media-steady.exe", "media-reframe.exe", "media-speakers.exe", "media-proxy.exe", "media-thumbs.exe", "media-interchange.exe", "media-music.exe", "media-library.exe", "media-check.exe", "media-assemble.exe", "media-notes.exe", "media-master.exe"]
+TOOLS = ["media-tools.exe", "media-deliver.exe", "media-transcript.exe", "media-captions.exe", "media-textedit.exe", "media-color.exe", "media-voice.exe", "media-sync.exe", "media-steady.exe", "media-reframe.exe", "media-speakers.exe", "media-proxy.exe", "media-thumbs.exe", "media-interchange.exe", "media-music.exe", "media-library.exe", "media-check.exe", "media-assemble.exe", "media-notes.exe", "media-master.exe", "bloodshot-qa.exe"]
 
 
 def fail(message):
@@ -147,8 +147,14 @@ def seed(base, python_zip, dest):
         fail("Use an intact FFmpeg Windows build with its license and README.")
     dest.mkdir(parents=True)
     for key, digest in old.items():
-        if key.startswith("obs-runtime/") or key == "obs-ffmpeg-mux.exe":
+        if key.startswith("obs-runtime/") or key == "obs-ffmpeg-mux.exe" or key == "vcruntime140_1.dll":
             stage(base / key, dest / key, digest)
+    if not (dest / "obs-runtime/bin/64bit/obs-ffmpeg-mux.exe").is_file() and (dest / "obs-ffmpeg-mux.exe").is_file():
+        stage(dest / "obs-ffmpeg-mux.exe", dest / "obs-runtime/bin/64bit/obs-ffmpeg-mux.exe")
+    if not (dest / "vcruntime140_1.dll").is_file():
+        vc_sys = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "vcruntime140_1.dll"
+        if vc_sys.is_file():
+            stage(vc_sys, dest / "vcruntime140_1.dll")
     with zipfile.ZipFile(python_zip) as archive:
         for info in archive.infolist():
             if (
@@ -180,6 +186,7 @@ def build(binaries, dest):
         stage(binaries / key, dest / "bin" / key)
     for key in [
         "LICENSE",
+        "CREDITS.md",
         "THIRD_PARTY_NOTICES.md",
         "scripts/producer_worker.py",
         "scripts/studio_movie.py",
@@ -188,7 +195,8 @@ def build(binaries, dest):
         stage(ROOT / key, dest / key)
     stage(ROOT / "crates/studio-app/icons/icon.ico", dest / "producer.ico")
     stage(ROOT / "docs/Windows-preview.md", dest / "README.md")
-    stage(ROOT / "docs/Feature-tracker.md", dest / "Feature-tracker.md")
+    if (ROOT / "docs/Feature-tracker.md").is_file():
+        stage(ROOT / "docs/Feature-tracker.md", dest / "Feature-tracker.md")
     write_manifest(dest)
     check(dest)
 
@@ -250,8 +258,11 @@ def check(dest):
         "scripts/studio_movie.py",
         "scripts/studio_movie_exchange.py",
         "obs-ffmpeg-mux.exe",
+        "obs-runtime/bin/64bit/obs-ffmpeg-mux.exe",
+        "vcruntime140_1.dll",
         "producer.exe",
         "producer-mcp.exe",
+        "CREDITS.md",
         "README.md",
     ]:
         if not (dest / key).is_file():
