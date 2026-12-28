@@ -261,6 +261,7 @@ impl ProducerRunner for BoxRunner {
 }
 pub mod accounts;
 pub mod ai_chat;
+pub mod harness;
 mod assistant;
 mod benchmark;
 pub mod control_server;

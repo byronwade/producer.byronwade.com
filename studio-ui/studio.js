@@ -272,7 +272,7 @@ function openedBy(){
  state.opener=null;return mouseLast?null:from||null;
 }
 function returnFocus(from){
- for(const el of from&&from!==document.body?[from,$('rooms').querySelector('[aria-current=page]')]:[]){
+ for(const el of from&&from!==document.body?[from,($('rooms')||$('primaryNav'))?.querySelector('[aria-current=page]')]:[]){
   if(!el?.isConnected||el.disabled||!el.getClientRects().length)continue;
   el.focus({preventScroll:true});if(document.activeElement===el)return;
  }
@@ -525,7 +525,7 @@ async function sendChat(prompt,acknowledged=false,again=''){
  if(!prompt.trim())return;
  if(!state.settings||!state.studio){toast('Studio is still connecting');return;}
  if(state.settings.appearance?.cinema)toggleCinema(false);
- toggleAI(true);
+ if(typeof harnessClient==='undefined'||harnessClient.state.activeView!=='chat')toggleAI(true);
  const send=$('sendChat'),stop=$('stopChat'),thread=$('chatThread'),input=$('chatPrompt');
  if(send.disabled){toast('Wait for this reply or stop it first.');return;}
  if(new TextEncoder().encode(prompt).length>16000){toast('This message is too long. Shorten it before sending.');return;}
@@ -576,7 +576,8 @@ async function sendChat(prompt,acknowledged=false,again=''){
    ||await director.prompt(prompt)
    ||(!editorDesk.active()&&await editorDesk.prompt(prompt))
    ||(typeof lightsDesk!=='undefined'&&await lightsDesk.prompt(prompt));
-  let v=local||await chatStream({prompt,...chosen,context:studioCopilot.outgoing(context,prompt),...(acknowledged?{acknowledged:true}:{})},event=>{
+  const activeWsId=typeof harnessClient!=='undefined'?harnessClient.state.activeWorkspaceId:null;
+  let v=local||await chatStream({prompt,...chosen,context:studioCopilot.outgoing(context,prompt),...(activeWsId?{workspace_id:activeWsId}:{}),...(acknowledged?{acknowledged:true}:{})},event=>{
    state.aiProgress.push({type:event.type,stage:event.stage,ms:performance.now()-started});
    if(state.aiProgress.length>200)state.aiProgress.shift();
    if(event.type==='tool_progress')renderCards([event.card]);
@@ -595,6 +596,10 @@ async function sendChat(prompt,acknowledged=false,again=''){
   for(const card of v.cards||[])if(card.status==='done')projectDesk.observe('tool',card);
   renderCards(v.cards);
   const answer=chatMessage('assistant',reply,used?used.name||modelDesk.nameOf(used.id):'Local',v.meta);
+  if(typeof harnessShell!=='undefined'&&!panels.mode){
+   if(!again)harnessShell.persistMessage('user',prompt,'');
+   harnessShell.persistMessage('assistant',reply,used?used.name||modelDesk.nameOf(used.id):'Local');
+  }
   modelDesk.settle(used,chosen);
   chatUI.remember(prompt,reply,answer);
   await fullRefresh();renderStudio();
@@ -767,13 +772,15 @@ function applyLayout(){
  root.dataset.chrome=a.chrome||'auto';
  updateGuides();
  root.dataset.theme=a.theme||'dark';root.dataset.accent=a.accent||'cobalt';root.dataset.density=a.density||'comfortable';root.dataset.preset=a.preset||'Director';root.classList.toggle('cinema',a.cinema===true);
- const open=l.right_open===true&&!panels.has('chat')&&panels.mode!=='chat'||panels.mode==='chat'&&l.right_open===true;
+ const chatHome=!panels.mode&&typeof harnessClient!=='undefined'&&harnessClient.state.activeView==='chat';
+ const isHub=!panels.mode&&typeof harnessClient!=='undefined'&&['activity','productions','library','team','automations','workspaces','connections'].includes(harnessClient.state.activeView);
+ const open=chatHome||(!isHub&&((l.right_open===true&&!panels.has('chat')&&panels.mode!=='chat')||(panels.mode==='chat'&&l.right_open===true)));
  // The chat and the settings of a thing have a column each.
  const frame=studioSidebar.arrange(l,open,panels.docked()),{left,right}=frame;
  root.style.setProperty('--left',left+'px');root.style.setProperty('--right',right+'px');root.style.setProperty('--chat',frame.chat+'px');root.style.setProperty('--mixer',Math.max(120,Math.min(innerHeight*.32,l.mixer||180))+'px');
  $('deck').hidden=!frame.room;$('workspace').classList.toggle('left-closed',!frame.docked);if(state.room==='live')director.update();$('deckToggle').setAttribute('aria-expanded',String(frame.room));
  $('themeToggle').title=(a.theme==='light'?'Dark':'Light')+' theme';
- $('aiPanel').hidden=!frame.shown;
+ $('aiPanel').hidden=!chatHome&&!frame.shown;
  // The chat in full screen lies over the settings, too.
  $('utility').inert=studioSidebar.isFull()&&panels.docked();
  $('workspace').classList.toggle('right-open',panels.docked());
@@ -822,10 +829,11 @@ function markRoom(name){
  const route=['color','audio'].includes(name)?'edit':name==='inputs'?'design':name;
  document.querySelectorAll('[data-room]').forEach(el=>el.setAttribute('aria-current',el.dataset.room===route?'page':'false'));
 }
-function showRoom(name,persist=true,editor=''){
+function showRoom(name,persist=true,editor='',fromHarness=false){
  if(!roomNames.includes(name))return;
  if(panels.mode&&panels.mode!==name&&!(name==='inputs'&&panels.mode==='devices'))return;
  settingsPage.leave();closePalette();closeContext();const previous=state.room,animated=animationDesk.active();animationDesk.room(name,editor);if(name==='deliver'&&previous!==name)state.backRoom=previous;state.room=name;grading.prepare(previous);document.documentElement.dataset.room=name;
+ if(!panels.mode&&(persist||fromHarness)&&typeof harnessArtifacts!=='undefined')harnessArtifacts.openForRoom(name);
  deviceDesk.room();arrangeDesk(name);
  document.querySelectorAll('[data-view]').forEach(el=>el.hidden=el.dataset.view!==name);
  markRoom(name);
@@ -1414,6 +1422,7 @@ async function init(){
   await projectDesk.boot();
   roomSettled=true;
   showRoom(requested,false);startStep();
+  if(typeof harnessShell!=='undefined')harnessShell.install();
   // A camera can take seconds to answer. The work is on screen by then.
   const [,proposal]=await Promise.all([projectDesk.reconnectCamera(),proposalPromise]);
   renderProposal(proposal);
@@ -1529,6 +1538,19 @@ function installWorkspace(){
   el.setAttribute('aria-label',label);el.title=label;
   el.replaceChildren(icon(el.dataset.room),node('span','',label));
   if(el.dataset.room==='live')el.append(node('span','compact-label','Live'));
+ }
+ const navPaths={
+  navActivity:'M12 8v4l3 2M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z',
+  navProductions:'M4 5h16v14H4zM8 5v14M16 5v14M4 10h4M4 14h4M16 10h4M16 14h4',
+  navLibrary:'M4 6a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z',
+  navTeam:'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75',
+  navAutomations:'M13 2 4 14h7l-1 8 9-12h-7z',
+  navWorkspaces:'M12 3 3 8l9 5 9-5zM3 12.5l9 5 9-5M3 17l9 5 9-5',
+  navConnections:'M9 14a4 4 0 0 0 6 0l5-5a4 4 0 0 0-6-6l-3 3M15 10a4 4 0 0 0-6 0l-5 5a4 4 0 0 0 6 6l3-3'
+ };
+ for(const [id,d] of Object.entries(navPaths)){
+  const el=$(id);
+  if(el&&!el.querySelector('.glyph'))el.prepend(deskGlyph(d));
  }
  $('deckToggle').replaceChildren(icon('panel'));
  for(const [id,key] of Object.entries({cameraPicker:'inputs',microphonePicker:'mic',addInputMain:'plus',chatExample:'layers'})){

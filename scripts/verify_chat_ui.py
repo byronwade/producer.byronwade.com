@@ -23,6 +23,7 @@ FIXTURE = r"""()=>{
   const event={type:'complete',result:{reply,cards:[],engine:'Fixture'}};
   return new Response('data: '+JSON.stringify(event)+'\n\n');
  };
+ if (typeof harnessShell !== 'undefined') harnessShell.setView('artifact');
  studio.toggleAI(true);
 }"""
 

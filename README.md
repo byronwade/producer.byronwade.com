@@ -8,6 +8,7 @@ It brings scene-based live production (built on the OBS Studio engine, libobs), 
 
 - Website and download: https://producer.byronwade.com/
 - Latest release: https://github.com/byronwade/producer.byronwade.com/releases/latest (v1.0.1)
+- Architecture & Creative Intelligence Harness roadmap: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 - Research agenda: [RESEARCH.md](RESEARCH.md)
 - Contributing: [CONTRIBUTING.md](CONTRIBUTING.md)
 - Security reports: [SECURITY.md](SECURITY.md)

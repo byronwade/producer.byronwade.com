@@ -151,12 +151,17 @@ const chatUI=(()=>{
   const source=rows.slice(0,rows.indexOf(row)+(edit?0:1));
   // Rebuild inert history from the visible words. Never clone undo handles,
   // tool results, choices, error retries, pending questions or scene targets.
-  const copies=new Map();
+  const copies=new Map(),inherited=[];
   for(const m of source){
    const entry=m._entry;
    if(!entry?.role||entry.meta?.say)continue;
    const copy=messageRow(entry.role,entry.text,entry.context);
    next.messages.append(copy);copies.set(m,copy);
+   inherited.push({
+    role:entry.role==='user'?'user':'assistant',
+    text:entry.text,
+    engine:entry.role==='user'?'':(entry.context||''),
+   });
   }
   if(next.include)for(const turn of original.recent){
    const copy=copies.get(completed.get(turn));
@@ -165,6 +170,7 @@ const chatUI=(()=>{
    }
   }
   conversations.unshift(next);switchConversation(next);panels.syncChat(true);
+  if(!panels.mode&&typeof harnessShell!=='undefined'&&inherited.length)harnessShell.persistBranch?.(next,inherited);
   toast(edit?'Edit the draft here. The original chat is unchanged.':'Branched into a new chat.');
  }
  function originalChat(){

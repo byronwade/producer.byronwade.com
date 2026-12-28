@@ -26,9 +26,9 @@ FRAME = """() => {
      problems.push(id+' overflows by '+(e.scrollWidth-e.clientWidth));
  }
  for (const id of ['recordQuick','goLive','micQuick','headerMore','tabPlus','drawerOpen',
-                   'filmRow','windowMinimize','windowMaximize','windowClose']) {
+                   'navProductions','windowMinimize','windowMaximize','windowClose']) {
    const e = el(id);
-   if (id === 'filmRow' && document.documentElement.classList.contains('settings-open')) {
+   if (id === 'navProductions' && document.documentElement.classList.contains('settings-open')) {
      if (!e.closest('[inert]')) problems.push('sidebar is interactive behind settings');
      continue;
    }
@@ -38,11 +38,8 @@ FRAME = """() => {
        !e.contains(document.elementFromPoint(b.x+b.width/2, b.y+b.height/2)))
      problems.push(id+' is clipped or covered');
  }
- if (!el('rooms').closest('[hidden]') && !document.documentElement.classList.contains('settings-open')) {
-   const live = el('rooms').querySelector('[data-room=live]');
-   const expected = document.documentElement.dataset.side === 'mini' ? (innerWidth <= 660 ? 'Live' : '') : 'Record & live';
-   if (live.checkVisibility() && live.innerText.trim() !== expected) problems.push('wrong Live label: '+live.innerText);
- }
+ if (el('rooms')) problems.push('legacy #rooms container returned to sidebar');
+ if (!el('primaryNav')) problems.push('missing #primaryNav container');
  const sheet = el('workspace'), sc = getComputedStyle(sheet);
  if (rect('titlebar').height !== 44 || !el('titlebar').contains(el('documentButton')))
    problems.push('missing location in the 44px caption');
@@ -70,7 +67,7 @@ FRAME = """() => {
  }
  const tab = document.querySelector('#tabs .on .tab-name span');
  if (tab?.checkVisibility() && tab.scrollWidth > tab.clientWidth + 1) problems.push('active tab clipped: '+tab.textContent);
- for (const e of document.querySelectorAll('#rooms button>span,.movie-track-name span')) {
+ for (const e of document.querySelectorAll('#primaryNav button>span,.movie-track-name span')) {
    if (e.checkVisibility() && e.scrollWidth > e.clientWidth + 1)
      problems.push('navigation or track label clipped: '+e.innerText);
  }
@@ -81,8 +78,18 @@ FRAME = """() => {
 
 
 def places(page):
-    assert page.locator('#rooms button').all_inner_texts() == ['Record & live', 'Scenes', 'Edit', 'Film', 'Animate']
-    assert page.locator('#side .side-foot').get_by_role('button', name='Plugins', exact=True).is_visible()
+    assert [t.strip() for t in page.locator('#primaryNav button').all_inner_texts()] == [
+        'New chat', 'Search', 'Activity', 'Productions', 'Library', 'Team', 'Automations', 'Workspaces'
+    ]
+    assert page.locator('#side .side-foot #navConnections').is_visible()
+    assert page.locator('#side .side-foot #appearanceSettings').is_visible()
+    page.locator('#navProductions').click()
+    wait_for(page, 'document.documentElement.dataset.harnessView === "productions"')
+    film_btn = page.locator('#harnessHub').get_by_role('button', name='Film', exact=True).first
+    film_btn.wait_for(state='visible')
+    film_btn.click()
+    wait_for(page, 'editorDesk.active()')
+    room(page, 'design')
 
 
 def sample_scene(page):
@@ -95,23 +102,34 @@ def sample_scene(page):
     }"""), 'The sample scene is blank or only covers part of its canvas'
 
 
+def open_film_via_productions(page):
+    page.locator('#navProductions').click()
+    wait_for(page, 'document.documentElement.dataset.harnessView === "productions"')
+    film_btn = page.locator('#harnessHub').get_by_role('button', name='Film', exact=True).first
+    film_btn.wait_for(state='visible')
+    film_btn.click()
+    wait_for(page, "editorDesk.active() && document.documentElement.dataset.harnessView === 'artifact'")
+
+
 def film(page):
-    page.locator('#filmRow').click()
-    wait_for(page, "editorDesk.active() && document.querySelector('#filmRow').ariaCurrent==='page'")
-    assert page.locator('#rooms [aria-current=page]').count() == 1
+    if page.locator('#navProductions').is_visible():
+        open_film_via_productions(page)
+    else:
+        page.evaluate('studioSidebar.film()')
+        wait_for(page, "editorDesk.active() && document.documentElement.dataset.harnessView === 'artifact'")
     assert page.locator('#tabs .on .tab-name span').inner_text() == 'Film'
     movie = page.evaluate('editorDesk.serialize()')
-    page.locator('#rooms [data-room=edit]').click()
-    wait_for(page, "!editorDesk.active() && document.querySelector('#rooms [data-room=edit]').ariaCurrent==='page'")
+    page.evaluate('studioSidebar.edit()')
+    wait_for(page, "!editorDesk.active() && studio.state.room === 'edit'")
     page.locator('#projectButton').click()
     page.get_by_role('menuitem', name='Film', exact=True).click()
     wait_for(page, 'editorDesk.active()')
     assert page.evaluate('editorDesk.serialize()') == movie, 'Reopening Film changed the movie'
-    page.locator('#rooms [data-room=design]').click()
+    room(page, 'design')
     page.locator('#tabPlus').click()
     page.get_by_role('menuitem', name='Film', exact=True).click()
     wait_for(page, 'editorDesk.active()')
-    page.locator('#rooms [data-room=design]').click()
+    room(page, 'design')
     page.keyboard.press('Control+k')
     page.locator('#commandSearch').fill('Film')
     page.keyboard.press('Enter')
@@ -121,7 +139,7 @@ def film(page):
 
 def edited_film(page):
     # A blank timeline could be silently replaced with a similar-looking blank one.
-    page.locator('#filmRow').click()
+    open_film_via_productions(page)
     page.locator('.movie-intro button').filter(has_text='Title').click()
     wait_for(page, "document.activeElement.matches('.movie-text[contenteditable]')")
     page.keyboard.press('Control+a')
@@ -129,7 +147,7 @@ def edited_film(page):
     page.locator('#titlebar .titleSpace').click()
     wait_for(page, "JSON.stringify(editorDesk.serialize()).includes('Producer preview')")
     edited = page.evaluate('editorDesk.serialize()')
-    page.locator('#rooms [data-room=edit]').click()
+    page.evaluate('studioSidebar.edit()')
     wait_for(page, '!editorDesk.active()')
     film(page)
     assert page.evaluate('editorDesk.serialize()') == edited, 'Navigation changed the edited timeline'
@@ -143,8 +161,7 @@ def edited_film(page):
     wait_for(page, "studio.state.room === 'edit'")
     assert not page.evaluate('editorDesk.active()'), 'New tab > Edit resumed Film'
     assert page.locator('#clipEmpty').is_visible()
-    page.locator('#filmRow').click()
-    wait_for(page, 'editorDesk.active()')
+    open_film_via_productions(page)
     assert page.evaluate('editorDesk.serialize()') == edited, 'New tab > Edit changed the timeline'
 
 
@@ -158,8 +175,8 @@ def repeat_edit(page, library):
     with wave.open(str(clip), 'wb') as audio:
         audio.setparams((1, 2, 8000, 0, 'NONE', 'not compressed'))
         audio.writeframes(bytes(8000 * 2 * 60))
-    edit = page.locator('#rooms [data-room=edit]')
-    edit.click()
+    page.evaluate('studioSidebar.edit()')
+    wait_for(page, "studio.state.room === 'edit' && !editorDesk.active()")
     page.evaluate("path => setMediaField('producerFile', path)", str(clip))
     player = page.locator('#clipPlayer')
     wait_for(page, "document.getElementById('clipPlayer').readyState >= 2")
@@ -170,7 +187,7 @@ def repeat_edit(page, library):
         return el.play();
     }""")
     wait_for(page, "document.getElementById('clipPlayer').currentTime > 5")
-    edit.click()
+    page.evaluate('studioSidebar.edit()')
     assert player.evaluate('el => !el.paused && !el.muted && el.currentTime >= 5'), 'Edit restarted the playing clip'
     page.keyboard.press('2')
     assert player.evaluate('el => !el.dataset.reloaded && !el.paused && !el.muted && el.currentTime >= 5'), 'Edit shortcut restarted the playing clip'
@@ -178,7 +195,7 @@ def repeat_edit(page, library):
     page.evaluate("path => setMediaField('producerFile', path)", str(clip))
     wait_for(page, "document.querySelector('#clipPlayer[data-reloaded]')?.readyState >= 2")
     assert player.evaluate('el => el.paused && el.muted && el.currentTime >= 5'), 'Reopening the clip lost its saved position'
-    page.locator('#rooms [data-room=design]').click()
+    room(page, 'design')
 
 
 def layouts():
@@ -190,15 +207,16 @@ def layouts():
                 page.evaluate('studio.toggleAI(false)')
                 if width == 1440:
                     places(page)
-                page.locator('#animateRow').click()
-                wait_for(page, "animationDesk.active() && document.querySelector('#animateRow').ariaCurrent==='page'")
+                room(page, 'design')
+                page.evaluate('studioSidebar.animate()')
+                wait_for(page, "animationDesk.active() && document.documentElement.dataset.harnessView === 'artifact'")
                 results[f'animate-{width}'] = page.evaluate(FRAME)
                 page.screenshot(path=OUT / f'animate-{width}.png')
                 film(page)
                 page.wait_for_timeout(200)
                 results[f'film-{width}'] = page.evaluate(FRAME)
                 page.screenshot(path=OUT / f'film-{width}.png')
-                page.locator('#rooms [data-room=edit]').click()
+                page.evaluate('studioSidebar.edit()')
                 wait_for(page, "!editorDesk.active() && document.querySelector('#clipEmpty').checkVisibility()")
                 for name in ROOMS:
                     room(page, name)
@@ -216,9 +234,9 @@ def layouts():
                 page.keyboard.press('End')
                 assert page.evaluate("document.activeElement.id==='tabPlus'")
                 if width == 390:
-                    page.locator('#rooms [data-room=edit]').focus()
+                    page.locator('#sideNewChat').focus()
                     page.keyboard.press('ArrowRight')
-                    assert page.evaluate("document.activeElement.id==='filmRow'")
+                    assert page.evaluate("document.activeElement.id==='navProductions'")
                     page.get_by_role('button', name='More places', exact=True).click()
                 page.locator('#appearanceSettings').click()
                 page.locator('#settingsPage').wait_for()

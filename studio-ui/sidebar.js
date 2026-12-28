@@ -108,10 +108,15 @@ const studioChats=(()=>{
    if(busy())return wait();
    switchConversation(chat);
   }
+  if(typeof harnessShell!=='undefined'){
+   harnessShell.loadConversationMessages?.(chat);
+   if(['activity','productions','library','team','automations','workspaces','connections'].includes(harnessClient?.state?.activeView))harnessShell.setView('chat');
+  }
   reveal();
  }
  function create(){
   if(busy())return wait();
+  if(typeof harnessShell!=='undefined'&&harnessClient?.state?.activeView!=='chat'&&harnessClient?.state?.activeView!=='artifact')harnessShell.setView('chat');
   const spare=empty(activeChat)?activeChat:conversations.find(empty);
   if(spare)return open(spare);
   reveal();newConversation();
@@ -121,6 +126,8 @@ const studioChats=(()=>{
   if(!words(name))return;
   chat.title=words(name);
   if(chat===activeChat)setText('sessionName',chat.title);
+  if(typeof harnessShell!=='undefined'&&harnessShell.renameConversation)harnessShell.renameConversation(chat,chat.title);
+  else if(chat._persistedId&&typeof harnessClient!=='undefined')harnessClient.call('conversations','rename',{id:chat._persistedId,title:chat.title}).catch(()=>{});
   panels.syncChat(true);studioSidebar.chats();
  }
  // No question first. The chat can be brought back for ten seconds.
@@ -133,13 +140,22 @@ const studioChats=(()=>{
    if(!next){next=conversation();conversations.push(next);}
    switchConversation(next);
   }
-  conversations.splice(conversations.indexOf(chat),1);
-  setText('sessionName',title(activeChat));
-  panels.syncChat(true);studioSidebar.chats();
-  studioSidebar.undo('Chat deleted',()=>{
-   conversations.splice(Math.min(at,conversations.length),0,chat);
+  const reinsert=()=>{
+   const dup=conversations.includes(chat)||(chat._persistedId&&conversations.some(c=>c._persistedId===chat._persistedId));
+   if(!dup)conversations.splice(Math.min(at,conversations.length),0,chat);
    if(current&&!busy())switchConversation(chat);
    panels.syncChat(true);studioSidebar.chats();
+  };
+  conversations.splice(conversations.indexOf(chat),1);
+  if(typeof harnessShell!=='undefined')harnessShell.deleteConversation?.(chat,err=>{
+   reinsert();
+   toast('Could not delete chat. '+String(err?.message||err));
+  });
+  setText('sessionName',title(activeChat));
+  panels.syncChat(true);studioSidebar.chats();
+  studioSidebar.undo('Chat deleted',async()=>{
+   if(typeof harnessShell!=='undefined'&&harnessShell.restoreConversation)await harnessShell.restoreConversation(chat,reinsert);
+   else reinsert();
   },{stays:true});
  }
  // What was said last. Only messages count, not the steps of a change.
@@ -154,6 +170,7 @@ const studioChats=(()=>{
     return (m.role==='user'?'You: ':'')+(summary||'Message').slice(0,90);
    }
   }
+  if(chat._preview)return chat._preview;
   return words(draft(chat))?'Not sent yet':'No messages yet';
  }
  return {list,title,last,open,create,rename,remove,busy,active:()=>activeChat};
@@ -237,10 +254,9 @@ const studioSidebar=(()=>{
   root.classList.toggle('compact-caption',captionWidth<760);
   const toggle=$('sideToggle'),open=root.dataset.side!=='mini',label=open?'Hide sidebar':bottom?'More places':'Show sidebar';
   toggle.setAttribute('aria-expanded',String(open));toggle.setAttribute('aria-label',label);toggle.title=label+(state.settings.shortcuts.sidebar?' · '+state.settings.shortcuts.sidebar:'');
-  // Folded there is no space beside the sign, so Search and New chat stand under the places. They really move:
-  // the keys go through the sidebar in the order the eye sees.
-  const tools=$('sideTools'),before=open?$('sideSign'):$('rooms');
-  if(tools.previousElementSibling!==before){
+  // Folded there is no space beside the sign, so Search and New chat stand under the places when #sideTools exists.
+  const tools=$('sideTools'),before=open?$('sideSign'):($('rooms')||$('primaryNav'));
+  if(tools&&before&&tools.previousElementSibling!==before){
    const held=tools.contains(document.activeElement)&&document.activeElement;
    before.after(tools);if(held)held.focus({preventScroll:true});
   }
@@ -361,7 +377,7 @@ const studioSidebar=(()=>{
   for(let i=1;i<=list.length;i++){
    const part=list[((at<0&&back?0:at)+(back?-i:i)+list.length*2)%list.length],held=places.get(part);
    const usable=el=>el?.isConnected&&!el.disabled&&el.checkVisibility()&&part.contains(el);
-   const first=part.id==='aiPanel'?$('chatPrompt'):part.id==='side'?$('rooms').querySelector('[aria-current=page]'):null;
+   const first=part.id==='aiPanel'?$('chatPrompt'):part.id==='side'?($('rooms')||$('primaryNav'))?.querySelector('[aria-current=page]'):null;
    const to=usable(held)?held:usable(first)?first:[...part.querySelectorAll('button,input,select,textarea,[tabindex="0"]')].find(el=>el.tabIndex>=0&&usable(el));
    to?.focus({preventScroll:true});if(part.contains(document.activeElement))return;
   }
@@ -455,13 +471,21 @@ const studioSidebar=(()=>{
  function paint(){
   if(!main())return;
   const animating=animationDesk.active(),movie=editorDesk.active(),rooms=$('rooms');
-  set($('animateRow'),'aria-current',animating?'page':'false');
-  set($('filmRow'),'aria-current',movie?'page':'false');
-  if(['edit','color','audio'].includes(state.room))set(rooms.querySelector('[data-room=edit]'),'aria-current',animating||movie?'false':'page');
-  const live=rooms.querySelector('[data-room=live]'),taping=!!state.studio?.recording?.active;
-  live.classList.toggle('on-air',!!(taping||state.streaming));
-  // The red dot in words, for people who hear the page.
-  set(live,'aria-description',[state.streaming&&'Live now',taping&&'Recording now'].filter(Boolean).join(', '));
+  const animRow=$('animateRow'),filmRow=$('filmRow');
+  if(animRow)set(animRow,'aria-current',animating?'page':'false');
+  if(filmRow)set(filmRow,'aria-current',movie?'page':'false');
+  if(rooms){
+   if(['edit','color','audio'].includes(state.room)){
+    const editBtn=rooms.querySelector('[data-room=edit]');
+    if(editBtn)set(editBtn,'aria-current',animating||movie?'false':'page');
+   }
+   const live=rooms.querySelector('[data-room=live]'),taping=!!state.studio?.recording?.active;
+   if(live){
+    live.classList.toggle('on-air',!!(taping||state.streaming));
+    // The red dot in words, for people who hear the page.
+    set(live,'aria-description',[state.streaming&&'Live now',taping&&'Recording now'].filter(Boolean).join(', '));
+   }
+  }
   door();chats();account();microphone();
  }
  // The microphones people can hear now: in the scene that is showing, in a scene or a group inside it, and those that
@@ -549,6 +573,7 @@ const studioSidebar=(()=>{
   settingsPage.leave();
   if(full)fullScreen(false);
   open();
+  if(typeof harnessArtifacts!=='undefined'&&(harnessClient?.state?.activeView!=='artifact'||harnessClient?.state?.activeArtifactId))harnessArtifacts.openForRoom(state.room||'edit');
   $('main').focus({preventScroll:true});
  }
  const film=()=>enterEditor(animationDesk.timeline);
@@ -574,10 +599,10 @@ const studioSidebar=(()=>{
   root.classList.toggle('web-gateway',!native);
   $('sideToggle').prepend(icon('toggle'),icon('more'));$('sideToggle').onclick=toggleSide;
   for(const [id,key,fn] of [['sideNewChat','write',studioChats.create],['headerFind','search',()=>openPalette()],['filmRow','film',film],['animateRow','animate',animate]]){
-   const b=$(id);b.querySelector('.glyph')?.remove();b.prepend(icon(key));b.onclick=quick(fn);
+   const b=$(id);if(!b)continue;b.querySelector('.glyph')?.remove();b.prepend(icon(key));b.onclick=quick(fn);
   }
-  $('sidePlugins').onclick=quick(()=>pluginsPage.toggle());
-  for(const b of $('rooms').querySelectorAll('[data-room]'))b.onclick=quick(()=>{
+  const sidePlugins=$('sidePlugins');if(sidePlugins)sidePlugins.onclick=quick(()=>pluginsPage.toggle());
+  const rooms=$('rooms');if(rooms)for(const b of rooms.querySelectorAll('[data-room]'))b.onclick=quick(()=>{
    if(b.dataset.room==='edit')return edit();
    if(full)fullScreen(false);
    showRoom(b.dataset.room);

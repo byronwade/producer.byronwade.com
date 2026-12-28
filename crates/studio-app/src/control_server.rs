@@ -484,6 +484,11 @@ static_assets! {
     "/sidebar.css" => ("sidebar.css", "text/css; charset=utf-8"),
     "/tokens.css" => ("tokens.css", "text/css; charset=utf-8"),
     "/workflow.css" => ("workflow.css", "text/css; charset=utf-8"),
+    "/harness.css" => ("harness.css", "text/css; charset=utf-8"),
+    "/harness-client.js" => ("harness-client.js", "text/javascript; charset=utf-8"),
+    "/harness-editors.js" => ("harness-editors.js", "text/javascript; charset=utf-8"),
+    "/harness-artifacts.js" => ("harness-artifacts.js", "text/javascript; charset=utf-8"),
+    "/harness-shell.js" => ("harness-shell.js", "text/javascript; charset=utf-8"),
     "/studio.js" => ("studio.js", "text/javascript; charset=utf-8"),
     "/logo-mark.svg" => ("logo-mark.svg", "image/svg+xml"),
     "/studio.css" => ("studio.css", "text/css; charset=utf-8"),
@@ -1859,6 +1864,26 @@ mod tests {
             (
                 "/workflow.css",
                 include_bytes!("../../../studio-ui/workflow.css"),
+            ),
+            (
+                "/harness.css",
+                include_bytes!("../../../studio-ui/harness.css"),
+            ),
+            (
+                "/harness-client.js",
+                include_bytes!("../../../studio-ui/harness-client.js"),
+            ),
+            (
+                "/harness-editors.js",
+                include_bytes!("../../../studio-ui/harness-editors.js"),
+            ),
+            (
+                "/harness-artifacts.js",
+                include_bytes!("../../../studio-ui/harness-artifacts.js"),
+            ),
+            (
+                "/harness-shell.js",
+                include_bytes!("../../../studio-ui/harness-shell.js"),
             ),
             ("/studio.js", include_bytes!("../../../studio-ui/studio.js")),
             (

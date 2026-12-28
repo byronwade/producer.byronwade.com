@@ -122,6 +122,12 @@ impl Phase6 {
                 .insert("_studioOpen".into(), json!(open));
             return self.window_chat(args);
         }
+        if op == "harness" {
+            let domain = args["domain"].as_str().unwrap_or("");
+            let action = args["action"].as_str().unwrap_or("");
+            let inner = args.get("args").cloned().unwrap_or_else(|| json!({}));
+            return crate::harness::dispatch(self, domain, action, inner, detached);
+        }
         if op == "preview" && !detached {
             let mut frame = self.request(op, args)?;
             // An edit waiting to be saved, even when its window is gone. A

@@ -825,10 +825,12 @@ fn serve(stream: TcpStream, s: Arc<Shared>, url: String) {
         .split('?')
         .next()
         .unwrap_or_default();
-    let mut headers = String::from("Cache-Control: no-store\r\nCross-Origin-Resource-Policy: cross-origin\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\n");
-    if let Some(origin) = crate::security::header(&request, "origin").ok().flatten() {
-        headers.push_str(&format!("Access-Control-Allow-Origin: {origin}\r\nVary: Origin\r\n"));
-    }
+    let cors = crate::security::header(&request, "origin")
+        .ok()
+        .flatten()
+        .map(|o| format!("Access-Control-Allow-Origin: {o}\r\nVary: Origin\r\n"))
+        .unwrap_or_default();
+    let headers = format!("{cors}Cache-Control: no-store\r\nCross-Origin-Resource-Policy: cross-origin\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\n");
     if method == "GET" && path == "/health" {
         let body = health(&s, &url).to_string();
         let mut resp = Vec::with_capacity(256 + body.len());
@@ -854,38 +856,30 @@ fn serve(stream: TcpStream, s: Arc<Shared>, url: String) {
         let jpeg = f.jpeg.clone();
         drop(f);
         if jpeg.is_empty() {
-            let mut hdr = [0u8; 320];
-            let mut cursor = std::io::Cursor::new(&mut hdr[..]);
+            let mut hdr = Vec::with_capacity(384);
             let _ = write!(
-                cursor,
+                hdr,
                 "HTTP/1.1 503 Service Unavailable\r\n{headers}Retry-After: 1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
             );
-            let len = cursor.position() as usize;
-            let _ = stream.write_all(&hdr[..len]);
+            let _ = stream.write_all(&hdr);
         } else {
-            let mut hdr = [0u8; 320];
-            let mut cursor = std::io::Cursor::new(&mut hdr[..]);
+            let mut hdr = Vec::with_capacity(384);
             let _ = write!(
-                cursor,
+                hdr,
                 "HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\n{headers}Content-Length: {}\r\nConnection: close\r\n\r\n",
                 jpeg.len()
             );
-            let len = cursor.position() as usize;
-            let _ = write_vectored_all(stream, &[&hdr[..len], &jpeg]);
+            let _ = write_vectored_all(stream, &[&hdr, &jpeg]);
         }
     } else if method == "GET" && path == "/preview.mjpg" {
         s.active_clients.fetch_add(1, Ordering::AcqRel);
         let _active = CountGuard(&s.active_clients);
-        let mut init_hdr = [0u8; 320];
-        let init_len = {
-            let mut cursor = std::io::Cursor::new(&mut init_hdr[..]);
-            let _ = write!(
-                cursor,
-                "HTTP/1.1 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary=frame\r\n{headers}Connection: close\r\n\r\n"
-            );
-            cursor.position() as usize
-        };
-        if stream.write_all(&init_hdr[..init_len]).is_err() {
+        let mut init_hdr = Vec::with_capacity(384);
+        let _ = write!(
+            init_hdr,
+            "HTTP/1.1 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary=frame\r\n{headers}Connection: close\r\n\r\n"
+        );
+        if stream.write_all(&init_hdr).is_err() {
             return;
         }
         client.parked.store(true, Ordering::Release);
@@ -2259,6 +2253,80 @@ mod tests {
             if status == "200 OK" {
                 assert!(response.ends_with(&jpeg));
             }
+        }
+    }
+    #[test]
+    fn cors_header_echoes_registered_origin_and_rejects_untrusted_origin() {
+        let s = Arc::new(Shared::new(json!({}), 16, 16));
+        let jpeg = ffi::encode_preview_jpeg(&vec![180; 768], 16, 16).unwrap();
+        s.frames.lock().unwrap().jpeg = Arc::new(jpeg);
+        // Allowed origin on /frame.jpg
+        {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let mut client = open(
+                listener.local_addr().unwrap(),
+                "/frame.jpg?t=1",
+                &format!("X-Studio-Token: {}\r\nOrigin: http://tauri.localhost\r\n", s.token),
+            );
+            let shared = s.clone();
+            let w = thread::spawn(move || {
+                let (stream, _) = listener.accept().unwrap();
+                serve(stream, shared, "http://localhost/preview.mjpg".into());
+            });
+            let mut response = vec![];
+            client.read_to_end(&mut response).unwrap();
+            w.join().unwrap();
+            let text = String::from_utf8_lossy(&response);
+            assert!(text.starts_with("HTTP/1.1 200 OK\r\n"), "{text}");
+            assert!(text.contains("Access-Control-Allow-Origin: http://tauri.localhost\r\n"), "{text}");
+            assert!(text.contains("Vary: Origin\r\n"), "{text}");
+        }
+        // Untrusted origin rejected with 403 and no CORS header
+        {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let mut client = open(
+                listener.local_addr().unwrap(),
+                "/frame.jpg?t=1",
+                &format!("X-Studio-Token: {}\r\nOrigin: https://evil.test\r\n", s.token),
+            );
+            let shared = s.clone();
+            let w = thread::spawn(move || {
+                let (stream, _) = listener.accept().unwrap();
+                serve(stream, shared, "http://localhost/preview.mjpg".into());
+            });
+            let mut response = String::new();
+            client.read_to_string(&mut response).unwrap();
+            w.join().unwrap();
+            assert!(response.starts_with("HTTP/1.1 403 Forbidden\r\n"), "{response}");
+            assert!(!response.contains("Access-Control-Allow-Origin"), "{response}");
+        }
+        // Allowed origin on /preview.mjpg
+        {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let mut client = open(
+                listener.local_addr().unwrap(),
+                "/preview.mjpg",
+                &format!("X-Studio-Token: {}\r\nOrigin: http://tauri.localhost\r\n", s.token),
+            );
+            let shared = s.clone();
+            let w = thread::spawn(move || {
+                let (stream, _) = listener.accept().unwrap();
+                serve(stream, shared, "http://localhost/preview.mjpg".into());
+            });
+            let mut buf = Vec::new();
+            let mut chunk = [0u8; 512];
+            while !buf.windows(4).any(|w| w == b"\r\n\r\n") && buf.len() < 4096 {
+                let n = client.read(&mut chunk).unwrap();
+                assert!(n > 0, "preview stream closed before headers ended");
+                buf.extend_from_slice(&chunk[..n]);
+            }
+            let head = String::from_utf8_lossy(&buf);
+            assert!(head.starts_with("HTTP/1.1 200 OK\r\n"), "{head}");
+            assert!(head.contains("Access-Control-Allow-Origin: http://tauri.localhost\r\n"), "{head}");
+            assert!(head.contains("Vary: Origin\r\n"), "{head}");
+            drop(client);
+            s.shutdown();
+            finish(w, "MJPEG CORS test client stayed alive");
         }
     }
     #[test]
