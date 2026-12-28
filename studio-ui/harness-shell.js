@@ -10,6 +10,7 @@ const harnessShell=(()=>{
  let selectedWsId=null;
  let selectedAssetId=null;
  let installed=false;
+ const deletedChatIds=new Set();
 
  function hubEl(){return $('harnessHub');}
 
@@ -191,12 +192,11 @@ const harnessShell=(()=>{
    const title=titleIn.value.trim()||'Untitled production';
    const kind=kindSel.value,workspace_id=wsSel.value||null;
    if(typeof projectDesk!=='undefined'&&projectDesk.available?.()){
-    await projectDesk.open();
-    const doc=await projectDesk.save(false,false,title);
-    if(doc?.id){
-     await native('studio_production',{action:'update_meta',args:{id:doc.id,kind,workspace_id}});
-     if(workspace_id)await harnessClient.call('workspaces','link_production',{id:workspace_id,production_id:doc.id});
-     await harnessClient.call('activity','record',{category:'production',summary:`Created ${harnessClient.productionLabel(kind)} “${title}”`,production_id:doc.id,workspace_id});
+    const doc=await projectDesk.open(null,null,title,false,{kind,workspace_id});
+    const prodId=doc?.id||projectDesk.summary?.()?.id;
+    if(prodId){
+     if(workspace_id)await harnessClient.call('workspaces','link_production',{id:workspace_id,production_id:prodId});
+     await harnessClient.call('activity','record',{category:'production',summary:`Created ${harnessClient.productionLabel(kind)} “${title}”`,production_id:prodId,workspace_id});
     }
    }else{
     const id=crypto.randomUUID();
@@ -336,8 +336,9 @@ const harnessShell=(()=>{
     card.addEventListener('dragstart',()=>{harnessClient.state.dragAsset=a;});
     card.addEventListener('dragend',()=>{harnessClient.state.dragAsset=null;});
     card.onclick=()=>{selectedAssetId=a.id;paintResults();};
+    const kindLabel=String(a.kind||'').replace(/_/g,' ');
     const badges=node('div','hh-badges');
-    badges.append(node('span','hh-badge',a.kind),node('span','hh-badge subtle',a.provenance||'real'));
+    badges.append(node('span','hh-badge',kindLabel),node('span','hh-badge subtle',a.provenance||'real'));
     card.append(badges,node('strong','',a.name),node('small','mono muted',harnessClient.formatBytes(a.size_bytes)+' · '+a.rel_ref));
     grid.append(card);
    }
@@ -352,7 +353,7 @@ const harnessShell=(()=>{
     const insp=node('aside','hh-inspector');
     insp.append(
      node('h3','',sel.name),
-     node('p','mono muted',sel.kind+' · '+harnessClient.formatBytes(sel.size_bytes)),
+     node('p','mono muted',String(sel.kind||'').replace(/_/g,' ')+' · '+harnessClient.formatBytes(sel.size_bytes)),
      node('div','hh-kv','Path ref: '+sel.rel_ref),
      node('div','hh-kv','Provenance: '+sel.provenance),
      node('div','hh-kv','Rights: '+sel.rights),
@@ -547,8 +548,9 @@ const harnessShell=(()=>{
  // ── Persistent Conversation Sync Hook ────────────────────────────────────
  function persistMessage(role,text,engine='',artifactId=null){
   const chat=studioChats.active?.();
-  if(!chat)return;
+  if(!chat||chat._deleted)return;
   chat._persistQueue=(chat._persistQueue||Promise.resolve()).then(async()=>{
+   if(chat._deleted)return;
    if(!chat._persistedId){
     const id=crypto.randomUUID();
     await harnessClient.call('conversations','create',{
@@ -559,11 +561,42 @@ const harnessShell=(()=>{
     });
     chat._persistedId=id;
    }
+   if(chat._deleted)return;
    await harnessClient.call('conversations','append_message',{
     id:chat._persistedId,role,text,engine,artifact_id:artifactId
    });
    await harnessClient.refreshConversations();
   }).catch(()=>{});
+ }
+
+ function deleteConversation(chat){
+  if(!chat)return Promise.resolve(null);
+  chat._deleted=true;
+  if(chat._persistedId)deletedChatIds.add(chat._persistedId);
+  chat._deleteOp=Promise.resolve(chat._persistQueue).catch(()=>{}).then(async()=>{
+   if(!chat._deleted)return null;
+   const id=chat._persistedId;
+   if(!id)return null;
+   deletedChatIds.add(id);
+   const res=await harnessClient.call('conversations','delete',{id});
+   chat._deletedSnapshot=res.conversation||null;
+   await harnessClient.refreshConversations();
+   return chat._deletedSnapshot;
+  }).catch(()=>{return null;});
+  return chat._deleteOp;
+ }
+
+ async function restoreConversation(chat){
+  if(!chat)return;
+  chat._deleted=false;
+  await Promise.resolve(chat._deleteOp).catch(()=>{});
+  if(chat._persistedId)deletedChatIds.delete(chat._persistedId);
+  if(chat._deletedSnapshot){
+   const snap=chat._deletedSnapshot;
+   chat._deletedSnapshot=null;
+   await harnessClient.call('conversations','restore',{conversation:snap});
+   await harnessClient.refreshConversations();
+  }
  }
 
  function hydrateConversations(){
@@ -572,7 +605,7 @@ const harnessShell=(()=>{
   const known=new Set(conversations.map(c=>c._persistedId).filter(Boolean));
   let added=0;
   for(const meta of persisted.slice(0,20)){
-   if(known.has(meta.id))continue;
+   if(known.has(meta.id)||deletedChatIds.has(meta.id))continue;
    const c=conversation();
    c._persistedId=meta.id;
    c.title=meta.title||'Conversation';
@@ -638,5 +671,5 @@ const harnessShell=(()=>{
   }catch{chat.hydrated=false;}
  }
 
- return {install,setView,dockChatForArtifact,renderChatHome,persistMessage,renderHub,loadConversationMessages};
+ return {install,setView,dockChatForArtifact,renderChatHome,persistMessage,deleteConversation,restoreConversation,renderHub,loadConversationMessages};
 })();

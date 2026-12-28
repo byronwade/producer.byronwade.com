@@ -311,11 +311,76 @@ pub(crate) fn handle(base: &Path, action: &str, args: &Value) -> StudioResult<Va
         "delete" => {
             let id = validate_uuid(args["id"].as_str().unwrap_or(""), "conversation")?;
             let path = path_for(base, &id)?;
+            let prev: Option<Conversation> = read_bounded_json(&path).ok().flatten();
             if path.exists() {
                 fs::remove_file(&path)
                     .map_err(|e| format!("Could not delete conversation. {e}"))?;
             }
-            Ok(json!({ "deleted": id }))
+            Ok(json!({ "deleted": id, "conversation": prev }))
+        }
+        "restore" => {
+            let raw = args
+                .get("conversation")
+                .ok_or("No conversation snapshot to restore.")?;
+            let mut conv: Conversation = serde_json::from_value(raw.clone())
+                .map_err(|_| "Invalid conversation snapshot.".to_string())?;
+            if conv.format != FORMAT {
+                return Err("Unsupported conversation format.".into());
+            }
+            conv.id = validate_uuid(&conv.id, "conversation")?;
+            let path = path_for(base, &conv.id)?;
+            if !path.exists() && load_all(base)?.len() >= MAX_CONVERSATIONS {
+                return Err("Maximum of 200 saved conversations reached. Delete an older chat first.".into());
+            }
+            let title = clean_single_line(&conv.title, 80);
+            conv.title = if title.is_empty() {
+                "New chat".into()
+            } else {
+                title
+            };
+            conv.production_id = match conv.production_id.as_deref() {
+                Some(s) if !s.trim().is_empty() => Some(validate_uuid(s, "production")?),
+                _ => None,
+            };
+            conv.workspace_id = match conv.workspace_id.as_deref() {
+                Some(s) if !s.trim().is_empty() => Some(validate_uuid(s, "workspace")?),
+                _ => None,
+            };
+            conv.artifact_ids = conv
+                .artifact_ids
+                .into_iter()
+                .filter(|s| uuid::Uuid::parse_str(s).is_ok())
+                .take(32)
+                .collect();
+            let mut clean_msgs = Vec::new();
+            for mut m in conv.messages.into_iter().take(MAX_MESSAGES) {
+                if !matches!(m.role.as_str(), "user" | "assistant" | "system") {
+                    continue;
+                }
+                let text = clean_text(&m.text, MAX_MSG_CHARS);
+                if text.is_empty() {
+                    continue;
+                }
+                m.id = uuid::Uuid::parse_str(&m.id)
+                    .map(|u| u.to_string())
+                    .unwrap_or_else(|_| new_id());
+                m.text = text;
+                m.engine = m
+                    .engine
+                    .as_deref()
+                    .map(|s| clean_single_line(s, 64))
+                    .filter(|s| !s.is_empty());
+                m.artifact_id = m
+                    .artifact_id
+                    .as_deref()
+                    .and_then(|s| uuid::Uuid::parse_str(s).ok())
+                    .map(|u| u.to_string());
+                clean_msgs.push(m);
+            }
+            conv.messages = clean_msgs;
+            conv.updated_at = now_iso();
+            save_one(base, &conv)?;
+            Ok(json!({ "conversation": conv }))
         }
         _ => Err("Unknown conversation action.".into()),
     })
@@ -345,5 +410,27 @@ mod tests {
         assert_eq!(hits["conversations"].as_array().unwrap().len(), 1);
         let miss = handle(dir.path(), "list", &json!({"query": "nonexistent"})).unwrap();
         assert_eq!(miss["conversations"].as_array().unwrap().len(), 0);
+    }
+
+    #[test]
+    fn conversation_delete_returns_snapshot_and_restore_recovers_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let created = handle(dir.path(), "create", &json!({"title": "Temp Chat"})).unwrap();
+        let id = created["conversation"]["id"].as_str().unwrap().to_owned();
+        handle(
+            dir.path(),
+            "append_message",
+            &json!({"id": id, "role": "user", "text": "Keep me around for undo"}),
+        )
+        .unwrap();
+        let deleted = handle(dir.path(), "delete", &json!({"id": id})).unwrap();
+        assert_eq!(deleted["deleted"], id);
+        let snap = deleted["conversation"].clone();
+        assert!(handle(dir.path(), "get", &json!({"id": id})).is_err());
+
+        handle(dir.path(), "restore", &json!({"conversation": snap})).unwrap();
+        let back = handle(dir.path(), "get", &json!({"id": id})).unwrap();
+        assert_eq!(back["conversation"]["title"], "Temp Chat");
+        assert_eq!(back["conversation"]["messages"].as_array().unwrap().len(), 1);
     }
 }

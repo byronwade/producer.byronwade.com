@@ -283,9 +283,29 @@ def main():
             wait_for(page, f'harnessEditors.activeIllustration().doc.state.layers.length < {layers_before}')
             check(True, 'Undo reversed illustration edit')
 
+            # Rename illustration and verify Undo restores original title
+            title_input = page.locator('#artifactHost .he-title-input')
+            ver_before_rename = page.evaluate('harnessEditors.activeIllustration().doc.version')
+            title_input.fill('Renamed Card')
+            title_input.blur()
+            wait_for(page, f'harnessEditors.activeIllustration().doc.version > {ver_before_rename} && harnessEditors.activeIllustration().doc.title === "Renamed Card"')
+            page.locator('#artifactHost button[aria-label="Undo artifact edit"]').click()
+            wait_for(page, 'harnessEditors.activeIllustration().doc.title === "Opening Card"')
+            check(title_input.input_value() == 'Opening Card', 'Undo restored illustration title after rename')
+
             # Close split mode
             page.locator('#artifactSplitToggle').click()
             wait_for(page, '!document.documentElement.classList.contains("harness-split")')
+
+            # Custom artifact -> native room -> custom artifact transition keeps stage visible
+            illu_id = page.evaluate('harnessEditors.activeIllustration().doc.id')
+            for native_kind in ('live_production', 'video_timeline'):
+                page.evaluate(f'harnessArtifacts.openKind("{native_kind}")')
+                wait_for(page, '!document.documentElement.classList.contains("harness-artifact-custom") && getComputedStyle(document.getElementById("workspace")).visibility === "visible" && document.getElementById("artifactHost").hidden')
+                check(True, f'Switching from custom artifact to {native_kind} shows native workspace')
+            page.evaluate(f'harnessArtifacts.openArtifact("{illu_id}")')
+            wait_for(page, 'document.documentElement.classList.contains("harness-artifact-custom") && !document.getElementById("artifactHost").hidden')
+            check(page.locator('#artifactHost .hi-svg').is_visible(), 'Switching back to custom artifact restores illustration canvas')
 
             # 5. Library Hub: scan, search without losing focus, find duplicates
             page.locator('#navLibrary').click()
@@ -335,6 +355,16 @@ def main():
             page.screenshot(path=str(shot5))
             report['screenshots'].append(str(shot5))
 
+            # AI-authored workspace instructions must be staged as draft, never injected directly
+            ai_ws_reply = page.evaluate('studioActions.dispatch({tool:"workspace",op:"create",name:"AI Draft WS",instructions:"Always shoot in monochrome."},{steps:[],ctx:{}})')
+            check('draft' in ai_ws_reply.lower(), 'AI workspace creation reports draft staging')
+            ai_ws_id = page.evaluate('harnessClient.state.workspaces.find(w => w.name === "AI Draft WS")?.id')
+            check(bool(ai_ws_id), 'AI Draft WS created')
+            ai_ws_doc = page.evaluate(f'harnessClient.call("workspaces","get",{{id:"{ai_ws_id}"}})')
+            check(ai_ws_doc['workspace']['instructions'] == '', 'AI-authored instructions kept out of workspace.instructions')
+            ai_ctx = page.evaluate(f'harnessClient.call("workspaces","prompt_context",{{id:"{ai_ws_id}"}})')
+            check('monochrome' not in (ai_ctx.get('context') or '').lower(), 'AI-authored instructions excluded from prompt_context until approved')
+
             # 8. Remaining hubs smoke check (Activity, Team, Automations, Connections)
             for nav_id, view_name in [
                 ('#navActivity', 'activity'),
@@ -346,12 +376,35 @@ def main():
                 wait_for(page, f'document.documentElement.dataset.harnessView === "{view_name}" && document.getElementById("harnessHub").classList.contains("active")')
                 check(True, f'{view_name} hub opens cleanly')
 
-            # 9. Persistent conversations survive reload
-            convs = page.evaluate('harnessClient.call("conversations","list",{})')
-            check(len(convs.get('conversations', [])) >= 1, 'Conversation persisted to Rust backend')
+            # 9. Persistent conversations: delete + Undo restores, delete stays deleted across message & reload
+            wait_for(page, '!!studioChats.active()._persistedId && harnessClient.state.conversations.length >= 1')
+            deleted_id = page.evaluate('studioChats.active()._persistedId')
+            check(bool(deleted_id), 'Active conversation persisted before delete test')
+
+            # Delete then undo should restore on disk
+            page.evaluate('studioChats.remove(studioChats.active())')
+            wait_for(page, f'!harnessClient.state.conversations.some(c => c.id === "{deleted_id}")')
+            page.locator('#undoBar button').click()
+            wait_for(page, f'harnessClient.state.conversations.some(c => c.id === "{deleted_id}")')
+            check(True, 'Undo restored deleted conversation to disk')
+
+            # Delete for real, send a message in a new chat, and verify deleted chat does not reappear after reload
+            page.evaluate(f'studioChats.remove(conversations.find(c => c._persistedId === "{deleted_id}"))')
+            wait_for(page, f'!harnessClient.state.conversations.some(c => c.id === "{deleted_id}")')
+            page.evaluate('studioChats.create()')
+            page.evaluate('studio.sendChat("Open live production")')
+            wait_for(page, f'harnessClient.state.conversations.some(c => c.id !== "{deleted_id}")')
+            page.wait_for_timeout(300)
+            convs_before_reload = page.evaluate('harnessClient.call("conversations","list",{})')
+            ids_before = [c['id'] for c in convs_before_reload.get('conversations', [])]
+            check(deleted_id not in ids_before, 'Deleted conversation absent from backend after another chat message')
+            check(len(ids_before) >= 1, 'New conversation persisted to Rust backend')
+
             page.reload(wait_until='domcontentloaded')
             wait_for(page, 'window.studio?.state?.studio && harnessClient.state.ready')
             wait_for(page, 'harnessClient.state.conversations.length >= 1')
+            ids_after = page.evaluate('harnessClient.state.conversations.map(c => c.id)')
+            check(deleted_id not in ids_after, 'Deleted conversation stays deleted after page reload')
             check(True, 'Persisted conversations restored after page reload')
 
             # 10. Responsive layout sweep across Dark & Light themes

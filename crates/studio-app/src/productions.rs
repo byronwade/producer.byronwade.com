@@ -132,6 +132,32 @@ fn index(dir: &Path, versions: bool) -> StudioResult<Value> {
     rows.sort_by(|a, b| b["updated"].as_str().cmp(&a["updated"].as_str()));
     Ok(json!({"projects":rows,"unreadable":unreadable}))
 }
+fn merge_meta(existing: Option<&Value>, patch: &Value) -> StudioResult<Value> {
+    let mut meta = existing
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    for (key, limit) in [("kind", 48usize), ("description", 400), ("delivery_spec", 200)] {
+        if let Some(val) = patch.get(key).and_then(Value::as_str) {
+            let cleaned: String = val
+                .chars()
+                .filter(|c| !c.is_control())
+                .take(limit)
+                .collect();
+            meta.insert(key.into(), json!(cleaned.trim()));
+        }
+    }
+    if let Some(ws) = patch.get("workspace_id") {
+        if ws.is_null() || ws.as_str().is_some_and(|s| s.trim().is_empty()) {
+            meta.remove("workspace_id");
+        } else if let Some(s) = ws.as_str().filter(|s| Uuid::parse_str(s.trim()).is_ok()) {
+            meta.insert("workspace_id".into(), json!(s.trim()));
+        } else {
+            return Err("Choose a valid workspace.".into());
+        }
+    }
+    Ok(Value::Object(meta))
+}
 /// Prepare the encrypted document, with a new revision, for any location.
 fn package(id: &str, args: &Value, graph: Value) -> StudioResult<(Value, String)> {
     let name = title(args)?;
@@ -185,7 +211,7 @@ fn write_project(base: &Path, args: Value, graph: Value) -> StudioResult<Value> 
     }
     result
 }
-fn write_files(base: &Path, id: &str, args: Value, graph: Value) -> StudioResult<Value> {
+fn write_files(base: &Path, id: &str, mut args: Value, graph: Value) -> StudioResult<Value> {
     title(&args)?;
     if !args["edit"].is_object() {
         return Err("Invalid project data.".into());
@@ -211,8 +237,15 @@ fn write_files(base: &Path, id: &str, args: Value, graph: Value) -> StudioResult
                 "A newer version is open elsewhere. Save a copy to preserve both changes.".into(),
             );
         }
+        if args.get("meta").is_some_and(Value::is_object) {
+            args["meta"] = merge_meta(existing.get("meta"), &args["meta"])?;
+        } else if existing.get("meta").is_some_and(Value::is_object) {
+            args["meta"] = existing["meta"].clone();
+        }
     } else if !args["revision"].is_null() {
         return Err("This project has moved. Save a copy.".into());
+    } else if args.get("meta").is_some_and(Value::is_object) {
+        args["meta"] = merge_meta(None, &args["meta"])?;
     }
     let (summary, encrypted) = package(id, &args, graph)?;
     let mut version = None;
@@ -409,7 +442,10 @@ impl Phase6 {
         if project["summary"]["native"].as_bool() != Some(native) {
             return Err("Open this project in the matching live or test session.".into());
         }
-        let args = json!({"title":project["summary"]["title"],"edit":project["edit"].take(),"copied":copied(&project["copied"])});
+        let mut args = json!({"title":project["summary"]["title"],"edit":project["edit"].take(),"copied":copied(&project["copied"])});
+        if project.get("meta").is_some_and(Value::is_object) {
+            args["meta"] = project["meta"].take();
+        }
         let graph = json!({"native":native,"collection":project["sceneCollection"].take()});
         write_project(&library(&self.root)?, args, graph)
     }
@@ -439,31 +475,20 @@ impl Phase6 {
                     .map_err(|_| "A second Studio window is saving this project. Try again.")?;
                 let current = secure_child(&dir, "working.lcs")?;
                 let mut existing = read_project(&current)?;
-                let mut meta = existing["meta"].as_object().cloned().unwrap_or_default();
-                for (key, limit) in [("kind", 48usize), ("description", 400), ("delivery_spec", 200)] {
-                    if let Some(val) = args.get(key).and_then(Value::as_str) {
-                        let cleaned: String = val
-                            .chars()
-                            .filter(|c| !c.is_control())
-                            .take(limit)
-                            .collect();
-                        meta.insert(key.into(), json!(cleaned.trim()));
-                    }
+                if args.get("expected_revision").is_some_and(|v| !v.is_null())
+                    && existing["summary"]["revision"] != args["expected_revision"]
+                {
+                    return Err(
+                        "A newer version is open elsewhere. Save a copy to preserve both changes."
+                            .into(),
+                    );
                 }
-                if let Some(ws) = args.get("workspace_id") {
-                    if ws.is_null() || ws.as_str().is_some_and(|s| s.trim().is_empty()) {
-                        meta.remove("workspace_id");
-                    } else if let Some(s) = ws.as_str().filter(|s| Uuid::parse_str(s.trim()).is_ok()) {
-                        meta.insert("workspace_id".into(), json!(s.trim()));
-                    } else {
-                        return Err("Choose a valid workspace.".into());
-                    }
-                }
+                let meta = merge_meta(existing.get("meta"), &args)?;
                 let next_args = json!({
                     "title": existing["summary"]["title"],
                     "edit": existing["edit"].take(),
                     "copied": existing["copied"].take(),
-                    "meta": Value::Object(meta),
+                    "meta": meta,
                 });
                 let graph = json!({
                     "native": existing["summary"]["native"],
@@ -988,5 +1013,85 @@ mod tests {
             "Show 2"
         );
         studio.shutdown().unwrap();
+    }
+
+    #[test]
+    fn production_meta_survives_initial_save_and_subsequent_autosaves() {
+        let home = tempfile::tempdir().unwrap();
+        let host = StudioState::mock().unwrap();
+        let api = Phase6::new(host.clone(), home.path().into());
+        let request = |op: &str, args: Value| api.production_request(op, args);
+        let ws = Uuid::new_v4().to_string();
+        let open = request("new", json!({})).unwrap();
+        request("activate", open.clone()).unwrap();
+        let first = request(
+            "save",
+            json!({
+                "title": "Field Doc",
+                "open": open["open"],
+                "edit": {"movie": 1},
+                "meta": {"kind": "documentary", "workspace_id": ws, "description": "Field notes"}
+            }),
+        )
+        .unwrap();
+        assert_eq!(first["kind"], "documentary");
+        assert_eq!(first["workspace_id"], ws);
+        let id = first["id"].clone();
+        let r1 = first["revision"].clone();
+
+        // Normal autosave without meta preserves metadata and advances revision.
+        let second = request(
+            "save",
+            json!({
+                "title": "Field Doc",
+                "open": open["open"],
+                "id": id,
+                "revision": r1,
+                "edit": {"movie": 2}
+            }),
+        )
+        .unwrap();
+        let r2 = second["revision"].clone();
+        assert_ne!(r2, r1);
+        assert_eq!(second["kind"], "documentary");
+        assert_eq!(second["workspace_id"], ws);
+        let file = library(home.path())
+            .unwrap()
+            .join(id.as_str().unwrap())
+            .join("working.lcs");
+        assert_eq!(read_project(&file).unwrap()["meta"]["description"], "Field notes");
+        let listed = request("list", json!({})).unwrap();
+        assert_eq!(listed["projects"][0]["kind"], "documentary");
+        assert_eq!(listed["projects"][0]["workspace_id"], ws);
+
+        // update_meta enforces expected_revision and returns the committed revision.
+        let third = request(
+            "update_meta",
+            json!({"id": id, "kind": "commercial", "expected_revision": r2}),
+        )
+        .unwrap();
+        let r3 = third["revision"].clone();
+        assert_eq!(third["kind"], "commercial");
+        assert!(request(
+            "update_meta",
+            json!({"id": id, "kind": "film", "expected_revision": r2}),
+        )
+        .is_err());
+
+        // Subsequent autosave with r3 succeeds and keeps the updated kind.
+        let fourth = request(
+            "save",
+            json!({
+                "title": "Field Doc",
+                "open": open["open"],
+                "id": id,
+                "revision": r3,
+                "edit": {"movie": 3}
+            }),
+        )
+        .unwrap();
+        assert_eq!(fourth["kind"], "commercial");
+        assert_eq!(read_project(&file).unwrap()["meta"]["description"], "Field notes");
+        host.shutdown().unwrap();
     }
 }

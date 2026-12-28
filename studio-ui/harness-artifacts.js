@@ -126,6 +126,9 @@ const harnessArtifacts=(()=>{
    return {kind,title:'Library'};
   }
   if(meta.editor==='native'&&!state){
+   harnessClient.state.activeArtifactId=null;
+   if(cleanupPrimary){cleanupPrimary();cleanupPrimary=null;}
+   const el=hostEl();if(el)el.hidden=true;
    harnessShell.setView('artifact');
    if(meta.studio_room)showRoom(meta.studio_room,true);
    if(typeof harnessShell!=='undefined')harnessShell.dockChatForArtifact();
@@ -133,6 +136,9 @@ const harnessArtifacts=(()=>{
    return {kind,title:meta.label,native:true};
   }
   if(meta.editor==='native-animation'&&!state){
+   harnessClient.state.activeArtifactId=null;
+   if(cleanupPrimary){cleanupPrimary();cleanupPrimary=null;}
+   const el=hostEl();if(el)el.hidden=true;
    harnessShell.setView('artifact');
    showRoom('edit',true);
    if(typeof animationDesk!=='undefined')animationDesk.open?.();
@@ -157,6 +163,9 @@ const harnessArtifacts=(()=>{
   const meta=harnessClient.kindMeta(kind);
   if(meta.editor==='hub-library')return harnessShell.setView('library');
   if(meta.editor==='native'||meta.editor==='native-animation'){
+   harnessClient.state.activeArtifactId=null;
+   if(cleanupPrimary){cleanupPrimary();cleanupPrimary=null;}
+   const el=hostEl();if(el)el.hidden=true;
    harnessShell.setView('artifact');
    if(meta.editor==='native-animation'){
     showRoom('edit',true);
@@ -175,10 +184,12 @@ const harnessArtifacts=(()=>{
 
  function openForRoom(room){
   harnessClient.state.activeView='artifact';
+  harnessClient.state.activeArtifactId=null;
   if(cleanupPrimary){cleanupPrimary();cleanupPrimary=null;}
   const el=hostEl();if(el)el.hidden=true;
   syncLayoutFlags();
   if(typeof harnessShell!=='undefined')harnessShell.dockChatForArtifact();
+  if(typeof studioTabs!=='undefined')studioTabs.sync();
  }
 
  function toggleSplit(){

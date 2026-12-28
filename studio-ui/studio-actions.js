@@ -628,10 +628,12 @@ const studioActions=(()=>{
   if(op==='update_doc'&&a.doc&&typeof a.doc==='object'){
    const active=harnessArtifacts.activeDoc();
    if(!active)throw Error('Open an editable artifact first.');
-   const res=await harnessClient.call('artifacts','update',{id:active.id,title:a.title||active.title,state:a.doc,summary:'AI document update',updated_by:'assistant'});
-   await harnessArtifacts.openArtifact(res.artifact.id);
-   step(run,'Update artifact',res.artifact.title);
-   return 'Updated “'+res.artifact.title+'”.';
+   if(a.title)active.title=a.title;
+   active.state=a.doc;
+   const saved=await harnessEditors.saveArtifact(active,'AI document update','assistant');
+   await harnessArtifacts.openArtifact(saved.id);
+   step(run,'Update artifact',saved.title);
+   return 'Updated “'+saved.title+'”.';
   }
   throw Error('Choose a supported artifact operation.');
  }
@@ -648,13 +650,12 @@ const studioActions=(()=>{
    const kind=a.kind||'documentary';
    let prodId=null;
    if(typeof projectDesk!=='undefined'&&projectDesk.available?.()){
-    await projectDesk.open();
-    const doc=await projectDesk.save(false,false,title);
+    const workspace_id=a.workspace_id||harnessClient.state.activeWorkspaceId;
+    const doc=await projectDesk.open(null,null,title,false,{kind,workspace_id});
     if(doc?.id){
      prodId=doc.id;
-     await native('studio_production',{action:'update_meta',args:{id:doc.id,kind,workspace_id:a.workspace_id||harnessClient.state.activeWorkspaceId}});
-     if(a.workspace_id||harnessClient.state.activeWorkspaceId){
-      await harnessClient.call('workspaces','link_production',{id:a.workspace_id||harnessClient.state.activeWorkspaceId,production_id:doc.id}).catch(()=>{});
+     if(workspace_id){
+      await harnessClient.call('workspaces','link_production',{id:workspace_id,production_id:doc.id}).catch(()=>{});
      }
     }
    }else{
@@ -678,7 +679,10 @@ const studioActions=(()=>{
   }
   if(op==='set_type'){
    const id=a.id||harnessClient.state.activeProductionId;
-   if(id&&typeof native==='function'){
+   if(id&&typeof projectDesk!=='undefined'&&projectDesk.available?.()){
+    await projectDesk.updateMeta(id,{kind:a.kind||'documentary'});
+    await harnessClient.refreshProductions();
+   }else if(id&&typeof native==='function'){
     await native('studio_production',{action:'update_meta',args:{id,kind:a.kind||'documentary'}});
     await harnessClient.refreshProductions();
    }
@@ -697,11 +701,13 @@ const studioActions=(()=>{
   }
   if(op==='create'){
    const name=text(a.name,80)||'Creative Workspace';
-   const res=await harnessClient.call('workspaces','create',{name,instructions:text(a.instructions,4000)});
+   const proposed=text(a.instructions,4000);
+   const res=await harnessClient.call('workspaces','create',{name,instructions:proposed,created_by:'assistant'});
    harnessClient.setActiveWorkspace(res.workspace.id);
    await harnessClient.refreshWorkspaces();
+   const staged=!!(proposed&&res.workspace.memory?.length);
    step(run,'Create workspace',name);
-   return 'Created workspace “'+name+'” and set it active.';
+   return 'Created workspace “'+name+'” and set it active.'+(staged?' Proposed instructions were saved as **draft** memory — review and approve them in **Workspaces** before they guide future AI turns.':'');
   }
   if(op==='switch'){
    const q=norm(a.name||'');

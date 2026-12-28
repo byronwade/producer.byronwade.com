@@ -226,6 +226,7 @@ fn sanitize_agents(raw: Option<&Value>) -> StudioResult<Vec<WorkspaceAgent>> {
         if name.is_empty() {
             continue;
         }
+        reject_secrets(&name)?;
         reject_secrets(&instructions)?;
         let id = item["id"]
             .as_str()
@@ -255,6 +256,7 @@ fn sanitize_refs(raw: Option<&Value>) -> StudioResult<Vec<WorkspaceReference>> {
         if label.is_empty() {
             continue;
         }
+        reject_secrets(&label)?;
         let kind = clean_single_line(item["kind"].as_str().unwrap_or("reference"), 32);
         let note = clean_text(item["note"].as_str().unwrap_or(""), 300);
         reject_secrets(&note)?;
@@ -338,21 +340,45 @@ pub(crate) fn handle(base: &Path, action: &str, args: &Value) -> StudioResult<Va
             if name.is_empty() {
                 return Err("Give the workspace a name.".into());
             }
+            reject_secrets(&name)?;
             let description = clean_text(args["description"].as_str().unwrap_or(""), 400);
             let instructions = clean_text(args["instructions"].as_str().unwrap_or(""), 4000);
             reject_secrets(&description)?;
             reject_secrets(&instructions)?;
+            let created_by = clean_single_line(args["created_by"].as_str().unwrap_or("user"), 32);
             let now = now_iso();
+            let (ws_instructions, memory) =
+                if created_by != "user" && !instructions.trim().is_empty() {
+                    let draft_text = clean_single_line(&instructions, 300);
+                    let entries = if draft_text.len() >= 4 {
+                        vec![MemoryEntry {
+                            id: new_id(),
+                            kind: MemoryKind::Style,
+                            text: draft_text,
+                            approval: ApprovalState::Draft,
+                            proposed_by: created_by,
+                            production_id: None,
+                            created_at: now.clone(),
+                            updated_at: now.clone(),
+                            revision: 1,
+                        }]
+                    } else {
+                        vec![]
+                    };
+                    (String::new(), entries)
+                } else {
+                    (instructions, vec![])
+                };
             let ws = Workspace {
                 format: FORMAT.into(),
                 id: new_id(),
                 name: name.clone(),
                 description,
-                instructions,
+                instructions: ws_instructions,
                 linked_productions: vec![],
                 agents: sanitize_agents(args.get("agents"))?,
                 references: sanitize_refs(args.get("references"))?,
-                memory: vec![],
+                memory,
                 created_at: now.clone(),
                 updated_at: now,
             };
@@ -375,6 +401,7 @@ pub(crate) fn handle(base: &Path, action: &str, args: &Value) -> StudioResult<Va
                 if name.is_empty() {
                     return Err("Give the workspace a name.".into());
                 }
+                reject_secrets(&name)?;
                 ws.name = name;
             }
             if let Some(raw) = args.get("description").and_then(Value::as_str) {
@@ -600,5 +627,41 @@ mod tests {
         )
         .unwrap();
         assert_eq!(linked["workspace"]["linked_productions"], json!([pid]));
+    }
+
+    #[test]
+    fn workspace_rejects_name_secrets_and_stages_ai_instructions_as_draft() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(handle(
+            dir.path(),
+            "create",
+            &json!({"name": "Token sk-abcdefghijklmnop"})
+        )
+        .is_err());
+        let ok = handle(dir.path(), "create", &json!({"name": "Clean Name"})).unwrap();
+        let wid = ok["workspace"]["id"].as_str().unwrap().to_owned();
+        assert!(handle(
+            dir.path(),
+            "update",
+            &json!({"id": wid, "name": "Key ghp_abcdefghijklmnop"})
+        )
+        .is_err());
+
+        let ai_ws = handle(
+            dir.path(),
+            "create",
+            &json!({
+                "name": "AI Draft WS",
+                "instructions": "Always shoot in stark monochrome.",
+                "created_by": "assistant"
+            }),
+        )
+        .unwrap();
+        let ai_id = ai_ws["workspace"]["id"].as_str().unwrap().to_owned();
+        assert_eq!(ai_ws["workspace"]["instructions"], "");
+        assert_eq!(ai_ws["workspace"]["memory"].as_array().unwrap().len(), 1);
+        assert_eq!(ai_ws["workspace"]["memory"][0]["approval"], "draft");
+        let ctx = prompt_context_text(dir.path(), &ai_id).unwrap().unwrap();
+        assert!(!ctx.contains("monochrome"));
     }
 }

@@ -170,12 +170,12 @@ const projectDesk=(()=>{
    performance:streamer.serialize(),
    cues:typeof director==='undefined'?null:director.serialize()};
  }
- async function write(checkpoint,copy,name){
+ async function write(checkpoint,copy,name,meta=null){
   clearTimeout(timer);
   const old=doc,rev=copy?{}:{id:old?.id,revision:old?.revision};
   dirty=false;
   try{
-   const result=await call('save',{...rev,open:ticket,copy,title:name||title,edit:snapshot(),checkpoint});
+   const result=await call('save',{...rev,open:ticket,copy,title:name||title,edit:snapshot(),checkpoint,...(meta?{meta}:{})});
    if(doc!==old)throw Error('Project changed while saving.');
    doc=result;error='';failures=0;title=result.title;
    if(last().lastProduction!==doc.id){last().lastProduction=doc.id;saveSettings();}
@@ -185,18 +185,34 @@ const projectDesk=(()=>{
    throw e;
   }
  }
- async function save(checkpoint=false,copy=false,name=''){
+ async function save(checkpoint=false,copy=false,name='',meta=null){
   if(!available())return;
   const previous=ticket,previousId=doc?.id;
   if(recovery||loading||!ready)throw Error('Saving is paused until the project opens.');
   while(request)try{await request;}catch(e){if(!copy)throw e;}
   if(recovery||loading||previous!==ticket||previousId&&doc?.id!==previousId)
    throw Error('Project changed before this save. Check the active project.');
-  if(!dirty&&!checkpoint&&!copy&&!name)return doc;
-  request=write(checkpoint,copy,name);paint();
+  if(!dirty&&!checkpoint&&!copy&&!name&&!meta)return doc;
+  request=write(checkpoint,copy,name,meta);paint();
   try{await request;}
   finally{request=null;paint();}
   return doc;
+ }
+ async function updateMeta(id,patch={}){
+  if(!available())return null;
+  if(doc?.id===id){
+   if(recovery||loading||!ready)throw Error('Saving is paused until the project opens.');
+   while(request)await request;
+   if(recovery||loading||doc?.id!==id)throw Error('Project changed before updating metadata.');
+   const task=call('update_meta',{id,...patch,expected_revision:doc.revision});
+   request=task;paint();
+   try{
+    const result=await task;
+    if(doc?.id===id){doc=result;title=result.title||title;error='';failures=0;}
+    return result;
+   }finally{request=null;paint();}
+  }
+  return call('update_meta',{id,...patch});
  }
  async function finishDrafts(){
   await roomTools.drain();await webGraphics.drain();await grading.drain();
@@ -301,7 +317,7 @@ const projectDesk=(()=>{
   toast('Project opened. The preview is unavailable. Choose Retry preview to reconnect.');
  }
  const launching=id=>!!(recovery?.startup&&recovery.id===id);
- async function open(id=null,version=null,name='',startup=false){
+ async function open(id=null,version=null,name='',startup=false,meta=null){
   if(!available()||loading||preparing)return;
   if(live())throw Error('Stop active outputs before opening another project.');
   if(closing)throw Error('Studio is closing.');
@@ -350,9 +366,10 @@ const projectDesk=(()=>{
   }
   if(!startup){closeModal();showRoom('design');}
   if(doc){last().lastProduction=doc.id;saveSettings();}
-  else{dirty=true;await save();}
+  else{dirty=true;await save(false,false,'',meta);}
   if(!startup)toast(version?'Opened a separate copy of this version':'Opened '+title);
   previewNotice();
+  return doc;
  }
  async function boot(){
   if(!available())return;
@@ -608,5 +625,5 @@ const projectDesk=(()=>{
   return call(action,{...args,id:doc?.id,open:ticket});
  }
  const leaving=()=>closing||dialog?.id==='closeFailed';
- return {editableSetAccess,leaving,available,install,invoke,stay,windowEdits,changesProject,windowTicket:()=>ticket,bindWindow,drainWindow,sceneChange,previewState,commands,library,touch,observe,boot,reconnectCamera,close,flush,save,checkpoint,open,namePrompt,summary:()=>doc,title:()=>title,loading:()=>loading||!!recovery,switching:()=>loading||preparing||!!recovery,paused:()=>!!recovery,dirty:()=>dirty};
+ return {editableSetAccess,leaving,available,install,invoke,stay,windowEdits,changesProject,windowTicket:()=>ticket,bindWindow,drainWindow,sceneChange,previewState,commands,library,touch,observe,boot,reconnectCamera,close,flush,save,updateMeta,checkpoint,open,namePrompt,summary:()=>doc,title:()=>title,loading:()=>loading||!!recovery,switching:()=>loading||preparing||!!recovery,paused:()=>!!recovery,dirty:()=>dirty};
 })();

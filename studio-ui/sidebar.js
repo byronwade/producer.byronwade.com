@@ -140,12 +140,14 @@ const studioChats=(()=>{
    switchConversation(next);
   }
   conversations.splice(conversations.indexOf(chat),1);
+  if(typeof harnessShell!=='undefined')harnessShell.deleteConversation?.(chat);
   setText('sessionName',title(activeChat));
   panels.syncChat(true);studioSidebar.chats();
-  studioSidebar.undo('Chat deleted',()=>{
+  studioSidebar.undo('Chat deleted',async()=>{
    conversations.splice(Math.min(at,conversations.length),0,chat);
    if(current&&!busy())switchConversation(chat);
    panels.syncChat(true);studioSidebar.chats();
+   if(typeof harnessShell!=='undefined')await harnessShell.restoreConversation?.(chat);
   },{stays:true});
  }
  // What was said last. Only messages count, not the steps of a change.

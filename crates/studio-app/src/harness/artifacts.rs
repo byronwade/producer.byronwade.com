@@ -27,6 +27,8 @@ pub struct SourceRef {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ArtifactSnapshot {
     pub version: u32,
+    #[serde(default)]
+    pub title: Option<String>,
     pub summary: String,
     pub updated_by: String,
     pub updated_at: String,
@@ -371,6 +373,7 @@ pub(crate) fn handle(base: &Path, action: &str, args: &Value) -> StudioResult<Va
                 version: 1,
                 versions: vec![ArtifactSnapshot {
                     version: 1,
+                    title: Some(title.clone()),
                     summary: "Initial version".into(),
                     updated_by: created_by.clone(),
                     updated_at: now.clone(),
@@ -398,6 +401,18 @@ pub(crate) fn handle(base: &Path, action: &str, args: &Value) -> StudioResult<Va
         "update" => {
             let id = validate_uuid(args["id"].as_str().unwrap_or(""), "artifact")?;
             let mut doc = load_one(base, &id)?;
+            if let Some(expected_val) = args.get("expected_version").filter(|v| !v.is_null()) {
+                let expected = expected_val
+                    .as_u64()
+                    .and_then(|v| u32::try_from(v).ok())
+                    .ok_or("Invalid expected artifact version.")?;
+                if doc.version != expected {
+                    return Err(format!(
+                        "Artifact changed while saving (expected v{expected}, current v{}). Reload or retry.",
+                        doc.version
+                    ));
+                }
+            }
             if let Some(raw) = args.get("title").and_then(Value::as_str) {
                 let title = clean_single_line(raw, 100);
                 if !title.is_empty() {
@@ -416,6 +431,7 @@ pub(crate) fn handle(base: &Path, action: &str, args: &Value) -> StudioResult<Va
             doc.updated_at = now.clone();
             doc.versions.push(ArtifactSnapshot {
                 version: doc.version,
+                title: Some(doc.title.clone()),
                 summary,
                 updated_by,
                 updated_at: now,
@@ -436,6 +452,9 @@ pub(crate) fn handle(base: &Path, action: &str, args: &Value) -> StudioResult<Va
             }
             doc.versions.pop();
             let prev = doc.versions.last().unwrap().clone();
+            if let Some(title) = prev.title.filter(|t| !t.trim().is_empty()) {
+                doc.title = title;
+            }
             doc.state = prev.state;
             doc.version = prev.version;
             doc.updated_at = now_iso();
@@ -457,10 +476,14 @@ pub(crate) fn handle(base: &Path, action: &str, args: &Value) -> StudioResult<Va
                 .ok_or_else(|| "That version is no longer available.".to_string())?;
             let now = now_iso();
             doc.version = doc.version.saturating_add(1);
+            if let Some(title) = snap.title.filter(|t| !t.trim().is_empty()) {
+                doc.title = title;
+            }
             doc.state = snap.state;
             doc.updated_at = now.clone();
             doc.versions.push(ArtifactSnapshot {
                 version: doc.version,
+                title: Some(doc.title.clone()),
                 summary: format!("Restored v{target}"),
                 updated_by: "user".into(),
                 updated_at: now,
@@ -624,5 +647,88 @@ mod tests {
         )
         .unwrap();
         assert_eq!(saved["arrangements"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn update_rejects_stale_expected_version() {
+        let dir = tempfile::tempdir().unwrap();
+        let created = handle(
+            dir.path(),
+            "create",
+            &json!({"kind": "vector_illustration", "title": "Concurrency Card"}),
+        )
+        .unwrap();
+        let id = created["artifact"]["id"].as_str().unwrap().to_owned();
+        let mut s1 = created["artifact"]["state"].clone();
+        s1["background"] = json!("#111111");
+        let v2 = handle(
+            dir.path(),
+            "update",
+            &json!({"id": id, "state": s1, "expected_version": 1}),
+        )
+        .unwrap();
+        assert_eq!(v2["artifact"]["version"], 2);
+
+        let mut stale = created["artifact"]["state"].clone();
+        stale["background"] = json!("#999999");
+        assert!(handle(
+            dir.path(),
+            "update",
+            &json!({"id": id, "state": stale, "expected_version": 1}),
+        )
+        .is_err());
+        let on_disk = handle(dir.path(), "get", &json!({"id": id})).unwrap();
+        assert_eq!(on_disk["artifact"]["version"], 2);
+        assert_eq!(on_disk["artifact"]["state"]["background"], "#111111");
+
+        let mut s2 = v2["artifact"]["state"].clone();
+        s2["background"] = json!("#222222");
+        let v3 = handle(
+            dir.path(),
+            "update",
+            &json!({"id": id, "state": s2, "expected_version": 2}),
+        )
+        .unwrap();
+        assert_eq!(v3["artifact"]["version"], 3);
+    }
+
+    #[test]
+    fn artifact_undo_and_restore_preserve_title_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let created = handle(
+            dir.path(),
+            "create",
+            &json!({"kind": "vector_illustration", "title": "Opening Card"}),
+        )
+        .unwrap();
+        let id = created["artifact"]["id"].as_str().unwrap().to_owned();
+        let renamed = handle(
+            dir.path(),
+            "update",
+            &json!({"id": id, "title": "Closing Card", "summary": "Renamed artifact"}),
+        )
+        .unwrap();
+        assert_eq!(renamed["artifact"]["version"], 2);
+        assert_eq!(renamed["artifact"]["title"], "Closing Card");
+
+        let undone = handle(dir.path(), "undo", &json!({"id": id})).unwrap();
+        assert_eq!(undone["artifact"]["version"], 1);
+        assert_eq!(undone["artifact"]["title"], "Opening Card");
+
+        let renamed_again = handle(
+            dir.path(),
+            "update",
+            &json!({"id": id, "title": "Final Card", "summary": "Renamed again"}),
+        )
+        .unwrap();
+        assert_eq!(renamed_again["artifact"]["version"], 2);
+        let restored = handle(
+            dir.path(),
+            "restore_version",
+            &json!({"id": id, "version": 1}),
+        )
+        .unwrap();
+        assert_eq!(restored["artifact"]["version"], 3);
+        assert_eq!(restored["artifact"]["title"], "Opening Card");
     }
 }

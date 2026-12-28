@@ -19,10 +19,24 @@ const harnessEditors=(()=>{
  };
  const uid=()=>crypto.randomUUID();
  const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
- const colorSafe=v=>/^#[0-9a-f]{6}$/i.test(String(v||''))?v:'#ffc284';
+ const accentHex='#4b7cf3';
+ const accentCss=()=>{
+  const v=typeof getComputedStyle==='function'?getComputedStyle(document.documentElement).getPropertyValue('--accent').trim():'';
+  return v||accentHex;
+ };
+ const colorSafe=v=>/^#[0-9a-f]{6}$/i.test(String(v||''))?v:accentHex;
 
  // Track mounted editors by artifact ID so AI commands can operate live & undo cleanly.
  const live=new Map();
+ const saveQueues=new Map();
+ const editSeqs=new Map();
+
+ function enqueueArtifactOp(id,fn){
+  const prev=saveQueues.get(id)||Promise.resolve();
+  const next=prev.then(fn,fn);
+  saveQueues.set(id,next.catch(()=>{}));
+  return next;
+ }
 
  function downloadBlob(name,blob){
   const a=node('a');a.href=URL.createObjectURL(blob);a.download=name;
@@ -42,7 +56,7 @@ const harnessEditors=(()=>{
     opacity:clamp(Number(layer.opacity??1),0,1),
     class:interactive&&layer.id===selectedId?'hi-selected':''
    });
-   const fill=colorSafe(layer.fill||'#ffc284');
+   const fill=colorSafe(layer.fill||accentHex);
    const stroke=layer.stroke?colorSafe(layer.stroke):'none';
    const sw=Math.max(0,Number(layer.strokeWidth||0));
    const x=Number(layer.x)||0,y=Number(layer.y)||0,lw=Math.max(10,Number(layer.w)||180),lh=Math.max(10,Number(layer.h)||100);
@@ -54,12 +68,12 @@ const harnessEditors=(()=>{
     const d=String(layer.d||`M ${x} ${y+lh} Q ${x+lw/2} ${y} ${x+lw} ${y+lh}`).replace(/[^MLHVCSQTAZmlhvcsqtaz0-9.,\s-]/g,'');
     g.append(svgEl('path',{d,fill:'none',stroke:stroke==='none'?fill:stroke,'stroke-width':sw||6,'stroke-linecap':'round'}));
    }else if(layer.type==='text'){
-    const t=svgEl('text',{x,y:y+Number(layer.fontSize||48),fill,'font-family':'Inter, sans-serif','font-size':Number(layer.fontSize||48),'font-weight':Number(layer.fontWeight||600)});
+    const t=svgEl('text',{x,y:y+Number(layer.fontSize||48),fill,'font-family':'Inter, ui-sans-serif, system-ui, sans-serif','font-size':Number(layer.fontSize||48),'font-weight':Number(layer.fontWeight||600)});
     t.textContent=String(layer.text||'Text');
     g.append(t);
    }
    if(interactive&&layer.id===selectedId){
-    g.append(svgEl('rect',{x:x-4,y:y-4,width:lw+8,height:lh+8,fill:'none',stroke:'#ffc284','stroke-width':3,'stroke-dasharray':'8 6','pointer-events':'none'}));
+    g.append(svgEl('rect',{x:x-4,y:y-4,width:lw+8,height:lh+8,fill:'none',stroke:accentCss(),'stroke-width':3,'stroke-dasharray':'8 6','pointer-events':'none'}));
    }
    svg.append(g);
   }
@@ -67,12 +81,46 @@ const harnessEditors=(()=>{
  }
 
  async function saveArtifact(doc,summary,updatedBy='user'){
-  const res=await harnessClient.call('artifacts','update',{
-   id:doc.id,title:doc.title,state:doc.state,summary,updated_by:updatedBy
+  const seq=(editSeqs.get(doc.id)||0)+1;
+  editSeqs.set(doc.id,seq);
+  const snapTitle=doc.title;
+  const snapState=structuredClone(doc.state);
+  return enqueueArtifactOp(doc.id,async()=>{
+   const res=await harnessClient.call('artifacts','update',{
+    id:doc.id,
+    title:snapTitle,
+    state:snapState,
+    expected_version:doc.version,
+    summary,
+    updated_by:updatedBy,
+   });
+   if(editSeqs.get(doc.id)===seq){
+    Object.assign(doc,res.artifact);
+   }else{
+    doc.version=res.artifact.version;
+    doc.versions=res.artifact.versions;
+    doc.updated_at=res.artifact.updated_at;
+   }
+   harnessClient.refreshArtifacts();
+   return res.artifact;
   });
-  Object.assign(doc,res.artifact);
-  harnessClient.refreshArtifacts();
-  return res.artifact;
+ }
+
+ async function undoArtifact(doc){
+  const seq=(editSeqs.get(doc.id)||0)+1;
+  editSeqs.set(doc.id,seq);
+  return enqueueArtifactOp(doc.id,async()=>{
+   const res=await harnessClient.call('artifacts','undo',{id:doc.id});
+   if(editSeqs.get(doc.id)===seq){
+    Object.assign(doc,res.artifact);
+   }else{
+    doc.version=res.artifact.version;
+    doc.versions=res.artifact.versions;
+    doc.updated_at=res.artifact.updated_at;
+   }
+   harnessClient.refreshArtifacts();
+   return res.artifact;
+  });
  }
 
  function makeHeader(doc,extraButtons=[]){
@@ -85,6 +133,7 @@ const harnessEditors=(()=>{
    const next=title.value.trim();
    if(!next)return title.value=doc.title;
    doc.title=next;await saveArtifact(doc,'Renamed artifact');
+   ver.textContent='v'+doc.version;
    if(typeof studioTabs!=='undefined')studioTabs.sync();
   });
   const ver=node('span','he-version mono','v'+doc.version);
@@ -92,7 +141,7 @@ const harnessEditors=(()=>{
   const actions=node('div','he-actions');
   for(const b of extraButtons)actions.append(b);
   head.append(titleWrap,actions);
-  return {head,ver};
+  return {head,ver,title};
  }
 
  // ── Layered Illustration / Vector Editor ─────────────────────────────────
@@ -103,8 +152,11 @@ const harnessEditors=(()=>{
   let selectedId=doc.state.layers.at(-1)?.id||null;
   const wrap=node('div','he-shell he-illustration');
   const undoBtn=button('Undo','Undo artifact edit',guarded(async()=>{
-   const res=await harnessClient.call('artifacts','undo',{id:doc.id});
-   Object.assign(doc,res.artifact);ver.textContent='v'+doc.version;paint();
+   await undoArtifact(doc);
+   title.value=doc.title;
+   ver.textContent='v'+doc.version;
+   paint();
+   if(typeof studioTabs!=='undefined')studioTabs.sync();
    toast('Undid illustration edit');
   }));
   const exportSvg=button('Export SVG','Export SVG file',()=>{
@@ -127,7 +179,7 @@ const harnessEditors=(()=>{
    };
    img.src=url;
   });
-  const {head,ver}=makeHeader(doc,[undoBtn,exportSvg,exportPng]);
+  const {head,ver,title}=makeHeader(doc,[undoBtn,exportSvg,exportPng]);
 
   const body=node('div','he-illu-body');
   const stage=node('div','he-canvas-stage');
@@ -143,7 +195,7 @@ const harnessEditors=(()=>{
     y:140+(layers.length*24)%260,
     w:type==='text'?420:220,
     h:type==='text'?76:type==='ellipse'?220:140,
-    fill:type==='text'?'#f7f4ee':type==='ellipse'?'#ffc284':'#3478f6',
+    fill:type==='text'?'#f7f4ee':type==='ellipse'?accentHex:'#3478f6',
     stroke:type==='path'?'#8ec5ab':'#ffffff',
     strokeWidth:type==='path'?8:0,
     opacity:1,
@@ -173,7 +225,7 @@ const harnessEditors=(()=>{
    e.preventDefault();stage.classList.remove('he-drop-active');
    const asset=harnessClient.state.dragAsset;
    if(asset){
-    await addLayer('rect',{name:asset.name,fill:'#2c3340',stroke:'#ffc284',strokeWidth:2});
+    await addLayer('rect',{name:asset.name,fill:'#2c3340',stroke:accentHex,strokeWidth:2});
     toast('Placed reference “'+asset.name+'” on canvas');
    }
   }));
@@ -259,7 +311,7 @@ const harnessEditors=(()=>{
     const textIn=node('input');textIn.value=sel.text||'';textIn.onchange=guarded(async()=>{sel.text=textIn.value;await saveArtifact(doc,'Updated layer text');ver.textContent='v'+doc.version;paint();});
     inspector.append(field('Text',textIn));
    }
-   const fillIn=node('input');fillIn.type='color';fillIn.value=colorSafe(sel.fill||'#ffc284');
+   const fillIn=node('input');fillIn.type='color';fillIn.value=colorSafe(sel.fill||accentHex);
    fillIn.onchange=guarded(async()=>{sel.fill=fillIn.value;await saveArtifact(doc,'Changed fill');ver.textContent='v'+doc.version;paint();});
    const opIn=node('input');opIn.type='range';opIn.min='0.05';opIn.max='1';opIn.step='0.05';opIn.value=String(sel.opacity??1);
    opIn.onchange=guarded(async()=>{sel.opacity=Number(opIn.value);await saveArtifact(doc,'Changed opacity');ver.textContent='v'+doc.version;paint();});
@@ -441,7 +493,7 @@ const harnessEditors=(()=>{
    for(const e of doc.state.edges||[]){
     const a=byId.get(e.from),b=byId.get(e.to);if(!a||!b)continue;
     const x1=(a.x||0)+180,y1=(a.y||0)+42,x2=(b.x||0),y2=(b.y||0)+42,mx=(x1+x2)/2;
-    svg.append(svgEl('path',{d:`M ${x1} ${y1} C ${mx} ${y1}, ${mx} ${y2}, ${x2} ${y2}`,fill:'none',stroke:'#ffc284','stroke-width':2.5,opacity:0.75}));
+    svg.append(svgEl('path',{d:`M ${x1} ${y1} C ${mx} ${y1}, ${mx} ${y2}, ${x2} ${y2}`,fill:'none',stroke:accentCss(),'stroke-width':2.5,opacity:0.75}));
    }
    canvas.append(svg);
    for(const n of doc.state.nodes){
@@ -538,6 +590,7 @@ const harnessEditors=(()=>{
 
  return {
   mount,
+  saveArtifact,
   getLive:id=>live.get(id),
   activeIllustration:()=>[...live.values()].find(v=>v.doc.kind==='vector_illustration'||v.doc.kind==='image_canvas')||null,
   allLive:()=>[...live.values()].map(v=>v.getSummary()),
