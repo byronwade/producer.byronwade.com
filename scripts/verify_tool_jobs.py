@@ -752,8 +752,15 @@ def make_dual_beats(out):
     return target
 
 
-def color_and_beats(app, shots, dual_beats):
-    """End-to-end Auto color apply/Undo and multi-track Find beats toggle/split/Undo."""
+def make_still_png(out):
+    """320x180 mid-gray PNG to verify native Tauri asset.localhost image readback."""
+    target = out / "takes" / "Gray still.png"
+    ff("-f", "lavfi", "-i", "color=c=0x808080:s=320x180:d=1", "-frames:v", "1", target)
+    return target
+
+
+def color_and_beats(app, shots, dual_beats, still_png):
+    """End-to-end Auto color apply/Undo, native asset.localhost scopes, and multi-track Find beats."""
     p = app.page
     # Auto color
     app.open_movie(session("Color", shots, 9))
@@ -770,10 +777,33 @@ def color_and_beats(app, shots, dual_beats):
     app.wait("()=>/Applied auto color/i.test(document.querySelector('.tool-bar')?.innerText||'')", 10)
     graded = next(c for c in app.data()["clips"] if c["kind"] == "video")
     check(graded.get("grade") == color_job["result"]["grade"], (graded.get("grade"), color_job["result"]["grade"]))
+
+    # Native asset.localhost video + SVG grade readback in secondary Video Scopes pane
+    app.ev("async()=>{harnessArtifacts.openForRoom('edit');await harnessArtifacts.openKind('video_scopes',{split:true});}")
+    app.wait("()=>document.querySelector('#artifactSecondary .scopes')?.dataset.state==='ready'&&(document.querySelector('#artifactSecondary .scopes-sampled')?.textContent||'').includes('640 × 360')&&!document.querySelector('#artifactSecondary .scopes-grade')?.hidden", 30)
+    grade_note = app.ev("()=>document.querySelector('#artifactSecondary .scopes-grade')?.textContent||''")
+    check(grade_note == "With color grade", ("Expected graded video scopes", grade_note))
+    app.ev("()=>document.querySelector('#artifactSecondary button')?.focus()")
+    p.keyboard.press("Escape")
+    app.wait("()=>document.getElementById('artifactSecondary').hidden&&document.querySelectorAll('#artifactSecondary .scopes').length===0", 15)
+
     p.locator(".tool-bar button[aria-label='Undo']").click()
     app.wait("()=>!/Applied auto color/i.test(document.querySelector('.tool-bar')?.innerText||'')", 10)
     check(app.data() == before, "Auto color Undo restores clip grade exactly")
     p.keyboard.press("Escape")
+
+    # Native asset.localhost image readback in secondary Video Scopes pane (must NOT fall back to 640x360 bars)
+    still_sess = {"name": "Still", "width": 320, "height": 180, "fps": 30, "duration": 3,
+                  "layers": [{"name": "Picture", "role": "picture", "clips": [{"path": str(still_png)}]}], "markers": []}
+    app.ev("async s=>{await editorDesk.importSession(s);editorDesk.open();await projectDesk.flush();}", still_sess)
+    app.wait("()=>editorDesk.context()?.clips.some(c=>c.kind==='image')")
+    app.ev("async()=>{harnessArtifacts.openForRoom('edit');await harnessArtifacts.openKind('video_scopes',{split:true});}")
+    app.wait("()=>document.querySelector('#artifactSecondary .scopes')?.dataset.state==='ready'&&(document.querySelector('#artifactSecondary .scopes-sampled')?.textContent||'').includes('320 × 180')", 30)
+    still_clips = app.ev("()=>[...document.querySelectorAll('#artifactSecondary .scopes-clip b')].map(b=>b.textContent||'')")
+    check(len(still_clips) == 2 and all("0.00%" in t or "None" in t for t in still_clips), ("Expected mid-gray still scopes", still_clips))
+    app.ev("()=>document.activeElement?.blur?.()")
+    p.keyboard.press("Escape")
+    app.wait("()=>document.getElementById('artifactSecondary').hidden&&document.querySelectorAll('#artifactSecondary .scopes').length===0", 15)
 
     # Find beats on audio stream 1 (stream 0 is steady sine with no beat)
     sess = session("Beats", dual_beats, 12)
@@ -816,11 +846,12 @@ def run(root, exe, only, path=None):
     print(out, flush=True)
     shots, sound, long, light = clips(out)
     dual_beats = make_dual_beats(out) if only in (None, "tools", "color_beats") else None
-    originals = {f: file_hash(f) for f in (shots, sound, long, light, *([dual_beats] if dual_beats else []))}
+    still_png = make_still_png(out) if only in (None, "tools", "color_beats") else None
+    originals = {f: file_hash(f) for f in (shots, sound, long, light, *([dual_beats] if dual_beats else []), *([still_png] if still_png else []))}
     with sync_playwright() as engine:
         with App(exe, out, engine, path) as app:
             if only == "color_beats":
-                color_and_beats(app, shots, dual_beats)
+                color_and_beats(app, shots, dual_beats, still_png)
             elif only == "jobs":
                 app.scenes = app.open_movie(session("Scenes", shots, 9, sound))
                 job = export(app)
@@ -828,7 +859,7 @@ def run(root, exe, only, path=None):
                 unsure(app, light)
                 cuts(app, shots, sound)
             if only in (None, "tools"):
-                color_and_beats(app, shots, dual_beats)
+                color_and_beats(app, shots, dual_beats, still_png)
                 job = finished(app)
             if only is None:
                 looks(app)

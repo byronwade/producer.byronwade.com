@@ -585,18 +585,18 @@ const harnessEditors=(()=>{
  function resolveScopeSource(mode,fallbackCanvas){
   if(mode==='bars75'||mode==='ramp')return {el:fallbackCanvas,pattern:mode};
   const visible=el=>!!el&&!el.hidden&&!el.closest('[hidden]');
-  const readyVideo=v=>visible(v)&&v.readyState>=2&&v.videoWidth>0;
-  const readableImg=img=>{
-   const src=img.currentSrc||img.getAttribute('src')||'';
+  const readableMedia=el=>{
+   const src=el.currentSrc||el.getAttribute('src')||'';
    if(!src)return false;
    if(/^(?:data:|blob:)/i.test(src))return true;
-   try{return new URL(src,location.href).origin===location.origin||img.crossOrigin==='anonymous';}catch{return false;}
+   try{return new URL(src,location.href).origin===location.origin||el.crossOrigin==='anonymous';}catch{return false;}
   };
-  const readyImg=img=>visible(img)&&img.naturalWidth>0&&img.naturalHeight>0&&readableImg(img);
+  const readyVideo=v=>visible(v)&&v.readyState>=2&&v.videoWidth>0&&readableMedia(v);
+  const readyImg=img=>visible(img)&&img.naturalWidth>0&&img.naturalHeight>0&&readableMedia(img);
   const readyCanvas=c=>visible(c)&&c.width>0&&c.height>0;
   const plane=$('moviePlane');
   if(visible(plane)){
-   const proofs=[...plane.querySelectorAll('.movie-proof-content video, .movie-proof-content img')].filter(el=>el.tagName==='VIDEO'?readyVideo(el):readyImg(el));
+   const proofs=[...plane.querySelectorAll('.movie-proof-content video:not(.movie-compare), .movie-proof-content img:not(.movie-compare)')].filter(el=>el.tagName==='VIDEO'?readyVideo(el):readyImg(el));
    if(proofs.length)return {el:proofs.at(-1),pattern:''};
    const layers=[...plane.querySelectorAll('[data-layer] video, [data-layer] img')].filter(el=>el.tagName==='VIDEO'?readyVideo(el):readyImg(el));
    if(layers.length){

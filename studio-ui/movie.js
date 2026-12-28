@@ -1503,6 +1503,7 @@ const editorDesk=(()=>{
     info.player=m;m.preload='auto';m.muted=true;m.playsInline=true;
     m.onloadedmetadata=()=>{if(pool.get(c.id)===info&&active()&&!playing)showPicture();};
    }
+   if(c.kind!=='audio')m.crossOrigin='anonymous';
    m.src=fileSource(a.path);
    info.content=m;box.append(m);
   }else{
@@ -3087,6 +3088,7 @@ const editorDesk=(()=>{
   player.onloadedmetadata=()=>{if(at)player.currentTime=at;};
   player.onerror=()=>{if(preview===current){donePreview();signal('Studio cannot play this file here. Save a copy and open it in a video player.');}};
   cover.append(player);plane.append(cover);plane.classList.add('movie-proof');
+  player.crossOrigin='anonymous';
   player.src=fileSource(path);player.play().catch(()=>{});player.focus({preventScroll:true});
  }
  function donePreview(){const back=preview?.back;releasePreview();showPicture();if(back)safe(back)();}
@@ -3116,6 +3118,7 @@ const editorDesk=(()=>{
    if(!still){player.controls=true;player.muted=!audible;player.playsInline=true;}
    else player.alt='Final composited frame';
    player.onerror=()=>signal('The local player could not open this preview.');
+   player.crossOrigin='anonymous';
    player.src=fileSource(result.path);
    cover.append(player);plane.append(cover);plane.classList.add('movie-proof');
    controls.PreviewLabel.textContent=still?'Output frame · '+clock(start):'Rendered preview · '+clock(start)+' – '+clock(end);
@@ -3126,6 +3129,7 @@ const editorDesk=(()=>{
     if(clip&&a&&visual(clip)&&validPath(a)&&clip.at<=start&&M.end(clip)>start&&(!paused||plate)){
      const original=el(a.kind==='image'||plate?'img':'video','movie-compare');
      if(a.kind!=='image'&&!plate){original.muted=true;original.onloadedmetadata=()=>{original.currentTime=clip.kind==='video'?M.previewTime(a,M.sourceAt(clip,start,seq.fps)):M.sourceAt(clip,start,seq.fps);};}
+     original.crossOrigin='anonymous';
      original.src=plate||fileSource(a.path);original.hidden=true;cover.append(original);
      const line=el('span','movie-compare-line');line.hidden=true;cover.append(line);
      controls.Compare.hidden=false;controls.Compare.value=0;
@@ -3243,7 +3247,7 @@ const editorDesk=(()=>{
  function keyboard(e){
   panelUndo(e);
   if(!commandMode()||!$('countdown').hidden||menuBox||e.defaultPrevented||e.isComposing||!e.key||
-     e.target.closest('input,select,textarea,[contenteditable]:not([contenteditable="false"]),#aiPanel,#utility:not([data-panel=movie-captions]),#side,#appMenu,#askMenu'))return;
+     e.target.closest('input,select,textarea,[contenteditable]:not([contenteditable="false"]),#aiPanel,#utility:not([data-panel=movie-captions]),#side,#appMenu,#askMenu,#artifactHost,#artifactSecondary'))return;
   if(e.code==='Escape'){
    if(layerDrag){finishPicture(false);}
    else if(drag)timeEnd(false);

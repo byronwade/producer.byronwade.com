@@ -663,9 +663,9 @@ const harnessShell=(()=>{
   });
   // Keep global search shortcuts clean on non-hub views.
   if(typeof window!=='undefined')window.addEventListener('keydown',e=>{
-   if(e.key==='Escape'&&harnessClient.state.activeView==='artifact'&&harnessClient.state.split){
+   if(!e.defaultPrevented&&e.key==='Escape'&&harnessClient.state.activeView==='artifact'&&harnessClient.state.split){
     if($('modalBackdrop').hidden&&$('askMenu').hidden&&$('contextPop').hidden){
-     harnessClient.state.split=false;harnessClient.state.secondaryArtifactId=null;harnessArtifacts.syncLayoutFlags();
+     harnessArtifacts.closeSplit();
     }
    }
   });

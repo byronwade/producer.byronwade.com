@@ -514,6 +514,21 @@ def main():
                   return bs.length === 2 && zero(bs[0]) && zero(bs[1]);
                 })()''')
                 check(True, 'Rendered .movie-proof-content takes precedence over [data-layer]')
+
+                # Appending a visible .movie-compare overlay must NOT replace the rendered proof as scope source.
+                page.evaluate('''() => {
+                  const c = document.createElement('canvas'); c.width = 64; c.height = 64;
+                  const ctx = c.getContext('2d'); ctx.fillStyle = 'rgb(255,255,255)'; ctx.fillRect(0, 0, 64, 64);
+                  const compare = document.createElement('img');
+                  compare.id = 'verifyScopeCompare';
+                  compare.className = 'movie-compare';
+                  compare.src = c.toDataURL('image/png');
+                  compare.style.clipPath = 'inset(0 95% 0 0)';
+                  document.getElementById('verifyScopeProof').append(compare);
+                }''')
+                page.wait_for_timeout(650)
+                cmp_clips = page.evaluate('[...document.querySelectorAll("#artifactSecondary .scopes-clip b")].map(b => b.textContent || "")')
+                check(len(cmp_clips) == 2 and all('0.00%' in t or 'None' in t for t in cmp_clips), f'Proof comparison .movie-compare overlay is ignored by scopes ({cmp_clips})')
             finally:
                 page.evaluate('''() => {
                   document.getElementById('verifyScopeProof')?.remove();
@@ -526,6 +541,15 @@ def main():
                   delete window.__verifyMidGray;
                 }''')
 
+            # Escape dismissal must run full cleanup just like Close.
+            page.evaluate('document.activeElement?.blur?.()')
+            page.keyboard.press('Escape')
+            wait_for(page, 'document.getElementById("artifactSecondary").hidden && document.querySelectorAll("#artifactSecondary .scopes").length === 0 && !harnessClient.state.split')
+            check(True, 'Escape closes secondary scopes pane and destroys scope instance')
+
+            # Reopen and confirm explicit Close button cleans up identically.
+            page.evaluate(f'harnessArtifacts.openForRoom("edit"); harnessArtifacts.openArtifact("{scopes_id}", {{ split: true }});')
+            wait_for(page, 'document.querySelectorAll("#artifactSecondary .he-scopes-mount .scope").length === 4')
             page.locator('#artifactSecondary button[aria-label="Close split pane"]').click()
             wait_for(page, 'document.getElementById("artifactSecondary").hidden && document.querySelectorAll("#artifactSecondary .scopes").length === 0')
             check(True, 'Closing secondary scopes pane destroys scope instance and clears DOM')

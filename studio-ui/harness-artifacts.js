@@ -68,12 +68,7 @@ const harnessArtifacts=(()=>{
     harnessClient.state.secondaryArtifactId=p;
     mountActive();
    }),
-   button('Close','Close split pane',()=>{
-    harnessClient.state.split=false;
-    harnessClient.state.secondaryArtifactId=null;
-    syncLayoutFlags();
-    renderSecondary();
-   })
+   button('Close','Close split pane',closeSplit)
   );
   const body=node('div','ha-sec-body');
   sec.replaceChildren(bar,body);
@@ -200,6 +195,13 @@ const harnessArtifacts=(()=>{
   if(typeof studioTabs!=='undefined')studioTabs.sync();
  }
 
+ function closeSplit(){
+  harnessClient.state.split=false;
+  harnessClient.state.secondaryArtifactId=null;
+  syncLayoutFlags();
+  renderSecondary();
+ }
+
  function toggleSplit(){
   if(!harnessClient.state.split){
    const currentId=harnessClient.state.activeArtifactId;
@@ -211,10 +213,7 @@ const harnessArtifacts=(()=>{
    createAndOpen('script_document',{title:'Script notes',split:true});
    return;
   }
-  harnessClient.state.split=false;
-  harnessClient.state.secondaryArtifactId=null;
-  syncLayoutFlags();
-  renderSecondary();
+  closeSplit();
  }
 
  function toggleFull(){
@@ -296,7 +295,7 @@ const harnessArtifacts=(()=>{
 
  return {
   install,openArtifact,createAndOpen,openKind,openForRoom,
-  toggleSplit,toggleFull,syncLayoutFlags,saveArrangementPrompt,recallArrangement,
+  toggleSplit,closeSplit,toggleFull,syncLayoutFlags,saveArrangementPrompt,recallArrangement,
   getDoc:id=>openDocs.get(id),
   activeDoc:()=>openDocs.get(harnessClient.state.activeArtifactId)||null,
   openDocs:()=>[...openDocs.values()],
