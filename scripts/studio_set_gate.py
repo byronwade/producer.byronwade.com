@@ -106,6 +106,13 @@ def describe(scene):
         end = 0
         used = {action["samplers"][c["sampler"]]["input"] for c in action["channels"]}
         for index in used:
+            a = scene.m["accessors"][index]
+            if "sparse" not in a:
+                data, row, off, stride, n = scene.layout(a)
+                if data is not None and n > 0:
+                    start = min(start, row.unpack_from(data, off)[0])
+                    end = max(end, row.unpack_from(data, off + (n - 1) * stride)[0])
+                    continue
             for (t,) in scene.rows(index):
                 start = min(start, t)
                 end = max(end, t)
@@ -142,6 +149,28 @@ def key_page(scene, clip, node, path, offset, n):
     total = scene.m["accessors"][sampler["input"]]["count"]
     check(offset < total)
     end = min(offset + PAGE_KEYS, total)
+    time_acc = scene.m["accessors"][sampler["input"]]
+    val_acc = scene.m["accessors"][sampler["output"]]
+    if "sparse" not in time_acc and "sparse" not in val_acc:
+        t_data, t_row, t_off, t_stride, _ = scene.layout(time_acc)
+        v_data, v_row, v_off, v_stride, _ = scene.layout(val_acc)
+        if t_data is not None and v_data is not None:
+            keys = []
+            step = stride * components
+            first_c = components if stride == 3 else 0
+            for idx in range(offset, end):
+                t = t_row.unpack_from(t_data, t_off + idx * t_stride)[0]
+                base = v_off + (idx * step + first_c) * v_stride
+                if components == 1:
+                    v = list(v_row.unpack_from(v_data, base))
+                else:
+                    v = [
+                        v_row.unpack_from(v_data, base + k * v_stride)[0]
+                        for k in range(components)
+                    ]
+                keys.append([t, *studio_value(path, v)])
+            check(len(keys) == end - offset)
+            return dict(mode=interpolation, total=total, offset=offset, keys=keys)
     times = islice(scene.rows(sampler["input"]), offset, end)
     rows = islice(
         scene.rows(sampler["output"]),
