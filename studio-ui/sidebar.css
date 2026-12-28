@@ -175,15 +175,16 @@
 :root:root:root #titlebar .session-tools>button {display:inline-flex;align-items:center;justify-content:center;gap:8px;flex:none;box-sizing:border-box;width:124px;min-width:124px;max-width:124px;height:32px;min-height:32px;margin:0;padding:0 8px;overflow:hidden;border:1px solid var(--rim);border-radius:var(--radius);font-size:var(--ui-text);font-weight:500;font-variant-numeric:tabular-nums;white-space:nowrap;letter-spacing:-.12px}
 /* Record and Go live: the same place and the same width, whatever they say. Red only while it happens. */
 :root:root:root #titlebar .session-tools>button:active:not(:disabled) {transform:scale(.97)}
-:root:root:root #titlebar #recordQuick {background:var(--panel);color:var(--fg);box-shadow:var(--shadow-short)}
-:root:root:root #titlebar #recordQuick:hover {background:color-mix(in srgb,var(--fg) 18%,transparent)}
+:root:root:root #titlebar :is(#recordQuick,#goLive) {background:var(--panel);color:var(--fg);box-shadow:var(--shadow-short)}
+:root:root:root #titlebar :is(#recordQuick,#goLive):hover {background:color-mix(in srgb,var(--fg) 18%,transparent)}
 :root:root:root #titlebar #recordQuick b {display:inline;font-weight:500}
 #recordQuick>span {flex:none;box-sizing:border-box;width:11px;height:11px;border-radius:50%;background:var(--rec);box-shadow:0 0 0 2px color-mix(in srgb,var(--rec) 28%,transparent)}
 :root:root:root #titlebar #recordQuick:is(.on,.needs-retry) {background:color-mix(in srgb,var(--rec) 20%,transparent);color:var(--danger);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--rec) 55%,transparent)}
 :root:root:root #titlebar #recordQuick:is(.on,.needs-retry):hover {background:color-mix(in srgb,var(--rec) 30%,transparent)}
 #recordQuick.on>span {width:10px;height:10px;border-radius:2px;box-shadow:none}
-:root:root:root #titlebar #goLive {background:var(--commit);color:var(--commit-fg);border-color:var(--commit-rim);box-shadow:var(--shadow-commit)}
-:root:root:root #titlebar #goLive:hover {background:color-mix(in srgb,var(--fg) 86%,var(--bg))}
+/* Leave the primary action to the current task outside the recording rooms. */
+:root:root:is([data-room=design],[data-room=live]) #titlebar #goLive {background:var(--commit);color:var(--commit-fg);border-color:var(--commit-rim);box-shadow:var(--shadow-commit)}
+:root:root:is([data-room=design],[data-room=live]) #titlebar #goLive:hover {background:color-mix(in srgb,var(--fg) 86%,var(--bg))}
 #goLive svg {flex:none;width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2.1;stroke-linecap:round;stroke-linejoin:round}
 #goLive i {display:none;flex:none;width:10px;height:10px;border-radius:2px;background:currentColor}
 :root:root:root #titlebar #goLive.on {background:var(--rec);color:#fff}
