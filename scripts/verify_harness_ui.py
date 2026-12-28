@@ -1056,6 +1056,82 @@ def main():
             after_e2 = page.evaluate('harnessClient.call("conversations","get",{id:"' + long_branch_id + '"}).then(r => (r.conversation?.messages || []).length)')
             check(after_e2 == 8, f'Undo click recovers conversation from server trash after double drop (got {after_e2})')
 
+            # Regression E3: a delayed Undo response superseded by a newer delete must not reinsert or clear _trashedId.
+            page.evaluate('''() => {
+                window.__origFetch = window.fetch;
+                window.__e3DeleteDropped = false;
+                window.__e3RecoveryDropped = false;
+                window.__e3DelayedUndoCommitted = false;
+                window.__e3DelayedUndoStarted = false;
+                let releaseUndo;
+                const undoGate = new Promise(r => { releaseUndo = r; });
+                window.__releaseDelayedUndo = () => releaseUndo();
+                window.fetch = async (url, opts) => {
+                    if (url === '/api' && opts?.body) {
+                        try {
+                            const body = JSON.parse(opts.body);
+                            if (!window.__e3DeleteDropped && body.op === 'harness' && body.args?.domain === 'conversations' && body.args?.action === 'delete') {
+                                window.__e3DeleteDropped = true;
+                                await window.__origFetch(url, opts);
+                                throw new TypeError('Simulated E3 dropped delete');
+                            }
+                            if (window.__e3DeleteDropped && !window.__e3RecoveryDropped && body.op === 'harness' && body.args?.domain === 'conversations' && body.args?.action === 'restore') {
+                                window.__e3RecoveryDropped = true;
+                                throw new TypeError('Simulated E3 dropped recovery');
+                            }
+                            if (window.__e3RecoveryDropped && !window.__e3DelayedUndoStarted && body.op === 'harness' && body.args?.domain === 'conversations' && body.args?.action === 'restore') {
+                                window.__e3DelayedUndoStarted = true;
+                                const resp = await window.__origFetch(url, opts);
+                                window.__e3DelayedUndoCommitted = true;
+                                await undoGate;
+                                return resp;
+                            }
+                        } catch (err) {
+                            if (err instanceof TypeError && err.message.startsWith('Simulated E3 ')) throw err;
+                        }
+                    }
+                    return window.__origFetch(url, opts);
+                };
+            }''')
+            try:
+                page.evaluate(f'''async () => {{
+                    const c = conversations.find(x => x._persistedId === "{long_branch_id}");
+                    if (!c) throw new Error('long_branch missing for E3');
+                    window.__e3Target = c;
+                    studioChats.remove(c);
+                    await Promise.resolve(c._deleteOp).catch(() => {{}});
+                }}''')
+                wait_for(page, 'window.__e3RecoveryDropped === true')
+                page.locator('#undoBar button').click()
+                wait_for(page, 'window.__e3DelayedUndoCommitted === true')
+                page.evaluate('studioChats.remove(window.__e3Target)')
+                page.evaluate('''async () => {
+                    window.__releaseDelayedUndo();
+                    const c = window.__e3Target;
+                    if (c?._deleteOp) await c._deleteOp.catch(() => {});
+                    if (c?._persistQueue) await c._persistQueue.catch(() => {});
+                }''')
+                e3_state = page.evaluate(f'({{ inMem: conversations.some(c => c._persistedId === "{long_branch_id}"), trashedId: window.__e3Target?._trashedId || null }})')
+                check(not e3_state['inMem'], 'Delayed Undo superseded by newer delete does not reinsert chat')
+                check(e3_state['trashedId'] == long_branch_id, f'Newer delete retains _trashedId after delayed Undo settles ({e3_state})')
+                e3_still_trashed = page.evaluate('harnessClient.call("conversations","get",{id:"' + long_branch_id + '"}).then(() => false, () => true)')
+                check(e3_still_trashed, 'Conversation stays in server trash after delayed Undo superseded by delete')
+            finally:
+                page.evaluate('''() => {
+                    window.__releaseDelayedUndo?.();
+                    if (window.__origFetch) { window.fetch = window.__origFetch; delete window.__origFetch; }
+                    delete window.__e3DeleteDropped;
+                    delete window.__e3RecoveryDropped;
+                    delete window.__e3DelayedUndoCommitted;
+                    delete window.__e3DelayedUndoStarted;
+                    delete window.__releaseDelayedUndo;
+                    delete window.__e3Target;
+                }''')
+            page.locator('#undoBar button').click()
+            wait_for(page, f'harnessClient.state.conversations.some(c => c.id === "{long_branch_id}")')
+            after_e3 = page.evaluate('harnessClient.call("conversations","get",{id:"' + long_branch_id + '"}).then(r => (r.conversation?.messages || []).length)')
+            check(after_e3 == 8, f'Final Undo after E3 restores all 8 messages intact (got {after_e3})')
+
             # Regression F: 12,000-emoji message survives branch save, delete, and Undo with zero trimming.
             page.evaluate('studioChats.create()')
             page.evaluate('''() => {

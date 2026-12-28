@@ -697,12 +697,13 @@ const harnessShell=(()=>{
 
  function deleteConversation(chat,onFailed=null){
   if(!chat)return Promise.resolve(null);
+  const gen=(chat._lifecycleGen=(chat._lifecycleGen||0)+1);
   chat._deleted=true;
-  chat._trashedId=null;
   if(chat._persistedId)deletedChatIds.add(chat._persistedId);
   if(chat._storageId)deletedChatIds.add(chat._storageId);
-  chat._deleteOp=Promise.resolve(chat._persistQueue).catch(()=>{}).then(async()=>{
-   if(!chat._deleted)return null;
+  const prev=chat._persistQueue||Promise.resolve();
+  const op=prev.catch(()=>{}).then(async()=>{
+   if(chat._lifecycleGen!==gen||!chat._deleted)return null;
    const id=chat._persistedId||chat._storageId;
    if(!id)return null;
    deletedChatIds.add(id);
@@ -710,6 +711,10 @@ const harnessShell=(()=>{
    try{
     res=await harnessClient.call('conversations','delete',{id});
    }catch(err){
+    if(chat._lifecycleGen!==gen){
+     chat._trashedId=id;
+     return null;
+    }
     try{
      await harnessClient.call('conversations','restore',{id});
      chat._persistedId=id;
@@ -718,12 +723,15 @@ const harnessShell=(()=>{
     }catch(recErr){
      chat._trashedId=/no longer be restored/i.test(String(recErr?.message||recErr))?null:id;
     }
+    if(chat._lifecycleGen!==gen)return null;
     chat._deleted=false;
     deletedChatIds.delete(id);
     if(typeof onFailed==='function')onFailed(err);
     await harnessClient.refreshConversations().catch(()=>{});
     return null;
    }
+   if(res?.trashed)chat._trashedId=id;
+   if(chat._lifecycleGen!==gen)return null;
    chat._trashedId=res?.trashed?id:null;
    if(Array.isArray(harnessClient.state.conversations)){
     harnessClient.state.conversations=harnessClient.state.conversations.filter(c=>c.id!==id);
@@ -731,55 +739,59 @@ const harnessShell=(()=>{
    await harnessClient.refreshConversations().catch(()=>{});
    return chat._trashedId;
   });
-  return chat._deleteOp;
+  chat._deleteOp=op;
+  chat._persistQueue=op.catch(()=>{});
+  return op;
  }
 
- async function restoreConversation(chat,onRestored=null){
-  if(!chat)return;
+ function restoreConversation(chat,onRestored=null){
+  if(!chat)return Promise.resolve();
+  const gen=(chat._lifecycleGen=(chat._lifecycleGen||0)+1);
   const storageId=chat._storageId;
   chat._deleted=false;
-  await Promise.resolve(chat._deleteOp).catch(()=>{});
-  const restoreId=chat._trashedId;
-  if(restoreId){
-   try{
-    await harnessClient.call('conversations','restore',{id:restoreId});
-   }catch(err){
-    const stillVisible=typeof conversations!=='undefined'&&conversations.includes(chat);
-    if(!stillVisible){
-     chat._deleted=true;
-     deletedChatIds.add(restoreId);
-     if(storageId)deletedChatIds.add(storageId);
+  const prev=chat._persistQueue||Promise.resolve();
+  const op=prev.catch(()=>{}).then(async()=>{
+   if(chat._lifecycleGen!==gen)return;
+   const restoreId=chat._trashedId;
+   if(restoreId){
+    try{
+     await harnessClient.call('conversations','restore',{id:restoreId});
+    }catch(err){
+     if(chat._lifecycleGen!==gen)return;
+     const stillVisible=typeof conversations!=='undefined'&&conversations.includes(chat);
+     if(!stillVisible){
+      chat._deleted=true;
+      deletedChatIds.add(restoreId);
+      if(storageId)deletedChatIds.add(storageId);
+     }
+     chat._trashedId=restoreId;
+     throw err;
     }
-    chat._trashedId=restoreId;
-    throw err;
+    if(chat._lifecycleGen!==gen)return;
+    chat._persistedId=restoreId;
+    chat._storageId=restoreId;
+    chat._trashedId=null;
+    chat._deleted=false;
+    if(typeof onRestored==='function')onRestored();
+    deletedChatIds.delete(restoreId);
+    if(storageId)deletedChatIds.delete(storageId);
+    if(!chat._deleted&&chat._lifecycleGen===gen&&Array.isArray(chat._inheritedMessages)&&chat._inheritedMessages.length){
+     await ensurePersisted(chat).catch(()=>{});
+    }
+    if(chat._lifecycleGen===gen)await harnessClient.refreshConversations().catch(()=>{});
+   }else{
+    if(chat._lifecycleGen!==gen)return;
+    if(typeof onRestored==='function')onRestored();
+    if(chat._persistedId)deletedChatIds.delete(chat._persistedId);
+    if(storageId)deletedChatIds.delete(storageId);
+    if(!chat._deleted&&chat._lifecycleGen===gen&&Array.isArray(chat._inheritedMessages)&&chat._inheritedMessages.length){
+     await ensurePersisted(chat).catch(()=>{});
+    }
+    if(chat._lifecycleGen===gen)await harnessClient.refreshConversations().catch(()=>{});
    }
-   chat._persistedId=restoreId;
-   chat._storageId=restoreId;
-   chat._trashedId=null;
-   chat._deleted=false;
-   if(typeof onRestored==='function')onRestored();
-   deletedChatIds.delete(restoreId);
-   if(storageId)deletedChatIds.delete(storageId);
-   if(!chat._deleted&&Array.isArray(chat._inheritedMessages)&&chat._inheritedMessages.length){
-    chat._persistQueue=(chat._persistQueue||Promise.resolve()).then(async()=>{
-     const ok=await ensurePersisted(chat);
-     if(!ok||chat._deleted)return;
-     await harnessClient.refreshConversations().catch(()=>{});
-    }).catch(()=>{});
-   }
-   await harnessClient.refreshConversations().catch(()=>{});
-  }else{
-   if(typeof onRestored==='function')onRestored();
-   if(chat._persistedId)deletedChatIds.delete(chat._persistedId);
-   if(storageId)deletedChatIds.delete(storageId);
-   if(!chat._deleted&&Array.isArray(chat._inheritedMessages)&&chat._inheritedMessages.length){
-    chat._persistQueue=(chat._persistQueue||Promise.resolve()).then(async()=>{
-     const ok=await ensurePersisted(chat);
-     if(!ok||chat._deleted)return;
-     await harnessClient.refreshConversations().catch(()=>{});
-    }).catch(()=>{});
-   }
-  }
+  });
+  chat._persistQueue=op.catch(()=>{});
+  return op;
  }
 
  function hydrateConversations(){

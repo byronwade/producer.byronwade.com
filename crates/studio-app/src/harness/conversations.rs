@@ -102,21 +102,18 @@ fn trash_path_for(base: &Path, id: &str) -> StudioResult<std::path::PathBuf> {
     safe_child_file(&trash_dir(base)?, &format!("{valid}.json"))
 }
 
-fn prune_trash(base: &Path) {
+fn prune_trash(base: &Path, keep_id: Option<&str>) {
     let Ok(folder) = trash_dir(base) else {
         return;
     };
     let Ok(entries) = fs::read_dir(&folder) else {
         return;
     };
-    let mut files: Vec<(SystemTime, std::path::PathBuf)> = entries
+    let mut files: Vec<(bool, SystemTime, std::path::PathBuf)> = entries
         .filter_map(Result::ok)
         .filter_map(|entry| {
             let name = entry.file_name().to_string_lossy().into_owned();
-            if !name.ends_with(".json") {
-                return None;
-            }
-            let stem = name.trim_end_matches(".json");
+            let stem = name.strip_suffix(".json")?;
             if uuid::Uuid::parse_str(stem).is_err() {
                 return None;
             }
@@ -125,15 +122,16 @@ fn prune_trash(base: &Path) {
             if !meta.is_file() {
                 return None;
             }
+            let kept = keep_id.is_some_and(|k| k == stem);
             let mtime = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
-            Some((mtime, path))
+            Some((kept, mtime, path))
         })
         .collect();
     if files.len() <= MAX_TRASH {
         return;
     }
-    files.sort_by(|a, b| b.0.cmp(&a.0));
-    for (_, path) in files.into_iter().skip(MAX_TRASH) {
+    files.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
+    for (_, _, path) in files.into_iter().skip(MAX_TRASH) {
         let _ = fs::remove_file(path);
     }
 }
@@ -147,10 +145,9 @@ fn load_all(base: &Path) -> StudioResult<Vec<Conversation>> {
         .take(MAX_CONVERSATIONS * 2)
     {
         let name = entry.file_name().to_string_lossy().into_owned();
-        if !name.ends_with(".json") {
+        let Some(stem) = name.strip_suffix(".json") else {
             continue;
-        }
-        let stem = name.trim_end_matches(".json");
+        };
         if uuid::Uuid::parse_str(stem).is_err() {
             continue;
         }
@@ -481,8 +478,11 @@ pub(crate) fn handle(base: &Path, action: &str, args: &Value) -> StudioResult<Va
                 }
                 fs::rename(&path, &tpath)
                     .map_err(|e| format!("Could not delete conversation. {e}"))?;
-                prune_trash(base);
-                Ok(json!({ "deleted": id, "conversation": prev, "trashed": true }))
+                if let Ok(file) = fs::OpenOptions::new().write(true).open(&tpath) {
+                    let _ = file.set_modified(SystemTime::now());
+                }
+                prune_trash(base, Some(&id));
+                Ok(json!({ "deleted": id, "conversation": prev, "trashed": tpath.exists() }))
             } else if tpath.exists() {
                 let prev: Option<Conversation> = read_bounded_json(&tpath).ok().flatten();
                 Ok(json!({ "deleted": id, "conversation": prev, "trashed": true }))
@@ -918,5 +918,57 @@ mod tests {
         // Missing both live and trashed files must return an error.
         let missing_id = new_id();
         assert!(handle(dir.path(), "restore", &json!({"id": missing_id})).is_err());
+    }
+
+    #[test]
+    fn conversation_trash_retains_deleted_old_chat_and_ignores_extra_suffix_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut ids = Vec::new();
+        for i in 0..=MAX_TRASH {
+            let created = handle(
+                dir.path(),
+                "create",
+                &json!({ "title": format!("Chat {i}") }),
+            )
+            .unwrap();
+            ids.push(created["conversation"]["id"].as_str().unwrap().to_owned());
+        }
+
+        // Backdate the 33rd conversation's live file mtime by 24 hours so a naive mtime prune would drop it.
+        let old_id = ids.pop().unwrap();
+        let old_live_path = path_for(dir.path(), &old_id).unwrap();
+        let original_old_bytes = fs::read(&old_live_path).unwrap();
+        let old_time = SystemTime::now() - std::time::Duration::from_secs(86_400);
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&old_live_path)
+            .unwrap()
+            .set_modified(old_time)
+            .unwrap();
+
+        // Place a non-canonical <uuid>.json.json file inside trash; pruning must never delete it.
+        let stray_path = trash_dir(dir.path())
+            .unwrap()
+            .join(format!("{}.json.json", new_id()));
+        fs::write(&stray_path, b"keep").unwrap();
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&stray_path)
+            .unwrap()
+            .set_modified(old_time)
+            .unwrap();
+
+        for id in &ids {
+            handle(dir.path(), "delete", &json!({"id": id})).unwrap();
+        }
+        let del_old = handle(dir.path(), "delete", &json!({"id": old_id})).unwrap();
+        assert_eq!(del_old["trashed"], true);
+        let old_tpath = trash_path_for(dir.path(), &old_id).unwrap();
+        assert!(old_tpath.exists(), "Just-deleted old conversation must remain in trash");
+        assert!(stray_path.exists(), "Stray <uuid>.json.json file must not be pruned");
+
+        let restored = handle(dir.path(), "restore", &json!({"id": old_id})).unwrap();
+        assert_eq!(restored["restored"], true);
+        assert_eq!(fs::read(&old_live_path).unwrap(), original_old_bytes);
     }
 }
