@@ -187,6 +187,7 @@ const panels=(()=>{
  }
  function chatSnapshot(){
   return {title:$('sessionName').textContent,choice:activeChat.choice,context:state.context,
+   origin:chatUI.originalChat()?activeChat.origin:null,
    draft:$('chatPrompt').value,include:activeChat.include,recent:activeChat.recent,
    items:conversations.map(c=>({title:c.title,active:c===activeChat})),
    lines:Array.from($('chatThread').children).map(m=>m._entry||{pending:m.textContent}),
@@ -199,14 +200,23 @@ const panels=(()=>{
  }
  let lastLines=[],remoteList=[];
  function remoteChats(){
-  const list=$('chatList');list.replaceChildren(node('h3','','Conversations'));
-  const next=button('New chat','New chat',()=>post('chat-action',{action:'new'}));
-  list.append(next);
-  remoteList.forEach((c,i)=>list.append(button(c.title||'New chat','Open '+(c.title||'new chat'),()=>{
-   post('chat-action',{action:'switch',index:i});list.hidden=true;
-  },c.active)));
-  const memory=button('Use conversation context','Use conversation context',()=>post('chat-action',{action:'recent',value:!activeChat.include}),activeChat.include);
-  list.append(memory);
+  // Inactive messages stay in the main window. Filter only the titles that
+  // already crossed the bridge, and leave the shared search and memory UI in place.
+  const list=$('sessionRows'),needle=$('sessionQuery').value.trim().toLocaleLowerCase();
+  list.replaceChildren();
+  remoteList.forEach((c,i)=>{
+   const title=c.title||'New chat';
+   if(!title.toLocaleLowerCase().includes(needle))return;
+   const row=node('div','session-item'),item=button('','Open '+title,()=>{
+    showChatList(false);post('chat-action',{action:'switch',index:i});$('chatPrompt').focus();
+   });
+   item.setAttribute('aria-current',String(c.active));
+   item.append(deskGlyph(c.active?'M5 12l5 5L20 6':'M4 4h16v12H9l-5 4z'),node('span','session-title',title));
+   row.append(item);list.append(row);
+  });
+  if(!list.childElementCount){
+   const empty=node('p','muted','No matching chats');empty.setAttribute('role','status');list.append(empty);
+  }
  }
  function readChat(data){
   const thread=$('chatThread'),input=$('chatPrompt');
@@ -219,12 +229,20 @@ const panels=(()=>{
    modelDesk.heard(data.choice);
    const {kind,name,id,region}=data.context;selectContext(kind,name,id,region);
    activeChat.include=data.include;activeChat.recent=data.recent;syncRecent();
-   setText('sessionName',data.title);remoteList=data.items;
-   if(!$('chatList').hidden)remoteChats();
+   activeChat.origin=data.origin;activeChat.title=data.title;setText('sessionName',data.title);
+   const changed=JSON.stringify(remoteList)!==JSON.stringify(data.items);
+   remoteList=data.items;
+   if(changed&&!$('chatList').hidden)remoteChats();
    const next=data.lines;
-   if(lastLines.length>next.length||lastLines.some((line,i)=>JSON.stringify(line)!==JSON.stringify(next[i]))){
-    const first=lastLines.findIndex((line,i)=>JSON.stringify(line)!==JSON.stringify(next[i]));
-    const start=Math.max(0,first);
+   const start=lastLines.findIndex((line,i)=>{
+    const incoming=next[i];
+    if(line.role&&incoming?.key===line.key&&incoming.saved!==line.saved){
+     // Preserve focus, text selection and expanded tool cards on bookmark changes.
+     chatUI.setBookmark(line.key,incoming.saved);line.saved=incoming.saved;
+    }
+    return JSON.stringify(line)!==JSON.stringify(incoming);
+   });
+   if(start>=0){
     for(const [id,card]of state.cards)if(Array.prototype.indexOf.call(thread.children,card)>=start)state.cards.delete(id);
     while(thread.children.length>start)thread.lastChild.remove();
     lastLines=lastLines.slice(0,start);
@@ -232,7 +250,8 @@ const panels=(()=>{
    for(const line of next.slice(lastLines.length)){
     if(line.steps)chatUI.steps(line.key,line.steps);
     else if(line.notice!==undefined)thread.append(chatUI.noticeCard(line.notice,line.boxed));
-    else if(line.role)chatMessage(line.role,line.text,line.context,line.meta);
+    else if(line.role)chatMessage(line.role,line.text,line.context,line.meta,line.key,line.saved);
+    else if(line.stopped)thread.append(node('div','chat-message muted chat-stopped',line.stopped));
     else thread.append(node('div','chat-message muted chat-pending',line.pending));
    }
    lastLines=next;
@@ -246,7 +265,13 @@ const panels=(()=>{
   const send=e=>{e?.preventDefault();request($('chatPrompt').value);};
   $('chatForm').onsubmit=send;
   $('stopChat').onclick=()=>post('chat-action',{action:'stop'});
-  $('chatListToggle').onclick=()=>{const list=$('chatList');list.hidden=!list.hidden;if(!list.hidden)remoteChats();};
+  $('sessionQuery').placeholder='Search chat titles';
+  $('sessionQuery').oninput=remoteChats;
+  $('chatListToggle').onclick=()=>{
+   showChatList($('chatList').hidden);
+   if(!$('chatList').hidden)remoteChats();
+  };
+  $('newChat').onclick=()=>{showChatList(false);post('chat-action',{action:'new'});$('chatPrompt').focus();};
   $('clearTarget').onclick=()=>post('chat-action',{action:'clear'});
   $('includeRecent').onchange=e=>post('chat-action',{action:'recent',value:e.target.checked});
   $('recentScope').onclick=()=>post('chat-action',{action:'recent',value:!activeChat.include});
@@ -424,6 +449,7 @@ const panels=(()=>{
    if(m.type==='init'){openChild(m.data);liveDesk.mirror(m.data.countdown);}
    if(m.type==='models'&&mode==='chat')modelDesk.got(m.data);
    if(m.type==='messages'&&mode==='chat')readChat(m.data);
+   if(m.type==='chat-focus'&&mode==='chat')chatUI.focusOriginal(m.data.key);
   };
   if(!mode){
    window.__TAURI__.event.listen('studio-panel-closed',e=>returned(e.payload)).catch(toast);
