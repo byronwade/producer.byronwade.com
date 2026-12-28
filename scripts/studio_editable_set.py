@@ -15,6 +15,23 @@ import json
 import sys
 
 
+_NP = False  # Not probed yet. The isolated worker can run without site packages.
+
+
+def _numpy():
+    global _NP
+    if sys.byteorder != "little":
+        return None
+    if _NP is False:
+        try:
+            import numpy as np
+        except ImportError:
+            _NP = None
+        else:
+            _NP = np
+    return _NP
+
+
 class Rejected(ValueError):
     pass
 
@@ -75,6 +92,7 @@ SUPPORTED = {
 }
 SHAPE = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
 CODE = {5120: "b", 5121: "B", 5122: "h", 5123: "H", 5125: "I", 5126: "f"}
+DTYPE = {5120: "<i1", 5121: "<u1", 5122: "<i2", 5123: "<u2", 5125: "<u4", 5126: "<f4"}
 CHANNEL = {
     "translation": "VEC3",
     "rotation": "VEC4",
@@ -319,11 +337,14 @@ class Set:
                     and accessor["componentType"] == 5126
                     and little
                 ):
-                    floats = data[offset : offset + n * row.size].cast("f")
-                    check(
-                        all(-1e20 < x < 1e20 for x in floats),
-                        "Bad floating point data",
-                    )
+                    block = data[offset : offset + n * row.size]
+                    np = _numpy()
+                    if np is None:
+                        valid = all(-1e20 < x < 1e20 for x in block.cast("f"))
+                    else:
+                        arr = np.frombuffer(block, dtype="<f4")
+                        valid = bool(np.all((arr > -1e20) & (arr < 1e20)))
+                    check(valid, "Bad floating point data")
                 else:
                     check(
                         all(
@@ -415,13 +436,17 @@ class Set:
                         and idx_stride == idx_row.size
                         and little
                     ):
-                        vals = idx_data[
+                        block = idx_data[
                             idx_off : idx_off + idx_n * idx_row.size
-                        ].cast(CODE[idx_acc["componentType"]])
-                        check(
-                            max(vals) < count,
-                            "Triangle references a missing vertex",
-                        )
+                        ]
+                        component = idx_acc["componentType"]
+                        np = _numpy()
+                        if np is None:
+                            valid = max(block.cast(CODE[component])) < count
+                        else:
+                            arr = np.frombuffer(block, dtype=DTYPE[component])
+                            valid = idx_n == 0 or int(arr.max()) < count
+                        check(valid, "Triangle references a missing vertex")
                     else:
                         check(
                             all(row[0] < count for row in self.rows(ref)),
