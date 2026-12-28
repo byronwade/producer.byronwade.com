@@ -618,33 +618,51 @@ impl Inner {
             reading["sync_measurement"] = json!("configured compensation; not measured drift");
             source_levels.push(reading);
         }
-        let levels = (1..=6)
-            .map(|track| {
-                let idx = (track - 1) as usize;
-                json!({
-                    "track": track,
-                    "db": if track_avail[idx] { track_max[idx] } else { -96.0f32 },
-                    "available": track_avail[idx],
-                    "measurement": "maximum_routed_source_peak_dbfs"
-                })
-            })
-            .collect::<Vec<_>>();
-        let mut preview = json!({"timestamp_ms":Utc::now().timestamp_millis(),"scene":scenes.get(self.active).map(|s|s.name.as_str()).unwrap_or(""),"width":1920,"height":1080,"fps":30,"obs_mode":self.runtime.obs_mode,"recording":self.server.controller.recording_status(),
-  "studio":{"status":self.server.controller.feature_status(),"transitions":transitions},"audio_levels_db":levels,"source_levels_db":source_levels,"layers":items,"handoffs":self.jobs.lock().map(|v|v.clone()).unwrap_or(json!({})),"telemetry_note":"Live controller layers and individual source peaks; unavailable or stale audio samples are explicitly flagged"});
-        if let (Some(out), Some(live)) = (preview.as_object_mut(), self.live_status().as_object()) {
-            out.extend(live.clone());
+        let mut levels = Vec::with_capacity(6);
+        for idx in 0..6 {
+            levels.push(json!({
+                "track": idx + 1,
+                "db": track_max[idx],
+                "available": track_avail[idx],
+                "measurement": "maximum_routed_source_peak_dbfs"
+            }));
+        }
+        let handoffs = match self.jobs.lock() {
+            Ok(jobs) if !jobs.as_object().is_some_and(|map| map.is_empty()) => jobs.clone(),
+            _ => Value::Object(Default::default()),
+        };
+        // Move completed JSON subtrees directly. Embedding them in json! would
+        // serialize every nested value again on each preview request.
+        let mut preview = json!({
+            "timestamp_ms": Utc::now().timestamp_millis(),
+            "scene": scenes.get(self.active).map(|s| s.name.as_str()).unwrap_or(""),
+            "obs_mode": self.runtime.obs_mode,
+            "recording": self.server.controller.recording_status(),
+            "layers": items,
+            "telemetry_note": "Live controller layers and individual source peaks; unavailable or stale audio samples are explicitly flagged"
+        });
+        preview["studio"]["status"] = self.server.controller.feature_status();
+        preview["studio"]["transitions"] = transitions;
+        preview["audio_levels_db"] = Value::Array(levels);
+        preview["source_levels_db"] = Value::Array(source_levels);
+        preview["handoffs"] = handoffs;
+        if let (Some(out), Value::Object(live)) = (preview.as_object_mut(), self.live_status()) {
+            out.extend(live);
         }
         preview["scene_preview"] = scene_preview;
-        preview["preview_unavailable"] = json!(self.runtime.obs_mode == "native" && self.preview_server.is_none());
-        let video=&preview["studio"]["status"]["video"];
-        let width=video["base_width"].as_u64().unwrap_or(1920);
-        let height=video["base_height"].as_u64().unwrap_or(1080);
-        // Keep exact integer rates on the original IPC contract. Fractional
-        // frame rates stay fractional in both the player and video settings.
-        let num=video["fps_num"].as_u64().unwrap_or(30);
-        let den=video["fps_den"].as_u64().unwrap_or(1).max(1);
-        let fps=if num%den==0{json!(num/den)}else{json!(num as f64/den as f64)};
-        preview["width"]=json!(width);preview["height"]=json!(height);preview["fps"]=fps;
+        preview["preview_unavailable"] = Value::Bool(self.runtime.obs_mode == "native" && self.preview_server.is_none());
+        // feature_status serializes the same features.video. Keep the configured
+        // rate distinct from the measured preview FPS supplied by live_status.
+        let (video, _) = self.server.controller.recording_defaults();
+        let num = video.fps_num;
+        let den = video.fps_den.max(1);
+        preview["width"] = video.base_width.into();
+        preview["height"] = video.base_height.into();
+        preview["fps"] = if num % den == 0 {
+            (num / den).into()
+        } else {
+            (num as f64 / den as f64).into()
+        };
         if let Backend::Native(backend) = self.server.controller.backend() {
             preview["mic_test"] = backend.mic_reading();
             preview["isolation"] = backend.isolated_status();
@@ -863,6 +881,8 @@ impl StudioState {
         })
     }
     pub fn tool_catalog(&self) -> StudioResult<Value> {
+        // logiccut_mcp::tools_ref already owns the immutable OnceLock catalog.
+        // tools() returns the one owned copy needed for the response.
         Ok(Value::Array(logiccut_mcp::tools()))
     }
     pub fn native_gateway(&self, op: String, args: Value) -> StudioResult<Value> {

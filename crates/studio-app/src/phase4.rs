@@ -177,18 +177,18 @@ pub(super) fn decorate_camera_status(live: &mut Value) {
     });
     let settings = &live["camera_defaults"]["droidcam"];
     let phone = settings["wifi_ip"].as_str().filter(|ip| !ip.is_empty());
-    let address = format!(
+    let address = || format!(
         "{}:{}",
         phone.unwrap_or("no address"),
         settings["app_port"].as_u64().unwrap_or(4747)
     );
-    live["camera_status"] = json!(if ready {
+    live["camera_status"] = Value::String(if ready {
         format!(
             "Connected · {width}x{height} @ {:.1} fps",
             live["fps"].as_f64().unwrap_or(0.)
         )
     } else if busy {
-        format!("Another capture app is currently connected to your iPhone ({address})")
+        format!("Another capture app is currently connected to your iPhone ({})", address())
     } else if droid {
         if settings["activated"] == false {
             "DroidCam disconnected".into()
@@ -197,9 +197,9 @@ pub(super) fn decorate_camera_status(live: &mut Value) {
         } else if phone.is_none() {
             "Enter your phone's address to connect DroidCam".into()
         } else if live["droidcam_reachable"] == true {
-            format!("Connecting to DroidCam at {address}...")
+            format!("Connecting to DroidCam at {}...", address())
         } else {
-            format!("Waiting for DroidCam app on iPhone ({address} not reachable yet)")
+            format!("Waiting for DroidCam app on iPhone ({} not reachable yet)", address())
         }
     } else {
         "Waiting for camera".into()
@@ -588,8 +588,7 @@ impl Inner {
         }
         live["camera_defaults"] = self.camera_defaults.clone();
         if let Some(preview) = &self.preview_server {
-            let h = preview.status();
-            crate::preview_server::append_health(&mut live, &h);
+            crate::preview_server::append_health(&mut live, preview.status());
         } else {
             live["preview_url"] = Value::Null;
             live["frames_rendered"] = json!(0);
@@ -604,6 +603,7 @@ impl Inner {
             })));
         decorate_camera_status(&mut live);
         if let Some(preview) = &self.preview_server {
+            // Camera metadata can change even when the frame sequence is still.
             preview.update(live.clone());
         }
         live
@@ -1159,6 +1159,34 @@ pub fn probe_live() -> StudioResult<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preview_matches_video_settings_and_refreshes_handoffs() {
+        let studio = StudioState::mock().unwrap();
+        studio.execute(|inner| {
+            for (num, den) in [(60, 2), (30000, 1001)] {
+                let (mut video, _) = inner.server.controller.recording_defaults();
+                video.base_width = 1280;
+                video.base_height = 720;
+                video.fps_num = num;
+                video.fps_den = den;
+                inner.server.controller.configure_video(video).unwrap();
+                let frame = inner.preview();
+                let settings = &frame["studio"]["status"]["video"];
+                assert_eq!(frame["width"], settings["base_width"]);
+                assert_eq!(frame["height"], settings["base_height"]);
+                assert_eq!(settings["fps_num"], num);
+                assert_eq!(settings["fps_den"], den);
+                assert_eq!(frame["fps"].as_f64(), Some(num as f64 / den as f64));
+                assert_eq!(frame["fps"].is_u64(), num % den == 0);
+                assert_eq!(frame["audio_levels_db"].as_array().unwrap().len(), 6);
+                assert_eq!(&frame["handoffs"], &*inner.jobs.lock().unwrap());
+                *inner.jobs.lock().unwrap() = json!({"task":{"state":"ready"}});
+            }
+            Ok(())
+        }).unwrap();
+        studio.shutdown().unwrap();
+    }
 
     #[test]
     fn starting_studio_adds_no_camera_or_display() {

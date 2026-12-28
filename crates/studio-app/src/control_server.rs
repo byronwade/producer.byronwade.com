@@ -175,7 +175,7 @@ pub fn serve(state: Phase6) -> StudioResult<()> {
                             )
                             .map(|()| cursor.position() as usize)
                         } {
-                            let _ = write_http_payload(&mut busy, &hdr[..hdr_len], body);
+                            let _ = write_vectored_all(&mut busy, &[&hdr[..hdr_len], body]);
                         }
                         let _ = busy.shutdown(Shutdown::Write);
                     }
@@ -227,16 +227,12 @@ fn write_vectored_all(s: &mut TcpStream, slices: &[&[u8]]) -> std::io::Result<()
     Ok(())
 }
 
-fn write_http_payload(s: &mut TcpStream, header: &[u8], body: &[u8]) -> std::io::Result<()> {
-    if body.is_empty() {
-        s.write_all(header)
-    } else if header.len() + body.len() <= 32768 {
-        let mut coalesced = Vec::with_capacity(header.len() + body.len());
-        coalesced.extend_from_slice(header);
-        coalesced.extend_from_slice(body);
-        s.write_all(&coalesced)
+fn write_http_payload(s: &mut TcpStream, response: &mut Vec<u8>, body: &[u8]) -> std::io::Result<()> {
+    if response.len() + body.len() <= 32768 {
+        response.extend_from_slice(body);
+        s.write_all(response)
     } else {
-        write_vectored_all(s, &[header, body])
+        write_vectored_all(s, &[response, body])
     }
 }
 
@@ -262,7 +258,7 @@ pub(crate) fn response(
     mime: &str,
     body: &[u8],
 ) -> std::io::Result<()> {
-    response_conn(s, status, mime, body, false)
+    response_conn(s, status, mime, body, false, &mut Vec::with_capacity(768))
 }
 
 fn response_conn(
@@ -271,6 +267,7 @@ fn response_conn(
     mime: &str,
     body: &[u8],
     keep_alive: bool,
+    resp_buf: &mut Vec<u8>,
 ) -> std::io::Result<()> {
     let is_error = status.starts_with(['4', '5']);
     let conn = if !is_error && keep_alive {
@@ -278,18 +275,14 @@ fn response_conn(
     } else {
         "close"
     };
-    let mut hdr = [0u8; 768];
-    let hdr_len = {
-        let mut cursor = std::io::Cursor::new(&mut hdr[..]);
-        write!(
-            cursor,
-            "HTTP/1.1 {status}\r\nContent-Type: {mime}\r\nContent-Length: {}\r\nConnection: {conn}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: {}\r\nReferrer-Policy: no-referrer\r\n\r\n",
-            body.len(),
-            crate::security::CSP
-        )?;
-        cursor.position() as usize
-    };
-    write_http_payload(s, &hdr[..hdr_len], body)?;
+    resp_buf.clear();
+    write!(
+        resp_buf,
+        "HTTP/1.1 {status}\r\nContent-Type: {mime}\r\nContent-Length: {}\r\nConnection: {conn}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: {}\r\nReferrer-Policy: no-referrer\r\n\r\n",
+        body.len(),
+        crate::security::CSP
+    )?;
+    write_http_payload(s, resp_buf, body)?;
     if is_error {
         drain_error_socket(s);
     }
@@ -299,11 +292,23 @@ fn response_conn(
 struct StaticAsset {
     mime: &'static str,
     raw: &'static [u8],
+    compressible: bool,
     etag_raw: OnceLock<String>,
     etag_gz: OnceLock<String>,
     gzip: OnceLock<Vec<u8>>,
 }
 impl StaticAsset {
+    fn new(mime: &'static str, raw: &'static [u8]) -> Self {
+        Self {
+            mime,
+            raw,
+            compressible: !mime.starts_with("font/") && raw.len() >= 512,
+            etag_raw: OnceLock::new(),
+            etag_gz: OnceLock::new(),
+            gzip: OnceLock::new(),
+        }
+    }
+
     fn base_hash(&self) -> String {
         let digest = Sha256::digest(self.raw);
         let mut hex = String::with_capacity(16);
@@ -340,14 +345,10 @@ macro_rules! static_assets {
             match path {
                 $(
                     $( $route )|+ => {
-                        static ASSET: StaticAsset = StaticAsset {
-                            mime: $mime,
-                            raw: include_bytes!(concat!("../../../studio-ui/", $file)),
-                            etag_raw: OnceLock::new(),
-                            etag_gz: OnceLock::new(),
-                            gzip: OnceLock::new(),
-                        };
-                        Some(&ASSET)
+                        static ASSET: OnceLock<StaticAsset> = OnceLock::new();
+                        Some(ASSET.get_or_init(|| StaticAsset::new(
+                            $mime, include_bytes!(concat!("../../../studio-ui/", $file))
+                        )))
                     }
                 )*
                 _ => None,
@@ -538,8 +539,9 @@ fn serve_static(
     headers: &str,
     keep_alive: bool,
     head_only: bool,
+    resp_buf: &mut Vec<u8>,
 ) -> std::io::Result<()> {
-    let want_gzip = accepts_gzip(headers);
+    let want_gzip = asset.compressible && accepts_gzip(headers);
     let gz = if want_gzip {
         let compressed = asset.compressed();
         (!compressed.is_empty() && compressed.len() < asset.raw.len()).then_some(compressed)
@@ -553,36 +555,28 @@ fn serve_static(
     } else {
         ""
     };
-    if if_none_match(headers, etag) {
-        let mut hdr = [0u8; 768];
-        let hdr_len = {
-            let mut cursor = std::io::Cursor::new(&mut hdr[..]);
-            write!(
-                cursor,
-                "HTTP/1.1 304 Not Modified\r\nETag: {etag}\r\nVary: Accept-Encoding\r\n{encoding_line}Connection: {conn}\r\nCache-Control: no-cache\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: {}\r\nReferrer-Policy: no-referrer\r\n\r\n",
-                crate::security::CSP
-            )?;
-            cursor.position() as usize
-        };
-        return s.write_all(&hdr[..hdr_len]);
-    }
-    let body = gz.unwrap_or(asset.raw);
-    let mut hdr = [0u8; 896];
-    let hdr_len = {
-        let mut cursor = std::io::Cursor::new(&mut hdr[..]);
-        write!(
-            cursor,
-            "HTTP/1.1 200 OK\r\nContent-Type: {}\r\nETag: {etag}\r\nVary: Accept-Encoding\r\n{encoding_line}Content-Length: {}\r\nConnection: {conn}\r\nCache-Control: no-cache\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: {}\r\nReferrer-Policy: no-referrer\r\n\r\n",
-            asset.mime,
-            body.len(),
-            crate::security::CSP
-        )?;
-        cursor.position() as usize
-    };
-    if head_only {
-        s.write_all(&hdr[..hdr_len])
+    let cache = if asset.mime.starts_with("text/html") {
+        "no-cache"
     } else {
-        write_http_payload(s, &hdr[..hdr_len], body)
+        "private, max-age=3600"
+    };
+    let body = gz.unwrap_or(asset.raw);
+    let unchanged = if_none_match(headers, etag);
+    resp_buf.clear();
+    if unchanged {
+        resp_buf.extend_from_slice(b"HTTP/1.1 304 Not Modified\r\n");
+    } else {
+        write!(resp_buf, "HTTP/1.1 200 OK\r\nContent-Type: {}\r\nContent-Length: {}\r\n", asset.mime, body.len())?;
+    }
+    write!(
+        resp_buf,
+        "ETag: {etag}\r\nVary: Accept-Encoding\r\n{encoding_line}Connection: {conn}\r\nCache-Control: {cache}\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: {}\r\nReferrer-Policy: no-referrer\r\n\r\n",
+        crate::security::CSP
+    )?;
+    if head_only || unchanged {
+        s.write_all(resp_buf)
+    } else {
+        write_http_payload(s, resp_buf, body)
     }
 }
 
@@ -697,6 +691,8 @@ fn connection_loop(
 
     let mut bytes = Vec::with_capacity(4096);
     let mut b = [0u8; 2048];
+    let mut resp_buf = Vec::with_capacity(8192);
+    let mut json_buf = Vec::new();
     let mut requests_handled = 0usize;
 
     loop {
@@ -766,7 +762,14 @@ fn connection_loop(
             .map_err(|e| e.to_string());
         }
 
-        let header = String::from_utf8_lossy(&bytes[..header_end]).into_owned();
+        let lossy;
+        let header = match std::str::from_utf8(&bytes[..header_end]) {
+            Ok(valid) => valid,
+            Err(_) => {
+                lossy = String::from_utf8_lossy(&bytes[..header_end]);
+                &lossy
+            }
+        };
         let first = header.lines().next().unwrap_or("");
         let path = first
             .split_whitespace()
@@ -776,7 +779,7 @@ fn connection_loop(
             .next()
             .unwrap_or("/");
 
-        if let Err(status) = crate::security::validate_headers(&header, port, false) {
+        if let Err(status) = crate::security::validate_headers(header, port, false) {
             return response(
                 s,
                 if status == 400 {
@@ -793,10 +796,11 @@ fn connection_loop(
         }
 
         let mut keep_alive =
-            client_wants_keep_alive(&header, first) && !stop.load(Ordering::Acquire);
+            client_wants_keep_alive(header, first) && !stop.load(Ordering::Acquire);
 
-        if path == "/api" || path == "/api/chat/stream" {
-            let authorized = crate::security::header(&header, "x-studio-token")
+        let stream_chat = path == "/api/chat/stream";
+        if path == "/api" || stream_chat {
+            let authorized = crate::security::header(header, "x-studio-token")
                 .ok()
                 .flatten()
                 .is_some_and(|v| crate::security::token_equal(v, token));
@@ -813,7 +817,7 @@ fn connection_loop(
                 return response(s, "405 Method Not Allowed", "text/plain", b"POST required")
                     .map_err(|e| e.to_string());
             }
-            let length = match crate::security::header(&header, "content-length")
+            let length = match crate::security::header(header, "content-length")
                 .ok()
                 .flatten()
                 .and_then(|v| v.parse::<usize>().ok())
@@ -870,7 +874,7 @@ fn connection_loop(
                 )
                 .map_err(|e| e.to_string());
             }
-            if path == "/api/chat/stream" {
+            if stream_chat {
                 write_sse_headers(s)?;
                 if let Some(slot) = sse_handoff.as_mut() {
                     if let Ok(placeholder) = s.try_clone() {
@@ -895,7 +899,11 @@ fn connection_loop(
                 state.request_validated(&op, args)
             };
             let (status, body) = match result {
-                Ok(v) => ("200 OK", json!({"ok":true,"result":obs_bridge::redact(v)})),
+                Ok(v) => {
+                    let mut body = json!({"ok":true});
+                    body["result"] = obs_bridge::redact(v);
+                    ("200 OK", body)
+                }
                 Err(e) => {
                     let bad_path = e.starts_with("Invalid path");
                     if bad_path {
@@ -911,8 +919,9 @@ fn connection_loop(
                     )
                 }
             };
-            let payload = serde_json::to_vec(&body).map_err(|e| e.to_string())?;
-            response_conn(s, status, "application/json", &payload, keep_alive)
+            json_buf.clear();
+            serde_json::to_writer(&mut json_buf, &body).map_err(|e| e.to_string())?;
+            response_conn(s, status, "application/json", &json_buf, keep_alive, &mut resp_buf)
                 .map_err(|e| e.to_string())?;
         } else {
             let method = first.split_whitespace().next().unwrap_or("");
@@ -925,7 +934,7 @@ fn connection_loop(
                 )
                 .map_err(|e| e.to_string());
             }
-            let body_len = crate::security::header(&header, "content-length")
+            let body_len = crate::security::header(header, "content-length")
                 .ok()
                 .flatten()
                 .and_then(|v| v.parse::<usize>().ok())
@@ -933,13 +942,13 @@ fn connection_loop(
             if body_len > 0 {
                 keep_alive = false;
             }
-            bytes.drain(..header_end.min(bytes.len()));
             let Some(asset) = lookup_asset(path) else {
                 return response(s, "404 Not Found", "text/plain", b"Not found")
                     .map_err(|e| e.to_string());
             };
-            serve_static(s, asset, &header, keep_alive, method == "HEAD")
+            serve_static(s, asset, header, keep_alive, method == "HEAD", &mut resp_buf)
                 .map_err(|e| e.to_string())?;
+            bytes.drain(..header_end);
         }
 
         requests_handled += 1;
@@ -1052,6 +1061,7 @@ mod tests {
             );
             assert!(output.contains("Content-Security-Policy: default-src 'none'"));
             assert!(output.contains("Connection: close"));
+            assert!(output.contains("Cache-Control: no-store"));
         }
         studio.shutdown().unwrap();
     }
@@ -1075,6 +1085,7 @@ mod tests {
             let mut output = String::new();
             client.read_to_string(&mut output).unwrap();
             server.join().unwrap();
+            assert!(output.contains("Cache-Control: no-store"));
             let line = output.lines().rfind(|l| l.starts_with("data: ")).unwrap();
             serde_json::from_str(&line[6..]).unwrap()
         };
@@ -1089,6 +1100,43 @@ mod tests {
         assert_eq!(last(ask(13))["code"], "too_long");
         let empty = last(json!({"op":"chat","args":{"prompt":" "}}));
         assert_eq!(empty["error"], "Enter a prompt under 16000 characters");
+        studio.shutdown().unwrap();
+    }
+
+    // Isolate server cost from browser startup, script execution and rendering.
+    #[test]
+    #[ignore]
+    fn bench_warm_static_revalidation() {
+        let mut routes = extract_local_html_assets(include_str!("../../../studio-ui/prototype.html"));
+        routes.insert(0, "/".into());
+        let root = tempfile::tempdir().unwrap();
+        let studio = crate::StudioState::mock().unwrap();
+        let state = Phase6::new(studio.clone(), root.path().into());
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            connection(&mut stream, &state, "fixture", &AtomicBool::new(false)).unwrap();
+        });
+        let mut client = TcpStream::connect(address).unwrap();
+        client.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let mut requests = Vec::new();
+        for route in &routes {
+            let request = format!("GET {route} HTTP/1.1\r\nHost: {address}\r\nAccept-Encoding: gzip\r\n");
+            write!(client, "{request}\r\n").unwrap();
+            let (headers, _) = read_one_http_response(&mut client);
+            let tag = crate::security::header(&headers, "etag").unwrap().unwrap();
+            requests.push(format!("{request}If-None-Match: {tag}\r\n\r\n"));
+        }
+        let start = Instant::now();
+        for request in requests {
+            client.write_all(request.as_bytes()).unwrap();
+            let (headers, body) = read_one_http_response(&mut client);
+            assert!(headers.starts_with("HTTP/1.1 304 ") && body.is_empty());
+        }
+        println!("Warm loopback revalidation of {} assets: {:.2} ms", routes.len(), start.elapsed().as_secs_f64() * 1000.);
+        drop(client);
+        server.join().unwrap();
         studio.shutdown().unwrap();
     }
 
@@ -1133,6 +1181,20 @@ mod tests {
         client
             .set_read_timeout(Some(Duration::from_secs(5)))
             .unwrap();
+        for route in ["/", "/prototype.html", "/Inter.woff2", "/GeistMono.woff2"] {
+            write!(client, "GET {route} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAccept-Encoding: gzip\r\n\r\n", address.port()).unwrap();
+            let (hdr, body) = read_one_http_response(&mut client);
+            assert!(hdr.contains("Vary: Accept-Encoding\r\n"));
+            if route.ends_with(".woff2") {
+                let asset = lookup_asset(route).unwrap();
+                assert!(asset.gzip.get().is_none());
+                assert!(!hdr.contains("Content-Encoding:"));
+                assert!(hdr.contains("Cache-Control: private, max-age=3600\r\n"));
+                assert_eq!(body, asset.raw);
+            } else {
+                assert!(hdr.contains("Cache-Control: no-cache\r\n"));
+            }
+        }
         for route in &routes {
             write!(
                 client,
@@ -1208,6 +1270,8 @@ mod tests {
             !not_mod_hdr.to_ascii_lowercase().contains("content-length:"),
             "{not_mod_hdr}"
         );
+        assert!(not_mod_hdr.contains("Cache-Control: private, max-age=3600\r\n"));
+        assert!(not_mod_hdr.contains("Vary: Accept-Encoding\r\n"));
         assert!(not_mod_body.is_empty());
         drop(client);
         server.join().unwrap();
