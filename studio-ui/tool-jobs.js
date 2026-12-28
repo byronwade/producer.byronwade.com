@@ -398,20 +398,31 @@ const toolDesk=(()=>{
   const front=button('Show it','list',()=>{const f=progress('auto_color',a.id).front;if(f)return reveal(f);},'Show it');
   const shut=button('Close Auto color','close',()=>closeBar());shut.classList.add('tool-shut');
   box.append(note,apply,neutral,back,front,halt,again,shut);
+  const currentClip=()=>{
+   const target=ui.clip(c.id);
+   return target&&target.asset===a.id&&stamp(ui.media(target))===mine.mark?target:null;
+  };
   function check(){
-   if(ui.movie()!==mine.movie||stamp(ui.asset(a.id))!==mine.mark)throw Error('This clip changed. Open Auto color again.');
+   if(ui.movie()!==mine.movie||!currentClip())throw Error('This clip changed. Open Auto color again.');
   }
   function applyGrade(label,values){
    check();
-   const target=ui.clip(c.id);if(!target)throw Error('That clip is no longer on the timeline.');
+   const target=currentClip();if(!target)throw Error('This clip changed. Open Auto color again.');
    ui.edit(label,d=>movieModel.grade(d,target.id,{...values}));
    undoAt=ui.revision();applied='Applied '+label.toLowerCase()+'. ';
    draw();ui.redraw();back.focus();
   }
   function draw(){
    if(ui.movie()!==mine.movie){closeBar(false);return;}
-   const j=latest('auto_color',a.id),s=starts.get(slot('auto_color',a.id)),done=job(),working=!done||!mine.ready||busy('auto_color',a.id);
    const held=box.contains(document.activeElement)?document.activeElement:null;
+   if(!currentClip()){
+    applied='';time?.remove();time=null;
+    for(const b of [apply,neutral,back,front,halt,again])b.hidden=true;
+    note.textContent='This clip changed. Open Auto color again.';note.title='';
+    if(held&&(held.disabled||!held.getClientRects().length))shut.focus({preventScroll:true});
+    return;
+   }
+   const j=latest('auto_color',a.id),s=starts.get(slot('auto_color',a.id)),done=job(),working=!done||!mine.ready||busy('auto_color',a.id);
    const failed=mine.ready&&!busy('auto_color',a.id)&&!done&&(s?.error||j&&!open(j));
    if(applied&&undoAt!==ui.revision())applied='';
    apply.hidden=working||!done?.result?.grade;
@@ -500,7 +511,11 @@ const toolDesk=(()=>{
   }
   const waiting=()=>marks.filter(m=>m.frame!=null);
   function check(){
-   if(ui.movie()!==mine.movie||stamp(ui.asset(a.id))!==mine.mark)throw Error('This clip changed. Open Find beats again.');
+   const matches=[...mine.pieces].some(id=>{
+    const cl=ui.clip(id);
+    return cl&&cl.asset===a.id&&(Number(cl.audioTrack)||0)===track;
+   });
+   if(ui.movie()!==mine.movie||stamp(ui.asset(a.id))!==mine.mark||!matches)throw Error('This clip changed. Open Find beats again.');
   }
   function split(list,many=false){
    check();

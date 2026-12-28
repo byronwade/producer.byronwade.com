@@ -770,9 +770,17 @@ def make_fast_beats(out):
 def color_and_beats(app, shots, dual_beats, still_png, fast_beats):
     """End-to-end Auto color apply/Undo, native asset.localhost scopes, and multi-track Find beats."""
     p = app.page
-    # Auto color
-    app.open_movie(session("Color", shots, 9))
+    # Auto color (include a second video asset so we can verify Replace clip media invalidates the bar)
+    color_sess = {"name": "Color", "width": 640, "height": 360, "fps": 30, "duration": 12,
+                  "layers": [{"name": "Picture", "role": "picture", "clips": [
+                      {"path": str(shots), "start": 0, "duration": 9},
+                      {"path": str(dual_beats), "start": 9, "duration": 3},
+                  ]}], "markers": []}
+    app.ev("async s=>{await editorDesk.importSession(s);editorDesk.open();await projectDesk.flush();}", color_sess)
+    app.wait("()=>editorDesk.context()?.clips.filter(c=>c.kind==='video').length===2")
     before = app.data()
+    shots_clip_id = before["clips"][0]["id"]
+    dual_asset_id = before["clips"][1]["asset"]
     app.menu("Auto color")
     app.wait("()=>[...document.querySelectorAll('.tool-bar button')].some(b=>b.textContent.trim()==='Apply grade'&&!b.hidden&&b.offsetParent)", 90)
     color_job = next(j for j in app.jobs() if j["tool"] == "auto_color")
@@ -783,7 +791,7 @@ def color_and_beats(app, shots, dual_beats, still_png, fast_beats):
     check(str(app.out).replace("\\", "\\\\") not in rec_text, "Auto color record holds private path")
     p.locator(".tool-bar button.commit", has_text="Apply grade").click()
     app.wait("()=>/Applied auto color/i.test(document.querySelector('.tool-bar')?.innerText||'')", 10)
-    graded = next(c for c in app.data()["clips"] if c["kind"] == "video")
+    graded = next(c for c in app.data()["clips"] if c["id"] == shots_clip_id)
     check(graded.get("grade") == color_job["result"]["grade"], (graded.get("grade"), color_job["result"]["grade"]))
 
     # Native asset.localhost video + SVG grade readback in secondary Video Scopes pane
@@ -798,6 +806,16 @@ def color_and_beats(app, shots, dual_beats, still_png, fast_beats):
     p.locator(".tool-bar button[aria-label='Undo']").click()
     app.wait("()=>!/Applied auto color/i.test(document.querySelector('.tool-bar')?.innerText||'')", 10)
     check(app.data() == before, "Auto color Undo restores clip grade exactly")
+
+    # Replacing clip media must invalidate the open Auto color suggestion.
+    app.ev("async args=>await editorDesk.action({tool:'movie',op:'swap',clip:args.clip,asset:args.asset})", {"clip": shots_clip_id, "asset": dual_asset_id})
+    app.wait("()=>/This clip changed\\. Open Auto color again\\./.test(document.querySelector('.tool-bar')?.innerText||'')", 10)
+    check(p.locator(".tool-bar button.commit", has_text="Apply grade").is_hidden(), "Apply grade must hide after replacing clip media")
+    neutral_btn = p.locator(".tool-bar button", has_text="Neutralize tint too")
+    if neutral_btn.count():
+        check(neutral_btn.first.is_hidden(), "Neutralize tint too must hide after replacing clip media")
+    swapped = next(c for c in app.data()["clips"] if c["id"] == shots_clip_id)
+    check(swapped["asset"] == dual_asset_id and not swapped.get("grade"), ("Expected swapped asset with no stale grade", swapped))
     p.keyboard.press("Escape")
 
     # Native asset.localhost image readback in secondary Video Scopes pane (must NOT fall back to 640x360 bars)
