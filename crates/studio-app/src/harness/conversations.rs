@@ -8,10 +8,11 @@ use super::{
 use crate::StudioResult;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::{collections::HashSet, fs, path::Path};
+use std::{collections::HashSet, fs, path::Path, time::SystemTime};
 
 const FORMAT: &str = "producer-conversation/1";
 const MAX_CONVERSATIONS: usize = 200;
+const MAX_TRASH: usize = 32;
 const MAX_MESSAGES: usize = 200;
 const MAX_MSG_CHARS: usize = 12_000;
 
@@ -90,6 +91,51 @@ fn dir(base: &Path) -> StudioResult<std::path::PathBuf> {
 fn path_for(base: &Path, id: &str) -> StudioResult<std::path::PathBuf> {
     let valid = validate_uuid(id, "conversation")?;
     safe_child_file(&dir(base)?, &format!("{valid}.json"))
+}
+
+fn trash_dir(base: &Path) -> StudioResult<std::path::PathBuf> {
+    safe_dir(base, "conversations/trash")
+}
+
+fn trash_path_for(base: &Path, id: &str) -> StudioResult<std::path::PathBuf> {
+    let valid = validate_uuid(id, "conversation")?;
+    safe_child_file(&trash_dir(base)?, &format!("{valid}.json"))
+}
+
+fn prune_trash(base: &Path) {
+    let Ok(folder) = trash_dir(base) else {
+        return;
+    };
+    let Ok(entries) = fs::read_dir(&folder) else {
+        return;
+    };
+    let mut files: Vec<(SystemTime, std::path::PathBuf)> = entries
+        .filter_map(Result::ok)
+        .filter_map(|entry| {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if !name.ends_with(".json") {
+                return None;
+            }
+            let stem = name.trim_end_matches(".json");
+            if uuid::Uuid::parse_str(stem).is_err() {
+                return None;
+            }
+            let path = safe_child_file(&folder, &name).ok()?;
+            let meta = fs::symlink_metadata(&path).ok()?;
+            if !meta.is_file() {
+                return None;
+            }
+            let mtime = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
+            Some((mtime, path))
+        })
+        .collect();
+    if files.len() <= MAX_TRASH {
+        return;
+    }
+    files.sort_by(|a, b| b.0.cmp(&a.0));
+    for (_, path) in files.into_iter().skip(MAX_TRASH) {
+        let _ = fs::remove_file(path);
+    }
 }
 
 fn load_all(base: &Path) -> StudioResult<Vec<Conversation>> {
@@ -287,6 +333,11 @@ pub(crate) fn handle(base: &Path, action: &str, args: &Value) -> StudioResult<Va
                 updated_at: now,
             };
             save_one(base, &conv)?;
+            if let Ok(tp) = trash_path_for(base, &conv.id) {
+                if tp.exists() {
+                    let _ = fs::remove_file(tp);
+                }
+            }
             Ok(json!({ "conversation": conv }))
         }
         "rename" => {
@@ -421,14 +472,56 @@ pub(crate) fn handle(base: &Path, action: &str, args: &Value) -> StudioResult<Va
         "delete" => {
             let id = validate_uuid(args["id"].as_str().unwrap_or(""), "conversation")?;
             let path = path_for(base, &id)?;
-            let prev: Option<Conversation> = read_bounded_json(&path).ok().flatten();
+            let tpath = trash_path_for(base, &id)?;
             if path.exists() {
-                fs::remove_file(&path)
+                let prev: Option<Conversation> = read_bounded_json(&path).ok().flatten();
+                if tpath.exists() {
+                    fs::remove_file(&tpath)
+                        .map_err(|e| format!("Could not replace trashed conversation. {e}"))?;
+                }
+                fs::rename(&path, &tpath)
                     .map_err(|e| format!("Could not delete conversation. {e}"))?;
+                prune_trash(base);
+                Ok(json!({ "deleted": id, "conversation": prev, "trashed": true }))
+            } else if tpath.exists() {
+                let prev: Option<Conversation> = read_bounded_json(&tpath).ok().flatten();
+                Ok(json!({ "deleted": id, "conversation": prev, "trashed": true }))
+            } else {
+                Ok(json!({ "deleted": id, "conversation": Value::Null, "trashed": false }))
             }
-            Ok(json!({ "deleted": id, "conversation": prev }))
         }
         "restore" => {
+            if args.get("conversation").is_none() {
+                if let Some(raw_id) = args.get("id").and_then(Value::as_str) {
+                    let id = validate_uuid(raw_id, "conversation")?;
+                    let path = path_for(base, &id)?;
+                    let tpath = trash_path_for(base, &id)?;
+                    return match (path.exists(), tpath.exists()) {
+                        (false, true) => {
+                            if load_all(base)?.len() >= MAX_CONVERSATIONS {
+                                return Err("Maximum of 200 saved conversations reached. Delete an older chat first.".into());
+                            }
+                            let conv: Conversation = read_bounded_json(&tpath)?
+                                .ok_or_else(|| "This conversation can no longer be restored.".to_string())?;
+                            if conv.format != FORMAT || conv.id != id {
+                                return Err("Unsupported conversation format.".into());
+                            }
+                            fs::rename(&tpath, &path)
+                                .map_err(|e| format!("Could not restore conversation. {e}"))?;
+                            Ok(json!({ "conversation": conv, "restored": true }))
+                        }
+                        (true, false) => {
+                            Ok(json!({ "conversation": load_one(base, &id)?, "restored": false }))
+                        }
+                        (true, true) => {
+                            Err("This conversation already exists on disk and cannot be overwritten.".into())
+                        }
+                        (false, false) => {
+                            Err("This conversation can no longer be restored.".into())
+                        }
+                    };
+                }
+            }
             let raw = args
                 .get("conversation")
                 .ok_or("No conversation snapshot to restore.")?;
@@ -497,6 +590,11 @@ pub(crate) fn handle(base: &Path, action: &str, args: &Value) -> StudioResult<Va
             conv.messages = clean_msgs;
             conv.updated_at = now_iso();
             save_one(base, &conv)?;
+            if let Ok(tp) = trash_path_for(base, &conv.id) {
+                if tp.exists() {
+                    let _ = fs::remove_file(tp);
+                }
+            }
             Ok(json!({ "conversation": conv }))
         }
         _ => Err("Unknown conversation action.".into()),
@@ -754,5 +852,71 @@ mod tests {
         assert_eq!(restored_msgs[1]["id"], m2);
         assert_eq!(restored_msgs[1]["created_at"], ts2);
         assert_eq!(restored_msgs[2]["id"], m3);
+    }
+
+    #[test]
+    fn conversation_trash_restore_preserves_exact_payload_and_is_idempotent() {
+        let dir = tempfile::tempdir().unwrap();
+        let conv_id = new_id();
+        let emoji_msg = "🎬".repeat(12_000);
+        let array_meta = json!([1, "two", { "three": 3 }]);
+        let large_meta = json!({ "blob": "x".repeat(57_000) });
+
+        handle(
+            dir.path(),
+            "create",
+            &json!({
+                "id": conv_id,
+                "title": "Exact Payload",
+                "messages": [
+                    { "role": "user", "text": emoji_msg, "meta": array_meta },
+                    { "role": "assistant", "text": "With large meta", "engine": "Local", "meta": large_meta },
+                ]
+            }),
+        )
+        .unwrap();
+
+        let live_path = path_for(dir.path(), &conv_id).unwrap();
+        let original_bytes = fs::read(&live_path).unwrap();
+
+        // Delete moves to trash; retrying delete is idempotent and does not overwrite trash.
+        let del1 = handle(dir.path(), "delete", &json!({"id": conv_id})).unwrap();
+        assert_eq!(del1["trashed"], true);
+        assert!(!live_path.exists());
+        let del2 = handle(dir.path(), "delete", &json!({"id": conv_id})).unwrap();
+        assert_eq!(del2["trashed"], true);
+        assert_eq!(del2["conversation"]["id"], conv_id);
+
+        // Atomic restore by id restores byte-for-byte exact file contents.
+        let res1 = handle(dir.path(), "restore", &json!({"id": conv_id})).unwrap();
+        assert_eq!(res1["restored"], true);
+        let restored_bytes = fs::read(&live_path).unwrap();
+        assert_eq!(restored_bytes, original_bytes);
+
+        // Retrying restore after commit is a no-op and preserves newer edits.
+        handle(
+            dir.path(),
+            "append_message",
+            &json!({"id": conv_id, "role": "user", "text": "Newer edit"}),
+        )
+        .unwrap();
+        let res2 = handle(dir.path(), "restore", &json!({"id": conv_id})).unwrap();
+        assert_eq!(res2["restored"], false);
+        assert_eq!(
+            handle(dir.path(), "get", &json!({"id": conv_id})).unwrap()["conversation"]["messages"]
+                .as_array()
+                .unwrap()
+                .len(),
+            3
+        );
+
+        // Having both live and trashed files must refuse overwrite.
+        let tpath = trash_path_for(dir.path(), &conv_id).unwrap();
+        fs::write(&tpath, &original_bytes).unwrap();
+        assert!(handle(dir.path(), "restore", &json!({"id": conv_id})).is_err());
+
+        // Missing both live and trashed files must return an error.
+        let missing_id = new_id();
+        assert!(handle(dir.path(), "restore", &json!({"id": missing_id})).is_err());
     }
 }

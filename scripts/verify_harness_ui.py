@@ -926,6 +926,156 @@ def main():
                 check(retry_msgs[i]['head'] == f'RETRY_MSG_{i}_' and retry_msgs[i]['len'] == 12000, f'Retried branch message {i} matches exact prefix and length')
             check('Show the library' in retry_msgs[6]['text'], 'Follow-up after deduplicated retry persisted cleanly')
 
+            # Regression D: lost restore response on Undo succeeds cleanly on second Undo click.
+            page.evaluate(f'''() => {{
+                const c = conversations.find(x => x._persistedId === "{long_branch_id}");
+                if (c) studioChats.remove(c);
+            }}''')
+            wait_for(page, f'!harnessClient.state.conversations.some(c => c.id === "{long_branch_id}")')
+            page.evaluate('''() => {
+                window.__origFetch = window.fetch;
+                window.__lostRestoreCommitted = false;
+                window.__droppedRestoreOnce = false;
+                window.fetch = async (url, opts) => {
+                    if (!window.__droppedRestoreOnce && url === '/api' && opts?.body) {
+                        try {
+                            const body = JSON.parse(opts.body);
+                            if (body.op === 'harness' && body.args?.domain === 'conversations' && body.args?.action === 'restore') {
+                                window.__droppedRestoreOnce = true;
+                                await window.__origFetch(url, opts);
+                                window.__lostRestoreCommitted = true;
+                                throw new TypeError('Simulated dropped restore response');
+                            }
+                        } catch (err) {
+                            if (err instanceof TypeError && err.message === 'Simulated dropped restore response') throw err;
+                        }
+                    }
+                    return window.__origFetch(url, opts);
+                };
+            }''')
+            try:
+                page.locator('#undoBar button').click()
+                wait_for(page, 'window.__lostRestoreCommitted === true')
+            finally:
+                page.evaluate('''() => {
+                    if (window.__origFetch) { window.fetch = window.__origFetch; delete window.__origFetch; }
+                    delete window.__lostRestoreCommitted;
+                    delete window.__droppedRestoreOnce;
+                }''')
+            page.locator('#undoBar button').click()
+            wait_for(page, f'harnessClient.state.conversations.some(c => c.id === "{long_branch_id}")')
+            check(page.evaluate(f'conversations.filter(c => c._persistedId === "{long_branch_id}").length') == 1, 'Second Undo after lost restore response restores exactly one entry')
+            after_d = page.evaluate('harnessClient.call("conversations","get",{id:"' + long_branch_id + '"}).then(r => (r.conversation?.messages || []).length)')
+            check(after_d == 8, f'Second Undo after lost restore response preserves all 8 messages (got {after_d})')
+
+            # Regression E1: lost delete response auto-recovers the trashed conversation to disk and sidebar.
+            page.evaluate('''() => {
+                window.__origFetch = window.fetch;
+                window.__lostDeleteCommitted = false;
+                window.__droppedDeleteOnce = false;
+                window.fetch = async (url, opts) => {
+                    if (!window.__droppedDeleteOnce && url === '/api' && opts?.body) {
+                        try {
+                            const body = JSON.parse(opts.body);
+                            if (body.op === 'harness' && body.args?.domain === 'conversations' && body.args?.action === 'delete') {
+                                window.__droppedDeleteOnce = true;
+                                await window.__origFetch(url, opts);
+                                window.__lostDeleteCommitted = true;
+                                throw new TypeError('Simulated dropped delete response');
+                            }
+                        } catch (err) {
+                            if (err instanceof TypeError && err.message === 'Simulated dropped delete response') throw err;
+                        }
+                    }
+                    return window.__origFetch(url, opts);
+                };
+            }''')
+            try:
+                page.evaluate(f'''async () => {{
+                    const c = conversations.find(x => x._persistedId === "{long_branch_id}");
+                    if (!c) throw new Error('long_branch missing for E1');
+                    studioChats.remove(c);
+                    await Promise.resolve(c._deleteOp).catch(() => {{}});
+                }}''')
+                wait_for(page, f'window.__lostDeleteCommitted === true && harnessClient.state.conversations.some(c => c.id === "{long_branch_id}")')
+            finally:
+                page.evaluate('''() => {
+                    if (window.__origFetch) { window.fetch = window.__origFetch; delete window.__origFetch; }
+                    delete window.__lostDeleteCommitted;
+                    delete window.__droppedDeleteOnce;
+                }''')
+            after_e1 = page.evaluate('harnessClient.call("conversations","get",{id:"' + long_branch_id + '"}).then(r => (r.conversation?.messages || []).length)')
+            check(after_e1 == 8, f'Auto-recovery after lost delete response preserves all 8 messages (got {after_e1})')
+
+            # Regression E2: if both delete response and immediate recovery fail, Undo click recovers from server trash.
+            page.evaluate('''() => {
+                window.__origFetch = window.fetch;
+                window.__lostDeleteCommitted2 = false;
+                window.__droppedDeleteOnce2 = false;
+                window.__droppedRecoveryOnce2 = false;
+                window.fetch = async (url, opts) => {
+                    if (url === '/api' && opts?.body) {
+                        try {
+                            const body = JSON.parse(opts.body);
+                            if (!window.__droppedDeleteOnce2 && body.op === 'harness' && body.args?.domain === 'conversations' && body.args?.action === 'delete') {
+                                window.__droppedDeleteOnce2 = true;
+                                await window.__origFetch(url, opts);
+                                window.__lostDeleteCommitted2 = true;
+                                throw new TypeError('Simulated dropped delete response 2');
+                            }
+                            if (window.__droppedDeleteOnce2 && !window.__droppedRecoveryOnce2 && body.op === 'harness' && body.args?.domain === 'conversations' && body.args?.action === 'restore') {
+                                window.__droppedRecoveryOnce2 = true;
+                                throw new TypeError('Simulated dropped recovery response');
+                            }
+                        } catch (err) {
+                            if (err instanceof TypeError && err.message.startsWith('Simulated dropped ')) throw err;
+                        }
+                    }
+                    return window.__origFetch(url, opts);
+                };
+            }''')
+            try:
+                page.evaluate(f'''async () => {{
+                    const c = conversations.find(x => x._persistedId === "{long_branch_id}");
+                    if (!c) throw new Error('long_branch missing for E2');
+                    studioChats.remove(c);
+                    await Promise.resolve(c._deleteOp).catch(() => {{}});
+                }}''')
+                wait_for(page, 'window.__lostDeleteCommitted2 === true && window.__droppedRecoveryOnce2 === true')
+            finally:
+                page.evaluate('''() => {
+                    if (window.__origFetch) { window.fetch = window.__origFetch; delete window.__origFetch; }
+                    delete window.__lostDeleteCommitted2;
+                    delete window.__droppedDeleteOnce2;
+                    delete window.__droppedRecoveryOnce2;
+                }''')
+            still_trashed = page.evaluate('harnessClient.call("conversations","get",{id:"' + long_branch_id + '"}).then(() => false, () => true)')
+            check(still_trashed, 'Conversation stays in server trash when delete response and immediate recovery both drop')
+            page.locator('#undoBar button').click()
+            wait_for(page, f'harnessClient.state.conversations.some(c => c.id === "{long_branch_id}")')
+            after_e2 = page.evaluate('harnessClient.call("conversations","get",{id:"' + long_branch_id + '"}).then(r => (r.conversation?.messages || []).length)')
+            check(after_e2 == 8, f'Undo click recovers conversation from server trash after double drop (got {after_e2})')
+
+            # Regression F: 12,000-emoji message survives branch save, delete, and Undo with zero trimming.
+            page.evaluate('studioChats.create()')
+            page.evaluate('''() => {
+                chatMessage('user', '🎬'.repeat(12000), '');
+                chatMessage('assistant', 'Emoji test ok', 'Local');
+            }''')
+            wait_for(page, 'document.querySelectorAll("#chatThread .branch-response").length === 1')
+            page.locator('#chatThread .branch-response').first.click()
+            wait_for(page, '!!studioChats.active()._persistedId && !(studioChats.active()._inheritedMessages?.length)')
+            page.evaluate('async () => { await Promise.resolve(studioChats.active()._persistQueue); }')
+            emoji_id = page.evaluate('studioChats.active()._persistedId')
+            emoji_saved = page.evaluate('harnessClient.call("conversations","get",{id:"' + emoji_id + '"}).then(r => [...(r.conversation?.messages?.[0]?.text || "")].length)')
+            check(emoji_saved == 12000, f'12,000-emoji branch message saved with zero trimming (got {emoji_saved})')
+            page.evaluate('studioChats.remove(studioChats.active())')
+            wait_for(page, f'!harnessClient.state.conversations.some(c => c.id === "{emoji_id}")')
+            page.locator('#undoBar button').click()
+            wait_for(page, f'harnessClient.state.conversations.some(c => c.id === "{emoji_id}")')
+            emoji_restored = page.evaluate('harnessClient.call("conversations","get",{id:"' + emoji_id + '"}).then(r => [...(r.conversation?.messages?.[0]?.text || "")].length)')
+            check(emoji_restored == 12000, f'12,000-emoji message restored intact after Undo (got {emoji_restored})')
+
             page.evaluate('harnessShell.setView("chat")')
             wait_for(page, 'document.documentElement.dataset.harnessView === "chat"')
 
