@@ -759,7 +759,15 @@ def make_still_png(out):
     return target
 
 
-def color_and_beats(app, shots, dual_beats, still_png):
+def make_fast_beats(out):
+    """12s 200 BPM broadband click WAV so multiple beats collide on one frame at 24 fps / 8x speed."""
+    target = out / "takes" / "Fast beats.wav"
+    ff("-f", "lavfi", "-i", "aevalsrc=exprs=if(lt(mod(t\\,0.3)\\,0.02)\\,0.9*(random(0)*2-1)\\,0):s=48000:d=12",
+       "-c:a", "pcm_s16le", target)
+    return target
+
+
+def color_and_beats(app, shots, dual_beats, still_png, fast_beats):
     """End-to-end Auto color apply/Undo, native asset.localhost scopes, and multi-track Find beats."""
     p = app.page
     # Auto color
@@ -837,6 +845,55 @@ def color_and_beats(app, shots, dual_beats, still_png):
     app.wait("n=>editorDesk.context().clipCount===n", 10, len(before["clips"]))
     check(app.data() == before, "Beats Undo restores clip count exactly")
     p.keyboard.press("Escape")
+
+    # Regression: two beats mapping to one frame at 24 fps / 8x speed must count distinct cuts.
+    model_check = app.ev("""()=>{
+      const c={at:0,n:288,src:0,speed:8};
+      const f1=toolDesk.model.frameOf(c,1.05,24), f2=toolDesk.model.frameOf(c,1.3,24);
+      const cuts=toolDesk.model.cutPoints([{clip:'a',frame:f1},{clip:'a',frame:f2}]);
+      return {f1,f2,cuts};
+    }""")
+    check(model_check["f1"] == 4 and model_check["f2"] == 4 and model_check["cuts"] == 1, ("Expected both beats on frame 4 with 1 cut", model_check))
+
+    fast_sess = {"name": "FastBeats", "width": 640, "height": 360, "fps": 24, "duration": 12,
+                 "layers": [{"name": "Music", "role": "music", "clips": [{"path": str(fast_beats)}]}], "markers": []}
+    app.ev("async s=>{await editorDesk.importSession(s);editorDesk.open();await projectDesk.flush();}", fast_sess)
+    app.wait("()=>editorDesk.context()?.clips.some(c=>c.kind==='audio')")
+    fast_clip_id = app.ev("()=>editorDesk.serialize().items.find(s=>s.id===editorDesk.serialize().current).data.clips.find(c=>c.kind==='audio').id")
+    p.locator("[data-item='" + fast_clip_id + "']").first.dblclick()
+    speed_input = p.locator("#utility label:has-text('Speed') input")
+    if not speed_input.count() or not speed_input.first.is_visible():
+        timing_tab = p.locator("#utility button", has_text="Timing")
+        if timing_tab.count():
+            timing_tab.first.click()
+    speed_input.first.wait_for()
+    speed_input.first.fill("800")
+    speed_input.first.press("Enter")
+    app.wait("id=>editorDesk.serialize().items.find(s=>s.id===editorDesk.serialize().current).data.clips.find(c=>c.id===id)?.speed===8", 10, fast_clip_id)
+    if p.locator("#panelClose").is_visible():
+        p.locator("#panelClose").click()
+    before_fast = app.data()
+    app.ev("id=>toolDesk.findBeats(id)", fast_clip_id)
+    app.wait("()=>document.querySelector('.tool-now')?.offsetParent&&/BPM/.test(document.querySelector('.tool-bar')?.innerText||'')", 90)
+    fast_job = next(j for j in app.jobs() if j["tool"] == "beats" and j["title"] != "Dual beats.mp4")
+    check(fast_job["status"] == "done" and fast_job["result"]["steady_beat"] is True, fast_job)
+    counts = app.ev("""args=>{
+      const d=editorDesk.serialize().items.find(s=>s.id===editorDesk.serialize().current).data;
+      const c=d.clips.find(x=>x.id===args.id);
+      const mapped=args.beats.map(t=>({clip:c.id,frame:toolDesk.model.frameOf(c,t,24)})).filter(m=>m.frame!=null);
+      return {total:mapped.length, unique:toolDesk.model.cutPoints(mapped)};
+    }""", {"id": fast_clip_id, "beats": fast_job["result"]["beats"]})
+    check(counts["unique"] >= 1 and counts["unique"] < counts["total"], ("Expected beat collisions at 24fps/8x", counts))
+    want_label = f"Split at {counts['unique']} cut" + ("s" if counts["unique"] != 1 else "")
+    split_btn = p.locator(".tool-bar button.commit")
+    check(split_btn.inner_text().strip() == want_label and split_btn.get_attribute("aria-label") == want_label, (split_btn.inner_text(), want_label, counts))
+    split_btn.click()
+    app.wait("n=>editorDesk.context().clipCount===n", 10, len(before_fast["clips"]) + counts["unique"])
+    check(want_label + "." in p.locator(".tool-bar").inner_text(), (p.locator(".tool-bar").inner_text(), want_label))
+    p.locator(".tool-bar button[aria-label='Undo']").click()
+    app.wait("n=>editorDesk.context().clipCount===n", 10, len(before_fast["clips"]))
+    check(app.data() == before_fast, "Fast beats Undo restores clip exactly")
+    p.keyboard.press("Escape")
     print("Color and beats verified", flush=True)
 
 
@@ -847,11 +904,12 @@ def run(root, exe, only, path=None):
     shots, sound, long, light = clips(out)
     dual_beats = make_dual_beats(out) if only in (None, "tools", "color_beats") else None
     still_png = make_still_png(out) if only in (None, "tools", "color_beats") else None
-    originals = {f: file_hash(f) for f in (shots, sound, long, light, *([dual_beats] if dual_beats else []), *([still_png] if still_png else []))}
+    fast_beats = make_fast_beats(out) if only in (None, "tools", "color_beats") else None
+    originals = {f: file_hash(f) for f in (shots, sound, long, light, *([dual_beats] if dual_beats else []), *([still_png] if still_png else []), *([fast_beats] if fast_beats else []))}
     with sync_playwright() as engine:
         with App(exe, out, engine, path) as app:
             if only == "color_beats":
-                color_and_beats(app, shots, dual_beats, still_png)
+                color_and_beats(app, shots, dual_beats, still_png, fast_beats)
             elif only == "jobs":
                 app.scenes = app.open_movie(session("Scenes", shots, 9, sound))
                 job = export(app)
@@ -859,7 +917,7 @@ def run(root, exe, only, path=None):
                 unsure(app, light)
                 cuts(app, shots, sound)
             if only in (None, "tools"):
-                color_and_beats(app, shots, dual_beats, still_png)
+                color_and_beats(app, shots, dual_beats, still_png, fast_beats)
                 job = finished(app)
             if only is None:
                 looks(app)

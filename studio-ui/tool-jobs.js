@@ -192,6 +192,11 @@ const toolDesk=(()=>{
   const f=c.reverse?movieModel.end(c)-Math.ceil(x-near):c.at+Math.ceil(x-near);
   return f>c.at&&f<movieModel.end(c)?f:null;
  }
+ function cutPoints(marks){
+  const seen=new Set();
+  for(const m of marks)if(m?.frame!=null)seen.add(m.clip+':'+m.frame);
+  return seen.size;
+ }
  // Later cuts first, so each split leaves the piece before it under its own ID.
  function splitAll(data,marks){
   const made=[],seen=new Set();
@@ -501,11 +506,12 @@ const toolDesk=(()=>{
    check();
    const use=list.map(m=>m&&marks[m.index]).filter(m=>m?.frame!=null),from=use[0]?.index;
    if(!use.length)throw Error('Those beats are already split or outside this clip.');
+   const cuts=cutPoints(use);
    let ids=[];
-   const made=ui.edit(use.length===1?'Split on beat':'Split on beats',d=>{ids=splitAll(d,use);return ids.at(-1);});
+   const made=ui.edit(cuts===1?'Split on beat':'Split on beats',d=>{ids=splitAll(d,use);return ids.at(-1);});
    for(const id of ids)mine.pieces.add(id);
    ui.select(made);undoAt=ui.revision();picked=null;read();
-   note2=use.length===1?'Split on beat. ':'Split on '+use.length+' beats. ';
+   note2=ids.length===1?(use.length===1?'Split on beat. ':'Split at 1 cut. '):'Split at '+ids.length+' cuts. ';
    const after=!many&&(waiting().find(m=>m.index>from)||waiting()[0]);
    if(after)pick(after);else draw();
    ui.redraw();
@@ -554,9 +560,10 @@ const toolDesk=(()=>{
      (base+' · '+plural(list.length,unit)+(outside?' · '+outside+' more outside this clip.':''));
     const text=note2+body;
     if(note.textContent!==text)note.textContent=text;
-    const label='Split at '+plural(list.length,unit);
+    const cuts=cutPoints(list);
+    const label=cuts===list.length?'Split at '+plural(cuts,unit):'Split at '+plural(cuts,'cut');
     every.querySelector('.action-label').textContent=label;ui.attr(every,'aria-label',label);every.title=label;
-    every.hidden=!list.length;nav.hidden=!list.length;back.hidden=undoAt!==ui.revision();
+    every.hidden=!cuts;nav.hidden=!list.length;back.hidden=undoAt!==ui.revision();
     here.disabled=hear.disabled=!picked;
     const i=picked?list.findIndex(m=>m.index===picked.index):-1;
     head.textContent=picked?((picked.down?'Downbeat ':'Beat ')+clock(picked.time)+' · '+(i+1)+' of '+list.length):'Go through '+plural(list.length,unit);
@@ -855,5 +862,5 @@ const toolDesk=(()=>{
    opened:()=>look().then(()=>ui.queueChanged()).catch(()=>{}),
   };});
  }
- return {install,findCuts,autoColor,findBeats,checkFile,makeVersions,jobs:all,refresh:look,commands,model:{frameOf,splitAll}};
+ return {install,findCuts,autoColor,findBeats,checkFile,makeVersions,jobs:all,refresh:look,commands,model:{frameOf,splitAll,cutPoints}};
 })();
