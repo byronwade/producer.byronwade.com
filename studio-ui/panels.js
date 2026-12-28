@@ -74,7 +74,8 @@ const panels=(()=>{
   if(guard.active?.isConnected)guard.active.focus({preventScroll:true});
  }
  function post(type,data={},to='main'){
-  bus?.postMessage({type,data,from:mode||'main',to,project:projectDesk.windowTicket()});
+  const chatId=mode==='chat'?payload.chatId:undefined;
+  bus?.postMessage({type,data,from:mode||'main',to,project:projectDesk.windowTicket(),chatId});
  }
  function broadcast(){
   post('studio',{},'*');
@@ -186,10 +187,10 @@ const panels=(()=>{
   applyLayout();
  }
  function chatSnapshot(){
-  return {title:$('sessionName').textContent,choice:activeChat.choice,context:state.context,
+  return {chatId:activeChat.id,title:$('sessionName').textContent,choice:activeChat.choice,context:state.context,
    origin:chatUI.originalChat()?activeChat.origin:null,
    draft:$('chatPrompt').value,include:activeChat.include,recent:activeChat.recent,
-   items:conversations.map(c=>({title:c.title,active:c===activeChat})),
+   items:conversations.map(c=>({id:c.id,title:c.title,active:c===activeChat})),
    lines:Array.from($('chatThread').children).map(m=>m._entry||{pending:m.textContent}),
    busy:$('sendChat').disabled,stop:$('stopChat').disabled,says:says.chat()};
  }
@@ -204,11 +205,11 @@ const panels=(()=>{
   // already crossed the bridge, and leave the shared search and memory UI in place.
   const list=$('sessionRows'),needle=$('sessionQuery').value.trim().toLocaleLowerCase();
   list.replaceChildren();
-  remoteList.forEach((c,i)=>{
+  remoteList.forEach(c=>{
    const title=c.title||'New chat';
    if(!title.toLocaleLowerCase().includes(needle))return;
    const row=node('div','session-item'),item=button('','Open '+title,()=>{
-    showChatList(false);post('chat-action',{action:'switch',index:i});$('chatPrompt').focus();
+    showChatList(false);post('chat-action',{action:'switch',id:c.id});$('chatPrompt').focus();
    });
    item.setAttribute('aria-current',String(c.active));
    item.append(deskGlyph(c.active?'M5 12l5 5L20 6':'M4 4h16v12H9l-5 4z'),node('span','session-title',title));
@@ -222,7 +223,9 @@ const panels=(()=>{
   const thread=$('chatThread'),input=$('chatPrompt');
   restoring=true;
   try{
-   if(input.value!==data.draft&&(!input.matches(':focus')||chatWait||data.draft!==payload.draft)){
+   const switching=data.chatId!==payload.chatId;
+   if(switching){setChatSearch(false);activeChat.follow=true;}
+   if(input.value!==data.draft&&(switching||!input.matches(':focus')||chatWait||data.draft!==payload.draft)){
     input.value=data.draft;input.oninput();
    }
    chatWait=false;
@@ -289,7 +292,7 @@ const panels=(()=>{
   chatWait=true;post('chat-action',{action:'send',value:prompt});
  }
  function bringBack(){post('bring-back');}
- function onMain({from,type,data,project}){
+ function onMain({from,type,data,project,chatId}){
   if(type==='held'){if(pending?.id===data.id)settle(from,data.error);return;}
   if(type==='ready'){
    if(detached.has(from)){
@@ -340,6 +343,14 @@ const panels=(()=>{
    post('mic-said',{text:studioSidebar.micSays()},from);
   })();
   if(from!=='chat')return;
+  // A list position may have changed before the click arrives. Resolve an
+  // explicit destination by ID. Never apply a stale draft or action elsewhere.
+  if(type==='chat-action'&&data.action==='switch'){
+   const target=conversations.find(c=>c.id===data.id);
+   if(target)switchConversation(target);
+   syncChat(true);return;
+  }
+  if(chatId!==activeChat.id){syncChat(true);return;}
   if(type==='draft'){
    $('chatPrompt').value=data.text;$('chatPrompt').oninput();return;
   }
@@ -351,7 +362,6 @@ const panels=(()=>{
    case 'send':guarded(()=>sendChat(data.value))();break;
    case 'stop':$('stopChat').click();break;
    case 'new':newConversation();break;
-   case 'switch':if(conversations[data.index])switchConversation(conversations[data.index]);break;
    case 'clear':$('clearTarget').click();break;
    case 'recent':chatUI.memory(!!data.value);break;
    case 'turn':guarded(()=>chatUI.act(data.kind,data.value))();break;
