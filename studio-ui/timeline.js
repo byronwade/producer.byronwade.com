@@ -309,8 +309,14 @@ const timeline=(()=>{
  }
  function bindRail(){
   const rail=$('timeRail');
+  // The rail's box is read once, then again only after it may have moved.
+  let railRect=null,moveEvent=null,moveFrame=0;
+  const forget=()=>{railRect=null;};
+  new ResizeObserver(forget).observe(rail);
+  addEventListener('resize',forget);addEventListener('scroll',forget,{capture:true,passive:true});
+  rail.onpointerenter=forget;
   const fromX=x=>{
-   const rect=rail.getBoundingClientRect();
+   const rect=railRect||(railRect=rail.getBoundingClientRect());
    return clamp((x-rect.left)/rect.width,0,1)*current.length;
   };
   function nudge(id,time){
@@ -322,6 +328,7 @@ const timeline=(()=>{
   for(const id of ['timeStart','timeEnd','timeCursor']){
    const el=$(id);
    el.onpointerdown=e=>{
+    railRect=null;
     if(!ready()||e.button!==0||seeking)return;
     e.preventDefault();el.setPointerCapture(e.pointerId);
     el.focus({preventScroll:true});
@@ -340,7 +347,7 @@ const timeline=(()=>{
     if(id==='timeCursor')seek(next);else change(()=>nudge(id,next));
    };
   }
-  rail.onpointermove=e=>{
+  const hover=e=>{
    if(!ready())return;
    const t=fromX(e.clientX);
    if(seeking?.pointer===e.pointerId){
@@ -350,8 +357,15 @@ const timeline=(()=>{
    $('hoverTime').style.left='clamp(41px, '+(t/current.length*100)+'%, calc(100% - 41px))';
    $('hoverTime').hidden=false;
   };
+  // Moves are applied once per frame; finish() flushes the last one.
+  function flushHover(){
+   if(moveFrame)cancelAnimationFrame(moveFrame);moveFrame=0;
+   const m=moveEvent;moveEvent=null;if(m)hover(m);
+  }
+  rail.onpointermove=e=>{moveEvent=e;if(!moveFrame)moveFrame=requestAnimationFrame(flushHover);};
   function finish(e){
    if(!seeking||e.pointerId!==seeking.pointer)return;
+   flushHover();
    const gesture=seeking;seeking=null;$('hoverTime').hidden=true;
    if(!ready())return;
    if(gesture.id!=='timeCursor'){
@@ -360,9 +374,10 @@ const timeline=(()=>{
    }else if(gesture.wasPlaying)player().play().catch(()=>{});
   }
   rail.onpointerup=rail.onpointercancel=rail.onlostpointercapture=finish;
-  rail.onpointerleave=()=>{$('hoverTime').hidden=true;};
+  rail.onpointerleave=()=>{moveEvent=null;$('hoverTime').hidden=true;};
  }
 
+ let peakColor='';
  function drawPeaks(c){
   const canvas=$('timePeaks');
   if(!c.peaks?.length){canvas.hidden=true;return;}
@@ -371,9 +386,10 @@ const timeline=(()=>{
   canvas.width=Math.round(canvas.clientWidth*dpr);canvas.height=Math.round(canvas.clientHeight*dpr);
   if(!canvas.width||!canvas.height)return;
   const ctx=canvas.getContext('2d'),peaks=c.peaks;
-  ctx.fillStyle=getComputedStyle(canvas).color;
+  ctx.fillStyle=peakColor||(peakColor=getComputedStyle(canvas).color);
   const stride=Math.max(2,Math.round(2*dpr)),count=Math.ceil(canvas.width/stride);
-  const scale=canvas.height*.91/Math.max(...peaks,120);
+  let top=120;for(let j=0;j<peaks.length;j++)if(peaks[j]>top)top=peaks[j];
+   const scale=canvas.height*.91/top;
   for(let x=0;x<count;x++){
    const offset=Math.floor(x*peaks.length/count),to=Math.ceil((x+1)*peaks.length/count);
    let amplitude=0;
@@ -798,7 +814,8 @@ const timeline=(()=>{
   document.addEventListener('keydown',keyHandler);
   new ResizeObserver(redraw).observe($('timeRail'));
   new ResizeObserver(area).observe($('outputMonitor'));
-  new MutationObserver(()=>{if(ready())drawPeaks(current);}).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme','data-accent']});
+  new MutationObserver(()=>{peakColor='';if(ready())drawPeaks(current);}).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme','data-accent']});
+   matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{peakColor='';});
   bind('outputPlay',playOutput);bind('outputVideo',playOutput);
   bind('outputMute',()=>{v.muted=!v.muted;});
   $('outputSeek').oninput=e=>{v.currentTime=Number(e.target.value);playbackPosition();};

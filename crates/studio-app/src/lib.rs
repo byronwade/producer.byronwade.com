@@ -45,43 +45,68 @@ fn allowed_producer_path(p: &std::path::Path) -> bool {
         // through the job worker, which writes only to the Studio library.
         && !producer_bridge::folder().is_some_and(|folder| p.starts_with(folder))
 }
-pub fn discover_runtime(headless: bool) -> RuntimeStatus {
-    let paths = ObsRuntimePaths::discover();
-    let (version, _error) = match ObsLibrary::load_default() {
-        Ok(lib) => (Some(lib.version_string()), None),
-        Err(e) => (None, Some(e.to_string())),
-    };
-    let running = obs_process_running();
-    let mut r = RuntimeStatus {
-        obs_version: "33.0.3".into(),
-        obs_dll_version: version.clone(),
-        obs_mode: "mock_fallback".into(),
-        droidcam_detected: paths
-            .as_ref()
-            .is_ok_and(|p| p.droidcam_dll.is_file() && p.droidcam_data.is_dir()),
-        core_plugins: paths
-            .as_ref()
-            .ok()
-            .and_then(|p| p.core_plugins().ok())
-            .unwrap_or_default(),
-        obs_running: running,
-        fallback_reason: None,
-        producer_path: std::env::var_os("PRODUCER_SCRIPT").map(PathBuf::from),
-        producer_available: false,
-    };
-    r.producer_available = r
-        .producer_path
-        .as_ref()
-        .is_some_and(|p| allowed_producer_path(p) && p.is_file());
-    r.fallback_reason = if headless
-        || cfg!(test)
-        || std::env::var("PRODUCER_MOCK_OBS").as_deref() == Ok("1")
-    {
+fn fallback_reason(headless: bool) -> Option<String> {
+    if headless || cfg!(test) || std::env::var("PRODUCER_MOCK_OBS").as_deref() == Ok("1") {
         Some("Headless/test or explicitly requested mock mode; capture devices untouched".into())
     } else {
         None
+    }
+}
+static CACHED_OBS_PROBE: std::sync::OnceLock<(Option<String>, bool, Vec<PathBuf>)> =
+    std::sync::OnceLock::new();
+
+fn probe_obs_metadata() -> (Option<String>, bool, Vec<PathBuf>) {
+    let custom_env =
+        std::env::var_os("OBS_DLL_PATH").is_some() || std::env::var_os("OBS_ROOT").is_some();
+    let compute = || {
+        let paths = ObsRuntimePaths::discover();
+        let version = match &paths {
+            Ok(p) => ObsLibrary::load(&p.dll).ok().map(|lib| lib.version_string()),
+            Err(_) => ObsLibrary::load_default().ok().map(|lib| lib.version_string()),
+        };
+        let droidcam = paths
+            .as_ref()
+            .is_ok_and(|p| p.droidcam_dll.is_file() && p.droidcam_data.is_dir());
+        let core_plugins = paths
+            .as_ref()
+            .ok()
+            .and_then(|p| p.core_plugins().ok())
+            .unwrap_or_default();
+        (version, droidcam, core_plugins)
     };
-    r
+    if custom_env {
+        compute()
+    } else {
+        CACHED_OBS_PROBE.get_or_init(compute).clone()
+    }
+}
+
+fn build_runtime_status(
+    headless: bool,
+    version: Option<String>,
+    droidcam_detected: bool,
+    core_plugins: Vec<PathBuf>,
+) -> RuntimeStatus {
+    let producer_path = std::env::var_os("PRODUCER_SCRIPT").map(PathBuf::from);
+    let producer_available = producer_path
+        .as_ref()
+        .is_some_and(|p| allowed_producer_path(p) && p.is_file());
+    RuntimeStatus {
+        obs_version: "33.0.3".into(),
+        obs_dll_version: version,
+        obs_mode: "mock_fallback".into(),
+        droidcam_detected,
+        core_plugins,
+        obs_running: obs_process_running(),
+        fallback_reason: fallback_reason(headless),
+        producer_path,
+        producer_available,
+    }
+}
+
+pub fn discover_runtime(headless: bool) -> RuntimeStatus {
+    let (version, droidcam, core_plugins) = probe_obs_metadata();
+    build_runtime_status(headless, version, droidcam, core_plugins)
 }
 enum Backend {
     Mock(Box<MockBackend>),
@@ -309,6 +334,8 @@ struct Inner {
     /// Hears what is on air and what is next, whoever changed it.
     on_air: Option<Arc<dyn Fn(Value) + Send + Sync>>,
     told: Option<(Option<String>, Option<String>, bool)>,
+    health_dirty: bool,
+    health_sig: Option<(Option<String>, bool, bool, bool)>,
 }
 impl Inner {
     /// Only with the stand-in engine: what is in the scenes speaks, and so does a microphone under test.
@@ -368,16 +395,23 @@ impl Inner {
     fn scene(&self, name: &str) -> StudioResult<SceneInfo> {
         self.server
             .controller
-            .list_scenes()
-            .into_iter()
+            .scenes()
+            .iter()
             .find(|s| s.name == name || s.id == name)
+            .cloned()
             .ok_or_else(|| format!("Scene not found: {name}"))
     }
     fn item(&self, scene: &str, source: &str) -> StudioResult<SceneItem> {
-        self.scene(scene)?
+        self.server
+            .controller
+            .scenes()
+            .iter()
+            .find(|s| s.name == scene || s.id == scene)
+            .ok_or_else(|| format!("Scene not found: {scene}"))?
             .items
-            .into_iter()
+            .iter()
             .find(|i| i.source.name == source || i.source.id == source || i.id == source)
+            .cloned()
             .ok_or_else(|| format!("Source not found: {source}"))
     }
     fn tool(&mut self, name: &str, target: &str, input: Value) -> ToolCall {
@@ -401,6 +435,7 @@ impl Inner {
     )->ToolCall {
         let start = Instant::now();
         let id = uuid::Uuid::new_v4().to_string();
+        let redacted_input = redact(input.clone());
         if let Some(sink) = &self.events {
             sink(ToolCall {
                 id: id.clone(),
@@ -408,11 +443,10 @@ impl Inner {
                 target: target.into(),
                 status: "running".into(),
                 duration_ms: 0,
-                input: redact(input.clone()),
+                input: redacted_input.clone(),
                 output: Value::Null,
             });
         }
-        let request = json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":name,"arguments":input}});
         if matches!(
             name,
             "obs_manage_filter" | "obs_add_filter" | "obs_update_source_settings"
@@ -439,34 +473,34 @@ impl Inner {
             self.retired.take();
             self.preview_server.take();
         }
-        let response: Value = self
-            .server
-            .handle_request(&request.to_string())
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_else(|| json!({"error":{"message":"MCP returned no valid response"}}));
+        let call_result = if !input.is_object() {
+            Err((-32602, "arguments must be an object".to_string()))
+        } else {
+            self.server.call_value(name, input)
+        };
         if restart_preview {
             // Output and project commands already finished. A missing monitor
             // is reported independently by the status poll with Retry preview.
             let _ = reconnect(self);
         }
-        let failed = response.get("error").is_some() || response["result"]["isError"] == true;
+        let (failed, output) = match call_result {
+            Ok((mut data, is_error)) => {
+                // Someone else's copy keeps what the person set, like a saved project.
+                if !is_error && name == "obs_export_scene_collection" {
+                    camera_hold::unhold(&mut data);
+                }
+                (is_error, data)
+            }
+            Err((code, message)) => (true, json!({"code": code, "message": message})),
+        };
         let card = ToolCall {
             id,
             name: name.into(),
             target: target.into(),
             status: if failed { "failed" } else { "complete" }.into(),
             duration_ms: start.elapsed().as_millis() as u64,
-            input: redact(input),
-            output: if response.get("error").is_some() {
-                response["error"].clone()
-            } else {
-                let mut data = response["result"]["structuredContent"]["data"].clone();
-                // Someone else's copy keeps what the person set, like a saved project.
-                if name == "obs_export_scene_collection" {
-                    camera_hold::unhold(&mut data);
-                }
-                data
-            },
+            input: redacted_input,
+            output,
         };
         if let Some(sink) = &self.events {
             sink(card.clone());
@@ -515,6 +549,9 @@ impl Inner {
     /// scene there, and the monitor has to be told. So does the page when a
     /// connected app or a key made the change.
     fn follow_output(&mut self) {
+        if self.preview_server.is_none() && self.on_air.is_none() {
+            return;
+        }
         if let Some(preview) = &mut self.preview_server {
             let _ = preview.sync_output();
         }
@@ -522,10 +559,18 @@ impl Inner {
         let controller = &self.server.controller;
         let program = controller.program_id();
         let (studio, next) = controller.cue_status();
-        if self.told.as_ref().is_some_and(|(p, n, s)| p.as_deref() == program && n.as_deref() == next && *s == studio) {
+        if self
+            .told
+            .as_ref()
+            .is_some_and(|(p, n, s)| p.as_deref() == program && n.as_deref() == next && *s == studio)
+        {
             return;
         }
-        let name = controller.scenes().iter().find(|s| Some(s.id.as_str()) == program).map(|s| &s.name);
+        let name = controller
+            .scenes()
+            .iter()
+            .find(|s| Some(s.id.as_str()) == program)
+            .map(|s| &s.name);
         sink(json!({"program":name,"preview":next,"studio_mode":studio}));
         self.told = Some((program.map(str::to_owned), next.map(str::to_owned), studio));
     }
@@ -665,40 +710,77 @@ impl Inner {
             .get(self.active)
             .map(|s| s.items.as_slice())
             .unwrap_or(&[]);
-        let levels = (1..=6).map(|track| {
-            let peaks = items.iter()
-                .filter(|i|i.source.audio.tracks.contains(&track) && !i.source.audio.muted)
-                .filter_map(|i|self.server.controller.backend().source_peak_db(&i.source.id)).collect::<Vec<_>>();
-            json!({"track":track,"db":peaks.iter().copied().fold(-96.0f32,f32::max),"available":!peaks.is_empty(),"measurement":"maximum_routed_source_peak_dbfs"})
-        }).collect::<Vec<_>>();
-        let source_levels = items
-            .iter()
-            .map(|i| {
-                let mut reading = self.server.controller.backend().source_meter(&i.source.id);
-                reading["id"] = json!(i.source.id);
-                reading["measurement"] = json!("source_peak_dbfs");
-                reading["av_sync_offset_ms"] = json!(i.source.audio.sync_offset_ms);
-                reading["sync_measurement"] = json!("configured compensation; not measured drift");
-                reading
-            })
-            .collect::<Vec<_>>();
-        let mut preview = json!({"timestamp_ms":Utc::now().timestamp_millis(),"scene":scenes.get(self.active).map(|s|s.name.as_str()).unwrap_or(""),"width":1920,"height":1080,"fps":30,"obs_mode":self.runtime.obs_mode,"recording":self.server.controller.recording_status(),
-  "studio":{"status":self.server.controller.feature_status(),"transitions":transitions},"audio_levels_db":levels,"source_levels_db":source_levels,"layers":items,"handoffs":self.jobs.lock().map(|v|v.clone()).unwrap_or(json!({})),"telemetry_note":"Live controller layers and individual source peaks; unavailable or stale audio samples are explicitly flagged"});
-        if let (Some(out), Some(live)) = (preview.as_object_mut(), self.live_status().as_object()) {
-            out.extend(live.clone());
+        let mut track_max = [-96.0f32; 6];
+        let mut track_avail = [false; 6];
+        let mut source_levels = Vec::with_capacity(items.len());
+        let backend = self.server.controller.backend();
+        for i in items {
+            let mut reading = backend.source_meter(&i.source.id);
+            if !i.source.audio.muted {
+                if let Some(peak) = reading["db"].as_f64().map(|v| v as f32) {
+                    for &track in &i.source.audio.tracks {
+                        if (1..=6).contains(&track) {
+                            let idx = (track - 1) as usize;
+                            if !track_avail[idx] || peak > track_max[idx] {
+                                track_max[idx] = peak;
+                                track_avail[idx] = true;
+                            }
+                        }
+                    }
+                }
+            }
+            reading["id"] = json!(i.source.id);
+            reading["measurement"] = json!("source_peak_dbfs");
+            reading["av_sync_offset_ms"] = json!(i.source.audio.sync_offset_ms);
+            reading["sync_measurement"] = json!("configured compensation; not measured drift");
+            source_levels.push(reading);
+        }
+        let mut levels = Vec::with_capacity(6);
+        for idx in 0..6 {
+            levels.push(json!({
+                "track": idx + 1,
+                "db": track_max[idx],
+                "available": track_avail[idx],
+                "measurement": "maximum_routed_source_peak_dbfs"
+            }));
+        }
+        let handoffs = match self.jobs.lock() {
+            Ok(jobs) if !jobs.as_object().is_some_and(|map| map.is_empty()) => jobs.clone(),
+            _ => Value::Object(Default::default()),
+        };
+        // Move completed JSON subtrees directly. Embedding them in json! would
+        // serialize every nested value again on each preview request.
+        let mut preview = json!({
+            "timestamp_ms": Utc::now().timestamp_millis(),
+            "scene": scenes.get(self.active).map(|s| s.name.as_str()).unwrap_or(""),
+            "obs_mode": self.runtime.obs_mode,
+            "recording": self.server.controller.recording_status(),
+            "layers": items,
+            "telemetry_note": "Live controller layers and individual source peaks; unavailable or stale audio samples are explicitly flagged"
+        });
+        preview["studio"]["status"] = self.server.controller.feature_status();
+        preview["studio"]["transitions"] = transitions;
+        preview["audio_levels_db"] = Value::Array(levels);
+        preview["source_levels_db"] = Value::Array(source_levels);
+        preview["handoffs"] = handoffs;
+        if let (Some(out), Value::Object(live)) = (preview.as_object_mut(), self.live_status()) {
+            out.extend(live);
         }
         preview["scene_preview"] = scene_preview;
         preview["levels_url"] = json!(self.level_server.as_ref().map(|s| &s.url));
-        preview["preview_unavailable"] = json!(self.runtime.obs_mode == "native" && self.preview_server.is_none());
-        let video=&preview["studio"]["status"]["video"];
-        let width=video["base_width"].as_u64().unwrap_or(1920);
-        let height=video["base_height"].as_u64().unwrap_or(1080);
-        // Keep exact integer rates on the original IPC contract. Fractional
-        // frame rates stay fractional in both the player and video settings.
-        let num=video["fps_num"].as_u64().unwrap_or(30);
-        let den=video["fps_den"].as_u64().unwrap_or(1).max(1);
-        let fps=if num.is_multiple_of(den){json!(num/den)}else{json!(num as f64/den as f64)};
-        preview["width"]=json!(width);preview["height"]=json!(height);preview["fps"]=fps;
+        preview["preview_unavailable"] = Value::Bool(self.runtime.obs_mode == "native" && self.preview_server.is_none());
+        // feature_status serializes the same features.video. Keep the configured
+        // rate distinct from the measured preview FPS supplied by live_status.
+        let (video, _) = self.server.controller.recording_defaults();
+        let num = video.fps_num;
+        let den = video.fps_den.max(1);
+        preview["width"] = video.base_width.into();
+        preview["height"] = video.base_height.into();
+        preview["fps"] = if num.is_multiple_of(den) {
+            (num / den).into()
+        } else {
+            (num as f64 / den as f64).into()
+        };
         if let Backend::Native(backend) = self.server.controller.backend() {
             preview["mic_test"] = backend.mic_reading();
             preview["isolation"] = backend.isolated_status();
@@ -874,8 +956,40 @@ pub struct StudioState {
     /// Scene changes and silence. They pass everything that still waits.
     first: Arc<Ahead>,
     owner: Arc<Mutex<Option<std::thread::JoinHandle<()>>>>,
+    native: bool,
 }
 impl StudioState {
+    pub fn is_native(&self) -> bool {
+        self.native
+    }
+    pub fn active_scene_name(&self) -> StudioResult<String> {
+        self.execute(|i| {
+            Ok(i.server
+                .controller
+                .scenes()
+                .get(i.active)
+                .map(|s| s.name.clone())
+                .unwrap_or_default())
+        })
+    }
+    pub fn source_filters(&self, scene: String, source: String) -> StudioResult<Vec<FilterSpec>> {
+        self.execute(move |i| {
+            i.server
+                .controller
+                .scenes()
+                .iter()
+                .find(|s| s.name == scene)
+                .and_then(|s| s.items.iter().find(|item| item.source.name == source))
+                .map(|item| item.source.filters.clone())
+                .ok_or_else(|| "Source is not in this scene".into())
+        })
+    }
+    pub(crate) fn inspect_scenes<T: Send + 'static>(
+        &self,
+        f: impl FnOnce(&[SceneInfo]) -> StudioResult<T> + Send + 'static,
+    ) -> StudioResult<T> {
+        self.execute(move |i| f(i.server.controller.scenes()))
+    }
     pub fn raw_tool(&self, name: String, args: Value) -> StudioResult<Value> {
         let first = switches(&name, &args);
         self.execute_in(first, move |i| {
@@ -885,14 +999,9 @@ impl StudioState {
         })
     }
     pub fn tool_catalog(&self) -> StudioResult<Value> {
-        self.execute(|i| {
-            let raw = i
-                .server
-                .handle_request(r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#)
-                .ok_or("No tool catalog")?;
-            let v: Value = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
-            Ok(v["result"]["tools"].clone())
-        })
+        // The catalog is fixed for the lifetime of this binary.
+        static CATALOG: std::sync::OnceLock<Vec<Value>> = std::sync::OnceLock::new();
+        Ok(Value::Array(CATALOG.get_or_init(producer_mcp::tools).clone()))
     }
     pub fn native_gateway(&self, op: String, args: Value) -> StudioResult<Value> {
         self.execute(move |i| {
@@ -931,13 +1040,44 @@ impl StudioState {
                 // use the same OBS renderer, restricted to offline modules.
                 let graphics_only = !headless && std::env::args().any(|a|a=="--verify-ui")
                     && std::env::args().any(|a|a=="--verify-compositor");
-                let mut runtime = discover_runtime(headless);
-                let backend = if runtime.fallback_reason.is_none() {
-                    let load = if graphics_only {LibObsBackend::load_compositor()} else {LibObsBackend::load_default()};
-                    match load {
+                let (runtime, backend) = if fallback_reason(headless).is_none() {
+                    let mut paths = match ObsRuntimePaths::discover() {
+                        Ok(p) => p,
+                        Err(e) => {
+                            let _ = ready_tx
+                                .send(Err(format!("Native capture initialization failed: {e}")));
+                            return;
+                        }
+                    };
+                    let droidcam = paths.droidcam_dll.is_file() && paths.droidcam_data.is_dir();
+                    let core_plugins = paths.core_plugins().unwrap_or_default();
+                    if graphics_only {
+                        paths.plugins.retain(|p| {
+                            matches!(
+                                p.name.as_str(),
+                                "obs-ffmpeg"
+                                    | "obs-outputs"
+                                    | "obs-x264"
+                                    | "obs-filters"
+                                    | "image-source"
+                                    | "obs-text"
+                                    | "text-freetype2"
+                                    | "obs-transitions"
+                            )
+                        });
+                    }
+                    match LibObsBackend::new(paths) {
                         Ok(b) => {
-                            runtime.obs_mode = "native".into();
-                            Backend::Native(Box::new(b))
+                            let version = Some(b.library().version_string());
+                            let _ = CACHED_OBS_PROBE.set((
+                                version.clone(),
+                                droidcam,
+                                core_plugins.clone(),
+                            ));
+                            let mut rt =
+                                build_runtime_status(headless, version, droidcam, core_plugins);
+                            rt.obs_mode = "native".into();
+                            (rt, Backend::Native(Box::new(b)))
                         }
                         Err(e) => {
                             let _ = ready_tx
@@ -946,8 +1086,9 @@ impl StudioState {
                         }
                     }
                 } else {
-                    Backend::Mock(Box::default())
+                    (discover_runtime(headless), Backend::Mock(Box::default()))
                 };
+                let is_native = runtime.obs_mode == "native";
                 let mut controller = ObsController::new(backend);
                 if !headless {
                     if let Ok(root)=application_root() {
@@ -1015,11 +1156,13 @@ impl StudioState {
                     events: None,
                     on_air: None,
                     told: None,
+                    health_dirty: true,
+                    health_sig: None,
                 };
                 if inner.runtime.obs_mode == "native" {
                     // A local preview can be reconnected independently of
                     // capture. Expose recovery even on the first frame.
-                    let _=inner.start_live_preview();
+                    let _ = inner.start_live_preview();
                 }
                 // A key stands in one line with the clicks and the connected apps.
                 let lane = ahead.clone();
@@ -1029,7 +1172,7 @@ impl StudioState {
                     let _ = send_first(&sender, &lane, Box::new(move |i| i.press_key(&action)));
                 }));
                 inner.follow_made_sound();
-                let _ = ready_tx.send(Ok(()));
+                let _ = ready_tx.send(Ok(is_native));
                 let mut looked: Option<Instant> = None;
                 loop {
                     // A scene change never waits for what this thread does on the side.
@@ -1078,11 +1221,12 @@ impl StudioState {
                 inner.let_cameras_go();
             })
             .map_err(|e| e.to_string())?;
-        ready_rx.recv().map_err(|e| e.to_string())??;
+        let native = ready_rx.recv().map_err(|e| e.to_string())??;
         Ok(Self {
             sender,
             first,
             owner: Arc::new(Mutex::new(Some(owner))),
+            native,
         })
     }
     fn execute<T: Send + 'static>(
@@ -1140,6 +1284,7 @@ impl StudioState {
     pub fn set_on_air(&self, sink: impl Fn(Value) + Send + Sync + 'static) -> StudioResult<()> {
         self.execute(move |i| {
             i.on_air = Some(Arc::new(sink));
+            i.told = None;
             Ok(())
         })
     }
@@ -1210,16 +1355,15 @@ impl StudioState {
         muted: Option<bool>,
     ) -> StudioResult<Value> {
         self.execute(move |i| {
-            let s = i
+            let (source_id, mut config) = i
                 .server
                 .controller
-                .list_scenes()
-                .into_iter()
-                .flat_map(|s| s.items)
+                .scenes()
+                .iter()
+                .flat_map(|s| &s.items)
                 .find(|s| s.source.id == source || s.source.name == source)
-                .ok_or("Audio source not found")?
-                .source;
-            let mut config = s.audio;
+                .map(|s| (s.source.id.clone(), s.source.audio.clone()))
+                .ok_or("Audio source not found")?;
             config.tracks = tracks;
             if let Some(v) = volume_db {
                 config.volume_db = v
@@ -1230,7 +1374,7 @@ impl StudioState {
             i.call(
                 "obs_set_audio_tracks",
                 &source,
-                json!({"source_id":s.id,"config":config}),
+                json!({"source_id":source_id,"config":config}),
             )
         })
     }
@@ -1291,20 +1435,27 @@ pub fn artifact_dir(root: &std::path::Path) -> std::path::PathBuf {
 }
 
 pub fn application_root() -> StudioResult<std::path::PathBuf> {
-    let executable = std::env::current_exe().map_err(|e| e.to_string())?;
-    if let Some(directory) = executable.parent() {
-        if directory.join("obs-runtime/bin/64bit/obs.dll").is_file() {
-            return Ok(directory.to_path_buf());
+    static APP_ROOT: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+    if let Some(cached) = APP_ROOT.get() {
+        return Ok(cached.clone());
+    }
+    let resolved = (|| -> StudioResult<std::path::PathBuf> {
+        let executable = std::env::current_exe().map_err(|e| e.to_string())?;
+        if let Some(directory) = executable.parent() {
+            if directory.join("obs-runtime/bin/64bit/obs.dll").is_file() {
+                return Ok(directory.to_path_buf());
+            }
         }
-    }
-    if let Some(source) = library::source_folder().filter(|p| p.join("studio-ui").is_dir()) {
-        return source.canonicalize().map_err(|e| e.to_string());
-    }
-    std::env::current_exe()
-        .map_err(|e| e.to_string())?
-        .parent()
-        .map(std::path::Path::to_path_buf)
-        .ok_or_else(|| "Application directory unavailable".into())
+        if let Some(source) = library::source_folder().filter(|p| p.join("studio-ui").is_dir()) {
+            return source.canonicalize().map_err(|e| e.to_string());
+        }
+        executable
+            .parent()
+            .map(std::path::Path::to_path_buf)
+            .ok_or_else(|| "Application directory unavailable".into())
+    })()?;
+    let _ = APP_ROOT.set(resolved.clone());
+    Ok(resolved)
 }
 
 #[cfg(test)]
@@ -1400,3 +1551,100 @@ mod tests {
 #[cfg(test)]
 #[path = "../feature_snapshot.rs"]
 mod feature_snapshot;
+
+#[cfg(test)]
+mod perf_bench {
+    use super::*;
+    use std::time::Instant;
+
+    #[test]
+    #[ignore]
+    fn bench_studio_app_core() {
+        // 1. StudioState::mock() tool & preview dispatch
+        let state = StudioState::mock().unwrap();
+        let s1 = state.create_scene("Bench 1".into()).unwrap();
+        let s2 = state.create_scene("Bench 2".into()).unwrap();
+        let id1 = s1["id"].as_str().unwrap().to_string();
+        let id2 = s2["id"].as_str().unwrap().to_string();
+        let _ = state.feature("obs_get_stats".to_string(), json!({})).unwrap();
+        let _ = state.live_preview_frame().unwrap();
+
+        let t0 = Instant::now();
+        for i in 0..200 {
+            let target = if i % 2 == 0 { &id1 } else { &id2 };
+            std::hint::black_box(state.select_scene(target.clone()).unwrap());
+        }
+        let select_us = t0.elapsed().as_secs_f64() * 1e6 / 200.0;
+
+        let t0 = Instant::now();
+        for _ in 0..200 {
+            std::hint::black_box(state.feature("obs_get_stats".to_string(), json!({})).unwrap());
+        }
+        let feature_us = t0.elapsed().as_secs_f64() * 1e6 / 200.0;
+
+        let t0 = Instant::now();
+        for _ in 0..200 {
+            std::hint::black_box(state.live_preview_frame().unwrap());
+        }
+        let preview_us = t0.elapsed().as_secs_f64() * 1e6 / 200.0;
+        state.shutdown().unwrap();
+
+        // 2. scale::ChannelStore::bulk (2,000 channels x 1,000 IDs)
+        let mut store = scale::ChannelStore::default();
+        store.seed(1000);
+        let ids: Vec<String> = (1..=1000).map(|i| format!("microphone-{i:03}")).collect();
+        let patch = json!({"muted": true, "tracks": [1, 2]});
+        let t0 = Instant::now();
+        for _ in 0..10 {
+            std::hint::black_box(store.bulk(&ids, &patch).unwrap());
+        }
+        let scale_bulk_ms = t0.elapsed().as_secs_f64() * 1000.0 / 10.0;
+
+        // 3. security::private_path (10 temp dirs)
+        let tmp = tempfile::tempdir().unwrap();
+        let t0 = Instant::now();
+        for i in 0..10 {
+            let d = tmp.path().join(format!("p{i}"));
+            std::fs::create_dir(&d).unwrap();
+            security::private_path(&d, true).unwrap();
+        }
+        let acl_ms = t0.elapsed().as_secs_f64() * 1000.0 / 10.0;
+
+        // 4. storage receipt parse (simulated 8KB receipt)
+        let receipt_path = tmp.path().join(".studio-library-v1.json");
+        let mut entries = serde_json::Map::new();
+        for i in 0..120 {
+            entries.insert(format!("item-{i}"), json!({"hash": "0123456789abcdef0123456789abcdef", "bytes": 1024 * i}));
+        }
+        let receipt_bytes = serde_json::to_vec(&json!({"schema": 1, "status": "migrated", "entries": entries})).unwrap();
+        std::fs::write(&receipt_path, &receipt_bytes).unwrap();
+        let t0 = Instant::now();
+        for _ in 0..300 {
+            let f = std::fs::File::open(&receipt_path).unwrap();
+            let v: Value = serde_json::from_reader(std::io::Read::take(f, 2 * 1024 * 1024)).unwrap();
+            std::hint::black_box(v);
+        }
+        let receipt_unbuf_us = t0.elapsed().as_secs_f64() * 1e6 / 300.0;
+        let t0 = Instant::now();
+        for _ in 0..300 {
+            let bytes = std::fs::read(&receipt_path).unwrap();
+            let v: Value = serde_json::from_slice(&bytes).unwrap();
+            std::hint::black_box(v);
+        }
+        let receipt_slice_us = t0.elapsed().as_secs_f64() * 1e6 / 300.0;
+
+        // 5. ai_chat schema compile baseline
+        let schema_text = include_str!("../../../studio-ui/ai-response.schema.json");
+        let plan = json!({"message": "ok", "calls": []});
+        let t0 = Instant::now();
+        for _ in 0..100 {
+            let s: Value = serde_json::from_str(schema_text).unwrap();
+            std::hint::black_box(jsonschema::is_valid(&s, &plan));
+        }
+        let schema_us = t0.elapsed().as_secs_f64() * 1e6 / 100.0;
+
+        println!(
+            "PERF_BENCH_STUDIO={{\"select_scene_us\":{select_us:.2},\"feature_get_stats_us\":{feature_us:.2},\"preview_us\":{preview_us:.2},\"scale_bulk_1000_of_2000_ms\":{scale_bulk_ms:.2},\"private_path_dir_ms\":{acl_ms:.2},\"receipt_unbuf_us\":{receipt_unbuf_us:.2},\"receipt_slice_us\":{receipt_slice_us:.2},\"ai_schema_compile_us\":{schema_us:.2}}}"
+        );
+    }
+}

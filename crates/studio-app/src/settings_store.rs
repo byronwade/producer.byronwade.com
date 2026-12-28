@@ -26,6 +26,7 @@ const SKIPPED:&str="The earlier file could not be verified. It remains in the pr
 pub(super) struct Guards {
     pub preferences: Guard,
     pub vault: Guard,
+    validated: Secrets,
 }
 #[derive(Default)]
 pub(super) struct Guard {
@@ -104,54 +105,72 @@ fn preserve(path: &Path, bytes: &[u8]) -> Option<String> {
     (read_exact_file(&backup).ok()?.as_deref() == Some(bytes)).then_some(name)
 }
 
-// Duplicate keys are ambiguous in hand-edited or interrupted JSON. Check
-// the input before decoding it into a map that would discard one value.
-struct Unique;
-impl<'de> serde::Deserialize<'de> for Unique {
+// Duplicate keys are ambiguous in hand-edited or interrupted JSON. Decode
+// into Value while rejecting duplicate object keys in a single pass.
+struct UniqueValue(Value);
+impl<'de> serde::Deserialize<'de> for UniqueValue {
     fn deserialize<D: serde::Deserializer<'de>>(de: D) -> Result<Self, D::Error> {
         struct Visitor;
         impl<'de> serde::de::Visitor<'de> for Visitor {
-            type Value = Unique;
+            type Value = UniqueValue;
             fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
                 f.write_str("Studio settings")
             }
-            fn visit_bool<E: serde::de::Error>(self, _: bool) -> Result<Unique, E> {
-                Ok(Unique)
+            fn visit_bool<E: serde::de::Error>(self, v: bool) -> Result<UniqueValue, E> {
+                Ok(UniqueValue(Value::Bool(v)))
             }
-            fn visit_unit<E: serde::de::Error>(self) -> Result<Unique, E> {
-                Ok(Unique)
+            fn visit_unit<E: serde::de::Error>(self) -> Result<UniqueValue, E> {
+                Ok(UniqueValue(Value::Null))
             }
-            fn visit_str<E: serde::de::Error>(self, _: &str) -> Result<Unique, E> {
-                Ok(Unique)
+            fn visit_none<E: serde::de::Error>(self) -> Result<UniqueValue, E> {
+                Ok(UniqueValue(Value::Null))
             }
-            fn visit_i64<E: serde::de::Error>(self, _: i64) -> Result<Unique, E> {
-                Ok(Unique)
+            fn visit_some<D: serde::Deserializer<'de>>(
+                self,
+                deserializer: D,
+            ) -> Result<UniqueValue, D::Error> {
+                serde::Deserialize::deserialize(deserializer)
             }
-            fn visit_u64<E: serde::de::Error>(self, _: u64) -> Result<Unique, E> {
-                Ok(Unique)
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<UniqueValue, E> {
+                Ok(UniqueValue(Value::String(v.to_owned())))
             }
-            fn visit_f64<E: serde::de::Error>(self, _: f64) -> Result<Unique, E> {
-                Ok(Unique)
+            fn visit_string<E: serde::de::Error>(self, v: String) -> Result<UniqueValue, E> {
+                Ok(UniqueValue(Value::String(v)))
+            }
+            fn visit_i64<E: serde::de::Error>(self, v: i64) -> Result<UniqueValue, E> {
+                Ok(UniqueValue(Value::Number(v.into())))
+            }
+            fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<UniqueValue, E> {
+                Ok(UniqueValue(Value::Number(v.into())))
+            }
+            fn visit_f64<E: serde::de::Error>(self, v: f64) -> Result<UniqueValue, E> {
+                serde_json::Number::from_f64(v)
+                    .map(|n| UniqueValue(Value::Number(n)))
+                    .ok_or_else(|| serde::de::Error::custom("non-finite number"))
             }
             fn visit_seq<A: serde::de::SeqAccess<'de>>(
                 self,
                 mut seq: A,
-            ) -> Result<Unique, A::Error> {
-                while seq.next_element::<Unique>()?.is_some() {}
-                Ok(Unique)
+            ) -> Result<UniqueValue, A::Error> {
+                let mut vec = Vec::with_capacity(seq.size_hint().unwrap_or(0));
+                while let Some(UniqueValue(elem)) = seq.next_element()? {
+                    vec.push(elem);
+                }
+                Ok(UniqueValue(Value::Array(vec)))
             }
             fn visit_map<A: serde::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<Unique, A::Error> {
-                let mut seen = std::collections::HashSet::new();
+            ) -> Result<UniqueValue, A::Error> {
+                let mut obj = serde_json::Map::with_capacity(map.size_hint().unwrap_or(0));
                 while let Some(k) = map.next_key::<String>()? {
-                    if !seen.insert(k) {
+                    if obj.contains_key(&k) {
                         return Err(serde::de::Error::custom("duplicate field"));
                     }
-                    map.next_value::<Unique>()?;
+                    let UniqueValue(val) = map.next_value()?;
+                    obj.insert(k, val);
                 }
-                Ok(Unique)
+                Ok(UniqueValue(Value::Object(obj)))
             }
         }
         de.deserialize_any(Visitor)
@@ -164,7 +183,7 @@ impl Guard {
         file: &str,
         skipped: &[String],
         fallback: impl FnOnce() -> T,
-        decode: impl FnOnce(&Value) -> Option<T>,
+        decode: impl FnOnce(Value) -> Option<T>,
     ) -> (Self, T) {
         let mut out = Self {
             path: base.join(file),
@@ -175,10 +194,10 @@ impl Guard {
             Ok(None) => {}
             Err(_) => out.problem = Some(UNREADABLE),
             Ok(Some(bytes)) => {
-                let parsed = serde_json::from_slice::<Unique>(&bytes)
+                let parsed = serde_json::from_slice::<UniqueValue>(&bytes)
                     .ok()
-                    .and_then(|_| serde_json::from_slice::<Value>(&bytes).ok());
-                if let Some(data) = parsed.as_ref().and_then(decode) {
+                    .map(|u| u.0);
+                if let Some(data) = parsed.and_then(decode) {
                     out.previous = Some(bytes);
                     return (out, data);
                 }
@@ -276,7 +295,10 @@ impl Guard {
     }
 }
 
-fn parse_destinations(value: &Value) -> Option<(Destinations, Secrets)> {
+fn parse_destinations_cached(
+    value: &Value,
+    validated: Option<&Secrets>,
+) -> Option<(Destinations, Secrets)> {
     if value.as_object()?.len() != 2 {
         return None;
     }
@@ -307,7 +329,8 @@ fn parse_destinations(value: &Value) -> Option<(Destinations, Secrets)> {
             return None;
         }
         if let Some(k) = keys.get(id) {
-            if unprotect(k).ok()?.is_empty() {
+            // Remember only validated ciphertext. Plaintext never outlives the check.
+            if validated.and_then(|keys| keys.get(id)) != Some(k) && unprotect(k).ok()?.is_empty() {
                 return None;
             }
         }
@@ -317,12 +340,23 @@ fn parse_destinations(value: &Value) -> Option<(Destinations, Secrets)> {
 impl Guards {
     pub fn load(root: &Path, skipped: &[String]) -> (Self, Value, Destinations, Secrets) {
         let (preferences, settings) = Guard::load(root, PREFERENCES, skipped, defaults, |v| {
-            valid_settings(v).ok()?;
-            Some(v.clone())
+            valid_settings(&v).ok()?;
+            Some(v)
         });
         let (vault, (destinations, keys)) =
-            Guard::load(root, VAULT, skipped, Default::default, parse_destinations);
-        (Self { preferences, vault }, settings, destinations, keys)
+            Guard::load(root, VAULT, skipped, Default::default, |v| {
+                parse_destinations_cached(&v, None)
+            });
+        (
+            Self {
+                preferences,
+                vault,
+                validated: keys.clone(),
+            },
+            settings,
+            destinations,
+            keys,
+        )
     }
     pub fn status(&self) -> Value {
         json!({"settings":self.preferences.notice(),"destinations":self.vault.notice()})
@@ -330,8 +364,11 @@ impl Guards {
     pub fn write_destinations(&mut self, rows: &Destinations, keys: &Secrets) -> StudioResult<()> {
         self.vault.writable()?;
         let v = json!({"destinations":rows,"keys":keys});
-        parse_destinations(&v).ok_or("Check the server address and connect a valid stream key.")?;
-        self.vault.store(&v)
+        let (_, validated) = parse_destinations_cached(&v, Some(&self.validated))
+            .ok_or("Check the server address and connect a valid stream key.")?;
+        self.vault.store(&v)?;
+        self.validated = validated;
+        Ok(())
     }
 }
 

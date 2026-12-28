@@ -7,9 +7,12 @@ not require rebuilding or retransmitting immutable geometry.
 """
 
 from base64 import b64encode
+import sys
 
 if __name__ != "__main__":
     from studio_editable_set import (
+        _numpy,
+        DTYPE,
         pick,
         integer,
         check,
@@ -104,12 +107,48 @@ def view_packet(scene, request):
         needed += size
         # Past the limit, keep counting so the person learns the full size.
         fits = needed <= RAW_LIMIT
-        data.extend(b"\x00" * size if fits else b"")
-        for j, row in enumerate(scene.rows(i) if fits else ()):
-            if scale != 1:
-                row = [x / scale for x in row]
-            check(all(isfinite(x) and -1.0e8 <= x <= 1.0e8 for x in row))
-            packer.pack_into(data, start + j * packer.size, *row)
+        if fits:
+            raw_data, row_struct, offset, stride, _ = scene.layout(a)
+            component = a["componentType"]
+            dense = "sparse" not in a and raw_data is not None and count > 0
+            np = _numpy() if dense else None
+            if dense and component == 5126 and stride == row_struct.size and sys.byteorder == "little":
+                raw_slice = raw_data[offset : offset + size]
+                if np is None:
+                    check(all(-1.0e8 <= x <= 1.0e8 for x in raw_slice.cast("f")))
+                else:
+                    arr = np.frombuffer(raw_slice, dtype="<f4")
+                    check(bool(np.all((arr >= -1.0e8) & (arr <= 1.0e8))))
+                data.extend(raw_slice)
+            elif np is not None:
+                dt = DTYPE[component]
+                if stride == row_struct.size:
+                    arr = np.frombuffer(raw_data, dtype=dt, count=count * dims, offset=offset)
+                else:
+                    # layout() checked the final row, which may have no trailing padding.
+                    span = (count - 1) * stride + row_struct.size
+                    raw = np.frombuffer(raw_data, dtype=np.uint8, count=span, offset=offset)
+                    rows = np.lib.stride_tricks.as_strided(
+                        raw, shape=(count, row_struct.size), strides=(stride, 1), writeable=False
+                    )
+                    arr = np.ascontiguousarray(rows).view(dt).reshape(-1)
+                if component == 5125:
+                    # float32 would round 100_000_001 down to the allowed maximum.
+                    check(bool(np.all(arr <= 100_000_000)))
+                if scale != 1:
+                    out = (arr.astype(np.float64) / scale).astype("<f4")
+                else:
+                    out = arr.astype("<f4", copy=False)
+                if component == 5126 or scale != 1:
+                    check(bool(np.all((out >= -1.0e8) & (out <= 1.0e8))))
+                data.extend(out.tobytes())
+            else:
+                data.extend(b"\x00" * size)
+                for j, row in enumerate(scene.rows(i)):
+                    if scale != 1:
+                        row = [x / scale for x in row]
+                    check(all(isfinite(x) and -1.0e8 <= x <= 1.0e8 for x in row))
+                    packer.pack_into(data, start + j * packer.size, *row)
         index = len(ranges)
         ranges.append([start // 4, count, dims])
         sources[key] = index

@@ -89,7 +89,7 @@ impl ObsRuntimePaths {
             std::env::var_os("OBS_ROOT").map(PathBuf::from),
             std::env::current_exe().ok().as_deref(),
         );
-        let mut paths = Self::from_dll(dll)?;
+        let mut paths = Self::from_dll_unscanned(dll)?;
         let mut extras = extra.to_vec();
         if let Some(value) = std::env::var_os("OBS_EXTRA_PLUGIN_PATHS") {
             extras.extend(
@@ -126,7 +126,7 @@ impl ObsRuntimePaths {
         }
         PathBuf::from(r"C:\Program Files\obs-studio\bin\64bit\obs.dll")
     }
-    pub fn from_dll(dll: impl Into<PathBuf>) -> Result<Self, LoadError> {
+    fn from_dll_unscanned(dll: impl Into<PathBuf>) -> Result<Self, LoadError> {
         let dll = dll
             .into()
             .canonicalize()
@@ -138,7 +138,7 @@ impl ObsRuntimePaths {
             .ok_or_else(|| LoadError::Path("expected <root>/bin/64bit/obs.dll".into()))?
             .to_path_buf();
         let droid = PathBuf::from(r"C:\ProgramData\obs-studio\plugins\droidcam-obs");
-        let mut paths = Self {
+        Ok(Self {
             plugins: vec![],
             core: root.join("core"),
             data: root.join("data"),
@@ -147,7 +147,10 @@ impl ObsRuntimePaths {
             droidcam_data: droid.join("data"),
             root,
             dll,
-        };
+        })
+    }
+    pub fn from_dll(dll: impl Into<PathBuf>) -> Result<Self, LoadError> {
+        let mut paths = Self::from_dll_unscanned(dll)?;
         paths.scan_plugins(&[]);
         Ok(paths)
     }

@@ -21,9 +21,12 @@ fn saved(root:&Path)->PathBuf{crate::artifact_dir(root).join("youtube-transfer.d
 pub(super) fn forget(root:&Path)->Result<()>{
     clear(&saved(root))
 }
+pub(super) fn summary_checked(root:&Path,a:&Account)->Result<Option<Value>>{
+    let s=read::<Session>(&saved(root))?;
+    Ok(s.filter(|s|s.account==a.id&&a.p==Provider::YouTube).map(|s|s.summary()))
+}
 pub(super) fn summary(root:&Path,a:&Account)->Option<Value>{
-    let s=read::<Session>(&saved(root)).ok().flatten()?;
-    (s.account==a.id&&a.p==Provider::YouTube).then(||s.summary())
+    summary_checked(root,a).ok().flatten()
 }
 fn open_file(path:&str,root:&Path)->Result<(File,String,u64,String)>{
     crate::security::validate_paths(&json!({"file":path}),root)?;

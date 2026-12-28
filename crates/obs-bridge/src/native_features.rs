@@ -385,23 +385,27 @@ impl LibObsBackend {
             .outputs
             .get(name)
             .ok_or_else(|| Error::State("Output is not active".into()))?;
-        unsafe {
-            (self.lib.obs_output_stop)(out.raw);
+        if out.request_stop().is_err() {
+            if unsafe { (self.lib.obs_output_active)(out.raw) } {
+                unsafe { (self.lib.obs_output_stop)(out.raw) };
+            }
         }
         let deadline = Instant::now() + Duration::from_secs(15);
-        while unsafe { (self.lib.obs_output_active)(out.raw) } {
-            if Instant::now() > deadline {
-                return Err(Error::Native(
-                    "Output stop timed out; retained for retry".into(),
-                ));
-            }
-            std::thread::sleep(Duration::from_millis(20));
+        if !out.wait_inactive_by(deadline) {
+            return Err(Error::Native(
+                "Output stop timed out; retained for retry".into(),
+            ));
         }
         self.features.outputs.remove(name);
         self.features.stats_samples.remove(name);
         Ok(json!({"active":false,"flushed":true}))
     }
-    pub(super) fn start_feature_output(&mut self, name: &str, out: Output) -> Result<Value> {
+    pub(super) fn start_feature_output(&mut self, name: &str, mut out: Output) -> Result<Value> {
+        // Destinations install their own reconnect monitor. Watch ordinary
+        // feature outputs here so each output has only one stop callback.
+        if out.watch.is_none() {
+            out.watch = native_recording::Watch::connect(&self.lib, out.raw).ok();
+        }
         if !unsafe { (self.lib.obs_output_start)(out.raw) } {
             return Err(Error::Native(
                 "Output start failed; check endpoint, credentials, drivers and capability catalog"
@@ -836,6 +840,7 @@ impl LibObsBackend {
                         add(group, *item);
                     }
                 }
+                self.clear_transform_cache();
                 let members = items
                     .iter()
                     .zip(raws)
@@ -1222,6 +1227,7 @@ impl LibObsBackend {
             }
         }
         self.items.clear();
+        self.clear_transform_cache();
         for (_, source) in std::mem::take(&mut self.sources) {
             unsafe {
                 (optional!(self.lib, obs_source_remove))(source);

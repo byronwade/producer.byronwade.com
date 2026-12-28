@@ -132,13 +132,13 @@ fn check_path(value: &str, project: bool) -> StudioResult<(String, PathBuf)> {
     Ok((display_path(&path)?, path))
 }
 
-fn generated(base: &Path, file: &Path) -> bool {
+fn generated_canon(base_canon: Option<&Path>, file: &Path) -> bool {
     // file was resolved by check_path. Compare its actual parent under the
     // library, never the result of following a redirected library subfolder.
-    let Ok(base) = base.canonicalize() else {
+    let Some(base) = base_canon else {
         return false;
     };
-    let Ok(relative) = file.strip_prefix(&base) else {
+    let Ok(relative) = file.strip_prefix(base) else {
         return false;
     };
     let mut parts = relative.iter();
@@ -163,6 +163,11 @@ fn generated(base: &Path, file: &Path) -> bool {
         )
 }
 
+#[cfg(test)]
+fn generated(base: &Path, file: &Path) -> bool {
+    generated_canon(base.canonicalize().ok().as_deref(), file)
+}
+
 fn unapproved(library: &Path, asked: &str) -> &'static str {
     if crate::linked_media::linked(library, Path::new(asked)) {
         crate::linked_media::LINKED
@@ -183,12 +188,16 @@ fn approved(
     entry: &Value,
     project: bool,
 ) -> StudioResult<String> {
-    approval(window, root, entry, project, false).map(|result| result.0)
+    let library = artifact_dir(root);
+    let library_canon = library.canonicalize().ok();
+    approval_in(window, &library, library_canon.as_deref(), entry, project, false)
+        .map(|result| result.0)
 }
 
-fn approval(
+fn approval_in(
     window: &tauri::Window,
-    root: &Path,
+    library: &Path,
+    library_canon: Option<&Path>,
     entry: &Value,
     project: bool,
     rotating: bool,
@@ -197,7 +206,7 @@ fn approval(
     let (raw, path) = check_path(asked, project)?;
     let scope = window.asset_protocol_scope();
     let visible = scope.is_allowed(&raw);
-    let current = visible || scope.is_allowed(&path) || generated(&artifact_dir(root), &path);
+    let current = visible || scope.is_allowed(&path) || generated_canon(library_canon, &path);
     let reusable = !project
         && (!current || rotating)
         && entry["grant"].as_str().is_some_and(|ticket| {
@@ -207,7 +216,7 @@ fn approval(
         });
     let allowed = current || reusable;
     if !allowed {
-        return Err(unapproved(&artifact_dir(root), asked).into());
+        return Err(unapproved(library, asked).into());
     }
     if !project && !visible {
         scope.allow_file(&raw).map_err(|e| e.to_string())?;
@@ -225,13 +234,16 @@ fn authorize(
         .as_array_mut()
         .filter(|v| v.len() <= limit)
         .ok_or("Too many source files.")?;
-    let mut seen = HashSet::new();
+    let library = artifact_dir(root);
+    let library_canon = library.canonicalize().ok();
+    let mut seen = HashSet::with_capacity(inputs.len());
     for item in inputs {
         let id = item["id"].as_str().ok_or("Missing source ID.")?.to_owned();
         if !seen.insert(id.clone()) {
             return Err("Each source needs its own ID.".into());
         }
-        let path = approved(window, root, item, false)?;
+        let path =
+            approval_in(window, &library, library_canon.as_deref(), item, false, false)?.0;
         *item = json!({"path":path,"id":id,"thumb":item["thumb"]!=false});
     }
     Ok(())
@@ -242,9 +254,11 @@ fn open_entries(window: &tauri::Window, root: &Path, args: &Value) -> StudioResu
         .as_array()
         .filter(|a| a.len() <= 4096)
         .ok_or("Link up to 4096 files at a time.")?;
+    let library = artifact_dir(root);
+    let library_canon = library.canonicalize().ok();
     let mut values = Vec::with_capacity(list.len());
     for item in list {
-        match approval(window, root, item, false, true) {
+        match approval_in(window, &library, library_canon.as_deref(), item, false, true) {
             Err(message) => values.push(json!({"id":item["id"],"error":message})),
             Ok((path, reusable)) => {
                 let meta = fs::metadata(&path).ok();
@@ -314,21 +328,60 @@ fn parse(bytes: &[u8]) -> StudioResult<Value> {
     Ok(result)
 }
 
-static ANALYSIS: Mutex<()> = Mutex::new(());
+struct AnalysisSemaphore {
+    active: Mutex<usize>,
+    ready: std::sync::Condvar,
+}
+struct AnalysisPermit<'a>(&'a AnalysisSemaphore);
+impl Drop for AnalysisPermit<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut active) = self.0.active.lock() {
+            *active = active.saturating_sub(1);
+            self.0.ready.notify_one();
+        }
+    }
+}
+impl AnalysisSemaphore {
+    const LIMIT: usize = 3;
+    const fn new() -> Self {
+        Self {
+            active: Mutex::new(0),
+            ready: std::sync::Condvar::new(),
+        }
+    }
+    fn acquire(&self) -> StudioResult<AnalysisPermit<'_>> {
+        let mut active = self.active.lock().map_err(|_| "Media analysis is busy.")?;
+        while *active >= Self::LIMIT {
+            active = self
+                .ready
+                .wait(active)
+                .map_err(|_| "Media analysis is busy.")?;
+        }
+        *active += 1;
+        Ok(AnalysisPermit(self))
+    }
+}
+static ANALYSIS: AnalysisSemaphore = AnalysisSemaphore::new();
 
-fn inspect(root: &Path, request: &Value) -> StudioResult<Value> {
-    let _guard = ANALYSIS.lock().map_err(|_| "Media analysis is busy.")?;
-    let timeout = match request["action"].as_str() {
+#[derive(serde::Serialize)]
+struct WirePayload<'a> {
+    action: &'a str,
+    args: &'a Value,
+}
+
+fn inspect(root: &Path, action: &str, payload: String) -> StudioResult<Value> {
+    let _guard = ANALYSIS.acquire()?;
+    let timeout = match action {
         // FFmpeg can take many seconds to start on a busy computer.
-        Some("formats") => 90,
-        Some("wave") => 105,
-        Some("read") => 50,
+        "formats" => 90,
+        "wave" => 105,
+        "read" => 50,
         _ => 240,
     };
     let cmd = worker_cmd(root, &storage(root)?)?;
     let bytes = crate::ai_chat::bounded_output(
         cmd,
-        request.to_string(),
+        payload,
         Duration::from_secs(timeout),
         MAX_PAYLOAD,
     )?;
@@ -493,7 +546,7 @@ struct Job {
     id: String,
     folder: PathBuf,
     action: String,
-    payload: Option<Value>,
+    payload: Option<String>,
     sources: Vec<InputStamp>,
     stop: Stop,
     status: &'static str,
@@ -579,7 +632,7 @@ const CANCELLED: &str = "Export cancelled. Your edit is unchanged.";
 fn run_job(
     root: &Path,
     dir: &Path,
-    request: Value,
+    request: String,
     stop: Stop,
     sources: &[InputStamp],
 ) -> StudioResult<Value> {
@@ -588,8 +641,7 @@ fn run_job(
         source.verify()?;
     }
     let mut cmd = worker_cmd(root, dir)?;
-    let content = request.to_string().into_bytes();
-    drop(request);
+    let content = request.into_bytes();
     if content.len() > MAX_PAYLOAD {
         return Err("Split this production into smaller sequences.".into());
     }
@@ -659,7 +711,11 @@ fn run_job(
     Ok(result)
 }
 
-fn job_file(dir: &Path, name: &str) -> StudioResult<PathBuf> {
+pub(super) fn job_file_in(
+    dir: &Path,
+    parent_canon: Option<&Path>,
+    name: &str,
+) -> StudioResult<PathBuf> {
     let item = Path::new(name);
     if item.components().count() != 1
         || item.file_name().and_then(|s| s.to_str()) != Some(name)
@@ -672,17 +728,28 @@ fn job_file(dir: &Path, name: &str) -> StudioResult<PathBuf> {
     own_folder(dir)?;
     let file = dir.join(item);
     let canonical = file.canonicalize().map_err(|_| "This export has moved.")?;
-    if canonical.parent()
-        != Some(
-            dir.canonicalize()
-                .map_err(|_| "Studio could not locate the export.")?
-                .as_path(),
-        )
-        || !canonical.is_file()
-    {
+    let expected_dir = match (parent_canon, dir.file_name()) {
+        (Some(parent), Some(leaf)) => {
+            let joined = parent.join(leaf);
+            if canonical.parent() == Some(joined.as_path()) {
+                joined
+            } else {
+                dir.canonicalize()
+                    .map_err(|_| "Studio could not locate the export.")?
+            }
+        }
+        _ => dir
+            .canonicalize()
+            .map_err(|_| "Studio could not locate the export.")?,
+    };
+    if canonical.parent() != Some(expected_dir.as_path()) || !canonical.is_file() {
         return Err("Choose a completed file in the export folder.".into());
     }
     Ok(file)
+}
+
+fn job_file(dir: &Path, name: &str) -> StudioResult<PathBuf> {
+    job_file_in(dir, None, name)
 }
 
 fn clear_generated_files(folder: &Path) {
@@ -765,11 +832,16 @@ fn execute_queue(window: tauri::Window, root: PathBuf) {
     }
 }
 
-fn enqueue(window: &tauri::Window, root: &Path, action: &str, mut args: Value) -> StudioResult<Value> {
-    let sources = sources(&args, action == "restore")?;
-    // Only for Studio's own list. The encoder never sees it.
-    let about = args.as_object_mut().and_then(|a| a.remove("about")).unwrap_or_default();
-    let mut made = exports::Made::new(exports::Origin::here(window)?, action, &args, &about);
+fn enqueue(
+    window: &tauri::Window,
+    root: &Path,
+    action: &str,
+    args: &Value,
+    about: &Value,
+    payload: String,
+) -> StudioResult<Value> {
+    let sources = sources(args, action == "restore")?;
+    let mut made = exports::Made::new(exports::Origin::here(window)?, action, args, about);
     let (id, folder) = fresh(root)?;
     made.id = id.clone();
     let title = args["movie"]["title"]
@@ -779,7 +851,6 @@ fn enqueue(window: &tauri::Window, root: &Path, action: &str, mut args: Value) -
         .take(100)
         .collect::<String>();
     let info = json!({"title":title,"profile":args["profile"],"progress":0});
-    let payload = json!({"action":action,"args":args});
     let mut jobs = JOBS.lock().map_err(|_| "Studio could not open the list of exports.")?;
     if jobs
         .iter()
@@ -1070,11 +1141,15 @@ fn request(
                 }
                 _ => args = json!({}),
             }
-            let request = json!({"action":action,"args":args});
-            if request.to_string().len() > MAX_PAYLOAD {
+            let payload = serde_json::to_string(&WirePayload {
+                action: &action,
+                args: &args,
+            })
+            .map_err(|e| e.to_string())?;
+            if payload.len() > MAX_PAYLOAD {
                 return Err("Media request too large.".into());
             }
-            inspect(&root, &request)
+            inspect(&root, &action, payload)
         }
         "render" | "preview" | "write" | "archive" | "restore" => {
             if action == "restore" {
@@ -1093,10 +1168,20 @@ fn request(
                     }
                 }
             }
-            if args.to_string().len() > MAX_PAYLOAD - 512 {
+            // Only for Studio's own list. The encoder never sees it.
+            let about = args
+                .as_object_mut()
+                .and_then(|a| a.remove("about"))
+                .unwrap_or_default();
+            let payload = serde_json::to_string(&WirePayload {
+                action: &action,
+                args: &args,
+            })
+            .map_err(|e| e.to_string())?;
+            if payload.len() > MAX_PAYLOAD - 480 {
                 return Err("Split the edit into smaller sequences.".into());
             }
-            enqueue(&window, &root, &action, args)
+            enqueue(&window, &root, &action, &args, &about, payload)
         }
         _ => Err("Unknown movie command.".into()),
     }
@@ -1239,5 +1324,26 @@ mod tests {
             &artifact_dir(temp.path()),
             &master.canonicalize().unwrap()
         ));
+    }
+
+    #[test]
+    fn analysis_semaphore_allows_three_concurrent_permits() {
+        let sem = Arc::new(AnalysisSemaphore::new());
+        let p1 = sem.acquire().unwrap();
+        let p2 = sem.acquire().unwrap();
+        let p3 = sem.acquire().unwrap();
+        let entered = Arc::new(AtomicBool::new(false));
+        let entered_bg = entered.clone();
+        let sem_bg = sem.clone();
+        let waiter = std::thread::spawn(move || {
+            let _p4 = sem_bg.acquire().unwrap();
+            entered_bg.store(true, Ordering::Release);
+        });
+        std::thread::sleep(Duration::from_millis(30));
+        assert!(!entered.load(Ordering::Acquire));
+        drop(p1);
+        waiter.join().unwrap();
+        assert!(entered.load(Ordering::Acquire));
+        drop((p2, p3));
     }
 }

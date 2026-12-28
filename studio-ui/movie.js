@@ -55,9 +55,9 @@ const editorDesk=(()=>{
  const shorten=(v,n=2)=>Number(Number(v||0).toFixed(n));
  const size=bytes=>bytes>=1e9?shorten(bytes/1e9)+' GB':bytes>=1e6?shorten(bytes/1e6,1)+' MB':shorten(bytes/1000,1)+' KB';
  const fileSource=path=>window.__TAURI__.core.convertFileSrc(path);
- let doc=empty(),seq=doc.seq,all=[doc],mode=false,installed=false,loading=null,epoch=0,pending=0,loadingProgress=0;
+ let doc=empty(),seq=doc.seq,all=[doc],mode=false,installed=false,built=false,loading=null,epoch=0,pending=0,loadingProgress=0;
  let root,viewer,plane,canvas,browser,binList,binSearch,binMode='all',binOpen=true,binOver=false,cramped=false,toldFrame='',assets=new Map(),rows=[],ordered=[],rail,ruler,clips,playhead,transport,menuBox;
- let timelineHeight=264,scale=1,frameRequest=0,scheduled=null,helpText,binFilter,barStatus,timelineResize,playState,sourceToggle,barMenu;
+ let timelineHeight=264,scale=1,frameRequest=0,fullFrame=false,drawnAt=-1,moveEvent=null,moveFrame=0,railRect=null,binFrame=0,binMoved=false,scheduled=null,helpText,binFilter,barStatus,timelineResize,playState,sourceToggle,barMenu;
  let snap=true,loop=false,guide=false,blade=false,audible=true,rangeHover=null,focusKey='',selection=new Set(),clipboard=null,drag=null;
  let preview=null,heading,layerDrag=null,monitorError='',panelContext='',lastError='',linked=false;
  let clickAsset=null,footnote,footSettings,footTake,filmstrip=true,unreadable=null,noticeTimer=0;
@@ -68,7 +68,7 @@ const editorDesk=(()=>{
  const body=()=>el('div','movie-sheet control-sections');
  const getClip=id=>M.get(seq.data.clips,id),getTrack=id=>M.get(seq.data.tracks,id);
  const media=c=>assets.get(c?.asset);
- const active=()=>installed&&!panels.mode&&mode&&state.room==='edit';
+ const active=()=>built&&!panels.mode&&mode&&state.room==='edit';
  const primary=()=>seq.clip||seq.data.clips.find(c=>c.at<=seq.at&&M.end(c)>seq.at);
  const title=c=>label(c?.text||c?.name||media(c)?.name||names[c?.kind]||'Clip');
  // A short window cuts the end of a title, so the program is named first.
@@ -184,7 +184,7 @@ const editorDesk=(()=>{
    },
    selected:()=>seq.clip,under:()=>seq.data.clips.filter(c=>c.at<=seq.at&&M.end(c)>seq.at),clips:()=>toolPage().seq.data.clips,revision:()=>seq.revision,undo,
    focusClip:id=>{(clips?.querySelector('[data-item="'+id+'"]')||rail)?.focus({preventScroll:true});},redraw:()=>drawTracks(),
-   dock:bar=>{root.querySelector('.tool-bar')?.remove();root.classList.toggle('with-bar',!!bar);if(bar)root.insertBefore(bar,rail);if(active()){layout();showPicture();}},
+   dock:bar=>{if(!root)return;root.querySelector('.tool-bar')?.remove();root.classList.toggle('with-bar',!!bar);if(bar)root.insertBefore(bar,rail);if(active()){layout();showPicture();}},
    // The captions panel has steps of its own, so it handles its keys itself.
    beside:(side,done)=>{
     if(side){unlocked();menuClose();words=true;panels.utility('movie-captions','Captions',side,{ownKeys:true},()=>{words=false;done();});}
@@ -201,7 +201,7 @@ const editorDesk=(()=>{
  let aside=false;
  function suspend(){
   aside=aside||mode;mode=false;pause();releasePreview();clearPool();closeTool();menuClose();
-  if(installed){root.hidden=true;document.documentElement.classList.remove('movie-mode');}
+  if(built){root.hidden=true;document.documentElement.classList.remove('movie-mode');}
  }
  function animate(c=null){
   M.require(animationHost,'Open the animation workspace from the Edit menu.');
@@ -243,7 +243,7 @@ const editorDesk=(()=>{
   });
  }
  function activate(){
-  leaveAnimation();mode=true;linked=true;
+  leaveAnimation();ensure();mode=true;linked=true;
   if(state.room!=='edit')showRoom('edit');else room();
  }
  function snapshot(){
@@ -260,7 +260,7 @@ const editorDesk=(()=>{
  function reset(){
   toolHost?.reset();jobs=new Map([...jobs].filter(([,j])=>['queued','running'].includes(j.status)));
   epoch++;pause();releasePreview();clearPool();closeTool();menuClose();selection.clear();
-  stills.clear();clearTimeout(stillTimer);tiles.clear();stripRequests.clear();clearTimeout(stripTimer);clearTimeout(fetchDelay);fetchDelay=0;
+  stills.clear();clearTimeout(stillTimer);tiles.clear();waveTiles.clear();stripRequests.clear();clearTimeout(stripTimer);clearTimeout(fetchDelay);fetchDelay=0;
   extras.clear();assets.clear();known=new Set();binMode='all';filterList='';clipboard=null;linked=false;mode=aside=false;lastError='';unreadable=null;
   filmstrip=true;filterList='';clickAsset=null;angleMode=false;angleKey='';
   if(binSearch)binSearch.value='';
@@ -270,7 +270,7 @@ const editorDesk=(()=>{
  }
  async function restore(data){
   if(!installed||panels.mode)return;
-  finishTitle();reset();
+  if(data)ensure();finishTitle();reset();
   all=[empty()];doc=all[0];seq=doc.seq;
   if(data){
    try{
@@ -1420,7 +1420,7 @@ const editorDesk=(()=>{
   item.still=true;
   const m=item.content;
   if(m){m.onerror=m.onloadedmetadata=null;m.pause?.();m.removeAttribute('src');m.load?.();m.remove();}
-  item.player=null;item.gradeKey=null;
+  item.player=null;item.gradeSeen=null;
   item.content=el('img','movie-paused-frame');
   item.content.alt='';item.content.draggable=false;item.content.hidden=true;
   item.hint=el('span','movie-paused-hint');
@@ -1511,10 +1511,17 @@ const editorDesk=(()=>{
   }
   return info;
  }
+ function sameGrade(was,color,blur,percent){
+  if(!was||was.blur!==blur||was.percent!==percent)return false;
+  const keys=Object.keys(color);
+  if(Object.keys(was.color).length!==keys.length)return false;
+  for(const key of keys)if(was.color[key]!==color[key])return false;
+  return true;
+ }
  function drawGrade(item,c,percent){
-  const color=c.grade||{},key=JSON.stringify([color,c.blur,percent]);
-  if(item.gradeKey===key)return;
-  item.gradeKey=key;
+  const color=c.grade||{};
+  if(sameGrade(item.gradeSeen,color,c.blur,percent))return;
+  item.gradeSeen={color:{...color},blur:c.blur,percent};
   const effects=[];
   if(Object.keys(color).length){
    const info={exposure:0,contrast:0,saturation:0,temperature:0,tint:0,look:'neutral',...color};
@@ -1534,9 +1541,9 @@ const editorDesk=(()=>{
   item.content.style.filter=effects.join(' ');
  }
  const px=v=>shorten(v,3)+'px';
- function placeLayer(item,c,frame,z){
+ function placeLayer(item,c,frame,z,width=plane.clientWidth){
   const data=seq.data,g=M.geometry(data,c,frame),a=media(c);
-  const size=plane.clientWidth/data.width;
+  const size=width/data.width;
   item.wrap.hidden=false;
   Object.assign(item.wrap.style,{left:g.x/data.width*100+'%',top:g.y/data.height*100+'%',
    width:g.w/data.width*100+'%',height:g.h/data.height*100+'%',transform:'rotate('+g.rotation+'deg)',zIndex:z});
@@ -1651,7 +1658,7 @@ const editorDesk=(()=>{
   const width=plane.clientWidth;
   if(!width)return;
   sidechain(frame,solo);
-  let z=0,notice='';
+  drawnAt=seq.at;let z=0,notice='';
   const draft=seq.busy?gestureFrame(seq.data.clips,frame):null;
   for(const t of rows){
    for(const c of (draft?draft.get(t.id)||[]:trackWindow(t,frame,frame+1))){
@@ -1668,7 +1675,7 @@ const editorDesk=(()=>{
     if(item&&(item.path!==a?.path||item.size!==a?.size||item.modified!==a?.modified||item.kind!==c.kind||item.offline!==!!a?.offline))release(c.id);
     const view=pool.get(c.id)||layer(c);
     view.seen=performance.now();
-    if(picture)placeLayer(view,c,frame,++z);else view.wrap.hidden=true;
+    if(picture)placeLayer(view,c,frame,++z,width);else view.wrap.hidden=true;
     syncLayer(view,c,t,frame,sound);
     if(view.issue)notice=view.issue;
     else if(c.key||c.sharpen||c.speech||c.gate||c.pan||t.pan||c.reverse||c.audioTrack||c.speed>4||seq.data.duck||
@@ -1835,9 +1842,14 @@ const editorDesk=(()=>{
  }
  function leftPad(){return rail.clientWidth<780?126:174;}
  function fitTimeline(){doc.zoom=0;if(rail)rail.scrollLeft=0;layout();drawTracks();showPicture();}
+ // While a gesture is on the rail its box is read once, not on every pointer move.
+ function railBox(){
+  if(!drag)return rail.getBoundingClientRect();
+  return railRect||(railRect=rail.getBoundingClientRect());
+ }
  function frameToX(frame){return leftPad()+frame*scale;}
  function xToFrame(x){
-  const r=rail.getBoundingClientRect();
+  const r=railBox();
   return Math.round((x-r.x-leftPad()+rail.scrollLeft)/scale);
  }
  function zoom(factor,localX){
@@ -1846,9 +1858,19 @@ const editorDesk=(()=>{
   doc.zoom=M.clamp(scale*factor,Math.max(.0001,(rail.clientWidth-leftPad()-90)/Math.max(1,duration()||900)),Math.max(60,scale===doc.zoom?60:scale));
   layout();drawTracks();rail.scrollLeft=Math.max(0,before*scale-base);drawCursor();
  }
- function schedule(){
+ function schedule(){fullFrame=true;queueFrame();}
+ // A plain scroll moves the timeline only. The picture follows the playhead, not the scrollbar.
+ function scheduleScroll(){queueFrame();}
+ function queueFrame(){
   if(frameRequest)return;
-  frameRequest=requestAnimationFrame(()=>{frameRequest=0;if(active()){layout();drawTracks();showPicture();}});
+  frameRequest=requestAnimationFrame(()=>{
+   frameRequest=0;
+   const full=fullFrame;fullFrame=false;
+   if(!active())return;
+   if(full){layout();drawTracks();showPicture();return;}
+   drawTracks();
+   if(drawnAt!==seq.at)showPicture();
+  });
  }
  function viewRange(){
   return [Math.max(0,Math.floor((rail.scrollLeft-240)/scale)),Math.ceil((rail.scrollLeft+rail.clientWidth+240)/scale)];
@@ -1965,29 +1987,57 @@ const editorDesk=(()=>{
    else requestStrip();
   }
  }
+ // Waveforms are painted in fixed-width slices of one clip at one zoom. The slices
+ // stay in a small least-recently-used cache, so scrolling reuses canvases
+ // instead of painting a new one for every frame. A slice is repainted when its
+ // clip, track, peaks or zoom change.
+ const waveTiles=new Map(),peakIds=new WeakMap(),WAVE_SLICE=1024,WAVE_LIMIT=96;
+ let peakCount=0;
+ function peakId(peaks){
+  let id=peakIds.get(peaks);
+  if(!id){id=++peakCount;peakIds.set(peaks,id);}
+  return id;
+ }
+ function waveSlice(c,a,peaks,track,slice,span,factor,height,stamp){
+  const key=doc.id+'|'+c.id+'|'+slice;
+  let tile=waveTiles.get(key);
+  if(tile)waveTiles.delete(key);
+  if(!tile||tile.stamp!==stamp){
+   const plot=tile?.plot||el('canvas','movie-wave');
+   plot.width=Math.max(1,Math.ceil(span*factor));plot.height=height*factor;
+   const ctx=plot.getContext('2d');
+   ctx.fillStyle='rgba(255,255,255,.65)';
+   const center=plot.height/2,begin=slice*WAVE_SLICE;
+   for(let col=0;col<plot.width;col+=2){
+    const f=c.at+(begin+col/factor)/scale;
+    const pos=Math.floor(M.sourceAt(c,f,seq.fps)/a.duration*peaks.length);
+    const gain=M.previewGain(c,track,f-c.at);
+    const peak=M.clamp(((peaks[M.clamp(pos,0,peaks.length-1)]||0)/255)**2*gain,0,1);
+    const h=Math.max(1,Math.round(peak*center));ctx.fillRect(col,center-h,1,2*h);
+   }
+   tile={plot,stamp};
+  }
+  waveTiles.set(key,tile);
+  if(waveTiles.size>WAVE_LIMIT)waveTiles.delete(waveTiles.keys().next().value);
+  return tile.plot;
+ }
  function waveform(c,a,first,last,totalPx,container){
   if(!a?.audio?.length||!validPath(a)||totalPx<25||c.mute)return;
   const index=c.audioTrack||0,peaks=cache(a)['peaks'+index];if(!peaks){loadExtra(a,true,index);return;}
   if(!peaks.length)return;
   const x=Math.max(first,c.at),n=Math.min(last,M.end(c))-x;
-  const width=Math.ceil(n*scale),height=c.kind==='audio'?22:10;
-  if(width<2)return;
-  const track=getTrack(c.track)||{};
-  const plot=el('canvas','movie-wave');
-  const factor=Math.min(2,devicePixelRatio||1);
-  plot.width=Math.min(8192,Math.ceil(width*factor));plot.height=height*factor;
-  plot.style.left=px((x-c.at)*scale);plot.style.width=px(width);plot.style.height=px(height);
-  const ctx=plot.getContext('2d');
-  ctx.fillStyle='rgba(255,255,255,.65)';
-  const center=plot.height/2;
-  for(let col=0;col<plot.width;col+=2){
-   const f=x+col/plot.width*n;
-   const pos=Math.floor(M.sourceAt(c,f,seq.fps)/a.duration*peaks.length);
-   const gain=M.previewGain(c,track,f-c.at);
-   const peak=M.clamp(((peaks[M.clamp(pos,0,peaks.length-1)]||0)/255)**2*gain,0,1);
-   const h=Math.max(1,Math.round(peak*center));ctx.fillRect(col,center-h,1,2*h);
+  if(Math.ceil(n*scale)<2)return;
+  const height=c.kind==='audio'?22:10,track=getTrack(c.track)||{};
+  const factor=Math.min(2,devicePixelRatio||1),clipWidth=c.n*scale;
+  const stamp=[JSON.stringify([c,track]),peakId(peaks),a.duration,seq.fps,scale,factor,height].join('|');
+  const from=Math.floor((x-c.at)*scale/WAVE_SLICE),to=Math.min(Math.ceil((x+n-c.at)*scale/WAVE_SLICE),from+16);
+  for(let slice=from;slice<to;slice++){
+   const begin=slice*WAVE_SLICE,span=Math.min(WAVE_SLICE,clipWidth-begin);
+   if(span<1)continue;
+   const plot=waveSlice(c,a,peaks,track,slice,span,factor,height,stamp);
+   plot.style.left=px(begin);plot.style.width=px(span);plot.style.height=px(height);
+   container.append(plot);
   }
-  container.append(plot);
  }
  function block(c,t,first,last){
   const a=media(c),width=Math.max(3,c.n*scale);
@@ -2085,7 +2135,7 @@ const editorDesk=(()=>{
    if(x<left||x>left+w-2)rail.scrollLeft=Math.max(0,x-w*.25);
   }
   const pos=frameToX(seq.at);
-  playhead.style.left=px(pos);playhead.hidden=pos-rail.scrollLeft<leftPad()-1;
+  playhead.style.transform='translateX('+px(pos)+')';playhead.hidden=pos-rail.scrollLeft<leftPad()-1;
   controls.Time.querySelector('span').textContent=clock(seq.at);
   controls.Time.title='Go to time · '+clock(seq.at);
   controls.Total.textContent=clock(duration());
@@ -2124,7 +2174,7 @@ const editorDesk=(()=>{
   }
   return best;
  }
- function timeStart(e){
+ function timeStart(e){railRect=null;
   if(e.button!==0||e.target.closest('.movie-track-heading,.movie-mark,.movie-gap'))return;
   pause();menuClose();rail.focus({preventScroll:true});
   const nest=e.target.closest('[data-nest]');if(nest)return startNest(e,nest);
@@ -2148,6 +2198,18 @@ const editorDesk=(()=>{
   // Defer pointer capture until a drag starts. A tap or double-click must
   // finish on the clip itself, so the native click target stays intact.
   e.preventDefault();
+ }
+ // Pointer moves are applied once per frame, with the newest position.
+ function timeMoveLater(e){
+  const d=drag;if(!d||e.pointerId!==d.pointer)return;
+  moveEvent=e;
+  if(moveFrame)return;
+  moveFrame=requestAnimationFrame(()=>{moveFrame=0;const last=moveEvent;moveEvent=null;if(last)timeMove(last);});
+ }
+ function flushMove(keep){
+  if(moveFrame){cancelAnimationFrame(moveFrame);moveFrame=0;}
+  const last=moveEvent;moveEvent=null;
+  if(keep&&last)timeMove(last);
  }
  function timeMove(e){
   const d=drag;if(!d||e.pointerId!==d.pointer)return;
@@ -2179,8 +2241,9 @@ const editorDesk=(()=>{
   }catch(error){d.invalid=error.message||String(error);info(d.invalid);}
  }
  function timeEnd(keep=true){
+  flushMove(keep);
   if(!drag)return;
-  const d=drag;drag=null;
+  const d=drag;drag=null;railRect=null;
   if(rail.hasPointerCapture(d.pointer))rail.releasePointerCapture(d.pointer);
   info('');
   if(!d.active&&d.type==='nest'&&keep){nestOptions(d.c.id);return;}
@@ -3310,7 +3373,12 @@ const editorDesk=(()=>{
   const filter=el('label','movie-filter-type');filter.append(icon('controls'),binFilter);
   search.append(icon('search'),binSearch,filter);
   binList=identify(el('div','movie-bin-list'),'Bin');
-  binList.onscroll=()=>{const moved=Math.abs(binList.scrollTop-binScroll);binScroll=binList.scrollTop;if(seq.data.assets.length>100&&moved>0)drawBin();};
+  binList.onscroll=()=>{
+   if(Math.abs(binList.scrollTop-binScroll)>0)binMoved=true;
+   binScroll=binList.scrollTop;
+   if(binFrame||!binMoved||seq.data.assets.length<=100)return;
+   binFrame=requestAnimationFrame(()=>{binFrame=0;if(binMoved){binMoved=false;drawBin();}});
+  };
   const header=el('header','movie-bin-title');
   angleToggle=btn('Switch camera angles','video',openAngles,'Angles');
   angleMedia=btn('Add files to media library','new',()=>importMedia({binOnly:true}));
@@ -3426,8 +3494,8 @@ const editorDesk=(()=>{
    if(e.ctrlKey||e.metaKey){e.preventDefault();zoom(e.deltaY>0?.82:1.22,e.clientX-rail.getBoundingClientRect().left-leftPad());}
    else if(e.shiftKey&&e.deltaY){e.preventDefault();rail.scrollLeft+=e.deltaY;}
   },{passive:false});
-  rail.onscroll=()=>{if(!drag?.active)schedule();};
-  rail.onpointerdown=timeStart;rail.onpointermove=timeMove;
+  rail.onscroll=()=>{if(!drag?.active)scheduleScroll();};
+  rail.onpointerdown=timeStart;rail.onpointermove=timeMoveLater;
   rail.onpointerup=()=>timeEnd();rail.onpointercancel=rail.onlostpointercapture=()=>timeEnd(false);
   rail.ondblclick=safe(e=>{
    const btn=e.target.closest('[data-item]')||document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-item]');
@@ -3441,16 +3509,23 @@ const editorDesk=(()=>{
   installed=true;
   const room=document.querySelector('[data-view="edit"]');
   heading=room.querySelector('.room-heading');
-  sourceToggle=identify(btn('Open the multitrack editor','film',()=>{
+  sourceToggle=identify(btn('Open the multitrack editor','film',()=>{ensure();
    const file=$('producerFile').value;
    if(file&&!seq.data.clips.length)return queueDrop(()=>addFiles([file]));
    activate();fitTimeline();
   },'New movie'),'Start');
   heading.insertBefore(sourceToggle,$('editMediaToggle'));
+ }
+ // The desk itself (picture, toolbar, timeline and its window listeners) is
+ // built the first time a movie is opened or an action needs it.
+ function ensure(){if(!built&&installed&&!panels.mode)build();}
+ function build(){
+  built=true;
+  const room=document.querySelector('[data-view="edit"]');
   root=identify(el('section','movie-workbench'),'Desk');
   attr(root,'aria-label','Movie editor');root.hidden=true;room.append(root);
   buildViewer();buildTools();buildTimeline();reindex();
-  const observer=new ResizeObserver(()=>{
+  const observer=new ResizeObserver(()=>{railRect=null;
    if(!active())return;
    // 264 for the list and at least 560 for the picture, as in the other places.
    const narrow=root.clientWidth<820;
@@ -3485,8 +3560,9 @@ const editorDesk=(()=>{
  function room(){
   if(!installed||panels.mode)return;
   if(aside&&state.room==='edit'&&!(typeof animationDesk!=='undefined'&&animationDesk.active())){aside=false;mode=true;}
+  if(mode&&state.room==='edit')ensure();
   document.documentElement.classList.toggle('movie-mode',active());
-  root.hidden=!active();
+  if(root)root.hidden=!active();
   if(typeof animationDesk!=='undefined')animationDesk.toolbar();
   keyTitles();
   sourceToggle.querySelector('span').textContent=duration()?'Movie timeline':$('producerFile').value?'Edit in movie':'New movie';
@@ -3654,7 +3730,13 @@ const editorDesk=(()=>{
   if(!command)return null;
   return studioCopilot.execute([{...command,tool:'movie'}],studioCopilot.context(),'Studio local tools');
  }
- return {install,keyTitles,active,room,name,serialize,restore,drain,beforeClose,importMedia,drop,dropAt,dropLeave,take,editTake,importSession,importIsolated,create,library,reviewPauses,join,source,
-  suspend,animationBridge,toolBridge,importAnimation,rememberGrade,exportMovie,context,assetLabel,action,prompt,renderPreview,queue:queuePanel,shortcuts:keysPanel,open:activate,
-  mediaList:()=>active()?{wanted:binOpen,over:cramped,open:mediaShown()}:null,toggleMedia};
+ // These calls need the desk, so they build it first. The others work from the
+ // movie data alone and never create the desk.
+ const needsDesk=fn=>(...args)=>{ensure();return fn(...args);};
+ return {install,keyTitles,active,room,name,serialize,restore,drain,beforeClose,importMedia:needsDesk(importMedia),drop:needsDesk(drop),dropAt,dropLeave,take,
+  editTake:needsDesk(editTake),importSession:needsDesk(importSession),importIsolated:needsDesk(importIsolated),create:needsDesk(create),library:needsDesk(library),
+  reviewPauses:needsDesk(reviewPauses),join:needsDesk(join),source,
+  suspend,animationBridge,toolBridge,importAnimation:needsDesk(importAnimation),rememberGrade,exportMovie:needsDesk(exportMovie),context,assetLabel,action,prompt,
+  renderPreview:needsDesk(renderPreview),queue:needsDesk(queuePanel),shortcuts:needsDesk(keysPanel),open:activate,
+  mediaList:()=>active()?{wanted:binOpen,over:cramped,open:mediaShown()}:null,toggleMedia:needsDesk(toggleMedia)};
 })();

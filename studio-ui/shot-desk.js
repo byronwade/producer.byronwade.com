@@ -42,7 +42,9 @@ const shotDesk=(()=>{
  // Key interpolation for the immediate blocking view. Full spline evaluation
  // and the final solve happen in the editable Blender action.
  function sample(list,key,f,otherwise=0){
-  const all=(list||[]).filter(k=>k[key]!=null).sort((a,b)=>a.frame-b.frame);
+  const all=[];let ordered=true;
+   for(const k of list||[]){if(k[key]==null)continue;if(all.length&&k.frame<all[all.length-1].frame)ordered=false;all.push(k);}
+   if(!ordered)all.sort((a,b)=>a.frame-b.frame);
   if(!all.length)return otherwise;
   if(f<=all[0].frame)return all[0][key];
   for(let i=1;i<all.length;i++){
@@ -58,7 +60,7 @@ const shotDesk=(()=>{
  // The viewport uses small shared meshes, no external libraries, no textures,
  // no frame allocations on an idle panel and no GPU context after closing.
  function viewport(canvas,overlay,interactive=null){
-  let kit=null,space=false;
+  let kit=null,space=false,needKit=false,attachFailed=false,loadFailed=false,loadPending=false;
   const gl=canvas.getContext('webgl2',{alpha:true,antialias:true,premultipliedAlpha:true,powerPreference:'low-power',preserveDrawingBuffer:false});
   const ctx=overlay.getContext('2d');
   const zero=[0,0,0],white='#fdf1dc',teal='#d1f8ee',ink='#142332';
@@ -333,11 +335,32 @@ const shotDesk=(()=>{
    let target=center;
    if(v.track?.length)target=center.map((q,i)=>sample(v.track.map(x=>({frame:x.frame,v:x.target[i]})),'v',f,q));
    front=norm(sub(target,eye));right=norm(cross(front,[0,0,1]));up=cross(right,front);
-   const useKit=!!(gpu&&(v.objects?.length||v.actors?.length||v.subject==='objects'));
-   if(!useKit&&space){kit.suspend();gl.useProgram(shader);gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);}
+   const wantKit=!!(gpu&&(v.objects?.length||v.actors?.length||v.subject==='objects'));
+   needKit=wantKit;
+   let useKit=wantKit;
+   if(!wantKit){attachFailed=false;loadFailed=false;loadPending=false;} // Leaving 3D and coming back tries the renderer again.
+   if(useKit&&!kit){
+    if(typeof sceneKit==='undefined'){
+     useKit=false;
+     if(!loadPending&&!loadFailed){
+      loadPending=true;
+      interactive?.error?.(Error('3D rendering is unavailable. Showing the flat preview.'));
+      stage3D.ensureKit().then(()=>{loadPending=false;loadFailed=false;interactive?.refresh?.();},()=>{loadPending=false;loadFailed=true;});
+     }
+    }else{
+     loadFailed=false;loadPending=false;
+     if(attachFailed)useKit=false;
+     else try{kit=stage3D.attach(canvas,overlay,gl,interactive);}
+     catch{
+      // Space turns on only once the renderer is attached, so the flat preview and its controls keep working.
+      useKit=false;attachFailed=true;kit=null;
+      interactive?.error?.(Error('3D rendering is unavailable. Showing the flat preview.'));
+     }
+    }
+   }
+   if(!useKit&&space){kit?.suspend();gl.useProgram(shader);gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);}
    space=useKit;
    if(space){
-    if(!kit)kit=stage3D.attach(canvas,overlay,gl,interactive);
     kit.begin(v,f,selection,{eye,front,focal,w,h,flat});
    }else if(gpu){
     gl.viewport(0,0,w,h);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
@@ -402,7 +425,7 @@ const shotDesk=(()=>{
    }
   }
   function hit(x,y){
-   if(space){
+   if(space&&kit){
     const item=kit.hit(x,y);
     if(item?.navigation)return {navigation:true};
     if(item)return {picked:item};
@@ -413,7 +436,7 @@ const shotDesk=(()=>{
    return {object:point?{index:point.i,unit:point.size/scale}:null,
     joint:joint&&Math.hypot(joint.end.x-x,joint.end.y-y)<17*scale?{name:joint.name,start:[joint.start.x/scale,joint.start.y/scale]}:null};
   }
-  return {draw,dispose,hit,ready:()=>!!gpu&&!gl.isContextLost()&&(!space||kit.ready()),three:()=>space?kit:null};
+  return {draw,dispose,hit,ready:()=>!!gpu&&!gl.isContextLost()&&(!needKit||(space&&!!kit?.ready())),three:()=>space?kit:null};
  }
 
  const call=(action,args={})=>native?native('studio_shot',{action,args}):Promise.reject(Error('Open Animation in the Windows app.'));
@@ -653,7 +676,15 @@ const shotDesk=(()=>{
   return studioCopilot.execute([a],ctx);
  }
 
- function open(s=currentTarget(),item=null,options={}){
+ let openSeq=0;
+ async function open(s=currentTarget(),item=null,options={}){
+  // The 3D renderer arrives before anything attaches to it. A newer open while it loads replaces this one.
+  const seq=++openSeq,stay=projectDesk.stay(),named=!!(s?.id&&scene(s.id));
+  try{await stage3D.ensureKit();}catch{/* 2D work still opens; 3D views report the renderer is unavailable. */}
+  // Nothing below may run for a request that was replaced, or in another project, while the renderer loaded.
+  if(seq!==openSeq)throw Error('Opened a newer Animation request.');
+  stay();
+  if(named&&!scene(s.id))throw Error('The scene changed while opening Animation.');
   if(panels.mode)throw Error('Open Animation in the main window.');
   if(!s?.id||!scene(s.id))s=currentTarget();
   if(!s)throw Error('Choose a scene first.');
@@ -1025,8 +1056,11 @@ const shotDesk=(()=>{
     }catch{}
    }
   }
-  function pointer(e){
-   const r=marks.getBoundingClientRect();return [e.clientX-r.x,e.clientY-r.y];
+  // The canvas box is read at press and after a resize, not on every move.
+  let markRect=null;
+  new ResizeObserver(()=>{markRect=null;}).observe(marks);
+  function pointer(e,fresh=false){
+   const r=(!fresh&&markRect)||(markRect=marks.getBoundingClientRect());return [e.clientX-r.x,e.clientY-r.y];
   }
   function keyAngle(v,value,f=frameNo){
    v.keys=v.keys.filter(k=>!(k.frame===f&&k.bone===bone&&(k.axis||'z')===axis));
@@ -1034,7 +1068,7 @@ const shotDesk=(()=>{
   }
   marks.onpointerdown=e=>{
    if(e.button!==0||external)return;
-   pause();const [x,y]=pointer(e),hit=gl.hit(x,y);
+   pause();const [x,y]=pointer(e,true),hit=gl.hit(x,y);
    if(hit.navigation)return;
    if(hit.picked&&tab==='design'){
     hit.picked.kind==='actor'?selectActor(hit.picked.index):selectObject(hit.picked.index);
@@ -1048,7 +1082,14 @@ const shotDesk=(()=>{
    cursor={pointer:e.pointerId,x,y,joint:onJoint,object:onItem,saved:cp(draft)};
    if(onJoint||onItem){fields();draw();}
   };
+  // Moves are applied once per frame; liftPointer() flushes the last one.
+  let markEvent=null,markFrame=0;
+  function flushMark(){if(markFrame)cancelAnimationFrame(markFrame);markFrame=0;const e=markEvent;markEvent=null;if(e)dragMark(e);}
   marks.onpointermove=e=>{
+   if(!cursor||cursor.pointer!==e.pointerId)return;
+   markEvent=e;if(!markFrame)markFrame=requestAnimationFrame(flushMark);
+  };
+  function dragMark(e){
    if(!cursor||cursor.pointer!==e.pointerId)return;
    const [x,y]=pointer(e),dx=x-cursor.x,dy=y-cursor.y;
    if(Math.hypot(dx,dy)<3&&!cursor.moved)return;
@@ -1069,6 +1110,7 @@ const shotDesk=(()=>{
   };
   function liftPointer(e){
    if(cursor?.pointer!==e.pointerId)return;
+   flushMark();
    const moved=cursor.moved;
    if(e.type==='pointercancel'&&moved){draft=cursor.saved;history.pop();}
    cursor=null;

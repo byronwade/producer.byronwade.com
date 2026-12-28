@@ -132,11 +132,11 @@ fn main() {
     if let Some(pages) = DEV_PAGES {
         development(pages);
     }
+    let cli_args: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    let first_arg = cli_args.get(1).map(|s| s.as_os_str());
     // Upgrade only the earlier private Studio copy. This branch never
     // imports a shared sign-in, starts capture or connects to a service.
-    if std::env::args_os().nth(1).as_deref()
-        == Some(std::ffi::OsStr::new("--protect-studio-session"))
-    {
+    if first_arg == Some(std::ffi::OsStr::new("--protect-studio-session")) {
         if ai_chat::initialize_storage().is_err() {
             std::process::exit(2)
         }
@@ -144,13 +144,14 @@ fn main() {
     }
     // Stdio clients connect to an approved desktop session. They must never
     // take ownership of OBS or open a second native window.
-    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--studio-mcp")) {
+    if first_arg == Some(std::ffi::OsStr::new("--studio-mcp")) {
         if studio_mcp::serve_stdio().is_err() {
             std::process::exit(1);
         }
         return;
     }
-    if std::env::args().any(|a| a == "--benchmark-live") {
+    let has_flag = |flag: &str| cli_args.iter().skip(1).any(|a| a == flag);
+    if has_flag("--benchmark-live") {
         match benchmark_live() {
             Ok(report) => {
                 println!("{report}");
@@ -165,7 +166,7 @@ fn main() {
         }
         return;
     }
-    if std::env::args().any(|a| a == "--probe-live") {
+    if has_flag("--probe-live") {
         match probe_live() {
             Ok(report) => println!("{}", serde_json::to_string(&report).unwrap()),
             Err(error) => {
@@ -175,10 +176,13 @@ fn main() {
         }
         return;
     }
-    if std::env::args().any(|a| a == "--ipc-test") {
+    if has_flag("--ipc-test") {
         run_headless_ipc().expect("headless IPC");
         return;
     }
+    let phase6_live = has_flag("--phase6-live");
+    let serve_ui = has_flag("--serve-ui");
+    let verify_ui = has_flag("--verify-ui");
     library_ui::prepare();
     // Tauri otherwise sizes its async pool to every logical CPU, and its
     // blocking pool defaults to hundreds of threads. OBS already owns its GPU,
@@ -194,12 +198,10 @@ fn main() {
     if ai_chat::initialize_storage().is_err() {
         eprintln!("Studio sign-in storage is unavailable. Other tools are available.");
     }
+    let app_root = application_root().expect("application directory");
     let state = StudioState::production().expect("initialize studio");
-    let phase6 = Phase6::new(
-        state.clone(),
-        application_root().expect("application directory"),
-    );
-    if std::env::args().any(|a| a == "--phase6-live") {
+    let phase6 = Phase6::new(state.clone(), app_root);
+    if phase6_live {
         if let Ok(cameras) = state.list_cameras(false) {
             if let Some(camera) = cameras["connected_cameras"].as_array().and_then(|c| {
                 c.iter().find(|c| {
@@ -224,7 +226,7 @@ fn main() {
         }
     }
     memory::optimize_startup();
-    if std::env::args().any(|a| a == "--serve-ui") {
+    if serve_ui {
         control_server::serve(phase6).expect("control server");
         return;
     }
@@ -245,8 +247,8 @@ fn main() {
         .manage(hotkeys::Keys::default())
         .manage(soundboard::Bank::default())
         .manage(ToolDesk::default())
-        .setup(|app| {
-            if std::env::args().any(|a| a == "--verify-ui") {
+        .setup(move |app| {
+            if verify_ui {
                 app.get_webview_window("main").unwrap().hide()?;
             }
             let ai_handle = app.handle().clone();

@@ -163,7 +163,11 @@ const studioChats=(()=>{
   const rows=(chat===activeChat?$('chatThread'):chat.messages).children;
   for(let i=rows.length;i--;){
    const m=rows[i]._entry;
-   if(m?.text)return (m.role==='user'?'You: ':'')+String(m.text).slice(0,300).replace(/^[#>\s-]+/gm,'').replace(/[*`]+/g,'').trim().replace(/\s+/g,' ').slice(0,90);
+   if(m?.text){
+    const first=String(m.text).trim().split('\n',1)[0];
+    const summary=first.replace(/^[#>\s-]+/,'').replace(/[*`]+/g,'').replace(/\s*\|\s*/g,' ').trim().replace(/\s+/g,' ');
+    return (m.role==='user'?'You: ':'')+(summary||'Message').slice(0,90);
+   }
   }
   if(chat._preview)return chat._preview;
   return words(draft(chat))?'Not sent yet':'No messages yet';
@@ -601,8 +605,9 @@ const studioSidebar=(()=>{
   const memory=item('chatMemory','Use earlier messages','M4 5h16v11H9l-5 4zM8 9h8m-8 3h5',()=>chatUI.memory(!activeChat.include));
   const gone=item('chatDelete','Delete chat','M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13',()=>studioChats.remove(studioChats.active()));
   tools.prepend(find,item('chatRename','Rename','M4 16l11-11 4 4L8 20H4zM13 7l4 4',renameActive),memory);tools.append(gone);
-  more.addEventListener('click',()=>{memory.setAttribute('aria-pressed',String(activeChat.include));gone.disabled=studioChats.busy();});
-  for(const b of document.querySelectorAll('#chatWelcome button'))b.onclick=guarded(()=>sendChat(b.textContent));
+  more.addEventListener('click',()=>{
+   memory.setAttribute('aria-pressed',String(activeChat.include));gone.disabled=studioChats.busy();
+  });
   // A reply starts and ends in sendChat. Watch what it changes on screen.
   new MutationObserver(chats).observe($('sendChat'),{attributes:true,attributeFilter:['disabled']});
   new MutationObserver(chats).observe($('chatThread'),{childList:true});

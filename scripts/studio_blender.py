@@ -243,8 +243,9 @@ def finish(ob, name, mat=None, bevel=0, smooth=True):
     if mat:
         ob.data.materials.append(mat)
     if smooth:
-        for poly in ob.data.polygons:
-            poly.use_smooth = True
+        n_polys = len(ob.data.polygons)
+        if n_polys:
+            ob.data.polygons.foreach_set("use_smooth", [True] * n_polys)
     if bevel:
         b = ob.modifiers.new("Soft edge", "BEVEL")
         b.width = bevel
@@ -713,6 +714,7 @@ def direct_motion(rows=None):
             push(foot, boot)
     # One operator per animated curve. Populate its samples in one bulk write
     # instead of issuing thousands of dependency-graph mutations on long takes.
+    pending = []
     for (name, axis), values in tracks.items():
         owner = rig if name.startswith("@") else bones[name]
         attr = "location" if name == "@location" else "rotation_euler"
@@ -721,14 +723,16 @@ def direct_motion(rows=None):
             continue
         key(owner, attr, 1, values[0], axis)
         path = owner.path_from_id(attr) if owner != rig else attr
-        fc = next(
-            f for f in curves(rig) if f.data_path == path and f.array_index == axis
-        )
-        fc.keyframe_points.clear()
-        fc.keyframe_points.add(len(values))
-        co = [n for index, val in enumerate(values, 1) for n in (index, val)]
-        fc.keyframe_points.foreach_set("co", co)
-        fc.update()
+        pending.append((path, axis, values))
+    if pending:
+        fcurve_map = {(f.data_path, f.array_index): f for f in curves(rig)}
+        for path, axis, values in pending:
+            fc = fcurve_map[(path, axis)]
+            fc.keyframe_points.clear()
+            fc.keyframe_points.add(len(values))
+            co = [n for index, val in enumerate(values, 1) for n in (index, val)]
+            fc.keyframe_points.foreach_set("co", co)
+            fc.update()
     overrides = {}
     for (name, axis), edits in custom.items():
         b = bones[name]
@@ -884,16 +888,38 @@ def analyse_dialogue():
         ):
             raise ValueError("Expected a mono dialogue guide.")
         track = array("h", src.readframes(rate * N // FPS))
+    try:
+        import numpy as np
+    except ImportError:
+        np = None
     levels = []
-    for i in range(N):
-        buf = track[rate * i // FPS : rate * (i + 1) // FPS]
-        energy = math.sqrt(sum(x * x for x in buf) / max(1, len(buf)))
-        zc = (
-            sum((a < 0) != (b < 0) for a, b in zip(buf, buf[1:]))
-            * rate
-            / (16000 * max(1, len(buf)))
-        )
-        levels.append((energy, zc))
+    if np is not None:
+        arr = np.frombuffer(track, dtype=np.int16).astype(np.float64)
+        for i in range(N):
+            buf = arr[rate * i // FPS : rate * (i + 1) // FPS]
+            m = buf.size
+            if m == 0:
+                levels.append((0.0, 0.0))
+                continue
+            energy = math.sqrt(float(np.dot(buf, buf)) / m)
+            zc = (
+                float(np.count_nonzero((buf[:-1] < 0) != (buf[1:] < 0)))
+                * rate
+                / (16000 * m)
+                if m > 1
+                else 0.0
+            )
+            levels.append((energy, zc))
+    else:
+        for i in range(N):
+            buf = track[rate * i // FPS : rate * (i + 1) // FPS]
+            energy = math.sqrt(sum(x * x for x in buf) / max(1, len(buf)))
+            zc = (
+                sum((a < 0) != (b < 0) for a, b in zip(buf, buf[1:]))
+                * rate
+                / (16000 * max(1, len(buf)))
+            )
+            levels.append((energy, zc))
     top = max(16, sorted(a for a, _ in levels)[int(len(levels) * 0.91)])
     out = []
     previous = 0
@@ -929,10 +955,13 @@ def expressions(eyes, face):
         targets = (
             [ch for eye in eyes for ch in eye] if name == "blink" else [face[name]]
         )
+        seen_ids = set()
         for target in targets:
             for f, val in sorted(values.items()):
                 key(target, "value", f, val)
-            interpolate(target.id_data, "smooth")
+            seen_ids.add(target.id_data)
+        for id_data in seen_ids:
+            interpolate(id_data, "smooth")
     if samples:
         # The dialogue strip stays editable when the source project reopens.
         seq = sc.sequence_editor_create()
@@ -1494,8 +1523,9 @@ def environment():
         mesh.from_pydata(
             verts, [], [(i, i + count, i + count + 1, i + 1) for i in range(count - 1)]
         )
-        for poly in mesh.polygons:
-            poly.use_smooth = True
+        n_polys = len(mesh.polygons)
+        if n_polys:
+            mesh.polygons.foreach_set("use_smooth", [True] * n_polys)
         cyc = bpy.data.objects.new("Sweep", mesh)
         env.objects.link(cyc)
         mesh.materials.append(base)
@@ -1663,6 +1693,7 @@ class Reuse:
         self.checkpoint = None
         self.hits = []
         self.misses = []
+        self._verified = {}
         self.enable = bool(
             JOB.get("cache")
             and not JOB.get("artist")
@@ -1829,6 +1860,7 @@ class Reuse:
             with file.open("xb") as out:
                 out.write(data)
             self.hits.append(f)
+            self._verified[f] = digest
             return True
         except OSError:
             return False
@@ -1836,8 +1868,10 @@ class Reuse:
     def record(self, f, file, sig):
         if not self.log:
             return
-        with file.open("rb") as src:
-            digest = hashlib.file_digest(src, "sha256").hexdigest()
+        digest = self._verified.pop(f, None)
+        if digest is None:
+            with file.open("rb") as src:
+                digest = hashlib.file_digest(src, "sha256").hexdigest()
         self.log.write(
             json.dumps([f, file.stat().st_size, sig, digest], separators=(",", ":"))
             + "\n"

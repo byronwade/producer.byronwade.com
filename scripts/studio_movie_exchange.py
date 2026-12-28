@@ -5,10 +5,12 @@ only numbered media members, verified against a manifest before use.
 """
 from __future__ import annotations
 
+from collections import defaultdict
 import copy
 import gzip
 import hashlib
 import json
+import math
 import os
 from pathlib import Path, PureWindowsPath
 import re
@@ -92,8 +94,11 @@ def exact(value, default=0):
         return Fraction(default)
 
 
+FPS_TABLE = tuple((r, Fraction(r)) for r in FPS)
+
+
 def close_rate(fps):
-    return min(FPS, key=lambda r:abs(Fraction(r)-fps))
+    return min(FPS_TABLE, key=lambda pair: abs(pair[1] - fps))[0]
 
 
 def document(title,rate="30",width=1920,height=1080):
@@ -333,6 +338,10 @@ def premiere(root):
     refs={key:n for n in root if (key:=n.get("ObjectID") or n.get("ObjectUID"))}
     sequences=root.findall("Sequence")
     require(len(sequences)<=128,"Export fewer Premiere sequences at once.")
+    notice_counts={"VideoFilterComponent":0,"AudioFilterComponent":0,"CaptionTrackItem":0}
+    for child_el in root:
+        if child_el.tag in notice_counts:
+            notice_counts[child_el.tag]+=1
     result=[]
     def ref(parent,path):
         link=parent.find(path) if parent is not None else None
@@ -435,7 +444,7 @@ def premiere(root):
         for node,notice in (("VideoFilterComponent","Video effects need a separate pass."),
                             ("AudioFilterComponent","Audio effects need a separate pass."),
                             ("CaptionTrackItem","Import captions from a subtitle sidecar.")):
-            out.note(notice,len(root.findall(node)))
+            out.note(notice,notice_counts[node])
         result.append(out.finish())
     return result
 
@@ -490,13 +499,26 @@ def load(path):
     require(movies,"No sequences found. Export a timeline from the original app.")
     response={"format":name,"sequences":movies,"warnings":[NLE_WARNING,
         "Media is offline until you choose the local originals. No external file has been opened."]}
-    require(len(json.dumps(response,ensure_ascii=False).encode())<=MAX_DOCUMENT,"Export fewer sequences at a time.")
+    require(len(json.dumps(response,ensure_ascii=False,separators=(",",":")).encode())<=MAX_DOCUMENT,"Export fewer sequences at a time.")
     return response
 
 
 def stamp(value):
     n=Fraction(value).limit_denominator(1_000_000_000)
     return str(n)+"s"
+
+
+def stamp_frames(n,rate):
+    if type(n) is not int or rate.numerator <= 0:
+        return stamp(n/rate)
+    if not n:
+        return "0s"
+    num,den=n*rate.denominator,rate.numerator
+    divisor=math.gcd(num,den)
+    num,den=num//divisor,den//divisor
+    if den>1_000_000:
+        return stamp(n/rate)
+    return f"{num}s" if den==1 else f"{num}/{den}s"
 
 
 def writer_assets(movie,paths):
@@ -516,83 +538,102 @@ def write_final(movie,paths):
     rate=Fraction(movie["rate"])
     span=max((x["at"]+x["n"] for x in movie["clips"]),default=0)
     require(span>0,"Add a timeline clip first.")
-    out=ET.Element("fcpxml",version="1.10")
-    resources=ET.SubElement(out,"resources")
-    ET.SubElement(resources,"format",id="r1",frameDuration=stamp(1/rate),
+    Element,SubElement=ET.Element,ET.SubElement
+    frame=stamp_frames(1,rate)
+    duration=stamp_frames(span,rate)
+    out=Element("fcpxml",version="1.10")
+    resources=SubElement(out,"resources")
+    SubElement(resources,"format",id="r1",frameDuration=frame,
                   width=str(movie["width"]),height=str(movie["height"]))
     ids={}
+    names={}
     for i,(key,path) in enumerate(res.items(),start=2):
         a=assets[key]
+        names[key]=label(a.get("name"))
         ids[key]="r"+str(i)
         values={"id":ids[key],"name":leaf(path.name),"start":"0s","duration":stamp(a["duration"])}
         if a["kind"]!="audio":
             values.update(hasVideo="1",format="r1")
         if a.get("audio"):
             values.update(hasAudio="1",audioSources=str(len(a["audio"])),audioChannels=str(int(a["audio"][0].get("channels",2))))
-        node=ET.SubElement(resources,"asset",**values)
-        ET.SubElement(node,"media-rep",kind="original-media",src=path.as_uri())
-    lib=ET.SubElement(out,"library")
-    event=ET.SubElement(lib,"event",name="Producer")
-    project=ET.SubElement(event,"project",name=label(movie["title"]))
-    sequence=ET.SubElement(project,"sequence",format="r1",duration=stamp(span/rate),tcStart="0s",tcFormat="NDF",audioLayout="stereo",audioRate="48k")
-    gap=ET.SubElement(ET.SubElement(sequence,"spine"),"gap",name="Timeline",offset="0s",start="0s",duration=stamp(span/rate))
+        node=SubElement(resources,"asset",**values)
+        SubElement(node,"media-rep",kind="original-media",src=path.as_uri())
+    lib=SubElement(out,"library")
+    event=SubElement(lib,"event",name="Producer")
+    project=SubElement(event,"project",name=label(movie["title"]))
+    sequence=SubElement(project,"sequence",format="r1",duration=duration,tcStart="0s",tcFormat="NDF",audioLayout="stereo",audioRate="48k")
+    gap=SubElement(SubElement(sequence,"spine"),"gap",name="Timeline",offset="0s",start="0s",duration=duration)
+    by_track=defaultdict(list)
+    for v in movie["clips"]:
+        by_track[v["track"]].append(v)
+    for items in by_track.values():
+        items.sort(key=lambda x:x["at"])
     tracks=list(movie["tracks"])
     for i,track in enumerate(tracks,start=1):
-        for c in sorted((v for v in movie["clips"] if v["track"]==track["id"]),key=lambda x:x["at"]):
+        for c in by_track.get(track["id"],()):
             if c.get("asset") not in ids:
                 warnings.append("A title, generator or offline clip is absent. Export a reference movie for appearance.")
                 continue
             audio=c["kind"]=="audio"
-            attrs={"name":label(c.get("name") or assets[c["asset"]].get("name")),
-                   "ref":ids[c["asset"]],"lane":str(-i if audio else i),"offset":stamp(c["at"]/rate),
-                   "start":stamp(c.get("src",0)),"duration":stamp(c["n"]/rate)}
+            attrs={"name":label(c["name"]) if c.get("name") else names[c["asset"]],
+                   "ref":ids[c["asset"]],"lane":str(-i if audio else i),"offset":stamp_frames(c["at"],rate),
+                   "start":stamp(c.get("src",0)),"duration":stamp_frames(c["n"],rate)}
             if audio and (track.get("mute") or c.get("mute")) or not audio and (track.get("hidden") or c.get("hidden")):
                 attrs["enabled"]="0"
             only_picture=not audio and (c.get("mute") or track.get("mute"))
             tag="audio" if audio else "video" if only_picture else "asset-clip"
-            node=ET.SubElement(gap,tag,**attrs)
+            node=SubElement(gap,tag,**attrs)
             if c.get("gain") and tag!="video":
-                ET.SubElement(node,"adjust-volume",amount=f"{c['gain']:.2f}dB")
+                SubElement(node,"adjust-volume",amount=f"{c['gain']:.2f}dB")
     for m in movie.get("markers",[]):
-        ET.SubElement(gap,"marker",start=stamp(m["at"]/rate),duration=stamp(1/rate),value=label(m.get("name")))
+        SubElement(gap,"marker",start=stamp_frames(m["at"],rate),duration=frame,value=label(m.get("name")))
     warnings.append("Exports original file references, sequence timing, simple volume, markers and track placement. Check lane order and mute states in the receiving app.")
     return out,warnings
-
-
-def child(node,tag,value):
-    x=ET.SubElement(node,tag)
-    x.text=str(value)
-    return x
-
-
-def legacy_tag(node,fps):
-    rate=ET.SubElement(node,"rate")
-    child(rate,"timebase",round(fps))
-    child(rate,"ntsc","TRUE" if fps.denominator==1001 else "FALSE")
 
 
 def write_legacy(movie,paths):
     assets,res,warnings=writer_assets(movie,paths)
     fps=Fraction(movie["rate"])
-    root=ET.Element("xmeml",version="5")
-    seq=ET.SubElement(root,"sequence",id="sequence-1")
+    Element,SubElement=ET.Element,ET.SubElement
+
+    def child(node,tag,value):
+        SubElement(node,tag).text=str(value)
+
+    def rate_fields(rate):
+        return str(round(rate)),"TRUE" if rate.denominator==1001 else "FALSE"
+
+    def legacy_tag(node,timebase,ntsc):
+        rate=SubElement(node,"rate")
+        SubElement(rate,"timebase").text=timebase
+        SubElement(rate,"ntsc").text=ntsc
+
+    sequence_rate=rate_fields(fps)
+    details={}
+
+    root=Element("xmeml",version="5")
+    seq=SubElement(root,"sequence",id="sequence-1")
     child(seq,"name",label(movie["title"]))
     child(seq,"duration",max((c["at"]+c["n"] for c in movie["clips"]),default=0))
-    legacy_tag(seq,fps)
-    media=ET.SubElement(seq,"media")
+    legacy_tag(seq,*sequence_rate)
+    media=SubElement(seq,"media")
     refs={}
     k=0
+    by_track=defaultdict(list)
+    for v in movie["clips"]:
+        by_track[v["track"]].append(v)
+    for items in by_track.values():
+        items.sort(key=lambda x:x["at"])
     for scope in ("video","audio"):
         sound=scope=="audio"
-        side=ET.SubElement(media,scope)
+        side=SubElement(media,scope)
         if not sound:
-            format_node=ET.SubElement(ET.SubElement(side,"format"),"samplecharacteristics")
-            legacy_tag(format_node,fps)
+            format_node=SubElement(SubElement(side,"format"),"samplecharacteristics")
+            legacy_tag(format_node,*sequence_rate)
             child(format_node,"width",movie["width"])
             child(format_node,"height",movie["height"])
         for t in movie["tracks"]:
             layer=None
-            for c in sorted((v for v in movie["clips"] if v["track"]==t["id"]),key=lambda x:x["at"]):
+            for c in by_track.get(t["id"],()):
                 tag=c.get("asset")
                 if tag not in res:
                     warnings.append("Export a reference movie for titles, generators and unavailable media.")
@@ -604,33 +645,48 @@ def write_legacy(movie,paths):
                 elif c["kind"]=="audio":
                     continue
                 if layer is None:
-                    layer=ET.SubElement(side,"track")
+                    layer=SubElement(side,"track")
                     child(layer,"name",label(t.get("name"),scope))
                 k+=1
-                item=ET.SubElement(layer,"clipitem",id=f"clipitem-{k}")
-                child(item,"name",label(c.get("name") or a.get("name")))
-                local=Fraction(close_rate(exact(a.get("fps"),fps))) if a["kind"]=="video" else fps
-                legacy_tag(item,local)
-                child(item,"enabled","FALSE" if c.get("hidden") and not sound else "TRUE")
-                child(item,"start",c["at"])
-                child(item,"end",c["at"]+c["n"])
-                first=round(c.get("src",0)*local)
-                child(item,"in",first)
-                child(item,"out",first+round(c["n"]/fps*local))
+                item=SubElement(layer,"clipitem",id=f"clipitem-{k}")
+                detail=details.get(tag)
+                if detail is None:
+                    local=Fraction(close_rate(exact(a.get("fps"),fps))) if a["kind"]=="video" else fps
+                    detail=(local,*rate_fields(local),label(a.get("name")),local==fps,local/fps,float(local))
+                    details[tag]=detail
+                local,timebase,ntsc,name,same_rate,ratio,float_rate=detail
+                SubElement(item,"name").text=label(c["name"]) if c.get("name") else name
+                legacy_tag(item,timebase,ntsc)
+                SubElement(item,"enabled").text="FALSE" if c.get("hidden") and not sound else "TRUE"
+                SubElement(item,"start").text=str(c["at"])
+                SubElement(item,"end").text=str(c["at"]+c["n"])
+                src=c.get("src",0)
+                # Fraction multiplication already converts to float for float trims.
+                if type(src) is float:
+                    first=round(src*float_rate)
+                else:
+                    first=0 if src==0 else round(src*local)
+                frames=c["n"]
+                if type(frames) is int:
+                    length=frames if same_rate else round(frames*ratio)
+                else:
+                    length=round(frames/fps*local)
+                SubElement(item,"in").text=str(first)
+                SubElement(item,"out").text=str(first+length)
                 if tag in refs:
-                    ET.SubElement(item,"file",id=refs[tag])
+                    SubElement(item,"file",id=refs[tag])
                 else:
                     refs[tag]="file-"+str(len(refs)+1)
-                    source=ET.SubElement(item,"file",id=refs[tag])
+                    source=SubElement(item,"file",id=refs[tag])
                     child(source,"name",res[tag].name)
                     child(source,"pathurl",res[tag].as_uri())
-                    legacy_tag(source,local)
+                    legacy_tag(source,timebase,ntsc)
                     child(source,"duration",round(a["duration"]*local))
-                origin=ET.SubElement(item,"sourcetrack")
-                child(origin,"mediatype",scope)
-                child(origin,"trackindex",1+(c.get("audioTrack",0) if sound else 0))
+                origin=SubElement(item,"sourcetrack")
+                SubElement(origin,"mediatype").text=scope
+                SubElement(origin,"trackindex").text=str(1+c.get("audioTrack",0)) if sound else "1"
     for m in movie.get("markers",[]):
-        target=ET.SubElement(seq,"marker")
+        target=SubElement(seq,"marker")
         child(target,"name",label(m.get("name")))
         child(target,"in",m["at"])
         child(target,"out",-1)
