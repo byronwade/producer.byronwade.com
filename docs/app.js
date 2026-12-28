@@ -209,8 +209,7 @@ const stage = $('.stage');
 if (stage) {
   const canvas = $('canvas', stage), picture = $('img', stage), wipe = $('#wipe');
   const inputs = $$('[data-grade]');
-  const gl = canvas.getContext('webgl', { antialias: false });
-  let program, ready = false, queued = false;
+  let gl = null, program, ready = false, queued = false;
   const at = {};
 
   const setWipe = v => {
@@ -274,7 +273,9 @@ if (stage) {
   }
   async function start() {
     try { await picture.decode(); } catch { return; }
-    if (!gl || !build()) return;
+    // The WebGL context is made here, when the stage nears the screen, not while the page loads.
+    gl = canvas.getContext('webgl', { antialias: false });
+    if (!gl || gl.isContextLost() || !build()) return;
     stageW = stage.clientWidth; stageH = stage.clientHeight;
     ready = true;
     $$('.needs-gl').forEach(el => { el.hidden = false; });

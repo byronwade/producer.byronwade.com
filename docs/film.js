@@ -40,6 +40,7 @@ const NEED = {
   edit: ['laptop', 'app-edit', 'flight'], orbit: ['hill-sun', 'hill-sky', 'hill-lamp', 'clouds', 'ridges'], window: ['window-inside', 'window-sun', 'window-earth', 'twin-inside', 'twin-sun', 'twin-earth'],
 };
 let slim = false;
+let bootTail = Promise.resolve(), bootWork = 0;
 const phone = small.matches, T = {}, loading = {}, uploads = [], wait = ms => new Promise(go => setTimeout(go, ms));
 /** Connections drop, so each picture gets five tries, further apart each time. */
 async function get(url) {
@@ -51,27 +52,39 @@ async function get(url) {
   }
   throw Error('Could not load ' + url);
 }
+/** Puts one decoded picture on the graphics card. */
+function upload(name, kind, bitmap) {
+  const tex = gl.createTexture(), data = kind === 'data', app = name.startsWith('app-');
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
+  if (!data) gl.generateMipmap(gl.TEXTURE_2D);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, data ? gl.NEAREST : gl.LINEAR_MIPMAP_LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, data ? gl.NEAREST : gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, name === 'clouds' ? gl.MIRRORED_REPEAT : gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  if (app && sharp) gl.texParameterf(gl.TEXTURE_2D, sharp.TEXTURE_MAX_ANISOTROPY_EXT, 8);
+  const w = bitmap.width, h = bitmap.height, keepBitmap = name.startsWith('set-') && !grid;
+  if (!keepBitmap) bitmap.close();
+  T[name] = { tex, w, h, bitmap: keepBitmap ? bitmap : null };
+  return T[name];
+}
 function load(name) {
   return loading[name] ||= (async () => {
     const kind = FILES[name], cut = slim && CUT[kind] ? '-m' : '', file = name === 'ridges' ? 'ridges.png' : `${name}${cut}.avif`;
     const blob = await get(`assets/film/${file}${version}`);
     const bitmap = await createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
-    if (id) await new Promise(go => uploads.push(go)); // While the film runs, at most one picture goes to the graphics card per frame.
-    if (lost) { bitmap.close(); throw Error('Context lost'); }
-    const tex = gl.createTexture(), data = kind === 'data', app = name.startsWith('app-');
-    gl.bindTexture(gl.TEXTURE_2D, tex);
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
-    if (!data) gl.generateMipmap(gl.TEXTURE_2D);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, data ? gl.NEAREST : gl.LINEAR_MIPMAP_LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, data ? gl.NEAREST : gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, name === 'clouds' ? gl.MIRRORED_REPEAT : gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    if (app && sharp) gl.texParameterf(gl.TEXTURE_2D, sharp.TEXTURE_MAX_ANISOTROPY_EXT, 8);
-    const w = bitmap.width, h = bitmap.height, keepBitmap = name.startsWith('set-') && !grid;
-    if (!keepBitmap) bitmap.close();
-    T[name] = { tex, w, h, bitmap: keepBitmap ? bitmap : null };
-    return T[name];
+    // While the film runs, at most one picture goes to the graphics card per frame. Before it runs, uploads go one at a time,
+    // and after about 10 ms of them the next waits a turn, so the first pictures never pile into one long task.
+    let release = null;
+    if (id) await new Promise(go => uploads.push(go));
+    else { const turn = bootTail; bootTail = new Promise(go => { release = go; }); await turn; if (bootWork > 10) { await wait(0); bootWork = 0; } }
+    const began = performance.now();
+    try {
+      if (lost) throw Error('Context lost');
+      return upload(name, kind, bitmap);
+    } catch (e) { bitmap.close(); throw e; }
+    finally { if (release) { bootWork += performance.now() - began; release(); } }
   })().catch(e => { setTimeout(() => delete loading[name], 8000); throw e; });
 }
 const ready = name => NEED[name].every(n => T[n]);
@@ -126,17 +139,20 @@ gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 
 gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 
 // Smooth tiling noise for clouds, coasts, and city lights on the live Earth.
-const NOISE = (() => {
+let noise = null;
+const getNoise = () => noise ||= (() => {
   const n = 256, d = new Uint8Array(n * n * 4); let s = 90210;
   for (let i = 0; i < d.length; i++) { s = Math.imul(s ^ s >>> 15, 2246822519) + 1013904223 | 0; d[i] = s >>> 24; }
   const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, n, n, 0, gl.RGBA, gl.UNSIGNED_BYTE, d); gl.generateMipmap(gl.TEXTURE_2D);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); return { tex };
 })();
 // The picture inside the app is itself a scene, drawn here first.
-const INNER = (() => { const w = 1280, h = 720, tex = gl.createTexture(), fbo = gl.createFramebuffer(); gl.bindTexture(gl.TEXTURE_2D, tex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0); gl.bindFramebuffer(gl.FRAMEBUFFER, null); return { tex, fbo, w, h }; })();
+const INNER_W = 1280, INNER_H = 720; // Only the app, edit, and launch scenes need it, so it is made on first use.
+let inner = null;
+const getInner = () => inner ||= (() => { const w = INNER_W, h = INNER_H, tex = gl.createTexture(), fbo = gl.createFramebuffer(); gl.bindTexture(gl.TEXTURE_2D, tex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0); gl.bindFramebuffer(gl.FRAMEBUFFER, null); return { tex, fbo, w, h }; })();
 
 let W = 1, H = 1, band = 1, clock = 0, target = null;
-const PX_MAIN = new Float32Array(2), PX_TARGET = new Float32Array([INNER.w, INNER.h]), EMPTY_U = {};
+const PX_MAIN = new Float32Array(2), PX_TARGET = new Float32Array([INNER_W, INNER_H]), EMPTY_U = {};
 /** Draws one full-screen pass. Pictures are given by name or handle; everything else is a number or a list. */
 function pass(name, alpha, view, u = EMPTY_U, cut) {
   if (alpha <= .001) return;
@@ -271,7 +287,7 @@ const SCENES = {
     const go = seg(t, 1.12, 1.72), lift = go ** 2.1 * 1.25, cam = soft(t, 1.2, 1.74), cut = t >= 1.74;
     if (!cut) {
       const v = cover(phone ? mix(.5, .53, soft(t, .62, 1.1)) : .5, .5, mix(1.0, 1.06, soft(t, .4, 1.1)), 'real'); v[1] -= cam * .62; const shake = go > 0 ? go * .0016 : 0; v[0] += Math.sin(clock * 71) * shake; v[1] += Math.sin(clock * 83 + 2) * shake;
-      pass('moonscape', a * real, v, { still: 'real-moon', empty: 'real-empty', fireA: 'real-fire', rocket: 'rocket', fly: go > 0 ? 1 : 0, lift, fire: seg(t, 1.06, 1.16) * (1 - soft(t, 1.5, 1.74) * .85), dust: go, noise: NOISE }, 'real');
+      pass('moonscape', a * real, v, { still: 'real-moon', empty: 'real-empty', fireA: 'real-fire', rocket: 'rocket', fly: go > 0 ? 1 : 0, lift, fire: seg(t, 1.06, 1.16) * (1 - soft(t, 1.5, 1.74) * .85), dust: go, noise: getNoise() }, 'real');
     } else flight(a, soft(t, 1.74, 2.8), t);
   },
   edit(t, a) { screen(a, 'app-edit', RECT.edit, dollyOut(t), () => flight(1, 1, 2.8 + t), 1 - soft(t, .5, .72)); },
@@ -279,7 +295,7 @@ const SCENES = {
     const up = soft(t, .22, 1.02), v = pose(.575, .5, 1.02); v[1] -= up * 1.15;
     if (up < 1) hillside(a, v, 2, -.2, { spark: [.8505, mix(.322, -.72, ease(seg(t, .16, 1.0))), seg(t, .14, .2)] });
     const s = soft(t, .66, 1.02);
-    pass('space', a * s, [0, 0, 1, 1], { ...earth(mix(.42, .08, soft(t, .7, 1.9)), -.125, -.34, 1.6 + clock * .004), climb: 1 - soft(t, .66, 1.12), spark: [.5, mix(.86, .23, ease(seg(t, .94, 1.92))), soft(t, .92, 1.0) * (1 - soft(t, 1.84, 1.96))], ping: seg(t, 1.86, 2), blink: 0, noise: NOISE });
+    pass('space', a * s, [0, 0, 1, 1], { ...earth(mix(.42, .08, soft(t, .7, 1.9)), -.125, -.34, 1.6 + clock * .004), climb: 1 - soft(t, .66, 1.12), spark: [.5, mix(.86, .23, ease(seg(t, .94, 1.92))), soft(t, .92, 1.0) * (1 - soft(t, 1.84, 1.96))], ping: seg(t, 1.86, 2), blink: 0, noise: getNoise() });
   },
   window(t, a) {
     const home = soft(t, 1.80, 1.98);
@@ -287,7 +303,7 @@ const SCENES = {
       // Several sunsets pass while the page scrolls, never faster than about one a second, and the last one stays.
       const v = cover(tall() ? mix(.235, .64, soft(t, .84, 1.16)) : .53, .5, mix(1.12, 1.0, soft(t, 0, 1.4)), 'window'), e = dayAt(t), warm = Math.exp(-(((e - .02) / .10) ** 2)), day = soft(e, -.03, .16);
       const b = t > 1.02 && t < 1.98 ? (Math.floor((t - 1.14) / .10) % 2 === 0 || t > 1.66 ? 1 : 0) * soft(t, 1.02, 1.08) : 0;
-      pass('window', a * (1 - home), v, { ...earth(mix(.20, .335, soft(t, .86, 1.16)), e, mix(.03, .12, soft(t, 0, .8)), 4.2 + clock * .006), home: [.4755, .628], sunA: 'window-sun', earthA: 'window-earth', inside: 'window-inside', twinSun: 'twin-sun', twinEarth: 'twin-earth', twinInside: 'twin-inside', box: TWIN, floaty: [Math.sin(clock * .31) * .006, Math.sin(clock * .43 + 1) * .010, Math.sin(clock * .27) * .035], warm, day, blink: b, noise: NOISE }, 'window');
+      pass('window', a * (1 - home), v, { ...earth(mix(.20, .335, soft(t, .86, 1.16)), e, mix(.03, .12, soft(t, 0, .8)), 4.2 + clock * .006), home: [.4755, .628], sunA: 'window-sun', earthA: 'window-earth', inside: 'window-inside', twinSun: 'twin-sun', twinEarth: 'twin-earth', twinInside: 'twin-inside', box: TWIN, floaty: [Math.sin(clock * .31) * .006, Math.sin(clock * .43 + 1) * .010, Math.sin(clock * .27) * .035], warm, day, blink: b, noise: getNoise() }, 'window');
     }
     if (home > 0) {
       const s = seg(t, 1.95, 2.95), v = pose(tall() ? .68 : mix(.585, .56, soft(t, 1.8, 3.4)), tall() ? .44 : .5, mix(1.12, 1.0, soft(t, 1.8, 3.2))); v[1] -= .05 * soft(t, 1.95, 2.5);
@@ -298,8 +314,8 @@ const SCENES = {
 function set(alpha, view, w) { pass('set', alpha, view, { lampA: 'set-lamp', keyA: T['set-key'] ? 'set-key' : 'set-lamp', rimA: T['set-rim'] ? 'set-rim' : 'set-lamp', rest: 'set-rest', w: T['set-key'] ? w : [w[0], 0, 0] }, 'set'); }
 /** The laptop on the bench, with a photo of the app on its screen and a live scene in the app's own picture. */
 function screen(alpha, photo, r, view, draw, live) {
-  if (live > 0) into(INNER, () => draw([0, 0, 1, 1]));
-  pass('app', alpha, view, { laptop: 'laptop', photo, inner: INNER, screenAt: SCREEN, rect: r, live }, 'laptop');
+  if (live > 0) into(getInner(), () => draw([0, 0, 1, 1]));
+  pass('app', alpha, view, { laptop: 'laptop', photo, inner: getInner(), screenAt: SCREEN, rect: r, live }, 'laptop');
 }
 const PICTURE = r => [SCREEN[0] + r[0] * SCREEN[2], SCREEN[1] + r[1] * SCREEN[3], r[2] * SCREEN[2], r[3] * SCREEN[3]];
 const full = r => { const p = PICTURE(r), a = shape(), k = 16 / 9; return place(p, a > k ? 1.002 : k / a * 1.002, .5, .5); };
@@ -312,7 +328,7 @@ function dollyIn(t) {
   return t < 2.1 ? zoomTo(start, hold, soft(t, .02, .72)) : zoomTo(hold, full(RECT.live), t - 2.1);
 }
 const dollyOut = t => zoomTo(full(RECT.edit), tall() ? place(SCREEN, 1.55, .36, .47) : desk(.74), soft(t, .02, .62));
-function flight(alpha, k, t) { pass('flight', alpha, cover(.5, .5, 1), { ...earth(mix(.10, .16, k), .55, .55, 2.4 + clock * .004), body: 'flight', put: [phone && !target ? .5 : .50 - .03 * k, .52 + Math.sin(clock * .9) * .006, mix(1.12, .94, k)], roll: Math.sin(clock * .5) * .018 - .20, speed: 1, noise: NOISE }); }
+function flight(alpha, k, t) { pass('flight', alpha, cover(.5, .5, 1), { ...earth(mix(.10, .16, k), .55, .55, 2.4 + clock * .004), body: 'flight', put: [phone && !target ? .5 : .50 - .03 * k, .52 + Math.sin(clock * .9) * .006, mix(1.12, .94, k)], roll: Math.sin(clock * .5) * .018 - .20, speed: 1, noise: getNoise() }); }
 /** Sun and view for the live Earth: how far down we look, how high the sun is, where it stands, and how far we have flown. */
 const earth = (pitch, sun, side, spin) => ({ pitch, sunAt: [side, sun], spin });
 let day = 0;
@@ -375,7 +391,7 @@ function draw() {
   uploads.shift()?.();
   // Draw the next scenes once, small and unseen, so their first real frame is not a slow one.
   const cold = beats.slice(i + 1, i + 3).find(b => !warm.has(b.name) && ready(b.name));
-  if (cold && (BEAT_SHADERS[cold.name] || []).every(programReady)) { warm.add(cold.name); into(INNER, () => (WARM[cold.name] || [.1]).forEach(t => SCENES[cold.name](t, 1))); }
+  if (cold && (BEAT_SHADERS[cold.name] || []).every(programReady)) { warm.add(cold.name); into(getInner(), () => (WARM[cold.name] || [.1]).forEach(t => SCENES[cold.name](t, 1))); }
 }
 const warm = new Set(['app', 'edit']), WARM = { room: [.5], launch: [.7, 1.4, 2], orbit: [.1, 1.2], window: [.3] };
 // Lines about to appear get their own layer, so the browser has drawn them before they fade in.
@@ -514,8 +530,8 @@ try {
   size(); slim = phone && shape() < .8;
   const firstHill = Promise.all(NEED.hill.map(load));
   startProgram('hill'); startProgram('fill');
+  await firstHill; // The two programs compile on the driver's threads while the first pictures arrive.
   program('hill'); program('fill');
-  await firstHill;
 } catch (e) { stop(); throw e; }
 live = true; canvas.hidden = false; gate.classList.add('live'); wake();
 const idle = window.requestIdleCallback || (fn => setTimeout(fn, 32));
@@ -524,8 +540,13 @@ function compileIdle() {
   if (lost) return;
   while (pendingShaders.length && made[pendingShaders[0]]) pendingShaders.shift();
   if (!pendingShaders.length) return;
-  try { if (programReady(pendingShaders[0])) pendingShaders.shift(); }
-  catch (e) { stop(); console.warn(e); return; }
+  const name = pendingShaders[0];
+  // One step per turn: start the build now, look again next turn, and only finish one shader once the driver says it is ready.
+  try {
+    if (!compiling[name]) { startProgram(name); idle(compileIdle); return; }
+    if (parallel && !gl.getProgramParameter(compiling[name].p, parallel.COMPLETION_STATUS_KHR)) { setTimeout(compileIdle, 16); return; }
+    finishProgram(name); pendingShaders.shift();
+  } catch (e) { stop(); console.warn(e); return; }
   if (pendingShaders.length) idle(compileIdle);
 }
 idle(compileIdle);
