@@ -1,0 +1,349 @@
+//! Persistent conversation storage linked to Productions, Workspaces, and
+//! open Artifacts. Stored locally under `conversations/<uuid>.json`.
+
+use super::{
+    atomic_json_write, clean_single_line, clean_text, new_id, now_iso, optional_uuid,
+    read_bounded_json, safe_child_file, safe_dir, validate_uuid, with_io_lock,
+};
+use crate::StudioResult;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::{fs, path::Path};
+
+const FORMAT: &str = "producer-conversation/1";
+const MAX_CONVERSATIONS: usize = 200;
+const MAX_MESSAGES: usize = 200;
+const MAX_MSG_CHARS: usize = 12_000;
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct StoredMessage {
+    pub id: String,
+    pub role: String,
+    pub text: String,
+    #[serde(default)]
+    pub engine: Option<String>,
+    #[serde(default)]
+    pub artifact_id: Option<String>,
+    #[serde(default)]
+    pub meta: Value,
+    pub created_at: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Conversation {
+    pub format: String,
+    pub id: String,
+    pub title: String,
+    #[serde(default)]
+    pub pinned: bool,
+    #[serde(default)]
+    pub production_id: Option<String>,
+    #[serde(default)]
+    pub workspace_id: Option<String>,
+    #[serde(default)]
+    pub artifact_ids: Vec<String>,
+    #[serde(default)]
+    pub messages: Vec<StoredMessage>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+impl Conversation {
+    fn summary(&self) -> Value {
+        let preview = self
+            .messages
+            .iter()
+            .rev()
+            .find(|m| !m.text.trim().is_empty())
+            .map(|m| {
+                let prefix = if m.role == "user" { "You: " } else { "" };
+                let snippet: String = m
+                    .text
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+                    .chars()
+                    .take(96)
+                    .collect();
+                format!("{prefix}{snippet}")
+            })
+            .unwrap_or_else(|| "No messages yet".into());
+        json!({
+            "id": self.id,
+            "title": self.title,
+            "pinned": self.pinned,
+            "production_id": self.production_id,
+            "workspace_id": self.workspace_id,
+            "artifact_ids": self.artifact_ids,
+            "message_count": self.messages.len(),
+            "preview": preview,
+            "created_at": self.created_at,
+            "updated_at": self.updated_at,
+        })
+    }
+}
+
+fn dir(base: &Path) -> StudioResult<std::path::PathBuf> {
+    safe_dir(base, "conversations")
+}
+
+fn path_for(base: &Path, id: &str) -> StudioResult<std::path::PathBuf> {
+    let valid = validate_uuid(id, "conversation")?;
+    safe_child_file(&dir(base)?, &format!("{valid}.json"))
+}
+
+fn load_all(base: &Path) -> StudioResult<Vec<Conversation>> {
+    let folder = dir(base)?;
+    let mut rows = Vec::new();
+    for entry in fs::read_dir(&folder)
+        .map_err(|e| format!("Could not read conversations. {e}"))?
+        .filter_map(Result::ok)
+        .take(MAX_CONVERSATIONS * 2)
+    {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !name.ends_with(".json") {
+            continue;
+        }
+        let stem = name.trim_end_matches(".json");
+        if uuid::Uuid::parse_str(stem).is_err() {
+            continue;
+        }
+        let Ok(path) = safe_child_file(&folder, &name) else {
+            continue;
+        };
+        if let Ok(Some(conv)) = read_bounded_json::<Conversation>(&path) {
+            if conv.format == FORMAT {
+                rows.push(conv);
+            }
+        }
+    }
+    rows.sort_by(|a, b| {
+        b.pinned
+            .cmp(&a.pinned)
+            .then_with(|| b.updated_at.cmp(&a.updated_at))
+    });
+    Ok(rows)
+}
+
+fn load_one(base: &Path, id: &str) -> StudioResult<Conversation> {
+    let path = path_for(base, id)?;
+    let conv: Conversation = read_bounded_json(&path)?
+        .ok_or_else(|| "This conversation no longer exists.".to_string())?;
+    if conv.format != FORMAT {
+        return Err("Unsupported conversation format.".into());
+    }
+    Ok(conv)
+}
+
+fn save_one(base: &Path, conv: &Conversation) -> StudioResult<()> {
+    let path = path_for(base, &conv.id)?;
+    atomic_json_write(&path, conv)
+}
+
+fn auto_title(text: &str) -> String {
+    let t = clean_single_line(text, 72);
+    if t.is_empty() {
+        "New chat".into()
+    } else {
+        t
+    }
+}
+
+pub(crate) fn handle(base: &Path, action: &str, args: &Value) -> StudioResult<Value> {
+    with_io_lock(|| match action {
+        "list" => {
+            let query = args["query"]
+                .as_str()
+                .unwrap_or("")
+                .trim()
+                .to_lowercase();
+            let prod = optional_uuid(&args["production_id"], "production")?;
+            let ws = optional_uuid(&args["workspace_id"], "workspace")?;
+            let rows: Vec<Value> = load_all(base)?
+                .into_iter()
+                .filter(|c| prod.as_ref().is_none_or(|p| c.production_id.as_ref() == Some(p)))
+                .filter(|c| ws.as_ref().is_none_or(|w| c.workspace_id.as_ref() == Some(w)))
+                .filter(|c| {
+                    query.is_empty()
+                        || c.title.to_lowercase().contains(&query)
+                        || c.messages
+                            .iter()
+                            .any(|m| m.text.to_lowercase().contains(&query))
+                })
+                .map(|c| c.summary())
+                .collect();
+            Ok(json!({ "conversations": rows }))
+        }
+        "get" => {
+            let id = validate_uuid(args["id"].as_str().unwrap_or(""), "conversation")?;
+            Ok(json!({ "conversation": load_one(base, &id)? }))
+        }
+        "create" => {
+            let all = load_all(base)?;
+            if all.len() >= MAX_CONVERSATIONS {
+                return Err("Maximum of 200 saved conversations reached. Delete an older chat first.".into());
+            }
+            let title = clean_single_line(args["title"].as_str().unwrap_or("New chat"), 80);
+            let title = if title.is_empty() {
+                "New chat".into()
+            } else {
+                title
+            };
+            let id = args["id"]
+                .as_str()
+                .and_then(|s| uuid::Uuid::parse_str(s).ok())
+                .map(|u| u.to_string())
+                .unwrap_or_else(new_id);
+            let now = now_iso();
+            let conv = Conversation {
+                format: FORMAT.into(),
+                id,
+                title,
+                pinned: false,
+                production_id: optional_uuid(&args["production_id"], "production")?,
+                workspace_id: optional_uuid(&args["workspace_id"], "workspace")?,
+                artifact_ids: args["artifact_ids"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .filter(|s| uuid::Uuid::parse_str(s).is_ok())
+                    .map(str::to_owned)
+                    .take(32)
+                    .collect(),
+                messages: vec![],
+                created_at: now.clone(),
+                updated_at: now,
+            };
+            save_one(base, &conv)?;
+            Ok(json!({ "conversation": conv }))
+        }
+        "rename" => {
+            let id = validate_uuid(args["id"].as_str().unwrap_or(""), "conversation")?;
+            let title = clean_single_line(args["title"].as_str().unwrap_or(""), 80);
+            if title.is_empty() {
+                return Err("Enter a conversation name.".into());
+            }
+            let mut conv = load_one(base, &id)?;
+            conv.title = title;
+            conv.updated_at = now_iso();
+            save_one(base, &conv)?;
+            Ok(json!({ "conversation": conv }))
+        }
+        "pin" => {
+            let id = validate_uuid(args["id"].as_str().unwrap_or(""), "conversation")?;
+            let mut conv = load_one(base, &id)?;
+            conv.pinned = args["pinned"].as_bool().unwrap_or(!conv.pinned);
+            conv.updated_at = now_iso();
+            save_one(base, &conv)?;
+            Ok(json!({ "conversation": conv }))
+        }
+        "append_message" => {
+            let id = validate_uuid(args["id"].as_str().unwrap_or(""), "conversation")?;
+            let role = match args["role"].as_str() {
+                Some("user") => "user",
+                Some("assistant") => "assistant",
+                Some("system") => "system",
+                _ => return Err("Choose a valid message role.".into()),
+            };
+            let text = clean_text(args["text"].as_str().unwrap_or(""), MAX_MSG_CHARS);
+            if text.is_empty() {
+                return Err("Message cannot be empty.".into());
+            }
+            let mut conv = load_one(base, &id)?;
+            if role == "user" && conv.messages.is_empty() && conv.title == "New chat" {
+                conv.title = auto_title(&text);
+            }
+            let message = StoredMessage {
+                id: args["message_id"]
+                    .as_str()
+                    .and_then(|s| uuid::Uuid::parse_str(s).ok())
+                    .map(|u| u.to_string())
+                    .unwrap_or_else(new_id),
+                role: role.into(),
+                text,
+                engine: args["engine"]
+                    .as_str()
+                    .map(|s| clean_single_line(s, 64))
+                    .filter(|s| !s.is_empty()),
+                artifact_id: optional_uuid(&args["artifact_id"], "artifact")?,
+                meta: args.get("meta").cloned().unwrap_or_else(|| json!({})),
+                created_at: now_iso(),
+            };
+            conv.messages.push(message.clone());
+            if conv.messages.len() > MAX_MESSAGES {
+                let extra = conv.messages.len() - MAX_MESSAGES;
+                conv.messages.drain(..extra);
+            }
+            conv.updated_at = now_iso();
+            save_one(base, &conv)?;
+            Ok(json!({ "conversation": conv.summary(), "message": message }))
+        }
+        "link_context" => {
+            let id = validate_uuid(args["id"].as_str().unwrap_or(""), "conversation")?;
+            let mut conv = load_one(base, &id)?;
+            if args.get("production_id").is_some() {
+                conv.production_id = optional_uuid(&args["production_id"], "production")?;
+            }
+            if args.get("workspace_id").is_some() {
+                conv.workspace_id = optional_uuid(&args["workspace_id"], "workspace")?;
+            }
+            conv.updated_at = now_iso();
+            save_one(base, &conv)?;
+            Ok(json!({ "conversation": conv.summary() }))
+        }
+        "set_artifacts" => {
+            let id = validate_uuid(args["id"].as_str().unwrap_or(""), "conversation")?;
+            let mut conv = load_one(base, &id)?;
+            conv.artifact_ids = args["artifact_ids"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .filter(|s| uuid::Uuid::parse_str(s).is_ok())
+                .map(str::to_owned)
+                .take(32)
+                .collect();
+            conv.updated_at = now_iso();
+            save_one(base, &conv)?;
+            Ok(json!({ "conversation": conv.summary() }))
+        }
+        "delete" => {
+            let id = validate_uuid(args["id"].as_str().unwrap_or(""), "conversation")?;
+            let path = path_for(base, &id)?;
+            if path.exists() {
+                fs::remove_file(&path)
+                    .map_err(|e| format!("Could not delete conversation. {e}"))?;
+            }
+            Ok(json!({ "deleted": id }))
+        }
+        _ => Err("Unknown conversation action.".into()),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn conversations_persist_auto_title_and_search() {
+        let dir = tempfile::tempdir().unwrap();
+        let created = handle(dir.path(), "create", &json!({})).unwrap();
+        let id = created["conversation"]["id"].as_str().unwrap().to_owned();
+        handle(
+            dir.path(),
+            "append_message",
+            &json!({"id": id, "role": "user", "text": "Build a layered title card for episode one"}),
+        )
+        .unwrap();
+        let loaded = handle(dir.path(), "get", &json!({"id": id})).unwrap();
+        assert_eq!(
+            loaded["conversation"]["title"],
+            "Build a layered title card for episode one"
+        );
+        let hits = handle(dir.path(), "list", &json!({"query": "title card"})).unwrap();
+        assert_eq!(hits["conversations"].as_array().unwrap().len(), 1);
+        let miss = handle(dir.path(), "list", &json!({"query": "nonexistent"})).unwrap();
+        assert_eq!(miss["conversations"].as_array().unwrap().len(), 0);
+    }
+}

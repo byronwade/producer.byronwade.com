@@ -324,6 +324,12 @@ impl Phase6 {
             }
             "producer_run" => self.queue_job(args),
             "producer_jobs" => Ok(self.data.lock().unwrap().jobs.clone()),
+            "harness" => {
+                let domain = args["domain"].as_str().unwrap_or("");
+                let action = args["action"].as_str().unwrap_or("");
+                let inner = args.get("args").cloned().unwrap_or_else(|| json!({}));
+                crate::harness::dispatch(self, domain, action, inner, false)
+            }
             "grade" | "retry_edit" | "recordings" | "recording_recover" | "proposal" | "proposal_review" | "proposal_dismiss"
             | "proposal_apply" | "export" => self.phase7(op, args),
             _ => Err(format!("Unknown Studio operation: {op}")),
@@ -582,6 +588,11 @@ impl Phase6 {
                 use crate::assistant as a;
                 let catalog=if placement {a::placement_catalog()} else if set {a::set_catalog()} else if direction {a::direction_catalog()} else {a::catalog()};
                 let (prompt,missing)=self.with_notes(&args,prompt,placement||set||direction);
+                let prompt = if !(placement||set||direction) {
+                    if let Some(ws) = crate::harness::active_workspace_prompt_context(&self.root, args["workspace_id"].as_str()) {
+                        format!("[Active workspace context]\n{ws}\n\n{prompt}")
+                    } else { prompt }
+                } else { prompt };
                 let turn=ai_chat::own::turn(&args,&prompt,catalog,progress.clone(),cancel.clone());
                 // Stop and the notice are not errors. The rest are Studio's own sentences.
                 let (plan,used,company)=turn.map_err(|e|if cancel.load(Ordering::Acquire){Problem::cancelled()}else if e==ASSISTANT_NOTICE{Problem::pause(e)}else{Problem::says(e)})?;
@@ -600,6 +611,11 @@ impl Phase6 {
             };
             if !told&&ai_chat::connected(){return Err(Problem::pause(ASSISTANT_NOTICE));}
             let (prompt,missing)=self.with_notes(&args,prompt,placement||set||direction);
+            let prompt = if !(placement||set||direction) {
+                if let Some(ws) = crate::harness::active_workspace_prompt_context(&self.root, args["workspace_id"].as_str()) {
+                    format!("[Active workspace context]\n{ws}\n\n{prompt}")
+                } else { prompt }
+            } else { prompt };
             let (plan,used)=ai_chat::plan_turn_stream_cancellable(
                 ai_chat::Ask{model:args["model"].as_str(),effort:args["effort"].as_str()},&prompt,
                 if placement {crate::assistant::placement_catalog()} else if set {crate::assistant::set_catalog()} else if direction {crate::assistant::direction_catalog()} else {crate::assistant::catalog()}, context.clone(), progress.clone(), cancel.clone()

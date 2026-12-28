@@ -49,6 +49,10 @@ const DIRECTORIES: &[&str] = &[
     "post",
     "isolated",
     "assistant",
+    "workspaces",
+    "conversations",
+    "artifacts",
+    "harness",
 ];
 const SETTINGS: &str = "phase6-settings.json";
 const VAULT: &str = "phase6-destinations.json";

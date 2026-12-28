@@ -271,6 +271,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             studio_phase6,
             studio_production,
+            harness::studio_harness,
             studio_use_codex_sign_in,
             library_ui::studio_show_storage,
             studio_panel,

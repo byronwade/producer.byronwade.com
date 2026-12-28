@@ -140,8 +140,18 @@ fn package(id: &str, args: &Value, graph: Value) -> StudioResult<(Value, String)
     }
     let rev = Uuid::new_v4().to_string();
     let now = Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
-    let summary = json!({"id":id,"title":name,"revision":rev,"updated":now,"scenes":graph["collection"]["scene_order"].as_array().map_or(0,Vec::len),"native":graph["native"]});
-    let payload = json!({"format":FORMAT,"summary":summary,"sceneCollection":graph["collection"],"edit":args["edit"],"copied":args["copied"]});
+    let mut summary = json!({"id":id,"title":name,"revision":rev,"updated":now,"scenes":graph["collection"]["scene_order"].as_array().map_or(0,Vec::len),"native":graph["native"]});
+    let mut payload = json!({"format":FORMAT,"summary":summary,"sceneCollection":graph["collection"],"edit":args["edit"],"copied":args["copied"]});
+    if let Some(meta) = args.get("meta").filter(|m| m.is_object()) {
+        if let Some(kind) = meta["kind"].as_str().filter(|s| !s.is_empty() && s.len() <= 48) {
+            summary["kind"] = json!(kind);
+        }
+        if let Some(ws) = meta["workspace_id"].as_str().filter(|s| Uuid::parse_str(s).is_ok()) {
+            summary["workspace_id"] = json!(ws);
+        }
+        payload["summary"] = summary.clone();
+        payload["meta"] = meta.clone();
+    }
     let text = serde_json::to_string(&payload).map_err(|e| e.to_string())?;
     if text.len() > LIMIT {
         return Err(
@@ -416,6 +426,53 @@ impl Phase6 {
         match action {
             "list" => index(&base, false),
             "history" => index(&secure_child(&base, &ident(&args["id"])?)?, true),
+            "update_meta" => {
+                let id = ident(&args["id"])?;
+                let dir = secure_child(&base, &id)?;
+                let lock = OpenOptions::new()
+                    .create(true)
+                    .write(true)
+                    .truncate(false)
+                    .open(secure_child(&dir, "writer.lock")?)
+                    .map_err(|e| e.to_string())?;
+                lock.try_lock()
+                    .map_err(|_| "A second Studio window is saving this project. Try again.")?;
+                let current = secure_child(&dir, "working.lcs")?;
+                let mut existing = read_project(&current)?;
+                let mut meta = existing["meta"].as_object().cloned().unwrap_or_default();
+                for (key, limit) in [("kind", 48usize), ("description", 400), ("delivery_spec", 200)] {
+                    if let Some(val) = args.get(key).and_then(Value::as_str) {
+                        let cleaned: String = val
+                            .chars()
+                            .filter(|c| !c.is_control())
+                            .take(limit)
+                            .collect();
+                        meta.insert(key.into(), json!(cleaned.trim()));
+                    }
+                }
+                if let Some(ws) = args.get("workspace_id") {
+                    if ws.is_null() || ws.as_str().is_some_and(|s| s.trim().is_empty()) {
+                        meta.remove("workspace_id");
+                    } else if let Some(s) = ws.as_str().filter(|s| Uuid::parse_str(s.trim()).is_ok()) {
+                        meta.insert("workspace_id".into(), json!(s.trim()));
+                    } else {
+                        return Err("Choose a valid workspace.".into());
+                    }
+                }
+                let next_args = json!({
+                    "title": existing["summary"]["title"],
+                    "edit": existing["edit"].take(),
+                    "copied": existing["copied"].take(),
+                    "meta": Value::Object(meta),
+                });
+                let graph = json!({
+                    "native": existing["summary"]["native"],
+                    "collection": existing["sceneCollection"].take(),
+                });
+                let (summary, encrypted) = package(&id, &next_args, graph)?;
+                atomic(&current, encrypted.as_bytes())?;
+                Ok(summary)
+            }
             "activate" => {
                 let mut session = self
                     .project_session
