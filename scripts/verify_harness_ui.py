@@ -69,6 +69,12 @@ NEW_ASSETS = [
     'harness-editors.js',
     'harness-artifacts.js',
     'harness-shell.js',
+    'scopes/scopes.js',
+    'scopes/maths.js',
+    'scopes/cpu.js',
+    'scopes/gpu.js',
+    'scopes/scopes.css',
+    'tool-jobs.js',
     'says.css',
     'says.js',
     'soundboard.css',
@@ -123,6 +129,17 @@ AUDIT = r'''() => {
      if (Math.min(a.right,b.right)-Math.max(a.left,b.left)>2 &&
          Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>2) {
        overlaps.push([panels[i].id,panels[j].id]);
+     }
+   }
+ }
+ const docButtons=[...document.querySelectorAll('#docbar button')].filter(visible);
+ for (let i=0;i<docButtons.length;i++) {
+   const a=docButtons[i].getBoundingClientRect();
+   for (let j=i+1;j<docButtons.length;j++) {
+     const b=docButtons[j].getBoundingClientRect();
+     if (Math.min(a.right,b.right)-Math.max(a.left,b.left)>2 &&
+         Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>2) {
+       overlaps.push(['docbar:'+(docButtons[i].id||docButtons[i].textContent.trim()),'docbar:'+(docButtons[j].id||docButtons[j].textContent.trim())]);
      }
    }
  }
@@ -389,6 +406,26 @@ def main():
                 page.locator(nav_id).click()
                 wait_for(page, f'document.documentElement.dataset.harnessView === "{view_name}" && document.getElementById("harnessHub").classList.contains("active")')
                 check(True, f'{view_name} hub opens cleanly')
+
+            # 8b. Live WebGL2/CPU Video Scopes dynamic artifact check
+            page.evaluate('harnessArtifacts.openKind("video_scopes")')
+            wait_for(page, 'document.querySelectorAll("#artifactHost .he-scopes-mount .scope").length === 4')
+            page.wait_for_timeout(350)
+            check(page.locator('#artifactHost .he-scopes-mount .scopes canvas').count() >= 4, 'Live scopes renders 4 trace canvases')
+            audit_scopes = page.evaluate(AUDIT)
+            report['layouts'].append({'view': 'video-scopes-1440-dark', **audit_scopes})
+            check(not audit_scopes['overlaps'], f'No overlaps on video scopes: {audit_scopes["overlaps"]}')
+            check(not audit_scopes['outside'], f'No outside panels on video scopes: {audit_scopes["outside"]}')
+            check(not audit_scopes['docOverflow'], f'No overflow on video scopes: {audit_scopes}')
+            check(not audit_scopes['small'], f'No tiny text on video scopes: {audit_scopes["small"]}')
+            shot7 = OUT_DIR / '07-video-scopes-dark.png'
+            page.screenshot(path=str(shot7))
+            report['screenshots'].append(str(shot7))
+            page.locator('#artifactHost select[aria-label="Scope signal source"]').select_option('ramp')
+            wait_for(page, 'harnessArtifacts.activeDoc()?.state?.source === "ramp"')
+            check(True, 'Video scopes source switch persists to artifact state')
+            page.evaluate('harnessShell.setView("chat")')
+            wait_for(page, 'document.documentElement.dataset.harnessView === "chat"')
 
             # 9. Persistent conversations: delete + Undo restores, delete stays deleted across message & reload
             wait_for(page, '!!studioChats.active()._persistedId && harnessClient.state.conversations.length >= 1')

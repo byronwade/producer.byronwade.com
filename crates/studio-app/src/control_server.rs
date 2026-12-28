@@ -393,6 +393,11 @@ fn connection(
             "/harness-editors.js" => ("harness-editors.js", "text/javascript; charset=utf-8"),
             "/harness-artifacts.js" => ("harness-artifacts.js", "text/javascript; charset=utf-8"),
             "/harness-shell.js" => ("harness-shell.js", "text/javascript; charset=utf-8"),
+            "/scopes/scopes.js" => ("scopes/scopes.js", "text/javascript; charset=utf-8"),
+            "/scopes/maths.js" => ("scopes/maths.js", "text/javascript; charset=utf-8"),
+            "/scopes/cpu.js" => ("scopes/cpu.js", "text/javascript; charset=utf-8"),
+            "/scopes/gpu.js" => ("scopes/gpu.js", "text/javascript; charset=utf-8"),
+            "/scopes/scopes.css" => ("scopes/scopes.css", "text/css; charset=utf-8"),
             "/studio.js" => ("studio.js", "text/javascript; charset=utf-8"),
             "/logo-mark.svg" => ("logo-mark.svg", "image/svg+xml"),
             "/studio.css" => ("studio.css", "text/css; charset=utf-8"),
@@ -522,6 +527,11 @@ fn connection(
             "harness-editors.js" => include_bytes!("../../../studio-ui/harness-editors.js"),
             "harness-artifacts.js" => include_bytes!("../../../studio-ui/harness-artifacts.js"),
             "harness-shell.js" => include_bytes!("../../../studio-ui/harness-shell.js"),
+            "scopes/scopes.js" => include_bytes!("../../../studio-ui/scopes/scopes.js"),
+            "scopes/maths.js" => include_bytes!("../../../studio-ui/scopes/maths.js"),
+            "scopes/cpu.js" => include_bytes!("../../../studio-ui/scopes/cpu.js"),
+            "scopes/gpu.js" => include_bytes!("../../../studio-ui/scopes/gpu.js"),
+            "scopes/scopes.css" => include_bytes!("../../../studio-ui/scopes/scopes.css"),
             "studio.js" => include_bytes!("../../../studio-ui/studio.js"),
             "studio.css" => include_bytes!("../../../studio-ui/studio.css"),
             "logo-mark.svg" => include_bytes!("../../../studio-ui/logo-mark.svg"),
@@ -1081,6 +1091,26 @@ mod tests {
             (
                 "/harness-shell.js",
                 include_bytes!("../../../studio-ui/harness-shell.js"),
+            ),
+            (
+                "/scopes/scopes.js",
+                include_bytes!("../../../studio-ui/scopes/scopes.js"),
+            ),
+            (
+                "/scopes/maths.js",
+                include_bytes!("../../../studio-ui/scopes/maths.js"),
+            ),
+            (
+                "/scopes/cpu.js",
+                include_bytes!("../../../studio-ui/scopes/cpu.js"),
+            ),
+            (
+                "/scopes/gpu.js",
+                include_bytes!("../../../studio-ui/scopes/gpu.js"),
+            ),
+            (
+                "/scopes/scopes.css",
+                include_bytes!("../../../studio-ui/scopes/scopes.css"),
             ),
             ("/studio.js", include_bytes!("../../../studio-ui/studio.js")),
             (

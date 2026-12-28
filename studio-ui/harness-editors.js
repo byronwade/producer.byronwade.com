@@ -554,27 +554,98 @@ const harnessEditors=(()=>{
  }
 
  // ── Video Scopes & Performance Dashboard ─────────────────────────────────
+ function paintScopePattern(canvas,kind){
+  const w=canvas.width,h=canvas.height,ctx=canvas.getContext('2d');
+  if(!ctx)return;
+  if(kind==='ramp'){
+   for(let i=0;i<256;i++){
+    ctx.fillStyle=`rgb(${i},${i},${i})`;
+    const x0=Math.floor(i*w/256),x1=Math.ceil((i+1)*w/256);
+    ctx.fillRect(x0,0,Math.max(1,x1-x0),h);
+   }
+   return;
+  }
+  const bars=[[1,1,1],[1,1,0],[0,1,1],[0,1,0],[1,0,1],[1,0,0],[0,0,1],[0,0,0]];
+  bars.forEach((c,i)=>{
+   const r=Math.round(c[0]*0.75*255),g=Math.round(c[1]*0.75*255),b=Math.round(c[2]*0.75*255);
+   ctx.fillStyle=`rgb(${r},${g},${b})`;
+   ctx.fillRect(i*w/8,0,w/8,h);
+  });
+ }
+
+ function resolveScopeSource(mode,fallbackCanvas){
+  if(mode==='bars75'||mode==='ramp'){
+   paintScopePattern(fallbackCanvas,mode);
+   return fallbackCanvas;
+  }
+  const vids=['moviePreview','outputVideo'];
+  for(const id of vids){
+   const v=$(id);
+   if(v&&!v.hidden&&v.readyState>=2&&v.videoWidth>0)return v;
+  }
+  const imgs=['livePreviewImg','scenePreviewImg'];
+  for(const id of imgs){
+   const img=$(id);
+   if(img&&!img.hidden&&img.complete&&img.naturalWidth>0&&img.getAttribute('src'))return img;
+  }
+  paintScopePattern(fallbackCanvas,'bars75');
+  return fallbackCanvas;
+ }
+
  function mountScopes(host,doc){
   const wrap=node('div','he-shell');
-  const {head}=makeHeader(doc,[]);
-  const grid=node('div','he-scopes-grid');
-  const cards=[
-   ['Waveform · Luma','Shows brightness distribution across the active preview signal.'],
-   ['RGB Parade','Compares red, green and blue channel balance per frame.'],
-   ['Vectorscope','Monitors chroma saturation and skin-tone alignment.'],
-   ['Histogram','Highlights clipping and shadow roll-off.'],
-  ];
-  for(const [title,desc] of cards){
-   const c=node('section','he-scope-card');
-   const bar=node('div','he-scope-bars');
-   for(let i=0;i<16;i++){
-    const b=node('i');b.style.height=(20+((i*19+title.length*7)%70))+'%';bar.append(b);
-   }
-   c.append(node('strong','',title),bar,node('p','muted',desc));
-   grid.append(c);
+  const modeSel=node('select','hh-select');
+  modeSel.setAttribute('aria-label','Scope signal source');
+  for(const [val,label] of [['auto','Active preview'],['bars75','SMPTE 75% bars'],['ramp','Gray ramp']]){
+   const opt=node('option','',label);opt.value=val;modeSel.append(opt);
   }
-  const foot=node('p','muted he-footnote','Phase 1 diagnostic placeholder — connects to WebGL2 live sampler in studio-ui/scopes/ during Phase 2.');
-  wrap.append(head,grid,foot);host.replaceChildren(wrap);
+  let mode=['auto','bars75','ramp'].includes(doc.state?.source)?doc.state.source:'auto';
+  modeSel.value=mode;
+  const {head,ver}=makeHeader(doc,[modeSel]);
+  const mount=node('div','he-scopes-mount');
+  wrap.append(head,mount);
+  host.replaceChildren(wrap);
+
+  const fallback=document.createElement('canvas');
+  fallback.width=640;fallback.height=360;
+  let cancelled=false,instance=null,currentEl=null,timer=0;
+
+  const syncSource=()=>{
+   if(cancelled||!instance)return;
+   const next=resolveScopeSource(mode,fallback);
+   if(next!==currentEl||next===fallback){
+    currentEl=next;
+    instance.setSource(next).start();
+   }
+  };
+
+  modeSel.onchange=guarded(async()=>{
+   mode=modeSel.value;
+   if(!doc.state||typeof doc.state!=='object')doc.state={};
+   doc.state.source=mode;
+   syncSource();
+   await saveArtifact(doc,'Changed scope source');
+   ver.textContent='v'+doc.version;
+  });
+
+  import('./scopes/scopes.js').then(({createScopes})=>{
+   if(cancelled||!mount.isConnected)return;
+   const initial=resolveScopeSource(mode,fallback);
+   currentEl=initial;
+   instance=createScopes(mount,{source:initial,mode:'all',fps:15});
+   instance.start();
+   timer=setInterval(()=>{if(mode==='auto')syncSource();},1500);
+  }).catch(err=>{
+   if(cancelled)return;
+   mount.replaceChildren(node('p','he-info-body muted','Live video scopes could not load: '+String(err?.message||err)));
+  });
+
+  return ()=>{
+   cancelled=true;
+   clearInterval(timer);
+   try{instance?.destroy();}catch{}
+   instance=null;
+  };
  }
 
  function mountPerf(host,doc){

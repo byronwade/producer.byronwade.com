@@ -662,9 +662,17 @@
 #artifactSecondary[hidden] {
  display: none !important;
 }
+:root.harness-artifact-custom #docbar :is(#drawerOpen, #workspaceTools, .bar-rule) {
+ display: none !important;
+}
+:root.harness-artifact-custom #docbar #artifactSplitToggle {
+ margin-left: auto;
+}
 #artifactSplitToggle,
 #artifactArrangeBtn,
 #artifactFullBtn {
+ flex: none;
+ white-space: nowrap;
  font-size: var(--meta-text);
  padding: 0 10px;
  border-radius: var(--radius-sm);
@@ -1052,6 +1060,21 @@
  background: var(--accent);
  border-radius: 2px 2px 0 0;
  opacity: 0.85;
+}
+.he-scopes-mount {
+ flex: 1;
+ min-height: 0;
+ display: flex;
+ flex-direction: column;
+ overflow: hidden;
+}
+.he-scopes-mount .scopes {
+ flex: 1;
+ min-height: 0;
+ background: var(--sheet);
+}
+.he-scopes-mount .scope-plot svg text {
+ font-size: 12px;
 }
 .he-info-body {
  padding: var(--space-6);
