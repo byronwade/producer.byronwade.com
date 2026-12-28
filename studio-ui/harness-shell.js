@@ -559,22 +559,102 @@ const harnessShell=(()=>{
  }
 
  // ── Persistent Conversation Sync Hook ────────────────────────────────────
- function persistBranch(chat,inherited=[]){
-  if(!chat||chat._deleted||!Array.isArray(inherited)||!inherited.length)return;
-  chat._inheritedMessages=inherited.slice();
-  chat._persistQueue=(chat._persistQueue||Promise.resolve()).then(async()=>{
-   if(chat._deleted||chat._persistedId)return;
-   const id=crypto.randomUUID();
-   const initial=Array.isArray(chat._inheritedMessages)?chat._inheritedMessages:inherited;
-   await harnessClient.call('conversations','create',{
+ // Match control_server.rs 65,536-byte HTTP JSON body limit with headroom.
+ const MAX_STORED_MSG_CHARS=12000;
+ const MAX_STORED_MESSAGES=200;
+ const GATEWAY_BODY_BUDGET=56000;
+ const MAX_SINGLE_MSG_JSON_BYTES=48000;
+ const wireEncoder=typeof TextEncoder!=='undefined'?new TextEncoder():null;
+ function utf8Bytes(str){return wireEncoder?wireEncoder.encode(String(str)).length:String(str).length*3;}
+ function sanitizeWireText(raw){
+  let cleaned=String(raw??'').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g,'').trim();
+  if(!cleaned)return '';
+  const cps=[...cleaned];
+  if(cps.length>MAX_STORED_MSG_CHARS)cleaned=cps.slice(0,MAX_STORED_MSG_CHARS).join('');
+  if(utf8Bytes(JSON.stringify(cleaned))>MAX_SINGLE_MSG_JSON_BYTES){
+   const arr=[...cleaned];
+   let lo=0,hi=arr.length,best='';
+   while(lo<=hi){
+    const mid=(lo+hi)>>1;
+    const cand=arr.slice(0,mid).join('');
+    if(utf8Bytes(JSON.stringify(cand))<=MAX_SINGLE_MSG_JSON_BYTES){best=cand;lo=mid+1;}
+    else hi=mid-1;
+   }
+   cleaned=best.trim();
+  }
+  return cleaned;
+ }
+ function normalizeWireMessage(m){
+  if(!m||!['user','assistant','system'].includes(m.role))return null;
+  const text=sanitizeWireText(m.text);
+  if(!text)return null;
+  const engine=m.role==='user'?'':String(m.engine||'').replace(/[\r\n\t]+/g,' ').trim().slice(0,64);
+  return {role:m.role,text,engine};
+ }
+ function harnessBodyBytes(action,args){
+  return utf8Bytes(JSON.stringify({op:'harness',args:{domain:'conversations',action,args}}));
+ }
+ function takeMessageChunk(action,baseArgs,queue){
+  const chunk=[];
+  while(queue.length){
+   const next=queue[0];
+   const candidate=chunk.concat(next);
+   if(harnessBodyBytes(action,{...baseArgs,messages:candidate})<=GATEWAY_BODY_BUDGET){
+    chunk.push(queue.shift());
+   }else{
+    break;
+   }
+  }
+  return chunk;
+ }
+ async function ensurePersisted(chat){
+  if(!chat||chat._deleted)return false;
+  if(!chat._persistedId){
+   const id=chat._pendingPersistId||crypto.randomUUID();
+   chat._pendingPersistId=id;
+   const pending=Array.isArray(chat._inheritedMessages)?chat._inheritedMessages.slice():[];
+   const createBase={
     id,
     title:chat.title||'New chat',
     production_id:harnessClient.state.activeProductionId,
     workspace_id:harnessClient.state.activeWorkspaceId,
-    messages:initial,
+   };
+   const firstChunk=pending.length?takeMessageChunk('create',createBase,pending):[];
+   try{
+    await harnessClient.call('conversations','create',{
+     ...createBase,
+     ...(firstChunk.length?{messages:firstChunk}:{}),
+    });
+    chat._persistedId=id;
+    chat._inheritedMessages=pending.length?pending:null;
+   }finally{
+    chat._pendingPersistId=null;
+   }
+   if(chat._deleted){deletedChatIds.add(id);return false;}
+  }
+  while(Array.isArray(chat._inheritedMessages)&&chat._inheritedMessages.length){
+   if(chat._deleted){deletedChatIds.add(chat._persistedId);return false;}
+   const pending=chat._inheritedMessages.slice();
+   const chunk=takeMessageChunk('append_messages',{id:chat._persistedId},pending);
+   if(!chunk.length)break;
+   await harnessClient.call('conversations','append_messages',{
+    id:chat._persistedId,
+    messages:chunk,
    });
-   chat._persistedId=id;
-   chat._inheritedMessages=null;
+   chat._inheritedMessages=pending.length?pending:null;
+   if(chat._deleted){deletedChatIds.add(chat._persistedId);return false;}
+  }
+  return !chat._deleted;
+ }
+
+ function persistBranch(chat,inherited=[]){
+  if(!chat||chat._deleted||!Array.isArray(inherited)||!inherited.length)return;
+  const cleaned=inherited.map(normalizeWireMessage).filter(Boolean).slice(-MAX_STORED_MESSAGES);
+  if(!cleaned.length)return;
+  chat._inheritedMessages=cleaned;
+  chat._persistQueue=(chat._persistQueue||Promise.resolve()).then(async()=>{
+   const ok=await ensurePersisted(chat);
+   if(!ok||chat._deleted)return;
    await harnessClient.refreshConversations().catch(()=>{});
   }).catch(()=>{});
  }
@@ -591,26 +671,16 @@ const harnessShell=(()=>{
  function persistMessage(role,text,engine='',artifactId=null){
   const chat=studioChats.active?.();
   if(!chat||chat._deleted)return;
+  const cleanText=sanitizeWireText(text);
+  if(!cleanText)return;
+  const cleanEngine=role==='user'?'':String(engine||'').replace(/[\r\n\t]+/g,' ').trim().slice(0,64);
   chat._persistQueue=(chat._persistQueue||Promise.resolve()).then(async()=>{
-   if(chat._deleted)return;
-   if(!chat._persistedId){
-    const id=crypto.randomUUID();
-    const initial=Array.isArray(chat._inheritedMessages)&&chat._inheritedMessages.length?chat._inheritedMessages:undefined;
-    await harnessClient.call('conversations','create',{
-     id,
-     title:chat.title||'New chat',
-     production_id:harnessClient.state.activeProductionId,
-     workspace_id:harnessClient.state.activeWorkspaceId,
-     ...(initial?{messages:initial}:{}),
-    });
-    chat._persistedId=id;
-    chat._inheritedMessages=null;
-   }
-   if(chat._deleted)return;
+   const ok=await ensurePersisted(chat);
+   if(!ok||chat._deleted)return;
    await harnessClient.call('conversations','append_message',{
-    id:chat._persistedId,role,text,engine,artifact_id:artifactId
+    id:chat._persistedId,role,text:cleanText,engine:cleanEngine,artifact_id:artifactId
    });
-   await harnessClient.refreshConversations();
+   if(!chat._deleted)await harnessClient.refreshConversations().catch(()=>{});
   }).catch(()=>{});
  }
 
@@ -619,6 +689,7 @@ const harnessShell=(()=>{
   chat._deleted=true;
   chat._deletedSnapshot=null;
   if(chat._persistedId)deletedChatIds.add(chat._persistedId);
+  if(chat._pendingPersistId)deletedChatIds.add(chat._pendingPersistId);
   chat._deleteOp=Promise.resolve(chat._persistQueue).catch(()=>{}).then(async()=>{
    if(!chat._deleted)return null;
    const id=chat._persistedId;
@@ -646,6 +717,7 @@ const harnessShell=(()=>{
 
  async function restoreConversation(chat,onRestored=null){
   if(!chat)return;
+  const pendingId=chat._pendingPersistId;
   chat._deleted=false;
   await Promise.resolve(chat._deleteOp).catch(()=>{});
   if(chat._deletedSnapshot){
@@ -655,23 +727,40 @@ const harnessShell=(()=>{
    }catch(err){
     chat._deleted=true;
     if(chat._persistedId)deletedChatIds.add(chat._persistedId);
+    if(pendingId)deletedChatIds.add(pendingId);
     throw err;
    }
    chat._deletedSnapshot=null;
    chat._deleted=false;
    if(typeof onRestored==='function')onRestored();
    if(chat._persistedId)deletedChatIds.delete(chat._persistedId);
+   if(pendingId)deletedChatIds.delete(pendingId);
+   if(!chat._deleted&&Array.isArray(chat._inheritedMessages)&&chat._inheritedMessages.length){
+    chat._persistQueue=(chat._persistQueue||Promise.resolve()).then(async()=>{
+     const ok=await ensurePersisted(chat);
+     if(!ok||chat._deleted)return;
+     await harnessClient.refreshConversations().catch(()=>{});
+    }).catch(()=>{});
+   }
    await harnessClient.refreshConversations().catch(()=>{});
   }else{
    if(typeof onRestored==='function')onRestored();
    if(chat._persistedId)deletedChatIds.delete(chat._persistedId);
+   if(pendingId)deletedChatIds.delete(pendingId);
+   if(!chat._deleted&&Array.isArray(chat._inheritedMessages)&&chat._inheritedMessages.length){
+    chat._persistQueue=(chat._persistQueue||Promise.resolve()).then(async()=>{
+     const ok=await ensurePersisted(chat);
+     if(!ok||chat._deleted)return;
+     await harnessClient.refreshConversations().catch(()=>{});
+    }).catch(()=>{});
+   }
   }
  }
 
  function hydrateConversations(){
   const persisted=harnessClient.state.conversations||[];
   if(!persisted.length||typeof conversations==='undefined'||typeof conversation!=='function')return;
-  const known=new Set(conversations.map(c=>c._persistedId).filter(Boolean));
+  const known=new Set(conversations.flatMap(c=>[c._persistedId,c._pendingPersistId]).filter(Boolean));
   let added=0;
   for(const meta of persisted.slice(0,20)){
    if(known.has(meta.id)||deletedChatIds.has(meta.id))continue;

@@ -711,6 +711,101 @@ def main():
             for i, txt in enumerate(inherited_texts):
                 check(reloaded_texts[i] == txt, f'Reloaded branch renders inherited message {i} in order')
             check(any('Show the library' in t for t in reloaded_texts), 'Reloaded branch renders follow-up message')
+
+            # Regression: deleting a branch while its initial create request is in flight leaves no ghost sidebar chat or disk record.
+            page.evaluate('''() => {
+                window.__origFetch = window.fetch;
+                window.__delayedBranchId = null;
+                window.__branchCreateCommitted = false;
+                let release;
+                const gate = new Promise(r => { release = r; });
+                window.__releaseBranchCreate = () => release();
+                window.__interceptedCreate = false;
+                window.fetch = async (url, opts) => {
+                    if (!window.__interceptedCreate && url === '/api' && opts?.body) {
+                        try {
+                            const body = JSON.parse(opts.body);
+                            if (body.op === 'harness' && body.args?.domain === 'conversations' && body.args?.action === 'create') {
+                                window.__interceptedCreate = true;
+                                window.__delayedBranchId = body.args.args.id;
+                                const resp = await window.__origFetch(url, opts);
+                                window.__branchCreateCommitted = true;
+                                await gate;
+                                return resp;
+                            }
+                        } catch {}
+                    }
+                    return window.__origFetch(url, opts);
+                };
+            }''')
+            try:
+                page.locator('#chatThread .branch-response').first.click()
+                wait_for(page, '!!window.__delayedBranchId && window.__branchCreateCommitted === true')
+                delayed_id = page.evaluate('window.__delayedBranchId')
+                page.evaluate('''async () => {
+                    const target = studioChats.active();
+                    window.__deletedTarget = target;
+                    studioChats.remove(target);
+                    await harnessClient.refreshConversations();
+                }''')
+                ghost_while_paused = page.evaluate(f'conversations.some(c => c._persistedId === "{delayed_id}" || c._pendingPersistId === "{delayed_id}")')
+                check(not ghost_while_paused, 'Concurrent refresh during in-flight branch create creates no ghost chat')
+                page.evaluate('''async () => {
+                    window.__releaseBranchCreate();
+                    const t = window.__deletedTarget;
+                    if (t?._persistQueue) await t._persistQueue.catch(() => {});
+                    if (t?._deleteOp) await t._deleteOp.catch(() => {});
+                    delete window.__deletedTarget;
+                }''')
+                wait_for(page, f'!harnessClient.state.conversations.some(c => c.id === "{delayed_id}")')
+                in_memory_ghost = page.evaluate(f'conversations.some(c => c._persistedId === "{delayed_id}" || c._pendingPersistId === "{delayed_id}")')
+                check(not in_memory_ghost, 'Deleted in-flight branch leaves no stale sidebar entry after create resolves')
+                backend_after_race = page.evaluate('harnessClient.call("conversations","list",{})')
+                check(delayed_id not in [c['id'] for c in backend_after_race.get('conversations', [])], 'Deleted in-flight branch is absent from backend disk storage')
+            finally:
+                page.evaluate('''() => {
+                    window.__releaseBranchCreate?.();
+                    if (window.__origFetch) { window.fetch = window.__origFetch; delete window.__origFetch; }
+                    delete window.__delayedBranchId;
+                    delete window.__branchCreateCommitted;
+                    delete window.__releaseBranchCreate;
+                    delete window.__interceptedCreate;
+                }''')
+
+            # Regression: oversized branch (>65,536-byte HTTP body limit) saves via chunked create + append_messages and survives reload.
+            page.evaluate('studioChats.create()')
+            page.evaluate('''() => {
+                for (let i = 0; i < 6; i++) {
+                    const role = i % 2 === 0 ? 'user' : 'assistant';
+                    const prefix = `LONG_MSG_${i}_`;
+                    chatMessage(role, prefix + 'a'.repeat(12000 - prefix.length), role === 'user' ? '' : 'Local');
+                }
+            }''')
+            wait_for(page, 'document.querySelectorAll("#chatThread .branch-response").length === 3')
+            page.locator('#chatThread .branch-response').last.click()
+            wait_for(page, '!!studioChats.active()._persistedId && !(studioChats.active()._inheritedMessages?.length)')
+            page.evaluate('async () => { await Promise.resolve(studioChats.active()._persistQueue); }')
+            long_branch_id = page.evaluate('studioChats.active()._persistedId')
+            long_branch_title = page.evaluate('studioChats.active().title')
+            page.evaluate('studio.sendChat("Show the library")')
+            wait_for(page, f'studioChats.active()._persistedId === "{long_branch_id}" && document.querySelectorAll("#chatThread .chat-message").length === 8')
+            page.evaluate('async () => { await Promise.resolve(studioChats.active()._persistQueue); }')
+            long_msgs = page.evaluate('harnessClient.call("conversations","get",{id:"' + long_branch_id + '"}).then(r => (r.conversation?.messages || []).map(m => ({role:m.role,len:m.text.length,head:m.text.slice(0,11),text:m.text.slice(0,64)})))')
+            check(len(long_msgs) == 8, f'Oversized branch persisted all 8 messages across chunks (got {len(long_msgs)})')
+            for i in range(6):
+                check(long_msgs[i]['head'] == f'LONG_MSG_{i}_' and long_msgs[i]['len'] == 12000, f'Chunked branch message {i} kept exact prefix and 12,000-char length')
+            check('Show the library' in long_msgs[6]['text'], 'Follow-up after chunked branch persisted cleanly')
+
+            page.reload(wait_until='domcontentloaded')
+            wait_for(page, 'window.studio?.state?.studio && harnessClient.state.ready')
+            wait_for(page, f'conversations.some(c => c._persistedId === "{long_branch_id}")')
+            page.locator('#sideChats button', has_text=long_branch_title).first.click()
+            wait_for(page, f'studioChats.active()._persistedId === "{long_branch_id}" && document.querySelectorAll("#chatThread .chat-message").length === 8')
+            reloaded_long = page.evaluate('[...document.querySelectorAll("#chatThread .chat-message")].map(m => ({head:(m._entry?.text||"").slice(0,11),len:(m._entry?.text||"").length,text:(m._entry?.text||"").slice(0,64)}))')
+            for i in range(6):
+                check(reloaded_long[i]['head'] == f'LONG_MSG_{i}_' and reloaded_long[i]['len'] == 12000, f'Reloaded chunked branch renders message {i} intact')
+            check('Show the library' in reloaded_long[6]['text'], 'Reloaded chunked branch renders follow-up in order')
+
             page.evaluate('harnessShell.setView("chat")')
             wait_for(page, 'document.documentElement.dataset.harnessView === "chat"')
 

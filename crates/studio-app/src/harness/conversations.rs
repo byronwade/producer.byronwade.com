@@ -149,6 +149,43 @@ fn auto_title(text: &str) -> String {
     }
 }
 
+fn parse_stored_messages(items: &[Value], now: &str) -> StudioResult<Vec<StoredMessage>> {
+    let mut messages = Vec::new();
+    for m in items {
+        let role = match m["role"].as_str() {
+            Some("user") => "user",
+            Some("assistant") => "assistant",
+            Some("system") => "system",
+            _ => continue,
+        };
+        let text = clean_text(m["text"].as_str().unwrap_or(""), MAX_MSG_CHARS);
+        if text.is_empty() {
+            continue;
+        }
+        messages.push(StoredMessage {
+            id: m["message_id"]
+                .as_str()
+                .and_then(|s| uuid::Uuid::parse_str(s).ok())
+                .map(|u| u.to_string())
+                .unwrap_or_else(new_id),
+            role: role.into(),
+            text,
+            engine: m["engine"]
+                .as_str()
+                .map(|s| clean_single_line(s, 64))
+                .filter(|s| !s.is_empty()),
+            artifact_id: optional_uuid(&m["artifact_id"], "artifact")?,
+            meta: m.get("meta").cloned().unwrap_or_else(|| json!({})),
+            created_at: now.to_owned(),
+        });
+    }
+    if messages.len() > MAX_MESSAGES {
+        let extra = messages.len() - MAX_MESSAGES;
+        messages.drain(..extra);
+    }
+    Ok(messages)
+}
+
 pub(crate) fn handle(base: &Path, action: &str, args: &Value) -> StudioResult<Value> {
     with_io_lock(|| match action {
         "list" => {
@@ -195,41 +232,10 @@ pub(crate) fn handle(base: &Path, action: &str, args: &Value) -> StudioResult<Va
                 .map(|u| u.to_string())
                 .unwrap_or_else(new_id);
             let now = now_iso();
-            let mut initial_messages = Vec::new();
-            if let Some(items) = args["messages"].as_array() {
-                for m in items {
-                    let role = match m["role"].as_str() {
-                        Some("user") => "user",
-                        Some("assistant") => "assistant",
-                        Some("system") => "system",
-                        _ => continue,
-                    };
-                    let text = clean_text(m["text"].as_str().unwrap_or(""), MAX_MSG_CHARS);
-                    if text.is_empty() {
-                        continue;
-                    }
-                    initial_messages.push(StoredMessage {
-                        id: m["message_id"]
-                            .as_str()
-                            .and_then(|s| uuid::Uuid::parse_str(s).ok())
-                            .map(|u| u.to_string())
-                            .unwrap_or_else(new_id),
-                        role: role.into(),
-                        text,
-                        engine: m["engine"]
-                            .as_str()
-                            .map(|s| clean_single_line(s, 64))
-                            .filter(|s| !s.is_empty()),
-                        artifact_id: optional_uuid(&m["artifact_id"], "artifact")?,
-                        meta: m.get("meta").cloned().unwrap_or_else(|| json!({})),
-                        created_at: now.clone(),
-                    });
-                }
-                if initial_messages.len() > MAX_MESSAGES {
-                    let extra = initial_messages.len() - MAX_MESSAGES;
-                    initial_messages.drain(..extra);
-                }
-            }
+            let initial_messages = match args["messages"].as_array() {
+                Some(items) => parse_stored_messages(items, &now)?,
+                None => Vec::new(),
+            };
             let conv = Conversation {
                 format: FORMAT.into(),
                 id,
@@ -313,6 +319,32 @@ pub(crate) fn handle(base: &Path, action: &str, args: &Value) -> StudioResult<Va
             conv.updated_at = now_iso();
             save_one(base, &conv)?;
             Ok(json!({ "conversation": conv.summary(), "message": message }))
+        }
+        "append_messages" => {
+            let id = validate_uuid(args["id"].as_str().unwrap_or(""), "conversation")?;
+            let items = args["messages"]
+                .as_array()
+                .ok_or("Provide a list of messages to append.")?;
+            let mut conv = load_one(base, &id)?;
+            let now = now_iso();
+            let added = parse_stored_messages(items, &now)?;
+            if added.is_empty() {
+                return Err("Messages cannot be empty.".into());
+            }
+            if conv.messages.is_empty() && conv.title == "New chat" {
+                if let Some(first_user) = added.iter().find(|m| m.role == "user") {
+                    conv.title = auto_title(&first_user.text);
+                }
+            }
+            let appended = added.len();
+            conv.messages.extend(added);
+            if conv.messages.len() > MAX_MESSAGES {
+                let extra = conv.messages.len() - MAX_MESSAGES;
+                conv.messages.drain(..extra);
+            }
+            conv.updated_at = now;
+            save_one(base, &conv)?;
+            Ok(json!({ "conversation": conv.summary(), "appended": appended }))
         }
         "link_context" => {
             let id = validate_uuid(args["id"].as_str().unwrap_or(""), "conversation")?;
@@ -520,5 +552,60 @@ mod tests {
         assert_eq!(row["title"], "Branch · Opening");
         assert_eq!(row["message_count"], 2);
         assert_eq!(row["preview"], "Start wide on the trail.");
+    }
+
+    #[test]
+    fn conversation_append_messages_batches_and_caps_at_max_messages() {
+        let dir = tempfile::tempdir().unwrap();
+        let created = handle(dir.path(), "create", &json!({})).unwrap();
+        let id = created["conversation"]["id"].as_str().unwrap().to_owned();
+
+        // Empty or invalid-only batch must be rejected.
+        assert!(handle(
+            dir.path(),
+            "append_messages",
+            &json!({"id": id, "messages": [{"role": "invalid", "text": "x"}, {"role": "user", "text": "   "}]})
+        )
+        .is_err());
+
+        // Batch append auto-titles empty "New chat" from first valid user message and skips invalid rows.
+        let batch = handle(
+            dir.path(),
+            "append_messages",
+            &json!({
+                "id": id,
+                "messages": [
+                    {"role": "invalid", "text": "skip"},
+                    {"role": "user", "text": "Outline chapter one"},
+                    {"role": "assistant", "text": "Three beats: setup, turn, payoff.", "engine": "Local"},
+                    {"role": "user", "text": "   "}
+                ]
+            }),
+        )
+        .unwrap();
+        assert_eq!(batch["appended"], 2);
+        assert_eq!(batch["conversation"]["title"], "Outline chapter one");
+        assert_eq!(batch["conversation"]["message_count"], 2);
+
+        // Overflowing MAX_MESSAGES preserves only the newest MAX_MESSAGES tail.
+        let mut overflow = Vec::new();
+        for i in 0..(MAX_MESSAGES + 10) {
+            overflow.push(json!({
+                "role": if i % 2 == 0 { "user" } else { "assistant" },
+                "text": format!("msg-{i}"),
+            }));
+        }
+        let capped = handle(
+            dir.path(),
+            "append_messages",
+            &json!({"id": id, "messages": overflow}),
+        )
+        .unwrap();
+        assert_eq!(capped["appended"], MAX_MESSAGES);
+        let loaded = handle(dir.path(), "get", &json!({"id": id})).unwrap();
+        let msgs = loaded["conversation"]["messages"].as_array().unwrap();
+        assert_eq!(msgs.len(), MAX_MESSAGES);
+        assert_eq!(msgs[0]["text"], "msg-10");
+        assert_eq!(msgs[MAX_MESSAGES - 1]["text"], format!("msg-{}", MAX_MESSAGES + 9));
     }
 }
