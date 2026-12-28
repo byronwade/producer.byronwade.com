@@ -77,6 +77,9 @@ const commandDesk = (() => {
    const key=shortcuts['room_'+room.dataset.room];
    room.title=room.ariaLabel+(key?' · '+key:'');
   }
+  for(const el of document.querySelectorAll('#primaryNav button')){
+   if(el.ariaLabel&&!el.title)el.title=el.ariaLabel;
+  }
  }
  function inspect(id){
   const item=liveSources().find(s=>s.id===id);
@@ -162,6 +165,43 @@ const commandDesk = (() => {
   add('New workflow','Workspace',()=>pluginsPage.create(),'create plugin|macro|extension|automation');
   if(native)add('Scene lighting','Scenes',()=>lightsDesk.open(),'lights|lamps|panels|keylight');
   add('Live controls','Live',()=>liveDesk.controls(),'more|replay|marker|broadcast|streamer|virtual camera|separate feeds|guides');
+  if(typeof harnessShell!=='undefined'){
+   for(const [label,view,tags] of [
+    ['Activity','activity','history|audit|events|log'],
+    ['Productions','productions','projects|films|episodes|shows'],
+    ['Library','library','media|assets|footage|models|luts|duplicates|search media'],
+    ['Team','team','crew|collaborate|reviewers'],
+    ['Automations','automations','workflows|plugins|batch|tools'],
+    ['Workspaces','workspaces','ai context|memory|instructions|style'],
+    ['Connections','connections','mcp|providers|channels|hardware|cameras|lights'],
+   ]){
+    add(label,'Workspace',()=>harnessShell.setView(view),tags);
+   }
+  }
+  if(typeof harnessArtifacts!=='undefined'){
+   for(const [k,label] of [
+    ['vector_illustration','Vector illustration'],
+    ['image_canvas','Image canvas'],
+    ['script_document','Script document'],
+    ['storyboard','Storyboard'],
+    ['shot_list','Shot list'],
+    ['production_schedule','Production schedule'],
+    ['node_graph','Node graph'],
+    ['compositing_env','Compositing'],
+    ['review_interface','Review notes'],
+    ['video_scopes','Video scopes'],
+    ['performance_dashboard','Performance dashboard'],
+    ['browser_session','Reference notes'],
+   ]){
+    add('Open '+label,'Tool',()=>harnessArtifacts.openKind(k),'artifact|create|'+k.replaceAll('_',' '));
+   }
+   for(const a of (harnessClient.state.artifacts||[]).slice(0,20)){
+    add(a.title,'Tool',()=>harnessArtifacts.openArtifact(a.id),'artifact|'+a.kind);
+   }
+   for(const asset of (harnessClient.state.library?.assets||[]).slice(0,40)){
+    add(asset.name,'Tool',()=>harnessShell.setView('library'),'library|asset|'+asset.kind+'|'+(asset.tags||[]).join('|'),'','asset:'+asset.id);
+   }
+  }
   pluginsPage.commands(add);projectDesk.commands(add);director.commands(add);crewDesk.commands(add);appAudio.commands(add);streamer.commands(add);liveBoard.commands(add);soundboard.commands(add);streamSetup.commands(add);toolDesk.commands(add);channelDesk.commands(add);
 
   for(const room of roomNames){

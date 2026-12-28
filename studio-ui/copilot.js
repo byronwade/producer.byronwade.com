@@ -51,6 +51,14 @@ const studioCopilot=(()=>{
   info.performance=motionSequence.context();
   info.layerMotion=layerMotion.summary?.(s?.id);
   if(typeof editorDesk!=='undefined')info.movie=editorDesk.context?.();
+  if(typeof harnessClient!=='undefined'){
+   info.harness={
+    view:harnessClient.state.activeView,
+    active_workspace_id:harnessClient.state.activeWorkspaceId,
+    active_production_id:harnessClient.state.activeProductionId,
+    open_artifacts:(typeof harnessEditors!=='undefined'?harnessEditors.allLive():[]).slice(0,8),
+   };
+  }
   return info;
  }
  // The assistant finds layers by ID, so it can do without the names of cameras
@@ -318,6 +326,68 @@ const studioCopilot=(()=>{
   if(['break','take a break','show break screen','go to break','end break','return from break'].includes(l))return {tool:'open',name:/end|return/.test(l)?'resume':'break'};
   return null;
  }
+ function parseHarnessIntent(raw){
+  if(typeof harnessClient==='undefined')return null;
+  const a=String(raw).trim(),l=clean(a);
+  let m;
+  // Create production: "Create a new documentary production called Ridge Walk"
+  if((m=a.match(/^(?:create|start|make|new)(?: a| an)?(?: new)? (?:(feature film|short film|documentary|commercial|animated film|illustration collection|youtube video|livestream|live stream|podcast|virtual production|game cinematic|music video|educational|episodic series) )?production(?: (?:called|named|titled))?\s+["“]?([^"”]{1,100})["”]?$/i))){
+   const rawKind=(m[1]||'documentary').toLowerCase().replace('live stream','livestream').replace(/\s+/g,'_');
+   return [{tool:'production',op:'create',kind:rawKind,title:m[2].trim()}];
+  }
+  // Open hubs
+  const hubs={activity:'activity',productions:'productions',library:'library','asset library':'library',team:'team',crew:'team',automations:'automations',workflows:'automations',workspaces:'workspaces',connections:'connections'};
+  if((m=l.match(/^(?:open|show|go to|view)(?: the| my)? (activity|productions|library|asset library|team|crew|automations|workflows|workspaces|connections)(?: hub| page| view)?$/))){
+   const view=hubs[m[1]];
+   return [{tool:'open',name:'__hub_'+view}];
+  }
+  // Create structured artifact with optional title
+  if((m=a.match(/^(?:create|make|new|start)(?: a| an| new)? (layered illustration|vector illustration|image canvas|script(?: document)?|storyboard|shot list|production schedule|schedule|node graph|compositing(?: environment)?|review(?: notes| interface)?|video scopes|performance dashboard)(?: (?:called|named|titled)\s+["“]?([^"”]{1,100})["”]?)?$/i))){
+   const map={'layered illustration':'vector_illustration','vector illustration':'vector_illustration','image canvas':'image_canvas',script:'script_document','script document':'script_document',storyboard:'storyboard','shot list':'shot_list','production schedule':'production_schedule',schedule:'production_schedule','node graph':'node_graph',compositing:'compositing_env','compositing environment':'compositing_env',review:'review_interface','review notes':'review_interface','review interface':'review_interface','video scopes':'video_scopes','performance dashboard':'performance_dashboard'};
+   const kind=map[m[1].toLowerCase()];
+   if(kind)return [{tool:'artifact',op:'create',kind,title:m[2]?.trim()||undefined}];
+  }
+  // Open artifact kind
+  if((m=l.match(/^(?:open|show|go to|switch to|launch)(?: a| an| the| my)? (video timeline|timeline|scene canvas|3d scene|animation editor|storyboard|script(?: document)?|shot list|live production|audio mixer|node graph|color grading|compositing(?: environment)?|camera control|lighting(?: environment)?|render preview|production schedule|review(?: notes| interface)?|asset browser|performance dashboard|video scopes|layered illustration|vector illustration|image canvas)(?: view| editor| environment)?$/))){
+   const map={'video timeline':'video_timeline',timeline:'video_timeline','scene canvas':'scene_canvas','3d scene':'scene_3d','animation editor':'animation_editor',storyboard:'storyboard',script:'script_document','script document':'script_document','shot list':'shot_list','live production':'live_production','audio mixer':'audio_mixer','node graph':'node_graph','color grading':'color_grading',compositing:'compositing_env','compositing environment':'compositing_env','camera control':'camera_control',lighting:'lighting_env','lighting environment':'lighting_env','render preview':'render_preview','production schedule':'production_schedule',review:'review_interface','review notes':'review_interface','review interface':'review_interface','asset browser':'asset_browser','performance dashboard':'performance_dashboard','video scopes':'video_scopes','layered illustration':'vector_illustration','vector illustration':'vector_illustration','image canvas':'image_canvas'};
+   const kind=map[m[1]];
+   if(kind)return [{tool:'artifact',op:'open',kind}];
+  }
+  // Edit active layered illustration: add layer / change color / remove layer
+  const hasIllu=typeof harnessEditors!=='undefined'&&!!harnessEditors.activeIllustration();
+  if(hasIllu){
+   if((m=a.match(/^(?:add|create|draw|put|insert)(?: a| an)?(?: (red|blue|green|amber|yellow|orange|purple|pink|teal|cyan|white|black|grey|gray|#[0-9a-f]{6}))? (circle|ellipse|rect|rectangle|box|square|path|curve) layer(?: (?:called|named)\s+["“]?([^"”]{1,60})["”]?)?$/i))){
+    const type=/circle|ellipse/i.test(m[2])?'ellipse':/path|curve/i.test(m[2])?'path':'rect';
+    const fill=m[1]?studioActions.color(m[1])||'#3478f6':type==='ellipse'?'#ffc284':'#3478f6';
+    return [{tool:'artifact',op:'add_layer',layer:{type,name:m[3]?.trim()||(m[1]?m[1]+' '+m[2]:m[2]),fill,w:type==='ellipse'?220:260,h:type==='ellipse'?220:150}}];
+   }
+   if((m=a.match(/^(?:add|create|put|insert)(?: a| an)? (?:title|text)(?: layer)? (?:saying|with|reading)\s+["“]?([^"”]{1,120})["”]?$/i))){
+    return [{tool:'artifact',op:'add_layer',layer:{type:'text',name:m[1].trim().slice(0,32),text:m[1].trim(),fill:'#f7f4ee',fontSize:54,fontWeight:650,x:140,y:56,w:640,h:90}}];
+   }
+   if((m=a.match(/^(?:change|set|make|turn)(?: the)? (.+?) layer(?: color| fill)?(?: to)? (red|blue|green|amber|yellow|orange|purple|pink|teal|cyan|white|black|grey|gray|#[0-9a-f]{6})$/i))){
+    const fill=studioActions.color(m[2]);
+    if(fill)return [{tool:'artifact',op:'update_layer',layer:{name:m[1].trim(),fill}}];
+   }
+   if((m=a.match(/^(?:remove|delete)(?: the)? (.+?) layer$/i))){
+    return [{tool:'artifact',op:'remove_layer',layer:{name:m[1].trim()}}];
+   }
+  }
+  // Workspace create & approval-gated draft memory
+  if((m=a.match(/^(?:create|make|new)(?: an?)?(?: ai)? workspace(?: (?:called|named))?\s+["“]?([^"”]{1,80})["”]?$/i))){
+   return [{tool:'workspace',op:'create',name:m[1].trim()}];
+  }
+  if((m=a.match(/^remember(?: that)?\s+(.{4,400})$/i))){
+   return [{tool:'workspace',op:'propose_memory',memory_kind:'general',text:m[1].trim()}];
+  }
+  // Library search & duplicates
+  if(/^find duplicate(?:s| assets| files)?$/i.test(l)){
+   return [{tool:'library',op:'duplicates'}];
+  }
+  if((m=a.match(/^(?:search|find)(?: the)? library(?: for)?\s+["“]?([^"”]{1,120})["”]?$/i))){
+   return [{tool:'library',op:'search',query:m[1].trim()}];
+  }
+  return null;
+ }
  async function prompt(raw,ctx){
   const a=String(raw).trim().replace(/^(?:(?:hey )?(?:producer|studio)[ ,]+)?(?:(?:please|(?:will|can|would|could) you(?: please)?|you (?:could|can|should)|i(?: would like| want) you to|let[’']?s)\s+)*/i,'')
    .replace(/\s+(?:wity?h|witth|wiht|wih|wtih|wihth)\s+/ig,' with ').replace(/\s+(?:scean|sceen|sceanes|scen)(?=\b)/ig,' scene')
@@ -326,6 +396,8 @@ const studioCopilot=(()=>{
   const q=clean(a),answer=resolveAnswer(a,ctx);
   if(answer)return answer;
   const set=await setBuilder.prompt(a);if(set)return set;
+  const harnessIntent=parseHarnessIntent(a);
+  if(harnessIntent)return execute(harnessIntent,ctx);
   if(ctx.performance||/\b(?:robot|puppet|character|motion sequence|rig|animation|model|animate)\b/.test(q)){
    const direction=await motionSequence.prompt(a,ctx);if(direction)return direction;
   }

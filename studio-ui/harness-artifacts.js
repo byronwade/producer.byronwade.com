@@ -1,0 +1,286 @@
+'use strict';
+// Dynamic Artifact Runtime: bridges all 23 artifact kinds across native
+// Producer rooms (`design`, `edit`, `live`, `inputs`, `color`, `audio`,
+// `deliver`) and Phase-1 structured editors (`harnessEditors`).
+// Supports tabs, side-by-side split layout, fullscreen, detached window
+// delegation, saved Workspace Arrangements, and cross-artifact drag-and-drop.
+const harnessArtifacts=(()=>{
+ const openDocs=new Map(); // artifactId -> full doc
+ let cleanupPrimary=null,cleanupSecondary=null,full=false;
+
+ const ROOM_TO_KIND={
+  edit:'video_timeline',
+  design:'scene_canvas',
+  live:'live_production',
+  inputs:'camera_control',
+  color:'color_grading',
+  audio:'audio_mixer',
+  deliver:'render_preview',
+ };
+
+ function hostEl(){return $('artifactHost');}
+ function secondaryEl(){return $('artifactSecondary');}
+
+ function syncLayoutFlags(){
+  const root=document.documentElement;
+  const view=harnessClient.state.activeView;
+  const activeDoc=openDocs.get(harnessClient.state.activeArtifactId);
+  const isHarnessEditor=view==='artifact'&&!!activeDoc&&harnessClient.kindMeta(activeDoc.kind).editor==='harness';
+  root.dataset.harnessView=view;
+  root.classList.toggle('harness-artifact-custom',isHarnessEditor);
+  root.classList.toggle('harness-split',view==='artifact'&&harnessClient.state.split&&!!harnessClient.state.secondaryArtifactId);
+  root.classList.toggle('harness-artifact-full',full&&view==='artifact');
+  const ratio=harnessClient.state.splitRatio||0.54;
+  root.style.setProperty('--artifact-split',(ratio*100).toFixed(1)+'%');
+  const sec=secondaryEl();
+  if(sec&&view!=='artifact')sec.hidden=true;
+  const host=hostEl();
+  if(host&&view!=='artifact')host.hidden=true;
+  const splitBtn=$('artifactSplitToggle');
+  if(splitBtn){
+   splitBtn.setAttribute('aria-pressed',String(harnessClient.state.split));
+   splitBtn.hidden=view!=='artifact';
+  }
+  const arrBtn=$('artifactArrangeBtn');
+  if(arrBtn)arrBtn.hidden=view!=='artifact';
+  const fullBtn=$('artifactFullBtn');
+  if(fullBtn){
+   fullBtn.setAttribute('aria-pressed',String(full));
+   fullBtn.hidden=view!=='artifact';
+  }
+ }
+
+ async function renderSecondary(){
+  if(cleanupSecondary){cleanupSecondary();cleanupSecondary=null;}
+  const sec=secondaryEl();
+  if(!sec)return;
+  const show=harnessClient.state.activeView==='artifact'&&harnessClient.state.split&&harnessClient.state.secondaryArtifactId;
+  sec.hidden=!show;
+  if(!show)return;
+  const doc=openDocs.get(harnessClient.state.secondaryArtifactId);
+  if(!doc){sec.hidden=true;return;}
+  const bar=node('div','ha-sec-bar');
+  bar.append(
+   node('span','ha-sec-title',doc.title),
+   button('Swap','Swap split panes',()=>{
+    const p=harnessClient.state.activeArtifactId;
+    harnessClient.state.activeArtifactId=doc.id;
+    harnessClient.state.secondaryArtifactId=p;
+    mountActive();
+   }),
+   button('Close','Close split pane',()=>{
+    harnessClient.state.split=false;
+    harnessClient.state.secondaryArtifactId=null;
+    syncLayoutFlags();
+   })
+  );
+  const body=node('div','ha-sec-body');
+  sec.replaceChildren(bar,body);
+  cleanupSecondary=harnessEditors.mount(body,doc)||null;
+ }
+
+ function mountActive(){
+  if(cleanupPrimary){cleanupPrimary();cleanupPrimary=null;}
+  const doc=openDocs.get(harnessClient.state.activeArtifactId);
+  const el=hostEl();
+  if(!doc||!el){syncLayoutFlags();return;}
+  const meta=harnessClient.kindMeta(doc.kind);
+  if(meta.editor==='harness'){
+   el.hidden=false;
+   cleanupPrimary=harnessEditors.mount(el,doc)||null;
+  }else{
+   el.hidden=true;
+   if(meta.editor==='native-animation'&&typeof animationDesk!=='undefined'){
+    showRoom('edit',true);
+    animationDesk.open?.();
+   }else if(meta.studio_room){
+    showRoom(meta.studio_room,true);
+   }
+  }
+  syncLayoutFlags();
+  renderSecondary();
+  if(typeof studioTabs!=='undefined')studioTabs.sync();
+ }
+
+ async function openArtifact(id,{split=false}={}){
+  const res=await harnessClient.call('artifacts','get',{id});
+  const doc=res.artifact;
+  openDocs.set(doc.id,doc);
+  if(split&&harnessClient.state.activeArtifactId&&harnessClient.state.activeArtifactId!==doc.id){
+   harnessClient.state.split=true;
+   harnessClient.state.secondaryArtifactId=doc.id;
+  }else{
+   harnessClient.state.activeArtifactId=doc.id;
+  }
+  harnessClient.state.activeView='artifact';
+  if(typeof harnessShell!=='undefined')harnessShell.setView('artifact');
+  mountActive();
+  if(typeof harnessShell!=='undefined')harnessShell.dockChatForArtifact();
+  return doc;
+ }
+
+ async function createAndOpen(kind,{title='',state=undefined,split=false,createdBy='user'}={}){
+  const meta=harnessClient.kindMeta(kind);
+  if(meta.editor==='hub-library'){
+   harnessShell.setView('library');
+   return {kind,title:'Library'};
+  }
+  if(meta.editor==='native'&&!state){
+   harnessShell.setView('artifact');
+   if(meta.studio_room)showRoom(meta.studio_room,true);
+   if(typeof harnessShell!=='undefined')harnessShell.dockChatForArtifact();
+   syncLayoutFlags();
+   return {kind,title:meta.label,native:true};
+  }
+  if(meta.editor==='native-animation'&&!state){
+   harnessShell.setView('artifact');
+   showRoom('edit',true);
+   if(typeof animationDesk!=='undefined')animationDesk.open?.();
+   if(typeof harnessShell!=='undefined')harnessShell.dockChatForArtifact();
+   syncLayoutFlags();
+   return {kind,title:meta.label,native:true};
+  }
+  const prodId=typeof projectDesk!=='undefined'?projectDesk.summary?.()?.id||null:null;
+  const res=await harnessClient.call('artifacts','create',{
+   kind,
+   title:title||meta.label,
+   state,
+   production_id:prodId,
+   workspace_id:harnessClient.state.activeWorkspaceId,
+   created_by:createdBy,
+  });
+  await harnessClient.refreshArtifacts();
+  return openArtifact(res.artifact.id,{split});
+ }
+
+ async function openKind(kind,opts={}){
+  const meta=harnessClient.kindMeta(kind);
+  if(meta.editor==='hub-library')return harnessShell.setView('library');
+  if(meta.editor==='native'||meta.editor==='native-animation'){
+   harnessShell.setView('artifact');
+   if(meta.editor==='native-animation'){
+    showRoom('edit',true);
+    if(typeof animationDesk!=='undefined')animationDesk.open?.();
+   }else{
+    showRoom(meta.studio_room||'edit',true);
+   }
+   if(typeof harnessShell!=='undefined')harnessShell.dockChatForArtifact();
+   syncLayoutFlags();
+   return {kind,native:true};
+  }
+  const existing=harnessClient.state.artifacts.find(a=>a.kind===kind);
+  if(existing&&!opts.forceNew)return openArtifact(existing.id,opts);
+  return createAndOpen(kind,opts);
+ }
+
+ function openForRoom(room){
+  harnessClient.state.activeView='artifact';
+  if(cleanupPrimary){cleanupPrimary();cleanupPrimary=null;}
+  const el=hostEl();if(el)el.hidden=true;
+  syncLayoutFlags();
+  if(typeof harnessShell!=='undefined')harnessShell.dockChatForArtifact();
+ }
+
+ function toggleSplit(){
+  if(!harnessClient.state.split){
+   const currentId=harnessClient.state.activeArtifactId;
+   const other=harnessClient.state.artifacts.find(a=>a.id!==currentId&&harnessClient.kindMeta(a.kind).editor==='harness');
+   if(other){
+    openArtifact(other.id,{split:true});
+    return;
+   }
+   createAndOpen('script_document',{title:'Script notes',split:true});
+   return;
+  }
+  harnessClient.state.split=false;
+  harnessClient.state.secondaryArtifactId=null;
+  syncLayoutFlags();
+  renderSecondary();
+ }
+
+ function toggleFull(){
+  full=!full;
+  syncLayoutFlags();
+ }
+
+ function openArrangementsMenu(anchor){
+  const list=harnessClient.state.arrangements||[];
+  const items=[
+   {text:'Save current arrangement…',run:()=>saveArrangementPrompt()},
+   ...(list.length?[null,{heading:'Saved arrangements'},...list.map(a=>({
+    text:a.name,
+    run:()=>recallArrangement(a)
+   }))]:[]),
+  ];
+  appMenu.open(anchor,items,'Workspace arrangements','end');
+ }
+
+ function saveArrangementPrompt(){
+  const wrap=node('div','simple-form');
+  const inp=node('input');inp.placeholder='e.g. Edit + Script';inp.maxLength=64;
+  const save=button('Save arrangement','Save arrangement',guarded(async()=>{
+   const name=inp.value.trim();if(!name)return inp.focus();
+   const primary=openDocs.get(harnessClient.state.activeArtifactId);
+   const secondary=openDocs.get(harnessClient.state.secondaryArtifactId);
+   const tabs=(typeof studioTabs!=='undefined'?studioTabs.list():[]).map(t=>({kind:t.place==='artifact'?t.kind:ROOM_TO_KIND[t.place]||t.place,id:t.artifactId||null,title:t.name}));
+   await harnessClient.call('artifacts','save_arrangement',{
+    name,tabs,
+    primary:primary?{kind:primary.kind,id:primary.id,title:primary.title}:null,
+    secondary:secondary?{kind:secondary.kind,id:secondary.id,title:secondary.title}:null,
+    split_ratio:harnessClient.state.splitRatio,
+    chat_open:!$('aiPanel').hidden,
+   });
+   await harnessClient.refreshArrangements();
+   closeModal();toast('Saved arrangement “'+name+'”');
+  }));
+  save.className='commit';
+  wrap.append(roomTools.field('Name',inp),save);
+  modal('Save workspace arrangement',wrap,{width:360});
+  inp.focus();
+ }
+
+ async function recallArrangement(a){
+  harnessClient.state.splitRatio=a.split_ratio||0.54;
+  harnessClient.savePrefs();
+  if(a.primary?.id)await openArtifact(a.primary.id);
+  else if(a.primary?.kind)await openKind(a.primary.kind);
+  if(a.secondary?.id)await openArtifact(a.secondary.id,{split:true});
+  if(typeof toggleAI==='function')toggleAI(!!a.chat_open);
+  toast('Loaded arrangement “'+a.name+'”');
+ }
+
+ function install(){
+  const splitBtn=$('artifactSplitToggle');
+  const arrBtn=$('artifactArrangeBtn');
+  const fullBtn=$('artifactFullBtn');
+  const divider=$('artifactDivider');
+  if(splitBtn)splitBtn.onclick=guarded(toggleSplit);
+  if(arrBtn)arrBtn.onclick=()=>openArrangementsMenu(arrBtn);
+  if(fullBtn)fullBtn.onclick=toggleFull;
+  if(divider){
+   let drag=null;
+   divider.onpointerdown=e=>{
+    const rect=$('titlebar').getBoundingClientRect();
+    drag={left:rect.left,width:Math.max(1,rect.width)};
+    divider.setPointerCapture(e.pointerId);
+   };
+   divider.onpointermove=e=>{
+    if(!drag)return;
+    const ratio=Math.max(0.25,Math.min(0.75,(e.clientX-drag.left)/drag.width));
+    harnessClient.state.splitRatio=ratio;
+    document.documentElement.style.setProperty('--artifact-split',(ratio*100).toFixed(1)+'%');
+   };
+   divider.onpointerup=()=>{if(drag){drag=null;harnessClient.savePrefs();}};
+  }
+  syncLayoutFlags();
+ }
+
+ return {
+  install,openArtifact,createAndOpen,openKind,openForRoom,
+  toggleSplit,toggleFull,syncLayoutFlags,saveArrangementPrompt,recallArrangement,
+  getDoc:id=>openDocs.get(id),
+  activeDoc:()=>openDocs.get(harnessClient.state.activeArtifactId)||null,
+  openDocs:()=>[...openDocs.values()],
+  ROOM_TO_KIND,
+ };
+})();

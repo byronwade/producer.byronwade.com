@@ -4,26 +4,32 @@
 const studioTabs=(()=>{
  const signs={live:'M12 12h.01M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8',
   scene:'M12 3 3 8l9 5 9-5zM3 12.5l9 5 9-5',edit:'M6 6l12 12M6 18 18 6M4 6a2 2 0 1 0 4 0 2 2 0 1 0-4 0M4 18a2 2 0 1 0 4 0 2 2 0 1 0-4 0',
-  animate:'M12 3 4 12l8 9 8-9z',inputs:'camera',deliver:'M12 3v12m-5-5 5-5 5 5M4 14v6h16v-6'};
- const words={live:'Record & live',edit:'Edit',animate:'Animate',inputs:'Devices',deliver:'Outputs'};
+  animate:'M12 3 4 12l8 9 8-9z',inputs:'camera',deliver:'M12 3v12m-5-5 5-5 5 5M4 14v6h16v-6',
+  artifact:'M4 4h16v16H4zM8 8h8M8 12h8M8 16h5'};
+ const words={live:'Record & live',edit:'Video timeline',animate:'Animate',inputs:'Devices',deliver:'Outputs'};
  let list=null,at=null,going=null,recent=[],strip,plus,kept='';
  const scenes=()=>state.studio?.scenes||[];
- // Settings, Plugins and the chat in full screen are pages of their own. No tab is open then, and every tab leads back to the work.
- const page=()=>document.documentElement.classList.contains('settings-open')||state.room==='plugins'||fullChat();
+ // Settings, Plugins, Chat home, Hubs and full-screen chat are pages of their own.
+ const hubView=()=>typeof harnessClient!=='undefined'&&['chat','activity','productions','library','team','automations','workspaces','connections'].includes(harnessClient.state.activeView);
+ const page=()=>document.documentElement.classList.contains('settings-open')||state.room==='plugins'||fullChat()||hubView();
  const fullChat=()=>studioSidebar.isFull()&&!$('aiPanel').hidden;
  const sceneOf=id=>scenes().find(s=>s.id===id);
  function here(){
+  if(typeof harnessClient!=='undefined'&&harnessClient.state.activeView==='artifact'){
+   const doc=harnessArtifacts.activeDoc?.();
+   if(doc&&harnessClient.kindMeta(doc.kind).editor==='harness')return {place:'artifact',id:doc.id,kind:doc.kind,name:doc.title};
+  }
   const r=state.room;
   if(r==='design')return {place:'scene',id:sceneDesk.scene()?.id};
   if(animationDesk.active())return {place:'animate'};
   // Color and Sound are steps of the same video.
   return ['edit','color','audio'].includes(r)?{place:'edit',room:r}:{place:r};
  }
- const name=t=>t.place==='scene'?sceneOf(t.id)?.name||'Scene':t.place==='edit'?(typeof editorDesk!=='undefined'&&editorDesk.name?.())||words.edit:words[t.place];
+ const name=t=>t.place==='artifact'?(harnessArtifacts.getDoc?.(t.id)?.title||t.name||'Artifact'):t.place==='scene'?sceneOf(t.id)?.name||'Scene':t.place==='edit'?(typeof editorDesk!=='undefined'&&editorDesk.name?.())||words.edit:words[t.place];
  // The tabs of the last time. A scene that is gone, or belongs to another project, drops out without a word.
  function restore(){
   const old=state.settings?.layout?.tabs;list=[];
-  for(const t of Array.isArray(old)?old.slice(0,12):[])if(t&&(words[t.place]||t.place==='scene'&&t.id)&&!list.some(o=>o.place===t.place&&o.id===t.id))list.push({place:t.place,id:t.id,room:t.room});
+  for(const t of Array.isArray(old)?old.slice(0,12):[])if(t&&(words[t.place]||t.place==='scene'&&t.id||t.place==='artifact'&&t.id)&&!list.some(o=>o.place===t.place&&o.id===t.id))list.push({place:t.place,id:t.id,room:t.room,kind:t.kind,name:t.name});
  }
  function sync(){
   // At the start the place of the last time is still being opened.
@@ -42,7 +48,7 @@ const studioTabs=(()=>{
   draw();keep();
  }
  function keep(){
-  const value=list.map(({place,id,room})=>({place,...(id?{id}:{}),...(room&&room!=='edit'?{room}:{})})),text=JSON.stringify(value);
+  const value=list.map(({place,id,room,kind,name:tname})=>({place,...(id?{id}:{}),...(room&&room!=='edit'?{room}:{}),...(kind?{kind}:{}),...(place==='artifact'&&tname?{name:tname}:{})})),text=JSON.stringify(value);
   if(text===kept)return;
   const first=!kept;kept=text;
   if(first&&text===JSON.stringify(state.settings.layout.tabs))return;
@@ -51,12 +57,13 @@ const studioTabs=(()=>{
  async function go(tab){
   if(tab===at&&!going&&!page())return;
   settingsPage.leave();if(fullChat())studioSidebar.fullScreen(false);
-  if(tab===at&&!going&&state.room!=='plugins')return sync();
+  if(tab===at&&!going&&state.room!=='plugins'&&!hubView())return sync();
   const mine=going=at=tab;draw();
   try{
-   if(tab.place==='scene')await sceneDesk.open(tab.id);
-   else if(tab.place==='animate')await studioSidebar.animate();
-   else showRoom(tab.room||tab.place);
+   if(tab.place==='artifact')await harnessArtifacts.openArtifact(tab.id);
+   else if(tab.place==='scene'){if(typeof harnessShell!=='undefined')harnessShell.setView('artifact');await sceneDesk.open(tab.id);}
+   else if(tab.place==='animate'){if(typeof harnessShell!=='undefined')harnessShell.setView('artifact');await studioSidebar.animate();}
+   else{if(typeof harnessShell!=='undefined')harnessShell.setView('artifact');showRoom(tab.room||tab.place,true,'',true);}
   }finally{if(going===mine){going=null;sync();}}
  }
  function open(place,id){
@@ -77,9 +84,26 @@ const studioTabs=(()=>{
   const free=scenes().filter(s=>!list.some(t=>t.place==='scene'&&t.id===s.id)),others=['live','edit','animate','inputs','deliver'].filter(p=>!list.some(t=>t.place===p));
   const hidden=[...strip.querySelectorAll('.tab[hidden]')].map(b=>b.tab),items=hidden.length?[{heading:'Open'},...hidden.map(t=>({text:name(t),run:()=>go(t)}))]:[];
   if(free.length)items.push(...(items.length?[null]:[]),{heading:'Scenes'},...free.slice(0,10).map(s=>({text:s.name,run:()=>open('scene',s.id)})));
-  if(others.length)items.push(...(items.length?[null]:[]),...others.map(p=>({text:words[p],run:()=>open(p)})));
-  if(typeof editorDesk!=='undefined')items.push(...(items.length?[null]:[]),{text:'Open a video…',run:async()=>{await open('edit');return editorDesk.library();}});
-  appMenu.open(plus,items,'Open in a new tab');
+  if(others.length)items.push(...(items.length?[null]:[]),{heading:'Native workspaces'},...others.map(p=>({text:words[p],run:()=>open(p)})));
+  if(typeof harnessArtifacts!=='undefined'){
+   const structured=[
+    ['vector_illustration','Vector illustration'],
+    ['image_canvas','Image canvas'],
+    ['script_document','Script document'],
+    ['storyboard','Storyboard'],
+    ['shot_list','Shot list'],
+    ['production_schedule','Production schedule'],
+    ['node_graph','Node graph'],
+    ['compositing_env','Compositing'],
+    ['review_interface','Review notes'],
+    ['video_scopes','Video scopes'],
+    ['performance_dashboard','Performance dashboard'],
+    ['browser_session','Reference notes'],
+   ];
+   items.push(null,{heading:'Create or open artifact'},...structured.map(([k,label])=>({text:label,run:()=>harnessArtifacts.openKind(k)})));
+  }
+  if(typeof editorDesk!=='undefined')items.push(null,{text:'Open a video…',run:async()=>{await open('edit');return editorDesk.library();}});
+  appMenu.open(plus,items,'Create or open artifact');
  }
  function draw(){
   const air=!!(state.streaming||state.studio.recording?.active);
@@ -131,5 +155,5 @@ const studioTabs=(()=>{
   });
   addEventListener('keydown',keys,true);new ResizeObserver(tight).observe(strip);sync();
  }
- return {install,sync,open,close:()=>close(at),list:()=>(list||[]).map(t=>({place:t.place,id:t.id,name:name(t),on:t===at&&!page()}))};
+ return {install,sync,open,close:()=>close(at),list:()=>(list||[]).map(t=>({place:t.place,id:t.id,kind:t.kind,artifactId:t.place==='artifact'?t.id:null,name:name(t),on:t===at&&!page()}))};
 })();

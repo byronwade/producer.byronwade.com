@@ -446,7 +446,14 @@ const studioActions=(()=>{
   return commandDesk.catalog().filter(c=>!['Source','Scene','Plugin'].includes(c.group)&&safe.test(c.label));
  }
  async function open(a,run){
-  const key=norm(a.name||a.room),list=actions();
+  const key=norm(a.name||a.room);
+  if(String(a.name||'').startsWith('__hub_')&&typeof harnessShell!=='undefined'){
+   const view=String(a.name).slice(6);
+   await harnessShell.setView(view);
+   step(run,'Open '+view,view);
+   return 'Opened '+view[0].toUpperCase()+view.slice(1)+'.';
+  }
+  const list=actions();
   let caption=names[key]||key;
   if(Object.hasOwn(list,key))await list[key]();
   else{
@@ -580,8 +587,163 @@ const studioActions=(()=>{
   step(run,'Prepare edit',p.preset);
   return 'The edit is ready to review. Your original recording stays intact.';
  }
+ async function harnessArtifact(a,run){
+  if(typeof harnessArtifacts==='undefined')throw Error('The artifact runtime is unavailable.');
+  const op=a.op||'open';
+  if(op==='close'){
+   if(harnessClient.state.split){harnessClient.state.split=false;harnessClient.state.secondaryArtifactId=null;harnessArtifacts.syncLayoutFlags();}
+   else if(typeof harnessShell!=='undefined')await harnessShell.setView('chat');
+   step(run,'Close artifact',a.kind||'artifact');
+   return 'Closed the active artifact view.';
+  }
+  if(op==='split'){
+   if(a.id)await harnessArtifacts.openArtifact(a.id,{split:true});
+   else if(a.kind)await harnessArtifacts.openKind(a.kind,{split:true});
+   else harnessArtifacts.toggleSplit();
+   step(run,'Split artifact view',a.title||a.kind||'split');
+   return 'Opened split artifact view.';
+  }
+  if(op==='create'){
+   const kind=a.kind||'vector_illustration';
+   const doc=await harnessArtifacts.createAndOpen(kind,{title:text(a.title,100)||undefined,state:a.doc,split:!!a.split,createdBy:'assistant'});
+   step(run,'Create artifact',doc.title||kind);
+   return 'Created and opened “'+(doc.title||kind)+'”.';
+  }
+  if(op==='open'||op==='focus'){
+   const doc=a.id?await harnessArtifacts.openArtifact(a.id,{split:!!a.split}):await harnessArtifacts.openKind(a.kind||'video_timeline',{title:text(a.title,100)||undefined,split:!!a.split});
+   step(run,'Open artifact',doc?.title||a.kind||'artifact');
+   return 'Opened '+(doc?.title||harnessClient.kindMeta(a.kind).label)+'.';
+  }
+  if(['add_layer','update_layer','remove_layer','reorder_layer'].includes(op)){
+   let target=a.id?harnessEditors.getLive(a.id):harnessEditors.activeIllustration();
+   if(!target){
+    const created=await harnessArtifacts.createAndOpen('vector_illustration',{title:text(a.title,100)||'Untitled Illustration',createdBy:'assistant'});
+    target=harnessEditors.getLive(created.id);
+   }
+   if(!target)throw Error('Open a layered illustration or vector artifact first.');
+   const out=await target.applyAction(op==='reorder_layer'?'update_layer':op,a);
+   step(run,op==='add_layer'?'Add layer':op==='remove_layer'?'Remove layer':'Update layer',out.summary,out.undo);
+   return out.summary+'.';
+  }
+  if(op==='update_doc'&&a.doc&&typeof a.doc==='object'){
+   const active=harnessArtifacts.activeDoc();
+   if(!active)throw Error('Open an editable artifact first.');
+   const res=await harnessClient.call('artifacts','update',{id:active.id,title:a.title||active.title,state:a.doc,summary:'AI document update',updated_by:'assistant'});
+   await harnessArtifacts.openArtifact(res.artifact.id);
+   step(run,'Update artifact',res.artifact.title);
+   return 'Updated “'+res.artifact.title+'”.';
+  }
+  throw Error('Choose a supported artifact operation.');
+ }
+ async function harnessProduction(a,run){
+  const op=a.op||'list';
+  if(op==='list'){
+   await harnessClient.refreshProductions();
+   const rows=harnessClient.state.productions||[];
+   step(run,'List productions',rows.length+' found');
+   return rows.length?rows.slice(0,10).map(p=>'- '+p.title+' ('+harnessClient.productionLabel(p.kind)+')').join('\n'):'No saved productions yet. Ask to create a documentary, film, or livestream production.';
+  }
+  if(op==='create'){
+   const title=text(a.title,120)||'Untitled production';
+   const kind=a.kind||'documentary';
+   let prodId=null;
+   if(typeof projectDesk!=='undefined'&&projectDesk.available?.()){
+    await projectDesk.open();
+    const doc=await projectDesk.save(false,false,title);
+    if(doc?.id){
+     prodId=doc.id;
+     await native('studio_production',{action:'update_meta',args:{id:doc.id,kind,workspace_id:a.workspace_id||harnessClient.state.activeWorkspaceId}});
+     if(a.workspace_id||harnessClient.state.activeWorkspaceId){
+      await harnessClient.call('workspaces','link_production',{id:a.workspace_id||harnessClient.state.activeWorkspaceId,production_id:doc.id}).catch(()=>{});
+     }
+    }
+   }else{
+    harnessClient.state.productions=[{id:crypto.randomUUID(),title,kind,workspace_id:harnessClient.state.activeWorkspaceId,scenes:state.studio?.scenes?.length||0,updated:new Date().toISOString()},...(harnessClient.state.productions||[])];
+   }
+   await harnessClient.call('activity','record',{category:'production',summary:`Created ${harnessClient.productionLabel(kind)} “${title}”`,production_id:prodId,workspace_id:harnessClient.state.activeWorkspaceId});
+   await harnessClient.refreshProductions();
+   if(typeof harnessShell!=='undefined')harnessShell.renderChatHome();
+   step(run,'Create production',title);
+   return 'Created '+harnessClient.productionLabel(kind).toLowerCase()+' production “'+title+'”.'+(prodId?'':' (In browser preview mode, project files are saved inside the desktop app.)');
+  }
+  if(op==='switch'){
+   const q=norm(a.title||'');
+   const hit=(harnessClient.state.productions||[]).find(p=>p.id===a.id||norm(p.title)===q||q&&norm(p.title).includes(q));
+   if(!hit)throw Error('I couldn’t find that production. Open Productions to browse.');
+   if(projectDesk?.available?.())await projectDesk.open(hit.id);
+   harnessClient.state.activeProductionId=hit.id;
+   if(typeof harnessShell!=='undefined')harnessShell.renderChatHome();
+   step(run,'Switch production',hit.title);
+   return 'Switched to production “'+hit.title+'”.';
+  }
+  if(op==='set_type'){
+   const id=a.id||harnessClient.state.activeProductionId;
+   if(id&&typeof native==='function'){
+    await native('studio_production',{action:'update_meta',args:{id,kind:a.kind||'documentary'}});
+    await harnessClient.refreshProductions();
+   }
+   step(run,'Set production type',harnessClient.productionLabel(a.kind));
+   return 'Updated production type to '+harnessClient.productionLabel(a.kind)+'.';
+  }
+  throw Error('Choose a supported production operation.');
+ }
+ async function harnessWorkspace(a,run){
+  const op=a.op||'list';
+  if(op==='list'){
+   await harnessClient.refreshWorkspaces();
+   const rows=harnessClient.state.workspaces||[];
+   step(run,'List workspaces',rows.length+' found');
+   return rows.length?rows.map(w=>'- '+w.name+' ('+w.memory_approved+' approved, '+w.memory_draft+' draft)').join('\n'):'No AI workspaces yet.';
+  }
+  if(op==='create'){
+   const name=text(a.name,80)||'Creative Workspace';
+   const res=await harnessClient.call('workspaces','create',{name,instructions:text(a.instructions,4000)});
+   harnessClient.setActiveWorkspace(res.workspace.id);
+   await harnessClient.refreshWorkspaces();
+   step(run,'Create workspace',name);
+   return 'Created workspace “'+name+'” and set it active.';
+  }
+  if(op==='switch'){
+   const q=norm(a.name||'');
+   const hit=(harnessClient.state.workspaces||[]).find(w=>w.id===a.id||norm(w.name)===q||q&&norm(w.name).includes(q));
+   if(!hit)throw Error('I couldn’t find that workspace.');
+   harnessClient.setActiveWorkspace(hit.id);
+   step(run,'Switch workspace',hit.name);
+   return 'Active workspace is now “'+hit.name+'”.';
+  }
+  if(op==='propose_memory'){
+   let wsId=a.id||harnessClient.state.activeWorkspaceId;
+   if(!wsId){
+    const created=await harnessClient.call('workspaces','create',{name:'Default Workspace',instructions:''});
+    wsId=created.workspace.id;harnessClient.setActiveWorkspace(wsId);
+   }
+   const entryText=text(a.text,600);
+   if(!entryText)throw Error('Provide the note to store as draft memory.');
+   await harnessClient.call('workspaces','add_memory',{id:wsId,kind:a.memory_kind||'general',text:entryText,proposed_by:'assistant',approved:false});
+   await harnessClient.refreshWorkspaces();
+   step(run,'Propose draft memory',entryText.slice(0,60));
+   return 'Saved as a **draft** memory note. Review and approve it in **Workspaces** before it guides AI turns.';
+  }
+  throw Error('Choose a supported workspace operation.');
+ }
+ async function harnessLibrary(a,run){
+  const op=a.op||'search';
+  if(op==='duplicates'){
+   const d=await harnessClient.call('library','duplicates',{});
+   step(run,'Find duplicate assets',(d.groups?.length||0)+' groups');
+   return d.groups?.length?d.groups.slice(0,8).map(g=>'- '+g.count+' identical files: '+g.assets.map(x=>x.name).join(', ')).join('\n'):'No duplicate files found in the indexed library.';
+  }
+  const res=await harnessClient.refreshLibrary({query:a.query||'',kind:a.kind||'all'});
+  if(typeof harnessShell!=='undefined')await harnessShell.setView('library');
+  step(run,'Search library',res.total+' matching assets');
+  return res.assets?.length?'Found '+res.total+' asset'+(res.total===1?'':'s')+':\n'+res.assets.slice(0,8).map(x=>'- '+x.name+' ('+x.kind+', '+x.provenance+')').join('\n'):'No matching assets in the library yet. Open Library and choose Scan library.';
+ }
  async function dispatch(a,run){
   if(!a||typeof a!=='object'||Array.isArray(a))throw Error('Choose a Studio action.');
+  if(a.tool==='artifact')return harnessArtifact(a,run);
+  if(a.tool==='production')return harnessProduction(a,run);
+  if(a.tool==='workspace')return harnessWorkspace(a,run);
+  if(a.tool==='library')return harnessLibrary(a,run);
   const {ctx}=run;
   const s=scene(a.scene,ctx);
   switch(a.tool){

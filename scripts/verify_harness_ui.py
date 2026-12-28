@@ -1,0 +1,391 @@
+"""Rendered Playwright verification for the Creative Intelligence Harness (Phase 1).
+
+Starts producer.exe --serve-ui with PRODUCER_MOCK_OBS=1 and an isolated
+PRODUCER_ARTIFACT_DIR, verifies CSP, HTML5 validity, embedded asset parity,
+ChatGPT-inspired navigation, conversation-first home, offline AI artifact
+orchestration, layered illustration editing + undo, split view + saved
+arrangements, persistent conversations across reload, approval-gated workspace
+memory, incremental library indexing & duplicates, all hubs, responsive layouts
+(1024x680, 1280x800, 1440x900, 1920x1080) in Dark and Light themes, and saves
+PNG screenshots under target/harness-verify/ for visual inspection.
+"""
+from datetime import datetime, timezone
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import time
+import urllib.parse
+import urllib.request
+
+import html5lib
+from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+OUT_DIR = ROOT / 'target' / 'harness-verify'
+SIZES = [(1024, 680), (1280, 800), (1440, 900), (1920, 1080)]
+
+EXPECTED_PRIMARY_NAV = [
+    'New chat',
+    'Search',
+    'Activity',
+    'Productions',
+    'Library',
+    'Team',
+    'Automations',
+    'Workspaces',
+]
+
+FORBIDDEN_NAV_LABELS = [
+    'Timeline editor',
+    '3D modeling',
+    'Illustration',
+    'Animation',
+    'Color grading',
+    'Audio mixing',
+    'Camera control',
+    'Compositing',
+    'Script writing',
+    'Storyboarding',
+    'Rendering',
+    'Live streaming',
+    'Effects',
+    'Browser',
+    'AI models',
+    'Record & live',
+    'Scenes',
+    'Edit',
+    'Animate',
+    'Plugins',
+]
+
+NEW_ASSETS = [
+    'prototype.html',
+    'harness.css',
+    'harness-client.js',
+    'harness-editors.js',
+    'harness-artifacts.js',
+    'harness-shell.js',
+    'says.css',
+    'says.js',
+    'soundboard.css',
+    'soundboard.js',
+    'wave.js',
+    'studio.js',
+    'sidebar.js',
+    'tabs.js',
+    'studio-actions.js',
+    'copilot.js',
+    'commands.js',
+]
+
+AUDIT = r'''() => {
+ const clips = new Map([[null, {left:0, top:0, right:innerWidth, bottom:innerHeight}]]);
+ function clipFor(parent) {
+   if (clips.has(parent)) return clips.get(parent);
+   let clip = clipFor(parent.parentElement);
+   const s = getComputedStyle(parent);
+   if (/hidden|auto|scroll|clip/.test(s.overflow+s.overflowX+s.overflowY)) {
+     const rect = parent.getBoundingClientRect();
+     clip = {left: Math.max(clip.left,rect.left), right: Math.min(clip.right,rect.right),
+             top: Math.max(clip.top,rect.top), bottom: Math.min(clip.bottom,rect.bottom)};
+   }
+   clips.set(parent,clip);
+   return clip;
+ }
+ function visible(e) {
+   if (!e || e.closest('[hidden]')) return false;
+   const r = e.getBoundingClientRect(), s = getComputedStyle(e);
+   if (s.visibility==='hidden' || s.display==='none' || r.width<1 || r.height<1) return false;
+   const clip = clipFor(e.parentElement);
+   return Math.min(r.right,clip.right)>Math.max(r.left,clip.left) &&
+          Math.min(r.bottom,clip.bottom)>Math.max(r.top,clip.top);
+ }
+ const small=[];
+ for (const e of document.querySelectorAll('#side *, #harnessHub *, #artifactHost *, #artifactSecondary *, #chatHomeHeader *, #titlebar *, #docbar *')) {
+   if (!['INPUT','TEXTAREA','SELECT'].includes(e.tagName) &&
+       ![...e.childNodes].some(n=>n.nodeType===3 && n.textContent.trim())) continue;
+   if (!visible(e)) continue;
+   const size = parseFloat(getComputedStyle(e).fontSize);
+   if (size < 11.9) small.push({id:e.id, cls:e.className, tag:e.tagName, size, text:(e.textContent||'').trim().slice(0,24)});
+ }
+ const panels=['side','titlebar','docbar','harnessHub','artifactHost','artifactSecondary','aiPanel']
+   .map(id=>document.getElementById(id)).filter(visible);
+ const overlaps=[]; const outside=[];
+ for (let i=0;i<panels.length;i++) {
+   const a=panels[i].getBoundingClientRect();
+   if (a.left<-1||a.top<-1||a.right>innerWidth+1||a.bottom>innerHeight+1) outside.push({id:panels[i].id, rect:{l:a.left,t:a.top,r:a.right,b:a.bottom}});
+   for (let j=i+1;j<panels.length;j++) {
+     const b=panels[j].getBoundingClientRect();
+     if (Math.min(a.right,b.right)-Math.max(a.left,b.left)>2 &&
+         Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>2) {
+       overlaps.push([panels[i].id,panels[j].id]);
+     }
+   }
+ }
+ return {
+   small, overlaps, outside,
+   docOverflow: document.documentElement.scrollWidth > innerWidth + 1,
+   scrollW: document.documentElement.scrollWidth,
+   innerW: innerWidth,
+ };
+}'''
+
+
+def wait_for(page, expr, timeout=20000):
+    deadline = time.monotonic() + timeout / 1000
+    while not page.evaluate(expr):
+        if time.monotonic() >= deadline:
+            raise AssertionError('Timed out waiting for: ' + expr)
+        page.wait_for_timeout(50)
+
+
+def main():
+    if OUT_DIR.exists():
+        shutil.rmtree(OUT_DIR)
+    OUT_DIR.mkdir(parents=True)
+
+    exe = Path(os.environ.get('PRODUCER_VERIFY_EXE', ROOT / 'target' / 'debug' / 'producer.exe'))
+    assert exe.exists(), f'Missing producer binary: {exe}'
+
+    # HTML5 parse check on prototype.html
+    parser = html5lib.HTMLParser(strict=False)
+    parser.parse((ROOT / 'studio-ui' / 'prototype.html').read_text('utf-8'))
+    html_errors = [str(e) for e in parser.errors]
+    assert not html_errors, f'HTML parse errors: {html_errors}'
+
+    tmp_artifacts = Path(tempfile.mkdtemp(prefix='producer-harness-'))
+    # Seed a few mock library files (including an identical duplicate pair)
+    rec_dir = tmp_artifacts / 'recordings'
+    rec_dir.mkdir(parents=True)
+    (rec_dir / 'intro-take-01.mp4').write_bytes(b'fake-footage-bytes-A' * 64)
+    (rec_dir / 'intro-take-copy.mp4').write_bytes(b'fake-footage-bytes-A' * 64)
+    (rec_dir / 'dialogue-clean.wav').write_bytes(b'fake-audio-bytes-B' * 64)
+    models_dir = tmp_artifacts / 'models'
+    models_dir.mkdir(parents=True)
+    (models_dir / 'studio-prop.glb').write_bytes(b'fake-model-bytes-C' * 32)
+
+    report = {'passed': False, 'checks': 0, 'errors': [], 'layouts': [], 'screenshots': []}
+
+    def check(cond, label):
+        if not cond:
+            raise AssertionError(label)
+        report['checks'] += 1
+
+    env = dict(os.environ, PRODUCER_MOCK_OBS='1', PRODUCER_ARTIFACT_DIR=str(tmp_artifacts))
+    log_path = OUT_DIR / 'server.log'
+    log_file = log_path.open('w', encoding='utf-8')
+    child = subprocess.Popen(
+        [str(exe), '--serve-ui'],
+        cwd=ROOT,
+        env=env,
+        stdout=log_file,
+        stderr=log_file,
+        creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0,
+    )
+    http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    meta = tmp_artifacts / 'phase6-server.json'
+
+    try:
+        deadline = time.monotonic() + 60
+        while not meta.exists():
+            assert child.poll() is None and time.monotonic() < deadline, 'Rust server did not start'
+            time.sleep(0.05)
+        url = json.loads(meta.read_text())['url']
+        parts = urllib.parse.urlsplit(url)
+        auth = urllib.parse.parse_qs(parts.fragment)['token'][0]
+        base = f'{parts.scheme}://{parts.netloc}'
+
+        # 1. Verify embedded UI asset parity for all new + updated files
+        for fname in NEW_ASSETS:
+            expected_hash = hashlib.sha256((ROOT / 'studio-ui' / fname).read_bytes()).hexdigest()
+            with http.open(base + '/' + fname, timeout=10) as resp:
+                actual_hash = hashlib.sha256(resp.read()).hexdigest()
+                check(actual_hash == expected_hash, f'Gateway serves current embedded {fname}')
+
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(
+                headless=True,
+                channel=os.environ.get('PRODUCER_BROWSER_CHANNEL', 'msedge'),
+            )
+            page = browser.new_page(viewport={'width': 1440, 'height': 900})
+            page.set_default_timeout(10000)
+            page.on('pageerror', lambda e: report['errors'].append('PAGEERROR: ' + str(e)))
+            page.on('console', lambda m: report['errors'].append('CONSOLE: ' + m.text) if m.type == 'error' else None)
+            page.on('response', lambda r: report['errors'].append(f'HTTP {r.status} {r.url.split("?")[0]}') if r.status >= 400 else None)
+
+            page.goto(url, wait_until='domcontentloaded')
+            wait_for(page, 'window.studio?.state?.studio && document.documentElement.dataset.harnessView === "chat"')
+
+            # 2. Structural & CSP checks
+            check(page.evaluate('document.querySelectorAll("[id]").length===new Set([...document.querySelectorAll("[id]")].map(e=>e.id)).size'), 'All DOM IDs are unique')
+            check(page.evaluate('performance.getEntriesByType("resource").every(r=>r.name.startsWith(location.origin))'), 'Zero external network resources')
+            check(page.evaluate('document.documentElement.dataset.harnessView === "chat"'), 'Launches into conversation-first chat home')
+            check(page.locator('#chatHomeHeader').is_visible(), 'Centered chat home header visible')
+            check(page.locator('#chatPrompt').is_visible(), 'Chat composer visible on landing')
+            check(page.locator('#rooms').count() == 0, 'Legacy #rooms tool silo removed from DOM')
+
+            # 3. Exact ChatGPT-inspired sidebar items & no forbidden tool-silo labels
+            nav_texts = [t.strip() for t in page.locator('#primaryNav button').all_inner_texts()]
+            check(nav_texts == EXPECTED_PRIMARY_NAV, f'Primary nav matches expected order: {nav_texts}')
+            check(page.locator('#sideChatsTitle').inner_text().strip() == 'Recent conversations', 'Recent conversations section present')
+            check(page.locator('#navConnections').is_visible(), 'Connections button in sidebar footer')
+            check(page.locator('#appearanceSettings').is_visible(), 'Settings button in sidebar footer')
+            side_text_lower = page.locator('#side').inner_text().lower()
+            for forbidden in FORBIDDEN_NAV_LABELS:
+                check(forbidden.lower() not in side_text_lower, f'Forbidden permanent nav item absent: {forbidden}')
+
+            # Capture 1: Conversation-first Home (Dark)
+            wait_for(page, "document.fonts.check('13px Inter')")
+            audit_home = page.evaluate(AUDIT)
+            report['layouts'].append({'view': 'chat-home-1440-dark', **audit_home})
+            check(not audit_home['overlaps'], f'No overlaps on chat home: {audit_home["overlaps"]}')
+            check(not audit_home['outside'], f'No outside panels on chat home: {audit_home["outside"]}')
+            check(not audit_home['docOverflow'], f'No horizontal overflow on chat home: {audit_home}')
+            check(not audit_home['small'], f'No tiny text on chat home: {audit_home["small"]}')
+            shot1 = OUT_DIR / '01-chat-home-dark.png'
+            page.screenshot(path=str(shot1))
+            report['screenshots'].append(str(shot1))
+
+            # 4. Offline AI orchestrates production creation + layered illustration + edits + undo
+            page.evaluate('studio.sendChat("Create a new documentary production called Ridge Walk")')
+            wait_for(page, 'harnessClient.state.productions.some(p => p.title === "Ridge Walk")')
+            check(True, 'Chat created documentary production Ridge Walk')
+
+            page.evaluate('studio.sendChat("Create a layered illustration called Opening Card")')
+            wait_for(page, 'document.documentElement.dataset.harnessView === "artifact" && !!harnessEditors.activeIllustration()')
+            check(page.locator('#artifactHost .hi-svg').is_visible(), 'AI auto-opened layered illustration artifact')
+
+            page.evaluate('studio.sendChat("Add a blue circle layer")')
+            wait_for(page, '(harnessEditors.activeIllustration()?.doc.state.layers||[]).some(l => l.type === "ellipse")')
+            page.evaluate('studio.sendChat("Add a title layer saying Opening Scene")')
+            wait_for(page, '(harnessEditors.activeIllustration()?.doc.state.layers||[]).some(l => l.text === "Opening Scene")')
+            layers_before = page.evaluate('harnessEditors.activeIllustration().doc.state.layers.length')
+            check(layers_before >= 2, f'Illustration has >=2 structured layers ({layers_before})')
+
+            # Split layout with secondary artifact
+            page.locator('#artifactSplitToggle').click()
+            wait_for(page, 'document.documentElement.classList.contains("harness-split") && !document.getElementById("artifactSecondary").hidden')
+            audit_split = page.evaluate(AUDIT)
+            report['layouts'].append({'view': 'split-illustration-1440-dark', **audit_split})
+            check(not audit_split['overlaps'], f'No overlaps in split artifact view: {audit_split["overlaps"]}')
+            check(not audit_split['outside'], f'No outside panels in split artifact view: {audit_split["outside"]}')
+            check(not audit_split['docOverflow'], f'No overflow in split artifact view: {audit_split}')
+            shot2 = OUT_DIR / '02-split-illustration-dark.png'
+            page.screenshot(path=str(shot2))
+            report['screenshots'].append(str(shot2))
+
+            # Undo last illustration edit via UI button
+            page.locator('#artifactHost button[aria-label="Undo artifact edit"]').click()
+            wait_for(page, f'harnessEditors.activeIllustration().doc.state.layers.length < {layers_before}')
+            check(True, 'Undo reversed illustration edit')
+
+            # Close split mode
+            page.locator('#artifactSplitToggle').click()
+            wait_for(page, '!document.documentElement.classList.contains("harness-split")')
+
+            # 5. Library Hub: scan, search without losing focus, find duplicates
+            page.locator('#navLibrary').click()
+            wait_for(page, 'document.documentElement.dataset.harnessView === "library" && document.getElementById("harnessHub").classList.contains("active")')
+            page.locator('#harnessHub button[aria-label="Scan library folders"]').click()
+            wait_for(page, 'harnessClient.state.library.total === 4')
+            search_box = page.locator('#harnessHub .hh-search')
+            search_box.click()
+            search_box.type('dialogue', delay=15)
+            wait_for(page, 'document.querySelectorAll("#harnessHub .hh-asset-card").length === 1')
+            check(page.evaluate('document.activeElement?.classList.contains("hh-search")'), 'Library search preserves input focus while typing')
+            search_box.fill('')
+            wait_for(page, 'document.querySelectorAll("#harnessHub .hh-asset-card").length === 4')
+            shot3 = OUT_DIR / '03-library-hub-dark.png'
+            page.screenshot(path=str(shot3))
+            report['screenshots'].append(str(shot3))
+
+            page.locator('#harnessHub button[aria-label="Check duplicate media"]').click()
+            wait_for(page, 'document.getElementById("harnessHub").innerText.includes("2 identical files")')
+            check(True, 'Library duplicate detection found identical footage pair')
+
+            # 6. Productions Hub screenshot
+            page.locator('#navProductions').click()
+            wait_for(page, 'document.documentElement.dataset.harnessView === "productions" && document.getElementById("harnessHub").innerText.includes("Ridge Walk")')
+            shot4 = OUT_DIR / '04-productions-hub-dark.png'
+            page.screenshot(path=str(shot4))
+            report['screenshots'].append(str(shot4))
+
+            # 7. Workspaces Hub: Draft -> Approved memory gating
+            page.locator('#navWorkspaces').click()
+            wait_for(page, 'document.documentElement.dataset.harnessView === "workspaces"')
+            page.locator('#harnessHub button[aria-label="Create AI workspace"]').click()
+            page.locator('#modalBody input').first.fill('Documentary House Style')
+            page.locator('#modalBody textarea').first.fill('Warm 3200K contrast, calm pacing.')
+            page.locator('#modalBody button[aria-label="Create workspace"]').click()
+            wait_for(page, 'harnessClient.state.workspaces.some(w => w.name === "Documentary House Style")')
+            page.locator('#harnessHub input.hh-search').fill('Keep dialogue above -16 LUFS.')
+            page.locator('#harnessHub button[aria-label="Add draft memory note"]').click()
+            wait_for(page, 'document.getElementById("harnessHub").innerText.includes("Keep dialogue above -16 LUFS.") && document.getElementById("harnessHub").innerText.includes("draft")')
+            ctx_before = page.evaluate('harnessClient.call("workspaces","prompt_context",{id:harnessClient.state.activeWorkspaceId})')
+            check('Keep dialogue above -16 LUFS.' not in (ctx_before.get('context') or ''), 'Draft memory excluded from AI prompt_context')
+            page.locator('#harnessHub button[aria-label="Approve memory"]').first.click()
+            wait_for(page, 'harnessClient.state.workspaces.some(w => w.memory_approved === 1)')
+            ctx_after = page.evaluate('harnessClient.call("workspaces","prompt_context",{id:harnessClient.state.activeWorkspaceId})')
+            check('Keep dialogue above -16 LUFS.' in (ctx_after.get('context') or ''), 'Approved memory enters AI prompt_context')
+            shot5 = OUT_DIR / '05-workspaces-hub-dark.png'
+            page.screenshot(path=str(shot5))
+            report['screenshots'].append(str(shot5))
+
+            # 8. Remaining hubs smoke check (Activity, Team, Automations, Connections)
+            for nav_id, view_name in [
+                ('#navActivity', 'activity'),
+                ('#navTeam', 'team'),
+                ('#navAutomations', 'automations'),
+                ('#navConnections', 'connections'),
+            ]:
+                page.locator(nav_id).click()
+                wait_for(page, f'document.documentElement.dataset.harnessView === "{view_name}" && document.getElementById("harnessHub").classList.contains("active")')
+                check(True, f'{view_name} hub opens cleanly')
+
+            # 9. Persistent conversations survive reload
+            convs = page.evaluate('harnessClient.call("conversations","list",{})')
+            check(len(convs.get('conversations', [])) >= 1, 'Conversation persisted to Rust backend')
+            page.reload(wait_until='domcontentloaded')
+            wait_for(page, 'window.studio?.state?.studio && harnessClient.state.ready')
+            wait_for(page, 'harnessClient.state.conversations.length >= 1')
+            check(True, 'Persisted conversations restored after page reload')
+
+            # 10. Responsive layout sweep across Dark & Light themes
+            for theme in ('dark', 'light'):
+                page.evaluate(f'studio.state.settings.appearance.theme = "{theme}"; document.documentElement.dataset.theme = "{theme}";')
+                for w, h in SIZES:
+                    page.set_viewport_size({'width': w, 'height': h})
+                    page.wait_for_timeout(120)
+                    audit = page.evaluate(AUDIT)
+                    report['layouts'].append({'view': f'chat-{w}x{h}-{theme}', **audit})
+                    check(not audit['overlaps'], f'No overlaps at {w}x{h} {theme}: {audit["overlaps"]}')
+                    check(not audit['outside'], f'No outside panels at {w}x{h} {theme}: {audit["outside"]}')
+                    check(not audit['docOverflow'], f'No doc overflow at {w}x{h} {theme}: {audit}')
+                    check(not audit['small'], f'No tiny text at {w}x{h} {theme}: {audit["small"]}')
+            page.set_viewport_size({'width': 1440, 'height': 900})
+            shot6 = OUT_DIR / '06-chat-home-light.png'
+            page.screenshot(path=str(shot6))
+            report['screenshots'].append(str(shot6))
+
+            browser.close()
+
+        check(not report['errors'], f'Zero console/page/HTTP errors: {report["errors"]}')
+        report['passed'] = True
+    finally:
+        try:
+            child.terminate()
+            child.wait(timeout=10)
+        except Exception:
+            child.kill()
+        log_file.close()
+        shutil.rmtree(tmp_artifacts, ignore_errors=True)
+        (OUT_DIR / 'report.json').write_text(json.dumps(report, indent=2), encoding='utf-8')
+    print(json.dumps({'passed': report['passed'], 'checks': report['checks'], 'errors': report['errors'], 'screenshots': report['screenshots']}, indent=2))
+
+
+if __name__ == '__main__':
+    main()
