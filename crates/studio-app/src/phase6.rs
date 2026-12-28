@@ -146,9 +146,36 @@ impl Phase6 {
         } else { None };
         match op {
             "storage_status" => Ok(self.storage_status()),
-            "bootstrap" => Ok(
-                json!({"storage":self.storage_status(),"studio":self.studio.bootstrap()?,"settings":self.data.lock().unwrap().settings,"subscription":ai_chat::subscription(&ai_chat::auth_path()),"destinations":self.destinations(),"logiccut":logiccut_bridge::inspect(),"catalog":self.studio.tool_catalog()?}),
-            ),
+            "bootstrap" => {
+                let storage = self.storage_status();
+                let probe = || {
+                    let logiccut = logiccut_bridge::inspect();
+                    let subscription = ai_chat::subscription(&ai_chat::auth_path());
+                    (logiccut, subscription)
+                };
+                let (studio, (logiccut, subscription)) = if logiccut_bridge::folder().is_some() {
+                    // Only a configured folder can trigger the Python import probe.
+                    std::thread::scope(|scope| {
+                        let worker = std::thread::Builder::new().spawn_scoped(scope, probe);
+                        let studio = self.studio.bootstrap()?;
+                        let info = match worker {
+                            Ok(handle) => handle.join().map_err(|_| "Processing probe failed")?,
+                            Err(_) => probe(),
+                        };
+                        Ok::<_, String>((studio, info))
+                    })?
+                } else {
+                    (self.studio.bootstrap()?, probe())
+                };
+                let mut result = json!({"studio": studio});
+                result["storage"] = storage;
+                result["settings"] = self.data.lock().unwrap().settings.clone();
+                result["subscription"] = subscription;
+                result["destinations"] = self.destinations();
+                result["logiccut"] = logiccut;
+                result["catalog"] = self.studio.tool_catalog()?;
+                Ok(result)
+            }
             "preview" => self.studio.live_preview_frame(),
             "layer_motion"=>self.studio.layer_motion(args),
             "direct"|"design_board"|"design_view"|"design_geometry"|"design_move"|"design_close"|"scene_link"|"graphic_add"|"design_duplicate"=>self.studio.design_action(op,args),

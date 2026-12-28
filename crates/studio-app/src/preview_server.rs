@@ -22,7 +22,7 @@ struct Frames {
     jpeg_seq: u64,
     repeated: u64,
     share: Option<(u64, Arc<Vec<u8>>)>,
-    metadata: Value,
+    metadata: Arc<Value>,
     encode_us: [u64; 120],
     encode_count: usize,
     encode_total: u64,
@@ -38,7 +38,7 @@ impl Default for Frames {
             jpeg_seq: 0,
             repeated: 0,
             share: None,
-            metadata: Value::Null,
+            metadata: Arc::new(Value::Null),
             encode_us: [0; 120],
             encode_count: 0,
             encode_total: 0,
@@ -104,7 +104,7 @@ impl Shared {
             }),
             raw_ready: Condvar::new(),
             frames: Mutex::new(Frames {
-                metadata,
+                metadata: Arc::new(metadata),
                 ..Default::default()
             }),
             jpeg_ready: Condvar::new(),
@@ -337,7 +337,8 @@ fn encode(s: Arc<Shared>) {
         if !s.demand_at(now) {
             continue;
         }
-        if s.share_requested.swap(false, Ordering::AcqRel) {
+        let share_requested = s.share_requested.swap(false, Ordering::AcqRel);
+        if share_requested {
             if last_share_frame.is_none() {
                 let mut bytes = Vec::with_capacity(96 * 1024);
                 if ffi::downsample_preview(&rgb, s.width, s.height, &mut small)
@@ -353,18 +354,15 @@ fn encode(s: Arc<Shared>) {
                     last_share_frame = Some(Arc::new(bytes));
                 }
             }
-            let mut f = s.frames.lock().unwrap_or_else(|p| p.into_inner());
-            if f.generation == generation {
-                f.share = last_share_frame
-                    .as_ref()
-                    .map(|jpeg| (now, Arc::clone(jpeg)));
-            }
         }
-        if same {
+        if same || share_requested {
             let mut notify = false;
             {
                 let mut f = s.frames.lock().unwrap_or_else(|p| p.into_inner());
-                if f.generation == generation {
+                if f.generation == generation && share_requested {
+                    f.share = last_share_frame.as_ref().map(|jpeg| (now, Arc::clone(jpeg)));
+                }
+                if f.generation == generation && same {
                     f.repeated += 1;
                     f.timestamp_ns = timestamp_ns;
                     // Keep MJPEG viewers responsive on still images without
@@ -379,7 +377,9 @@ fn encode(s: Arc<Shared>) {
             if notify {
                 s.jpeg_ready.notify_all();
             }
-            continue;
+            if same {
+                continue;
+            }
         }
         // A peer alone needs only its compact frame. Do not encode a second,
         // full-resolution picture until a local monitor requests one.
@@ -456,7 +456,7 @@ fn encode(s: Arc<Shared>) {
 }
 fn health(s: &Shared, url: &str) -> Value {
     let (
-        mut v,
+        metadata,
         jpeg_seq,
         encode_count,
         repeated,
@@ -479,9 +479,11 @@ fn health(s: &Shared, url: &str) -> Value {
             !f.jpeg.is_empty(),
         )
     };
-    if !v.is_object() {
-        v = json!({});
-    }
+    // Clone the potentially large camera inventory outside the encoder lock.
+    let mut v = match metadata.as_ref() {
+        Value::Object(_) => (*metadata).clone(),
+        _ => json!({}),
+    };
     let frames = s.raw_frames.load(Ordering::Relaxed);
     let first = s.first_frame.load(Ordering::Relaxed);
     let last = s.last_frame.load(Ordering::Relaxed);
@@ -504,7 +506,7 @@ fn health(s: &Shared, url: &str) -> Value {
     v["preview_width"] = json!(s.width);
     v["preview_height"] = json!(s.height);
     v["preview_url"] = json!(url);
-    v["frame_url"] = json!(url.replace("/preview.mjpg", "/frame.jpg"));
+    v["frame_url"] = Value::String(url.replace("/preview.mjpg", "/frame.jpg"));
     v["frames_rendered"] = json!(frames);
     v["non_black_frames"] = json!(s.non_black.load(Ordering::Relaxed));
     v["fps"] = json!(
@@ -525,11 +527,9 @@ fn health(s: &Shared, url: &str) -> Value {
     v["avg_callback_us"] =
         json!(s.callback_us.load(Ordering::Relaxed) as f64 / frames.max(1) as f64);
     v["max_callback_us"] = json!(s.callback_max_us.load(Ordering::Relaxed));
-    v["raw_layout"] = json!(s
-        .raw_layout
-        .iter()
-        .map(|a| a.load(Ordering::Relaxed))
-        .collect::<Vec<_>>());
+    v["raw_layout"] = Value::Array(s.raw_layout.iter()
+        .map(|a| Value::from(a.load(Ordering::Relaxed)))
+        .collect());
     v["jpeg_seq"] = json!(jpeg_seq);
     v["encoded_frames"] = json!(encode_count);
     v["skip_static"] = json!(repeated);
@@ -560,7 +560,7 @@ fn health(s: &Shared, url: &str) -> Value {
     v
 }
 /// Forward the public preview health contract without replacing camera state.
-pub(crate) fn append_health(status: &mut Value, health: &Value) {
+pub(crate) fn append_health(status: &mut Value, mut health: Value) {
     for key in [
         "preview_url",
         "frames_rendered",
@@ -592,7 +592,7 @@ pub(crate) fn append_health(status: &mut Value, health: &Value) {
         "rejected_frames",
         "holding_last_frame",
     ] {
-        status[key] = health[key].clone();
+        status[key] = health[key].take();
     }
 }
 struct CountGuard<'a>(&'a AtomicUsize);
@@ -1030,11 +1030,11 @@ impl PreviewServer {
         (t > 0).then(|| Duration::from_millis(self.shared.now().saturating_sub(t)))
     }
     pub fn update(&self, metadata: Value) {
-        self.shared
-            .frames
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .metadata = metadata;
+        let metadata = Arc::new(metadata);
+        let mut frames = self.shared.frames.lock().unwrap_or_else(|p| p.into_inner());
+        let previous = std::mem::replace(&mut frames.metadata, metadata);
+        drop(frames);
+        drop(previous);
     }
     pub fn reset_camera(&self) {
         self.shared.reconfigure();
@@ -1692,7 +1692,7 @@ mod tests {
         s.overwritten_frames.store(7, Ordering::Relaxed);
         s.rejected_frames.store(3, Ordering::Relaxed);
         let mut status = json!({"active_camera":{"name":"retained"}});
-        append_health(&mut status, &health(&s, "http://127.0.0.1:1/preview.mjpg"));
+        append_health(&mut status, health(&s, "http://127.0.0.1:1/preview.mjpg"));
         assert_eq!(status["frame_time_p99_ms"], 33.0);
         assert_eq!(status["p99_encode_ms"], 5.0);
         assert_eq!(status["frame_timestamp_ns"], 42);
