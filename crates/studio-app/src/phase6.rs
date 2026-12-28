@@ -18,7 +18,7 @@ mod assistant_notes;
 mod stream_places;
 
 pub fn defaults() -> Value {
-    json!({"shortcuts":{"projects":"Ctrl+O","save_version":"Ctrl+S","palette":"Ctrl+K","ai":"Ctrl+Shift+A","ai_alt":"Ctrl+/","record":"Ctrl+Shift+R","stream":"Ctrl+Shift+S","mute":"Ctrl+M","studio":"Ctrl+Shift+T","transition":"Space","help":"?","sidebar":"Ctrl+\\","new_chat":"Ctrl+N","left_drawer":"[","right_drawer":"]","theme":"Ctrl+Alt+T","scene_text":"T","scene_shape":"R","scene_insert":"/","scene_all":"Shift+1","scene_active":"Shift+2","cinema":"F","room_inputs":"7","room_design":"1","room_edit":"2","room_live":"3","room_color":"4","room_audio":"5","room_deliver":"6"},"layout":{"left":264,"right":320,"mixer":210,"left_open":true,"right_open":false,"bottom_open":true},"appearance":{"theme":"dark","room":"design","accent":"amber","density":"comfortable","preset":"Director","cinema":false}})
+    json!({"shortcuts":{"projects":"Ctrl+O","save_version":"Ctrl+S","palette":"Ctrl+K","ai":"Ctrl+Shift+A","ai_alt":"Ctrl+/","record":"Ctrl+Shift+R","stream":"Ctrl+Shift+S","mute":"Ctrl+M","studio":"Ctrl+Shift+T","transition":"Space","help":"?","sidebar":"Ctrl+\\","new_chat":"Ctrl+N","left_drawer":"[","right_drawer":"]","theme":"Ctrl+Alt+T","scene_text":"T","scene_shape":"R","scene_insert":"/","scene_all":"Shift+1","scene_active":"Shift+2","cinema":"F","room_inputs":"7","room_design":"1","room_edit":"2","room_live":"3","room_color":"4","room_audio":"5","room_deliver":"6"},"layout":{"left":264,"right":320,"mixer":210,"left_open":true,"right_open":false,"bottom_open":true},"appearance":{"theme":"dark","room":"design","accent":"cobalt","density":"comfortable","preset":"Director","cinema":false}})
 }
 struct Data {
     stores: settings_store::Guards,

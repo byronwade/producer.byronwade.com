@@ -280,6 +280,9 @@ fn connection(
             "/control-room.js" => ("control-room.js", "text/javascript; charset=utf-8"),
             "/panels.js" => ("panels.js", "text/javascript; charset=utf-8"),
             "/open-at.js" => ("open-at.js", "text/javascript; charset=utf-8"),
+            "/wave.js" => ("wave.js", "text/javascript; charset=utf-8"),
+            "/says.js" => ("says.js", "text/javascript; charset=utf-8"),
+            "/soundboard.js" => ("soundboard.js", "text/javascript; charset=utf-8"),
             "/model-picker.js" => ("model-picker.js", "text/javascript; charset=utf-8"),
             "/settings-page.js" => ("settings-page.js", "text/javascript; charset=utf-8"),
             "/column.js" => ("column.js", "text/javascript; charset=utf-8"),
@@ -381,6 +384,8 @@ fn connection(
             "/projects.css" => ("projects.css", "text/css; charset=utf-8"),
             "/designer.css" => ("designer.css", "text/css; charset=utf-8"),
             "/sidebar.css" => ("sidebar.css", "text/css; charset=utf-8"),
+            "/says.css" => ("says.css", "text/css; charset=utf-8"),
+            "/soundboard.css" => ("soundboard.css", "text/css; charset=utf-8"),
             "/tokens.css" => ("tokens.css", "text/css; charset=utf-8"),
             "/workflow.css" => ("workflow.css", "text/css; charset=utf-8"),
             "/studio.js" => ("studio.js", "text/javascript; charset=utf-8"),
@@ -399,6 +404,9 @@ fn connection(
             "control-room.js" => include_bytes!("../../../studio-ui/control-room.js"),
             "panels.js" => include_bytes!("../../../studio-ui/panels.js"),
             "open-at.js" => include_bytes!("../../../studio-ui/open-at.js"),
+            "wave.js" => include_bytes!("../../../studio-ui/wave.js"),
+            "says.js" => include_bytes!("../../../studio-ui/says.js"),
+            "soundboard.js" => include_bytes!("../../../studio-ui/soundboard.js"),
             "model-picker.js" => include_bytes!("../../../studio-ui/model-picker.js"),
             "settings-page.js" => include_bytes!("../../../studio-ui/settings-page.js"),
             "column.js" => include_bytes!("../../../studio-ui/column.js"),
@@ -500,6 +508,8 @@ fn connection(
             "projects.css" => include_bytes!("../../../studio-ui/projects.css"),
             "designer.css" => include_bytes!("../../../studio-ui/designer.css"),
             "sidebar.css" => include_bytes!("../../../studio-ui/sidebar.css"),
+            "says.css" => include_bytes!("../../../studio-ui/says.css"),
+            "soundboard.css" => include_bytes!("../../../studio-ui/soundboard.css"),
             "tokens.css" => include_bytes!("../../../studio-ui/tokens.css"),
             "workflow.css" => include_bytes!("../../../studio-ui/workflow.css"),
             "studio.js" => include_bytes!("../../../studio-ui/studio.js"),
@@ -609,6 +619,12 @@ mod tests {
             (
                 "/open-at.js",
                 include_bytes!("../../../studio-ui/open-at.js"),
+            ),
+            ("/wave.js", include_bytes!("../../../studio-ui/wave.js")),
+            ("/says.js", include_bytes!("../../../studio-ui/says.js")),
+            (
+                "/soundboard.js",
+                include_bytes!("../../../studio-ui/soundboard.js"),
             ),
             (
                 "/model-picker.js",
@@ -1013,6 +1029,11 @@ mod tests {
             (
                 "/sidebar.css",
                 include_bytes!("../../../studio-ui/sidebar.css"),
+            ),
+            ("/says.css", include_bytes!("../../../studio-ui/says.css")),
+            (
+                "/soundboard.css",
+                include_bytes!("../../../studio-ui/soundboard.css"),
             ),
             (
                 "/tokens.css",

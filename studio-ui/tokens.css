@@ -1,8 +1,278 @@
-/* The frame's colors and type. Loaded last. Other accents and Pure Obsidian keep their own values. */
-:root:root:root {--rim:color-mix(in srgb,var(--fg) 12%,transparent);--border:var(--rim);--hover:color-mix(in srgb,var(--fg) 6%,transparent);--selected:color-mix(in srgb,var(--fg) 11%,transparent);--tint:var(--selected);--ink:var(--fg);--on-ink:var(--bg);--commit:var(--ink);--commit-fg:var(--on-ink);--rec:#da3633;--line:1px solid var(--rim);--menu-shadow:0 12px 32px rgb(0 0 0/32%);--ease:cubic-bezier(.23,1,.32,1);--row:32px;--stage-bg:var(--bg)}
-:root:root:not([data-theme=light]) {--ok:#8ec5ab;--green:var(--ok);--danger:#ff8179;--red:var(--danger)}
-:root:root:not([data-theme=light]):not([data-theme=obsidian]) {--bg:#0f0f0f;--rail:#1b1b1b;--panel:#242424;--field:#131313;--fg:#f7f4ee;--muted:#b4b3b1}
-:root:root[data-theme=light] {--bg:#efefed;--rail:#fafaf9;--panel:#fff;--field:#f1f1ef;--fg:#191918;--muted:#5f5f5c;--ok:#287151;--green:var(--ok);--danger:#b73636;--red:var(--danger);--menu-shadow:0 12px 32px rgb(0 0 0/14%)}
-:root:root:not([data-theme=light])[data-accent=amber],:root:root:not([data-theme=light]):not([data-accent]) {--accent:#ffc284}
-:root:root[data-density=compact] {--row:28px}
-:root:root[data-reading=large],:root:root[data-density=spacious] {--row:40px}
+/* Thorbis Design System tokens — sole token owner for Producer. Loaded after feature CSS and before settings-page.css. */
+:root:root:root {
+  color-scheme: dark;
+  /* Typography */
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+  --mono: var(--font-mono);
+  --meta-text: 12px;
+  --ui-text: 13px;
+  --body-text: 14px;
+  --room-text: 16px;
+  --title-text: 20px;
+  /* Spacing (4px grid) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space: 12px;
+  /* Radii + legacy aliases */
+  --radius-xs: 6px;
+  --radius-sm: 8px;
+  --radius: 10px;
+  --radius-md: 12px;
+  --radius-lg: 14px;
+  --radius-pill: 999px;
+  --small-radius: var(--radius-sm);
+  --popover: var(--radius-md);
+  --flow-radius: var(--radius-lg);
+  --corner-s: var(--radius-xs);
+  --corner-m: var(--radius-sm);
+  --corner-l: var(--radius);
+  --corner-xl: var(--radius-lg);
+  /* Controls & layout defaults */
+  --control: 32px;
+  --hit: 36px;
+  --row: 32px;
+  --left: 250px;
+  --right: 320px;
+  --mixer: 180px;
+  /* Motion */
+  --ease-out: cubic-bezier(.23, 1, .32, 1);
+  --ease: var(--ease-out);
+  --motion-fast: 120ms;
+  --motion-overlay: 180ms;
+  /* Z-index layers */
+  --z-chrome: 10;
+  --z-drawer: 20;
+  --z-utility: 36;
+  --z-overlay: 60;
+  --z-menu: 75;
+  --z-scrim: 80;
+  --z-toast: 90;
+  --z-countdown: 110;
+  --z-air: 120;
+  /* Dark surfaces (Thorbis cool void + brighter sheet + inverted-L frame) */
+  --canvas: oklch(14.5% 0 none);
+  --surface: oklch(20.5% 0 none);
+  --bg: var(--canvas);
+  --rail: var(--canvas);
+  --panel: var(--surface);
+  --sheet: var(--surface);
+  --panel-raised: color-mix(in oklab, var(--fg) 4%, var(--panel));
+  --field: color-mix(in oklab, black 22%, var(--canvas));
+  --stage-bg: oklch(8% 0 none);
+  --video-matte: #000;
+  /* Dark inks (warm cream on cool neutral) */
+  --fg: oklch(96.8% .009 84.6);
+  --body: oklch(94% .013 259.8);
+  --muted: oklch(78% 0 none);
+  /* Rims, borders & state washes */
+  --rim: color-mix(in oklab, var(--fg) 10%, transparent);
+  --rim-strong: color-mix(in oklab, var(--fg) 18%, transparent);
+  --border: color-mix(in oklab, var(--fg) 7%, transparent);
+  --line: 1px solid var(--border);
+  --wash: color-mix(in oklab, var(--fg) 5%, transparent);
+  --hover: color-mix(in oklab, var(--fg) 6%, transparent);
+  --selected: color-mix(in oklab, var(--fg) 10%, var(--panel));
+  /* Primary monochrome commit actions */
+  --ink: var(--fg);
+  --on-ink: var(--bg);
+  --commit: var(--fg);
+  --commit-fg: var(--bg);
+  --commit-hover: oklch(90% .012 84.6);
+  --commit-rim: color-mix(in oklab, var(--bg) 20%, transparent);
+  /* Status & semantic roles */
+  --ok: oklch(75% .12 152);
+  --green: var(--ok);
+  --danger: oklch(68% .185 23);
+  --red: var(--danger);
+  --warning: oklch(82.7% .171 80.5);
+  --info: oklch(68% .15 259.8);
+  --rec: oklch(58% .21 25);
+  /* Quiet place-mark palette */
+  --olive: oklch(62% .055 115.3);
+  --forest: oklch(58% .065 147.2);
+  --pumpkin: oklch(68% .12 47.5);
+  --burnt: oklch(63% .115 34);
+  /* Elevation & scrims (real borders draw rims; shadows provide depth only) */
+  --shadow-short: 0 1px 2px rgb(0 0 0 / 28%);
+  --shadow-panel: 0 10px 28px rgb(0 0 0 / 34%);
+  --shadow-field: 0 1px 1px rgb(0 0 0 / 20%);
+  --shadow-button: 0 1px 2px rgb(0 0 0 / 24%);
+  --shadow-button-press: 0 1px 0 rgb(0 0 0 / 32%);
+  --shadow-commit: 0 1px 2px rgb(0 0 0 / 30%);
+  --shadow-layer: 0 10px 30px rgb(0 0 0 / 38%);
+  --menu-shadow: 0 12px 32px rgb(0 0 0 / 42%);
+  --elevation: 0 16px 40px rgb(0 0 0 / 46%);
+  --scrim: color-mix(in oklab, black 64%, transparent);
+  --scrim-strong: color-mix(in oklab, black 88%, transparent);
+  /* Default accent: Thorbis Electric Blue (cobalt) */
+  --accent: oklch(61% .17 264.4);
+  --accent-hover: oklch(66% .16 265.4);
+  --accent-text: oklch(70% .15 264.4);
+  --tint: color-mix(in oklab, var(--accent) 13%, transparent);
+  font-family: var(--font-sans);
+  font-size: var(--ui-text);
+  line-height: 1.5;
+  background: var(--bg);
+  color: var(--fg);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Pure Obsidian theme */
+:root:root:root[data-theme=obsidian] {
+  color-scheme: dark;
+  --canvas: oklch(0% 0 none);
+  --surface: oklch(14.5% 0 none);
+  --bg: var(--canvas);
+  --rail: var(--canvas);
+  --panel: var(--surface);
+  --sheet: var(--surface);
+  --panel-raised: oklch(19% 0 none);
+  --field: oklch(8% 0 none);
+  --stage-bg: oklch(0% 0 none);
+  --rim: color-mix(in oklab, var(--fg) 12%, transparent);
+  --rim-strong: color-mix(in oklab, var(--fg) 22%, transparent);
+  --border: color-mix(in oklab, var(--fg) 9%, transparent);
+}
+
+/* Light theme (Thorbis warm cream canvas + paper sheet) */
+:root:root:root[data-theme=light] {
+  color-scheme: light;
+  --canvas: oklch(96.8% .009 84.6);
+  --surface: oklch(99.15% .0035 84.6);
+  --bg: var(--canvas);
+  --rail: var(--canvas);
+  --panel: var(--surface);
+  --sheet: var(--surface);
+  --panel-raised: oklch(100% 0 none);
+  --field: oklch(93.2% .012 84.6);
+  --stage-bg: oklch(92.5% .01 84.6);
+  --fg: oklch(22.4% .014 72);
+  --body: oklch(38.2% .018 68);
+  --muted: oklch(46.5% .015 68);
+  --rim: color-mix(in oklab, var(--fg) 11%, transparent);
+  --rim-strong: color-mix(in oklab, var(--fg) 20%, transparent);
+  --border: color-mix(in oklab, var(--fg) 8%, transparent);
+  --line: 1px solid var(--border);
+  --wash: color-mix(in oklab, var(--fg) 5%, transparent);
+  --hover: color-mix(in oklab, var(--fg) 6%, transparent);
+  --selected: color-mix(in oklab, var(--fg) 9%, var(--panel));
+  --commit: var(--fg);
+  --commit-fg: var(--bg);
+  --commit-hover: oklch(31% .014 72);
+  --commit-rim: color-mix(in oklab, var(--bg) 18%, transparent);
+  --ok: oklch(46% .125 152);
+  --green: var(--ok);
+  --danger: oklch(50% .18 23);
+  --red: var(--danger);
+  --warning: oklch(54% .13 80.5);
+  --info: oklch(52% .16 259.8);
+  --rec: oklch(52% .21 25);
+  --olive: oklch(46% .06 115.3);
+  --forest: oklch(38% .065 147.2);
+  --pumpkin: oklch(54% .14 47.5);
+  --burnt: oklch(46% .13 34);
+  --shadow-short: 0 1px 2px oklch(22.4% .014 72 / 7%);
+  --shadow-panel: 0 10px 28px oklch(22.4% .014 72 / 10%);
+  --shadow-field: 0 1px 1px oklch(22.4% .014 72 / 5%);
+  --shadow-button: 0 1px 2px oklch(22.4% .014 72 / 7%);
+  --shadow-button-press: 0 1px 0 oklch(22.4% .014 72 / 10%);
+  --shadow-commit: 0 1px 2px oklch(22.4% .014 72 / 14%);
+  --shadow-layer: 0 10px 30px oklch(22.4% .014 72 / 12%);
+  --menu-shadow: 0 12px 32px oklch(22.4% .014 72 / 14%);
+  --elevation: 0 16px 40px oklch(22.4% .014 72 / 16%);
+  --scrim: color-mix(in oklab, var(--fg) 42%, transparent);
+  --scrim-strong: color-mix(in oklab, var(--fg) 72%, transparent);
+  --accent: oklch(52% .17 264.4);
+  --accent-hover: oklch(48% .188 264.4);
+  --accent-text: oklch(48% .18 264.4);
+  --tint: color-mix(in oklab, var(--accent) 13%, transparent);
+}
+
+/* Accents — dark & obsidian */
+:root:root:root:not([data-theme=light])[data-accent=cobalt],
+:root:root:root:not([data-theme=light]):not([data-accent]) {
+  --accent: oklch(61% .17 264.4);
+  --accent-hover: oklch(66% .16 265.4);
+  --accent-text: oklch(70% .15 264.4);
+}
+:root:root:root:not([data-theme=light])[data-accent=amber] {
+  --accent: oklch(83% .11 70);
+  --accent-hover: oklch(87% .10 72);
+  --accent-text: oklch(83% .11 70);
+}
+:root:root:root:not([data-theme=light])[data-accent=emerald] {
+  --accent: oklch(78% .10 155);
+  --accent-hover: oklch(82% .095 155);
+  --accent-text: oklch(78% .10 155);
+}
+:root:root:root:not([data-theme=light])[data-accent=steel] {
+  --accent: oklch(80% .015 250);
+  --accent-hover: oklch(86% .012 250);
+  --accent-text: oklch(82% .015 250);
+}
+
+/* Accents — light */
+:root:root:root[data-theme=light][data-accent=cobalt],
+:root:root:root[data-theme=light]:not([data-accent]) {
+  --accent: oklch(52% .17 264.4);
+  --accent-hover: oklch(48% .188 264.4);
+  --accent-text: oklch(48% .18 264.4);
+}
+:root:root:root[data-theme=light][data-accent=amber] {
+  --accent: oklch(50% .125 68);
+  --accent-hover: oklch(44% .13 68);
+  --accent-text: oklch(46% .125 68);
+}
+:root:root:root[data-theme=light][data-accent=emerald] {
+  --accent: oklch(46% .12 152);
+  --accent-hover: oklch(40% .12 152);
+  --accent-text: oklch(44% .12 152);
+}
+:root:root:root[data-theme=light][data-accent=steel] {
+  --accent: oklch(44% .02 250);
+  --accent-hover: oklch(38% .022 250);
+  --accent-text: oklch(40% .02 250);
+}
+
+/* Reading & density scales (floor stays >= 12px) */
+:root:root:root[data-reading=fine] {
+  --meta-text: 12px;
+  --ui-text: 12px;
+  --body-text: 13px;
+  --room-text: 15px;
+  --title-text: 18px;
+}
+:root:root:root[data-reading=large] {
+  --meta-text: 14px;
+  --ui-text: 15px;
+  --body-text: 16px;
+  --room-text: 18px;
+  --title-text: 22px;
+  --control: 36px;
+  --hit: 40px;
+  --row: 40px;
+}
+:root:root:root[data-density=compact] {
+  --control: 28px;
+  --hit: 32px;
+  --row: 28px;
+}
+:root:root:root[data-density=spacious] {
+  --control: 36px;
+  --hit: 40px;
+  --row: 40px;
+}
+
+/* Stronger contrast */
+:root:root:root:root[data-contrast=more] {
+  --rim: color-mix(in oklab, var(--fg) 34%, transparent);
+  --rim-strong: color-mix(in oklab, var(--fg) 48%, transparent);
+  --border: color-mix(in oklab, var(--fg) 26%, transparent);
+  --hover: color-mix(in oklab, var(--fg) 12%, transparent);
+  --selected: color-mix(in oklab, var(--fg) 20%, transparent);
+  --muted: color-mix(in oklab, var(--fg) 86%, var(--bg));
+}
