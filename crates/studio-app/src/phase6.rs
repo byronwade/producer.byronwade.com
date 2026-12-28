@@ -150,6 +150,9 @@ impl Phase6 {
     }
     pub fn request(&self, op: &str, args: Value) -> StudioResult<Value> {
         crate::security::validate_paths(&args, &self.root)?;
+        self.request_validated(op, args)
+    }
+    pub(crate) fn request_validated(&self, op: &str, mut args: Value) -> StudioResult<Value> {
         // A separate settings window may be saving a destination at the same
         // time as a countdown. Validate and start one reviewed set atomically.
         let _output = if matches!(op,"destination_start"|"destination_stop"|"destination_remove"|"destination_save") {
@@ -157,9 +160,36 @@ impl Phase6 {
         } else { None };
         match op {
             "storage_status" => Ok(self.storage_status()),
-            "bootstrap" => Ok(
-                json!({"storage":self.storage_status(),"studio":self.studio.bootstrap()?,"settings":self.data.lock().unwrap().settings,"subscription":ai_chat::subscription(&ai_chat::auth_path()),"destinations":self.destinations(),"producer":producer_bridge::inspect(),"catalog":self.studio.tool_catalog()?}),
-            ),
+            "bootstrap" => {
+                let storage = self.storage_status();
+                let probe = || {
+                    let producer = producer_bridge::inspect();
+                    let subscription = ai_chat::subscription(&ai_chat::auth_path());
+                    (producer, subscription)
+                };
+                let (studio, (producer, subscription)) = if producer_bridge::folder().is_some() {
+                    // Only a configured folder can trigger the Python import probe.
+                    std::thread::scope(|scope| {
+                        let worker = std::thread::Builder::new().spawn_scoped(scope, probe);
+                        let studio = self.studio.bootstrap()?;
+                        let info = match worker {
+                            Ok(handle) => handle.join().map_err(|_| "Processing probe failed")?,
+                            Err(_) => probe(),
+                        };
+                        Ok::<_, String>((studio, info))
+                    })?
+                } else {
+                    (self.studio.bootstrap()?, probe())
+                };
+                let mut result = json!({"studio": studio});
+                result["storage"] = storage;
+                result["settings"] = self.data.lock().unwrap().settings.clone();
+                result["subscription"] = subscription;
+                result["destinations"] = self.destinations();
+                result["producer"] = producer;
+                result["catalog"] = self.studio.tool_catalog()?;
+                Ok(result)
+            }
             "preview" => self.studio.live_preview(args),
             "layer_motion"=>self.studio.layer_motion(args),
             "direct"|"design_board"|"design_view"|"design_geometry"|"design_move"|"design_close"|"scene_link"|"graphic_add"|"design_duplicate"=>self.studio.design_action(op,args),
@@ -199,7 +229,7 @@ impl Phase6 {
                     .as_str()
                     .ok_or("Microphone device id required")?;
                 let name = args["name"].as_str().ok_or("Microphone name required")?;
-                let scene = self.studio.bootstrap()?.active_scene;
+                let scene = self.studio.active_scene_name()?;
                 let source = self.studio.add_source(
                     scene,
                     name.into(),
@@ -214,7 +244,6 @@ impl Phase6 {
                 if args.is_null() || args == json!({}) {
                     return Ok(self.data.lock().unwrap().settings.clone());
                 }
-                let mut args=args;
                 valid_settings(&args)?;
                 let mut d=self.data.lock().map_err(|_|"Settings are unavailable.")?;
                 // Saving preferences never changes the processing folder.
@@ -245,15 +274,19 @@ impl Phase6 {
                     _ => Err("Unknown auth action".into()),
                 }
             }
-            "tool" => self.tool(
-                args["tool"].as_str().ok_or("Missing tool")?,
-                args.get("arguments").cloned().unwrap_or(json!({})),
-            ),
+            "tool" => {
+                let tool_name = args["tool"].as_str().ok_or("Missing tool")?.to_owned();
+                let tool_args = args
+                    .as_object_mut()
+                    .and_then(|m| m.remove("arguments"))
+                    .unwrap_or_else(|| json!({}));
+                self.tool_validated(&tool_name, tool_args)
+            }
             "ai_events" => Ok(json!(self.data.lock().unwrap().events)),
             "chat" => self.chat(args),
             "cancel_ai" => Ok(json!({"cancelled":self.cancel_ai()})),
             "scale_seed" => {
-                if self.studio.bootstrap()?.runtime.obs_mode == "native" {
+                if self.studio.is_native() {
                     return Err("Scale fixtures are available only in mock/test mode".into());
                 }
                 self.data.lock().unwrap().scale.seed(120);
@@ -279,36 +312,59 @@ impl Phase6 {
             "internet" => self.internet(&args),
             "stream_delay" => self.stream_delay(&args),
             "destination_test" => {
-                let destinations = self.data.lock().unwrap().destinations.clone();
-                let mut result = vec![];
-                for (id, d) in destinations {
-                    let url = d["server_url"].as_str().unwrap_or("");
-                    let rest = url.split("://").nth(1).unwrap_or("");
-                    let host = rest.split('/').next().unwrap_or("");
-                    let address = if host.contains(':') {
-                        host.to_owned()
-                    } else {
-                        format!(
-                            "{host}:{}",
-                            if url.starts_with("rtmps:") { 443 } else { 1935 }
+                let destinations: Vec<(String, String)> = self
+                    .data
+                    .lock()
+                    .unwrap()
+                    .destinations
+                    .iter()
+                    .map(|(id, d)| {
+                        (
+                            id.clone(),
+                            d["server_url"].as_str().unwrap_or("").to_owned(),
                         )
-                    };
-                    use std::net::ToSocketAddrs;
-                    let mut connect_ms = None;
-                    let ok = address.to_socket_addrs().ok().is_some_and(|mut a| {
-                        a.any(|a| {
-                            let start = std::time::Instant::now();
-                            let connected=std::net::TcpStream::connect_timeout(
-                                &a,
-                                std::time::Duration::from_millis(400),
-                            )
-                            .is_ok();
-                            if connected { connect_ms=Some(start.elapsed().as_millis() as u64); }
-                            connected
+                    })
+                    .collect();
+                let result = std::thread::scope(|scope| {
+                    let handles: Vec<_> = destinations
+                        .iter()
+                        .map(|(id, url)| {
+                            scope.spawn(move || {
+                                let rest = url.split("://").nth(1).unwrap_or("");
+                                let host = rest.split('/').next().unwrap_or("");
+                                let address = if host.contains(':') {
+                                    host.to_owned()
+                                } else {
+                                    format!(
+                                        "{host}:{}",
+                                        if url.starts_with("rtmps:") { 443 } else { 1935 }
+                                    )
+                                };
+                                use std::net::ToSocketAddrs;
+                                let mut connect_ms = None;
+                                let ok = address.to_socket_addrs().ok().is_some_and(|mut a| {
+                                    a.any(|a| {
+                                        let start = std::time::Instant::now();
+                                        let connected = std::net::TcpStream::connect_timeout(
+                                            &a,
+                                            std::time::Duration::from_millis(400),
+                                        )
+                                        .is_ok();
+                                        if connected {
+                                            connect_ms = Some(start.elapsed().as_millis() as u64);
+                                        }
+                                        connected
+                                    })
+                                });
+                                json!({"id":id,"connect_ms":connect_ms,"reachable":ok,"test":"TCP reachability only; no media or key sent"})
+                            })
                         })
-                    });
-                    result.push(json!({"id":id,"connect_ms":connect_ms,"reachable":ok,"test":"TCP reachability only; no media or key sent"}));
-                }
+                        .collect();
+                    handles
+                        .into_iter()
+                        .map(|h| h.join().unwrap_or_else(|_| json!({"reachable":false})))
+                        .collect::<Vec<_>>()
+                });
                 Ok(json!(result))
             }
             "producer_inspect" => Ok(producer_bridge::inspect()),
@@ -397,7 +453,9 @@ impl Phase6 {
     }
     pub fn tool(&self, name: &str, args: Value) -> StudioResult<Value> {
         crate::security::validate_paths(&args, &self.root)?;
-        let mut args = args;
+        self.tool_validated(name, args)
+    }
+    fn tool_validated(&self, name: &str, mut args: Value) -> StudioResult<Value> {
         if matches!(
             name,
             "obs_set_audio_mixer"
@@ -484,12 +542,12 @@ impl Phase6 {
                 args["usb_device"].as_str().map(str::to_owned),
             ),
             "producer_inspect" | "producer_run" | "producer_jobs" | "producer_mapping" => {
-                self.request(name, args)
+                self.request_validated(name, args)
             }
-            "obs_list_microphones" => self.request("microphones", args),
-            "obs_connect_microphone" => self.request("connect_microphone", args),
-            "studio_start_destinations" => self.request("destination_start", args),
-            "studio_stop_destinations" => self.request("destination_stop", args),
+            "obs_list_microphones" => self.request_validated("microphones", args),
+            "obs_connect_microphone" => self.request_validated("connect_microphone", args),
+            "studio_start_destinations" => self.request_validated("destination_start", args),
+            "studio_stop_destinations" => self.request_validated("destination_stop", args),
             _ if name.starts_with("obs_") => self.studio.raw_tool(name.into(), args),
             _ => Err("Tool is not in the Studio catalog".into()),
         }

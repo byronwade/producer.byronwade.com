@@ -203,14 +203,32 @@ pub fn prepare(
             Err(_)=>return Err("Studio cannot access its library. Check the account and folder permissions, then try again.".into()),
         };
         // Never rescan old versions once the library knows its origin.
-        let dirs = if previous.is_none() && storage::settled(&dir) {
-            vec![]
+        // Fast-path settled startup with a single receipt parse.
+        let mut info = if previous.is_none() {
+            if let Some((mut settled_info, has_prev)) = storage::open_existing(&dir)? {
+                settled_info["previous"] = json!(has_prev);
+                Some(settled_info)
+            } else {
+                None
+            }
         } else {
-            candidates(&app, previous)?
+            None
         };
-        let named = previous.and(dirs.last()).map(PathBuf::as_path);
-        let mut info = storage::open(&dir, &dirs, named, progress, choose)?;
-        info["previous"] = json!(storage::previous(&dir).is_some());
+        let info = match info.take() {
+            Some(ready) => ready,
+            None => {
+                let dirs = candidates(&app, previous)?;
+                let named = previous.and(dirs.last()).map(PathBuf::as_path);
+                let mut opened = storage::open(&dir, &dirs, named, progress, choose)?;
+                let has_prev = if let Some(src) = opened.get("source").and_then(Value::as_str) {
+                    Path::new(src).is_dir()
+                } else {
+                    storage::previous(&dir).is_some()
+                };
+                opened["previous"] = json!(has_prev);
+                opened
+            }
+        };
         (dir, info)
     };
     // Retain the legacy folder in the on-disk relocation record only.

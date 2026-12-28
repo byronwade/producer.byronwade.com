@@ -66,26 +66,27 @@ impl Inner {
             self.sync_active(&calls);
         } else if let Some((tool, args)) = self.feature_prompt(text)? {
             calls.push(self.tool(tool, "Studio", args));
-            let scenes = self.server.controller.list_scenes();
             let program = self.server.controller.list_transitions()["program"]
                 .as_str()
                 .map(str::to_owned);
+            let scenes = self.server.controller.scenes();
             self.active = program
                 .and_then(|name| scenes.iter().position(|s| s.name == name))
                 .unwrap_or(self.active.min(scenes.len().saturating_sub(1)));
         } else if lower.starts_with("switch to ") {
             let requested = &text[10..];
-            let scene = self
+            let (scene_id, scene_name) = self
                 .server
                 .controller
-                .list_scenes()
-                .into_iter()
+                .scenes()
+                .iter()
                 .find(|s| s.name.eq_ignore_ascii_case(requested))
+                .map(|s| (s.id.clone(), s.name.clone()))
                 .ok_or("Scene not found")?;
             calls.push(self.tool(
                 "obs_select_scene",
-                &scene.name,
-                json!({"scene_id":scene.id}),
+                &scene_name,
+                json!({"scene_id":scene_id}),
             ));
             self.sync_active(&calls);
         } else if lower.contains("export") && lower.contains("scene") {
@@ -128,38 +129,43 @@ impl Inner {
                 calls.push(self.tool("producer_dispatch", "Producer post-production", input));
             }
         } else if lower.contains("audio") || lower.contains("track") || lower.contains("route") {
-            let scene = self.server.controller.list_scenes()[self.active].clone();
-            let source = &scene
-                .items
-                .iter()
-                .find(|i| i.source.kind == SourceKind::CameraDshow)
-                .or_else(|| scene.items.first())
-                .ok_or("Add a source before routing audio")?
-                .source;
+            let (source_id, source_name, mut config) = {
+                let scene = &self.server.controller.scenes()[self.active];
+                let source = &scene
+                    .items
+                    .iter()
+                    .find(|i| i.source.kind == SourceKind::CameraDshow)
+                    .or_else(|| scene.items.first())
+                    .ok_or("Add a source before routing audio")?
+                    .source;
+                (source.id.clone(), source.name.clone(), source.audio.clone())
+            };
             let count = if lower.contains('6') || lower.contains("six") {
                 6
             } else {
                 3
             };
-            let mut config = source.audio.clone();
             config.tracks = (1..=count).collect();
             calls.push(self.tool(
                 "obs_set_audio_tracks",
-                &source.name,
-                json!({"source_id":source.id,"config":config}),
+                &source_name,
+                json!({"source_id":source_id,"config":config}),
             ));
         } else if lower.contains("droid") || lower.contains("pip") || lower.contains("overhead") {
-            let scene = self.server.controller.list_scenes()[self.active].clone();
-            let existing = scene
-                .items
-                .iter()
-                .find(|s| s.source.kind == SourceKind::DroidCam)
-                .cloned();
+            let (scene_id, existing) = {
+                let scene = &self.server.controller.scenes()[self.active];
+                let existing = scene
+                    .items
+                    .iter()
+                    .find(|s| s.source.kind == SourceKind::DroidCam)
+                    .cloned();
+                (scene.id.clone(), existing)
+            };
             let item = if let Some(item) = existing {
                 item
             } else {
                 let name = format!("DroidCam PiP {}", uuid::Uuid::new_v4());
-                let c=self.tool("obs_add_source",&name,json!({"scene_id":scene.id,"name":name,"kind":"droid_cam","settings":{"studio_box":[1390,700,450,286]}}));
+                let c=self.tool("obs_add_source",&name,json!({"scene_id":scene_id,"name":name,"kind":"droid_cam","settings":{"studio_box":[1390,700,450,286]}}));
                 let result = serde_json::from_value::<SceneItem>(c.output.clone())
                     .map_err(|e| e.to_string())?;
                 calls.push(c);
@@ -205,15 +211,17 @@ impl Inner {
         } else if lower.starts_with("create scene ") {
             calls.push(self.tool("obs_create_scene", &text[13..], json!({"name":&text[13..]})));
         } else if lower.contains("lut") || lower.contains("look") {
-            let scene = self.server.controller.list_scenes()[self.active].clone();
-            let source = scene
-                .items
-                .iter()
-                .find(|i| i.source.kind == SourceKind::CameraDshow)
-                .or_else(|| scene.items.first())
-                .ok_or("Add a source before adding a LUT")?
-                .source
-                .clone();
+            let source = {
+                let scene = &self.server.controller.scenes()[self.active];
+                scene
+                    .items
+                    .iter()
+                    .find(|i| i.source.kind == SourceKind::CameraDshow)
+                    .or_else(|| scene.items.first())
+                    .ok_or("Add a source before adding a LUT")?
+                    .source
+                    .clone()
+            };
             self.prompt_filter(
                 &mut calls,
                 &source,
@@ -272,9 +280,9 @@ impl Inner {
                 if let Some(n) = self
                     .server
                     .controller
-                    .list_scenes()
+                    .scenes()
                     .iter()
-                    .position(|s| json!(s.id) == c.input["scene_id"])
+                    .position(|s| Some(s.id.as_str()) == c.input["scene_id"].as_str())
                 {
                     self.active = n
                 }

@@ -99,11 +99,11 @@ impl Inner {
         let found = self
             .server
             .controller
-            .list_scenes()
-            .into_iter()
+            .scenes()
+            .iter()
             .find_map(|scene| {
-                let item = scene.items.into_iter().find(|i| i.source.id == source)?;
-                Some((scene.id, item.source))
+                let item = scene.items.iter().find(|i| i.source.id == source)?;
+                Some((scene.id.clone(), item.source.clone()))
             })
             .ok_or("This camera is no longer in the project.")?;
         let (scene, source) = found;

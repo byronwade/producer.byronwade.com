@@ -247,9 +247,10 @@ impl Bridge {
     }
 }
 fn emit(v: &Value) -> io::Result<()> {
+    let mut buf = serde_json::to_vec(v).map_err(io::Error::other)?;
+    buf.push(b'\n');
     let mut stdout = io::stdout().lock();
-    serde_json::to_writer(&mut stdout, v)?;
-    stdout.write_all(b"\n")?;
+    stdout.write_all(&buf)?;
     stdout.flush()
 }
 fn worker(rx: mpsc::Receiver<Call>, root: PathBuf, shared: Shared) -> io::Result<()> {
