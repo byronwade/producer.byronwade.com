@@ -11,7 +11,7 @@ const toolDesk=(()=>{
  const ask=(action,args,project)=>native('studio_tool',{action,args,project});
  const all=()=>[...jobs.values()];
  // One recording can hold several sound tracks, each with its own words.
- const about=j=>j.subject+(j.tool==='words'&&j.asked?.track?'#'+j.asked.track:'');
+ const about=j=>j.subject+(j.tool==='words'&&j.asked?.track?'#'+j.asked.track:j.tool==='beats'&&j.asked?.audio_track?'#'+j.asked.audio_track:'');
  const of=(tool,subject)=>all().filter(j=>j.tool===tool&&about(j)===subject);
  const latest=(tool,subject)=>of(tool,subject).at(-1);
  const files=j=>j?.result?.files||[];
@@ -38,7 +38,7 @@ const toolDesk=(()=>{
   jobs=new Map();keep(list.jobs.reverse(),project);lost=list.lost||lost;
   for(const j of all())if(open(before.get(j.id))&&!open(j)&&!showing(j))tell(j);
  }
- const showing=j=>!!(view?.wrap.getClientRects().length&&view.tool===j.tool&&view.subject===j.subject||bar?.box.getClientRects().length&&j.tool===bar.tool&&bar.asset===j.subject||j.tool==='words'&&captionDesk.shows(j.subject));
+ const showing=j=>!!(view?.wrap.getClientRects().length&&view.tool===j.tool&&view.subject===j.subject||bar?.box.getClientRects().length&&j.tool===bar.tool&&(bar.subject||bar.asset)===about(j)||j.tool==='words'&&captionDesk.shows(j.subject));
  // How many of the versions that were asked for exist.
  function count(j){
   const made=files(j).length,all=j.status==='done'?made+(j.result.failed?.length||0):j.asked?.places?.length||made;
@@ -58,8 +58,8 @@ const toolDesk=(()=>{
   if(j.tool==='check')return openCheck(j.subject,j.title);
   if(j.tool==='versions')return openVersions(j.subject,j.title);
   // First a clip that can show this result, then any other one of the recording, which says itself why it cannot.
-  const own=c=>j.tool==='words'?c.asset+(c.audioTrack?'#'+c.audioTrack:'')===about(j):c.asset===j.subject;
-  const c=ui.reach((c,a)=>own(c)&&(j.tool==='words'?c.speed!==0&&!c.reverse&&!c.detached:j.tool==='beats'?a&&!a.offline&&a.kind!=='image'&&c.speed!==0:searchable(c,a)))||ui.reach(own);
+  const own=c=>(j.tool==='words'||j.tool==='beats')?c.asset+(c.audioTrack?'#'+c.audioTrack:'')===about(j):c.asset===j.subject;
+  const c=ui.reach((c,a)=>own(c)&&(j.tool==='words'?c.speed!==0&&!c.reverse&&!c.detached:j.tool==='beats'?beatable(c,a):searchable(c,a)))||ui.reach(own);
   if(!c)throw Error('That clip is no longer in this movie. Its result is kept.');
   ui.select(c.id);return j.tool==='words'?captionDesk.open(c.id):j.tool==='auto_color'?autoColor(c.id):j.tool==='beats'?findBeats(c.id):findCuts(c.id);
  }
@@ -387,7 +387,7 @@ const toolDesk=(()=>{
   const neutral=button('Neutralize tint too','color',()=>{
    const j=job();if(j?.result?.if_not_intended)applyGrade('Auto color (neutral)',j.result.if_not_intended);
   },'Neutralize tint too');
-  const back=button('Undo','undo',()=>{ui.undo();draw();shut.focus();},'Undo');
+  const back=button('Undo','undo',()=>{applied='';ui.undo();draw();(apply.hidden?shut:apply).focus();},'Undo');
   const again=button('Try again','redo',()=>start('auto_color',a.id,mine.args),'Try again');
   const halt=button('Cancel','close',()=>mine.ready?stop('auto_color',a.id):closeBar(),'Cancel');
   const front=button('Show it','list',()=>{const f=progress('auto_color',a.id).front;if(f)return reveal(f);},'Show it');
@@ -406,7 +406,9 @@ const toolDesk=(()=>{
   function draw(){
    if(ui.movie()!==mine.movie){closeBar(false);return;}
    const j=latest('auto_color',a.id),s=starts.get(slot('auto_color',a.id)),done=job(),working=!done||!mine.ready||busy('auto_color',a.id);
+   const held=box.contains(document.activeElement)?document.activeElement:null;
    const failed=mine.ready&&!busy('auto_color',a.id)&&!done&&(s?.error||j&&!open(j));
+   if(applied&&undoAt!==ui.revision())applied='';
    apply.hidden=working||!done?.result?.grade;
    neutral.hidden=working||!done?.result?.if_not_intended;
    back.hidden=working||undoAt!==ui.revision();
@@ -429,6 +431,7 @@ const toolDesk=(()=>{
     if(note.textContent!==text)note.textContent=text;
     note.title=w.map(x=>x.message).join('\n');
    }
+   if(held&&(held.disabled||!held.getClientRects().length))(working?failed?again.hidden?shut:again:halt:apply.hidden?shut:apply).focus({preventScroll:true});
   }
   Object.assign(mine,{box,draw,read:()=>draw(),pick:()=>{},selected:()=>null,keys:e=>{if(e.key==='Escape'){closeBar();return true;}return false;}});
   bar=mine;ui.dock(box);draw();halt.focus({preventScroll:true});
@@ -436,25 +439,26 @@ const toolDesk=(()=>{
  }
 
  // --- Find beats (media-sync beats) ---------------------------------------
- const beatable=(c,a)=>!!a&&!a.offline&&a.kind!=='image'&&c?.speed!==0;
+ const beatable=(c,a)=>!!c&&!!a&&!a.offline&&a.kind!=='image'&&c.speed!==0&&!(c.kind==='video'&&c.detached)&&!(Array.isArray(a.audio)&&a.audio.length===0);
  async function findBeats(id){
   const c=ui.clip(id),a=ui.media(c),stay=projectDesk.stay();
   if(!c||!a||a.offline)throw Error('Relink this clip first.');
-  if(!beatable(c,a))throw Error('Select a video or audio clip to find beats.');
+  if(!beatable(c,a))throw Error('Select a video or audio clip with sound to find beats.');
   const mine=openBeatsBar(c,a);
   try{await look();stay();}catch(e){if(bar===mine)closeBar();throw e;}
   if(bar!==mine)return;
   mine.ready=true;
-  const job=latest('beats',a.id);
-  if(!job||!open(job)&&!(job.status==='done'&&fits(job,a)))await start('beats',a.id,mine.args);
+  const job=latest('beats',mine.subject);
+  if(!job||!open(job)&&!(job.status==='done'&&fits(job,a)))await start('beats',mine.subject,mine.args);
   else changed();
  }
  function openBeatsBar(c,a){
   keep([],who());if(bar)closeBar(false);captionDesk.close(false);
-  const box=ui.el('section','tool-bar'),note=ui.el('p','tool-line'),mine={box,tool:'beats',clip:c.id,asset:a.id,movie:ui.movie(),mark:stamp(a),pieces:new Set([c.id]),
-   args:{tool:'beats',media:{id:a.id,grant:a.grant||'',size:a.size??null,modified:a.modified||null},settings:{}},byClip:new Map()};
+  const track=Number(c.audioTrack)||0,subject=a.id+(track?'#'+track:'');
+  const box=ui.el('section','tool-bar'),note=ui.el('p','tool-line'),mine={box,tool:'beats',clip:c.id,asset:a.id,subject,movie:ui.movie(),mark:stamp(a),pieces:new Set([c.id]),
+   args:{tool:'beats',media:{id:a.id,grant:a.grant||'',size:a.size??null,modified:a.modified||null},settings:track?{audio_track:track}:{}},byClip:new Map()};
   ui.attr(box,'aria-label','Find beats');ui.attr(note,'role','status');
-  const job=()=>{const j=latest('beats',a.id);return j?.status==='done'&&fits(j,a)?j:null;};
+  const job=()=>{const j=latest('beats',subject);return j?.status==='done'&&fits(j,a)?j:null;};
   const button=(...x)=>ui.btn(...x);
   let marks=[],picked=null,undoAt=null,drawn='',time=null,note2='',downOnly=false;
   const every=button('Split at beats','cut',()=>split(marks.filter(m=>m.frame!=null),true),'Split at beats','commit');
@@ -464,25 +468,30 @@ const toolDesk=(()=>{
   const now=ui.el('div','tool-now');now.tabIndex=0;ui.attr(now,'role','slider');ui.attr(now,'aria-label','Beat');
   const words=ui.el('span','tool-words'),head=ui.el('strong'),why=ui.el('small','muted');words.append(head,why);now.append(words);
   const hear=button('Play around this beat · Space','play',around),here=button('Split here','split',()=>split([picked]),'Split here');
-  const back=button('Undo','undo',()=>{ui.undo();(marks.some(m=>m.frame!=null)?now:shut).focus();},'Undo');
-  const again=button('Try again','redo',()=>start('beats',a.id,mine.args),'Try again'),halt=button('Cancel','close',()=>mine.ready?stop('beats',a.id):closeBar(),'Cancel');
-  const front=button('Show it','list',()=>{const f=progress('beats',a.id).front;if(f)return reveal(f);},'Show it');
+  const back=button('Undo','undo',()=>{note2='';ui.undo();draw();(waiting().length?now:shut).focus();},'Undo');
+  const again=button('Try again','redo',()=>start('beats',subject,mine.args),'Try again'),halt=button('Cancel','close',()=>mine.ready?stop('beats',subject):closeBar(),'Cancel');
+  const front=button('Show it','list',()=>{const f=progress('beats',subject).front;if(f)return reveal(f);},'Show it');
   const shut=button('Close Find beats','close',()=>closeBar());shut.classList.add('tool-shut');
   const nav=ui.el('div','tool-nav');nav.append(previous,now,next,hear,here);
   box.append(note,toggleDown,every,back,nav,front,halt,again,shut);
+  function edgeGap(cl,t){
+   const x=(t-(cl.src||0))*ui.fps()/(cl.speed||1);
+   return Math.min(Math.abs(x),Math.abs(x-cl.n));
+  }
   function read(){
-   const j=job(),clips=[...mine.pieces].map(id=>ui.clip(id)).filter(c=>c&&c.asset===a.id);
+   const prevTime=picked?.time;
+   const j=job(),clips=[...mine.pieces].map(id=>ui.clip(id)).filter(cl=>cl&&cl.asset===a.id&&(Number(cl.audioTrack)||0)===track);
    const hasDown=Array.isArray(j?.result?.downbeats)&&j.result.downbeats.length>0;
    const src=downOnly&&hasDown?j.result.downbeats:(j?.result?.beats||[]);
    const downSet=new Set((j?.result?.downbeats||[]).map(t=>Math.round(t*100)));
    marks=src.map((t,index)=>{
     const isDown=downSet.has(Math.round(t*100));
     for(const cl of clips){const frame=frameOf(cl,t,ui.fps());if(frame!=null)return {time:t,down:isDown,index,clip:cl.id,frame};}
-    return {time:t,down:isDown,index,frame:null};
+    return {time:t,down:isDown,index,frame:null,split:clips.length>1&&clips.some(cl=>edgeGap(cl,t)<=1)};
    });
    mine.byClip=new Map();
    for(const m of waiting()){if(!mine.byClip.has(m.clip))mine.byClip.set(m.clip,[]);mine.byClip.get(m.clip).push(m);}
-   if(picked)picked=waiting().find(m=>m.index===picked.index)||null;
+   picked=prevTime!=null?waiting().find(m=>Math.abs(m.time-prevTime)<0.015)||null:null;
   }
   const waiting=()=>marks.filter(m=>m.frame!=null);
   function check(){
@@ -517,15 +526,17 @@ const toolDesk=(()=>{
   }
   function draw(){
    if(ui.movie()!==mine.movie){closeBar(false);return;}
-   const j=latest('beats',a.id),s=starts.get(slot('beats',a.id)),done=job(),working=!done||!mine.ready||busy('beats',a.id);
-   const failed=mine.ready&&!busy('beats',a.id)&&!done&&(s?.error||j&&!open(j));
+   const j=latest('beats',subject),s=starts.get(slot('beats',subject)),done=job(),working=!done||!mine.ready||busy('beats',subject);
+   const held=box.contains(document.activeElement)?document.activeElement:null;
+   const failed=mine.ready&&!busy('beats',subject)&&!done&&(s?.error||j&&!open(j));
    const hasDown=Array.isArray(done?.result?.downbeats)&&done.result.downbeats.length>0;
+   if(note2&&undoAt!==ui.revision())note2='';
    for(const b of [every,back,nav])b.hidden=working;
    toggleDown.hidden=working||!hasDown;
-   front.hidden=!working||!!failed||!mine.ready||!progress('beats',a.id).front;
+   front.hidden=!working||!!failed||!mine.ready||!progress('beats',subject).front;
    halt.hidden=!working||!!failed;again.hidden=!failed||!!j?.unreadable&&!s?.error;
    if(working){
-    const p=mine.ready?progress('beats',a.id):{line:'Starting',time:''};
+    const p=mine.ready?progress('beats',subject):{line:'Starting',time:''};
     const text=failed?s?.error||(j.status==='cancelled'?'Cancelled. Nothing was changed.':j.error||'This did not finish.'):p.line;
     if(note.textContent!==text)note.textContent=text;
     note.title=failed&&j?.detail||'';
@@ -534,21 +545,26 @@ const toolDesk=(()=>{
    }else{
     time?.remove();time=null;note.title='';
     if(drawn!==done.id){drawn=done.id;read();ui.redraw();}
-    const list=waiting(),conf=done.result.confidence;
+    const list=waiting(),outside=marks.filter(m=>m.frame==null&&!m.split).length,conf=done.result.confidence;
     const feel=conf==null?'':conf>=0.75?'confident':conf>=0.45?'moderate':'uncertain';
-    const text=note2+(!done.result.steady_beat?(done.result.reason||'No steady beat was found.'):
-     (done.result.bpm?Math.round(done.result.bpm)+' BPM':'Steady beat')+(feel?' ('+feel+')':'')+' · '+plural(list.length,downOnly&&hasDown?'downbeat':'beat'));
+    const base=(done.result.bpm?Math.round(done.result.bpm)+' BPM':'Steady beat')+(feel?' ('+feel+')':'');
+    const unit=downOnly&&hasDown?'downbeat':'beat';
+    const body=!done.result.steady_beat?(done.result.reason||'No steady beat was found.'):
+     !list.length?(base+' · '+(marks.length&&marks.length===outside?'No beats inside this part of the clip.':marks.length?'Nothing left to split.':'No beats found.')):
+     (base+' · '+plural(list.length,unit)+(outside?' · '+outside+' more outside this clip.':''));
+    const text=note2+body;
     if(note.textContent!==text)note.textContent=text;
-    const label=downOnly&&hasDown?'Split at '+list.length+' downbeats':'Split at '+list.length+' beats';
+    const label='Split at '+plural(list.length,unit);
     every.querySelector('.action-label').textContent=label;ui.attr(every,'aria-label',label);every.title=label;
     every.hidden=!list.length;nav.hidden=!list.length;back.hidden=undoAt!==ui.revision();
     here.disabled=hear.disabled=!picked;
     const i=picked?list.findIndex(m=>m.index===picked.index):-1;
-    head.textContent=picked?((picked.down?'Downbeat ':'Beat ')+clock(picked.time)+' · '+(i+1)+' of '+list.length):'Go through '+plural(list.length,'beat');
+    head.textContent=picked?((picked.down?'Downbeat ':'Beat ')+clock(picked.time)+' · '+(i+1)+' of '+list.length):'Go through '+plural(list.length,unit);
     why.textContent='Arrow keys move, Space plays, Enter splits';why.title=why.textContent;
     ui.attr(now,'aria-valuemin',list.length?1:0);ui.attr(now,'aria-valuemax',list.length);ui.attr(now,'aria-valuenow',i+1);
     ui.attr(now,'aria-valuetext',picked?head.textContent:head.textContent);
    }
+   if(held&&(held.disabled||!held.getClientRects().length))(working?failed?again.hidden?shut:again:halt:nav.hidden?shut:now).focus({preventScroll:true});
   }
   Object.assign(mine,{box,draw,read:()=>{read();draw();},pick:i=>{const m=waiting().find(m=>m.index===i);if(m){pick(m);now.focus({preventScroll:true});}},
    selected:()=>picked?.index,

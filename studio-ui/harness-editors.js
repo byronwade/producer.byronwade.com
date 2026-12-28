@@ -574,22 +574,27 @@ const harnessEditors=(()=>{
  }
 
  function resolveScopeSource(mode,fallbackCanvas){
-  if(mode==='bars75'||mode==='ramp'){
-   paintScopePattern(fallbackCanvas,mode);
-   return fallbackCanvas;
+  if(mode==='bars75'||mode==='ramp')return {el:fallbackCanvas,pattern:mode};
+  const visible=el=>el&&!el.hidden&&!el.closest('[hidden]');
+  const readyVideo=v=>visible(v)&&v.readyState>=2&&v.videoWidth>0;
+  const readyImg=img=>visible(img)&&img.complete&&img.naturalWidth>0&&!!img.getAttribute('src');
+  const plane=$('moviePlane');
+  if(visible(plane)){
+   const layers=[...plane.querySelectorAll('video, img')].filter(el=>el.tagName==='VIDEO'?readyVideo(el):readyImg(el));
+   if(layers.length){
+    layers.sort((a,b)=>Number(b.closest('[data-layer]')?.style.zIndex||0)-Number(a.closest('[data-layer]')?.style.zIndex||0));
+    return {el:layers[0],pattern:''};
+   }
   }
-  const vids=['moviePreview','outputVideo'];
-  for(const id of vids){
+  for(const id of ['clipPlayer','outputVideo']){
    const v=$(id);
-   if(v&&!v.hidden&&v.readyState>=2&&v.videoWidth>0)return v;
+   if(readyVideo(v))return {el:v,pattern:''};
   }
-  const imgs=['livePreviewImg','scenePreviewImg'];
-  for(const id of imgs){
+  for(const id of ['livePreviewImg','scenePreviewImg','designStream']){
    const img=$(id);
-   if(img&&!img.hidden&&img.complete&&img.naturalWidth>0&&img.getAttribute('src'))return img;
+   if(readyImg(img))return {el:img,pattern:''};
   }
-  paintScopePattern(fallbackCanvas,'bars75');
-  return fallbackCanvas;
+  return {el:fallbackCanvas,pattern:'bars75'};
  }
 
  function mountScopes(host,doc){
@@ -608,14 +613,16 @@ const harnessEditors=(()=>{
 
   const fallback=document.createElement('canvas');
   fallback.width=640;fallback.height=360;
-  let cancelled=false,instance=null,currentEl=null,timer=0;
+  let cancelled=false,instance=null,currentEl=null,currentPattern='',timer=0;
 
   const syncSource=()=>{
    if(cancelled||!instance)return;
    const next=resolveScopeSource(mode,fallback);
-   if(next!==currentEl||next===fallback){
-    currentEl=next;
-    instance.setSource(next).start();
+   if(next.el!==currentEl||(next.el===fallback&&next.pattern!==currentPattern)){
+    if(next.el===fallback)paintScopePattern(fallback,next.pattern);
+    currentEl=next.el;
+    currentPattern=next.pattern;
+    instance.setSource(next.el).start();
    }
   };
 
@@ -631,8 +638,10 @@ const harnessEditors=(()=>{
   import('./scopes/scopes.js').then(({createScopes})=>{
    if(cancelled||!mount.isConnected)return;
    const initial=resolveScopeSource(mode,fallback);
-   currentEl=initial;
-   instance=createScopes(mount,{source:initial,mode:'all',fps:15});
+   if(initial.el===fallback)paintScopePattern(fallback,initial.pattern);
+   currentEl=initial.el;
+   currentPattern=initial.pattern;
+   instance=createScopes(mount,{source:initial.el,mode:'all',fps:15,live:true});
    instance.start();
    timer=setInterval(()=>{if(mode==='auto')syncSource();},1500);
   }).catch(err=>{
