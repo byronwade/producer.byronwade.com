@@ -1,28 +1,31 @@
 /* The app's frame: sidebar, top bar, menus and the chat beside the work. */
 /* The repeated :root only outranks the older bars. */
 :root:root:root:not(.cinema):not([data-window]) #app {position:relative;display:grid;--bars:84px;grid-template:44px auto minmax(0,1fr) 25px/var(--side,240px) var(--chat,0px) minmax(0,1fr)}
-:root:root:root:not(.cinema) #app>#titlebar {grid-area:1/3/2/4;height:44px;min-width:0;gap:2px;padding:0 0 0 8px;background:var(--rail);border:0;border-bottom:1px solid var(--rim);box-sizing:border-box}
-:root:root:root:not(.cinema) #app>#workspace {grid-area:3/3/4/4;gap:0;padding:0}
-:root:root:root:not(.cinema) #app>.statusbar {grid-area:4/3/5/4}
+:root:root:root:not(.cinema) #app>#titlebar {grid-area:1/3/2/4;height:44px;min-width:0;gap:2px;padding:0 0 0 8px;background:var(--canvas);border:0;box-sizing:border-box}
+:root:root:root:not(.cinema) #app>#workspace {--rail:var(--sheet);grid-area:3/3/4/4;gap:0;padding:0;min-width:0;margin-inline:var(--space-1);background:var(--sheet);border-radius:0 0 var(--radius-lg) var(--radius-lg);overflow:clip}
+:root:root:root:not(.cinema) #app>.statusbar {grid-area:4/3/5/4;min-width:0;white-space:nowrap}
+.statusbar #backendStatus {min-width:0;overflow:hidden;text-overflow:ellipsis}
+:root:root:root:is([data-room=plugins],.settings-open,.chat-full) #app>#workspace {border-radius:var(--radius-lg)}
 :root.cinema #side {display:none}
 
-/* At the start the frame waits for the saved layout, and the work for its project. Nothing moves once it is drawn. */
 :root[data-start] * {transition:none!important}
 /* Only what depends on the saved layout waits. The frame, the title bar and the status bar paint at once. */
-:root[data-start=frame] :is(#side,#workspace,#aiPanel,:is(#titlebar,#docbar)>:is(#drawerOpen,#projectButton,.crumb-slash,#documentButton,#saveState,.bar-rule,#workspaceTools)),:root[data-start=project] :is(#workspace>*,#aiPanel>*,:is(#titlebar,#docbar)>:is(#drawerOpen,#projectButton,.crumb-slash,#documentButton,#saveState,.bar-rule,#workspaceTools)) {visibility:hidden}
+:root[data-start=frame] :is(#side,#workspace,#aiPanel,:is(#titlebar,#docbar)>:is(#drawerOpen,#location,#tabs,#workspaceTools)),:root[data-start=project] :is(#workspace>*,#aiPanel>*,:is(#titlebar,#docbar)>:is(#drawerOpen,#location,#tabs,#workspaceTools)) {visibility:hidden}
 :root[data-start=project] #workspace:before {content:"Opening your project…";position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);font-size:var(--ui-text);animation:start-note .2s .3s both}
 :root[data-start=project] #workspace.right-open:before {right:var(--right)}
 @keyframes start-note {from {opacity:0}}
 /* If the scripts can't start, the window still shows. */
-:root[data-start=frame] :is(#side,#workspace,#aiPanel,:is(#titlebar,#docbar)>:is(#drawerOpen,#projectButton,.crumb-slash,#documentButton,#saveState,.bar-rule,#workspaceTools)) {animation:start-show 0s 5s forwards!important}
+:root[data-start=frame] :is(#side,#workspace,#aiPanel,:is(#titlebar,#docbar)>:is(#drawerOpen,#location,#tabs,#workspaceTools)) {animation:start-show 0s 5s forwards!important}
 @keyframes start-show {to {visibility:visible}}
 
-#side {grid-area:1/1/-1/2;position:relative;z-index:9;display:flex;flex-direction:column;width:var(--side,240px);min-width:0;min-height:0;padding:0 8px 8px;background:var(--rail);border-right:1px solid var(--rim);user-select:none;box-sizing:border-box}
+#side {grid-area:1/1/-1/2;position:relative;z-index:9;display:flex;flex-direction:column;width:var(--side,240px);min-width:0;min-height:0;padding:0 8px 8px;background:var(--canvas);user-select:none;box-sizing:border-box}
 :root[data-side=over] #side {position:absolute;inset:0 auto 0 0;width:240px;z-index:40;box-shadow:var(--menu-shadow)}
 :root[data-side=over].ask-open:not(#askFlag) #side {z-index:9}
 /* Everything stands on steps of 8. The places begin at the same height in the wide and in the folded sidebar. */
 #side .side-top {display:flex;align-items:center;gap:4px;flex:none;height:44px;margin-bottom:8px;padding:0 0 0 8px}
-#sideSign {width:24px;height:24px;margin-right:auto;pointer-events:none}
+#sideSign {display:flex;align-items:center;gap:8px;margin-right:auto;pointer-events:none;font-size:var(--body-text);font-weight:550;letter-spacing:-.35px}
+.side-more-label,#sideToggle .glyph:nth-child(2),
+:root:root:root #titlebar #projectButton>.glyph:last-child {display:none}
 #sideTools {display:flex;gap:4px;flex:none}
 #side button {box-sizing:border-box;border:0;box-shadow:none;background:transparent;color:var(--fg)}
 /* A sign alone: no ground at rest, a round one under the mouse. */
@@ -30,13 +33,21 @@
 #side .glyph {width:16px;height:16px;flex:none;stroke-width:1.6;color:var(--muted)}
 #side :is(#rooms,#sideChats) {display:flex;flex-direction:column;gap:0;flex:none}
 :root:root:root #side #rooms {position:static;inset:auto;grid-area:auto;width:auto;max-height:none;margin:0;padding:0;overflow:visible;background:none;border:0;border-radius:0;box-shadow:none;align-items:stretch;justify-content:flex-start}
-:root:root:root #side :is(.side-row,#rooms button) {position:relative;display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:12px;flex:none;width:100%;min-width:0;height:var(--row);min-height:var(--row);margin:0;padding:0 12px;border:solid transparent;border-width:1px 0;border-radius:8px;background-clip:padding-box!important;font-size:var(--ui-text);font-weight:450;letter-spacing:-.12px;text-align:left;white-space:nowrap;color:var(--fg);background-color:transparent}
+:root:root:root #side :is(.side-row,#rooms button) {position:relative;display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:12px;flex:none;width:100%;min-width:0;height:var(--row);min-height:var(--row);margin:0;padding:0 12px;border:solid transparent;border-width:1px 0;border-radius:8px;background-clip:padding-box!important;font-size:var(--ui-text);font-weight:450;letter-spacing:-.12px;text-align:left;white-space:nowrap;color:var(--body);background-color:transparent}
 :root:root:root #side :is(.side-row,#rooms button)>span:not(.sr-only) {display:block;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:inherit;font-weight:inherit}
+:root:root:root #side #rooms button>span.compact-label {display:none}
 :root:root:root #side :is(.side-row,#rooms button) .glyph {display:block;width:16px;height:16px;stroke-width:1.6;color:var(--muted)}
 :root:root:root #side#side :is(button:hover:not(:disabled,.side-round),.side-chat:hover>.side-row,.side-chat:focus-within>.side-row,button[aria-expanded=true]:not([aria-controls])) {background-color:var(--hover)}
 :root:root:root #side#side button:active:not(:disabled,.side-round[aria-current=page]) {background-color:color-mix(in srgb,var(--fg) 18%,transparent)!important}
-:root:root:root #side :is(.side-row,#rooms button):is([aria-current=page],[aria-current=true]) {background-color:var(--selected)!important;font-weight:550}
-:root:root:root #side :is([aria-current=page],[aria-current=true]) .glyph {color:var(--fg)}
+:root:root:root #side :is(.side-row,#rooms button):is([aria-current=page],[aria-current=true]) {background-color:var(--place-active)!important;color:var(--fg);font-weight:500}
+#side [data-room=live] {--place:var(--burnt)}
+#side [data-room=design] {--place:var(--olive)}
+#side [data-room=edit] {--place:var(--forest)}
+#side #filmRow {--place:var(--info)}
+#side #animateRow {--place:var(--pumpkin)}
+:root:root:root #side #rooms button .glyph {color:var(--place,var(--muted))}
+:root:root:root #side #rooms button[aria-current=page] .glyph {color:var(--accent-text);stroke-width:2}
+:root:root:root #side #rooms :is([data-room=design],#animateRow)[aria-current=page] .glyph {fill:var(--tint)}
 :root:root:root #side button:focus-visible {outline:2px solid var(--accent);outline-offset:-2px}
 #rooms button.on-air:after {content:"";position:absolute;right:12px;top:calc(50% - 3px);width:6px;height:6px;border-radius:50%;background:var(--rec)}
 
@@ -47,8 +58,6 @@
 :root:root:root #side #aiToggle[aria-expanded=true] .glyph {color:var(--fg)}
 :root:root:root:not([data-side=mini]) #side #sideChatList {display:none}
 #sideScroll {flex:1;min-height:0;overflow:hidden auto;--thumb:transparent;margin:0 -8px;padding:0 8px}
-/* The soft end of the list lies over it. As a mask it made the words thick and unclear. */
-#sideScroll:after {content:'';position:sticky;bottom:0;display:block;height:24px;background:linear-gradient(transparent,var(--rail));pointer-events:none}
 #sideScroll:is(:hover,:focus-within) {--thumb:color-mix(in srgb,var(--fg) 24%,transparent)}
 .side-chat {position:relative;flex:none}
 :root:root:root #side .side-more {position:absolute;right:4px;top:calc(50% - 12px);display:grid;place-items:center;width:24px;height:24px;min-height:24px;min-width:24px;padding:0;border-radius:5px;opacity:0}
@@ -92,7 +101,13 @@
 :root[data-side=mini] .side-initial {width:32px;height:32px}
 :root[data-side=mini] #rooms button.on-air:after {right:4px;top:5px}
 
-/* Top bar. Record and Go live never move or change width. */
+/* The location and broadcast controls share the host caption. */
+#location {display:flex;align-items:center;min-width:0;gap:2px}
+#location:has(.bad) {flex:1}
+#location #saveState.bad {min-width:0;max-width:55%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#location #projectButton {flex-shrink:2}
+:root:is(.chat-full,.settings-open,[data-room=plugins]) #location:not(:has(.bad)) {display:none}
+:root.chat-full #location :is(#projectButton,#documentButton,.crumb-slash) {display:none!important}
 :root:root:root :is(#titlebar,#docbar) :is(#drawerOpen,#projectButton,#documentButton,.head-tool,#headerMore) {position:static;transform:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;flex:0 1 auto;box-sizing:border-box;min-width:0;height:32px;min-height:32px;margin:0;padding:0 8px;border:0;border-radius:8px;background:none;box-shadow:none;font-size:var(--ui-text);letter-spacing:-.12px;white-space:nowrap;color:var(--fg)}
 :root:root:root :is(#titlebar,#docbar) .glyph {width:16px;height:16px;stroke-width:1.6;color:var(--muted)}
 :root:root:root :is(#titlebar,#docbar) #projectButton {max-width:200px;color:var(--muted);font-weight:450}
@@ -107,8 +122,6 @@
 :root:root:root :is(#titlebar,#docbar) #saveState {flex:none;min-height:0;height:auto;padding:0 6px;border:0;background:none;color:var(--muted);font-size:12px;font-weight:450;cursor:default}
 :root:root:root :is(#titlebar,#docbar) #saveState.bad {height:28px;border-radius:6px;color:var(--danger);font-weight:550;cursor:pointer}
 :root:root:root.narrow-bar :is(#titlebar,#docbar) #saveState:not(.bad) {display:none}
-:is(#titlebar,#docbar) .bar-rule {flex:none;width:1px;height:16px;margin:0 6px;background:var(--rim)}
-:is(#titlebar,#docbar) .bar-rule:has(+#workspaceTools) {display:none}
 :root:root:root :is(#titlebar,#docbar) #workspaceTools {display:inline-flex;flex:none;gap:2px;margin:0 0 0 auto;font-weight:450}
 :root:root:root :is(#titlebar,#docbar) .head-tool {flex:none;font-weight:450}
 :root:root:root :is(#titlebar,#docbar) .head-tool .action-label {display:inline}
@@ -118,7 +131,7 @@
 :root:root:root :is(#titlebar,#docbar) .head-tool[aria-pressed=true] .glyph {color:var(--fg)}
 :root:root:root :is(#titlebar,#docbar) :is(#projectButton,#documentButton,.head-tool,#headerMore,#micQuick,#crewOpen,#drawerOpen):is(:hover:not(:disabled),[aria-expanded=true]:not(#drawerOpen)) {background:var(--hover);color:var(--fg)}
 :root:root:root :is(#titlebar,#docbar) #headerMore .glyph {stroke-width:2.6}
-:root:root:root #titlebar .titleSpace {flex:1 1 0;min-width:8px;height:100%}
+:root:root:root #titlebar .titleSpace {flex:1 1 0;min-width:48px;height:100%}
 :root:root:root #titlebar :is(#themeToggle,#cinemaToggle,#crewOpen:not(.linked):not(.unread)) {display:none}
 :root:root:root :is(#titlebar,#docbar) #drawerOpen {flex:none;font-weight:450}
 :root:root:root :is(#titlebar,#docbar) #drawerOpen[aria-expanded=true] {background:var(--selected)}
@@ -126,51 +139,52 @@
 :root:root:root :is(#titlebar,#docbar) [hidden] {display:none!important}
 :root:root:root :is(#titlebar,#docbar) #micQuick[data-state=on] .glyph {color:var(--fg)}
 :root:root:root :is(#titlebar,#docbar) #micQuick[data-state=muted] .glyph {color:var(--danger)}
-/* The tabs, and under them one row with the name and the tools of the open thing. */
-:root:root:root:not(.cinema) #app>#docbar {grid-area:2/3/3/4;display:flex;align-items:center;gap:2px;box-sizing:border-box;height:40px;min-width:0;padding:0 8px;background:var(--rail);border-bottom:1px solid var(--rim);user-select:none}
+/* The views and their tools form the top edge of the same sheet as the work. */
+:root:root:root:not(.cinema) #app>#docbar {grid-area:2/3/3/4;display:flex;align-items:center;gap:2px;box-sizing:border-box;height:40px;min-width:0;margin-inline:var(--space-1);padding:4px 12px 0;background:var(--sheet);border:0;border-radius:var(--radius-lg) var(--radius-lg) 0 0;user-select:none}
 :root:is(.cinema,.chat-full,[data-window],[data-room=plugins],.settings-open) #docbar#docbar#docbar {display:none}
-:root:root:root:not(.cinema):not([data-room=plugins],.settings-open,.chat-full) #app>#titlebar {border-bottom-color:transparent}
 #docbar button {border:0;box-shadow:none}
+#docbar #tabs {min-width:clamp(122px,34%,280px)}
 #tabs {display:flex;align-items:center;gap:2px;flex:1 1 0;min-width:0;height:100%;overflow:hidden}
-#titlebar:has(#tabs) .titleSpace.titleSpace.titleSpace {flex:0 0 8px}
+#titlebar:has(#tabs) .titleSpace.titleSpace.titleSpace {flex:0 0 8px;min-width:8px}
 #tabs .tab {position:relative;display:flex;flex:0 1 auto;min-width:36px;max-width:200px}
-:root:root:root #titlebar #tabs .tab-name {display:flex;align-items:center;gap:8px;flex:1 1 auto;box-sizing:border-box;min-width:0;height:32px;min-height:32px;padding:0 10px;border:0;border-radius:8px;background:none;box-shadow:none;color:var(--muted);font-size:var(--ui-text);font-weight:450;letter-spacing:-.12px}
+:root:root:root :is(#titlebar,#docbar) #tabs .tab-name {display:flex;align-items:center;gap:8px;flex:1 1 auto;box-sizing:border-box;min-width:0;height:28px;min-height:28px;padding:0 12px;border:0;border-radius:var(--radius-pill);background:none;box-shadow:none;color:var(--muted);font-size:var(--ui-text);font-weight:500;letter-spacing:-.12px}
 #tabs .tab-name span {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-:root:root:root #titlebar #tabs .tab-name .glyph {width:15px;height:15px}
-:root:root:root #titlebar #tabs .tab:hover>.tab-name {background:var(--hover);color:var(--fg)}
-:root:root:root #titlebar #tabs .tab.on>.tab-name {background:var(--selected);color:var(--fg);font-weight:550}
+:root:root:root :is(#titlebar,#docbar) #tabs .tab-name .glyph {width:15px;height:15px}
+:root:root:root :is(#titlebar,#docbar) #tabs .tab:hover>.tab-name {background:var(--hover);color:var(--fg)}
+:root:root:root :is(#titlebar,#docbar) #tabs .tab.on>.tab-name {background:var(--selected);color:var(--fg);font-weight:500}
 #tabs .tab[hidden] {display:none}
-#tabs.tight .tab.on {flex:1 1 0;min-width:0}
-:root:root:root #titlebar #tabs .tab.on .glyph {color:var(--fg)}
-:root:root:root #titlebar #tabs .tab:has(.tab-close):is(.on,:hover,:focus-within)>.tab-name {padding-right:30px}
-:root:root:root #titlebar #tabs .tab-close {position:absolute;right:5px;top:calc(50% - 11px);display:none;place-items:center;width:22px;height:22px;min-width:22px;min-height:22px;margin:0;padding:0;border:0;border-radius:6px;background:none;box-shadow:none;color:var(--muted)}
-:root:root:root #titlebar #tabs .tab:is(.on,:hover,:focus-within)>.tab-close {display:grid}
-:root:root:root #titlebar #tabs .tab-close:hover {background:color-mix(in srgb,var(--fg) 14%,transparent)}
-:root:root:root #titlebar #tabs .tab-close .glyph {width:12px;height:12px;stroke-width:2}
+#tabs.tight .tab.on {flex:1 1 0;min-width:0;max-width:160px}
+:root:root:root :is(#titlebar,#docbar) #tabs .tab.on .glyph {color:var(--accent-text)}
+:root:root:root :is(#titlebar,#docbar) #tabs .tab:has(.tab-close):is(.on,:hover,:focus-within)>.tab-name {padding-right:30px}
+:root:root:root :is(#titlebar,#docbar) #tabs .tab-close {position:absolute;right:5px;top:calc(50% - 11px);display:none;place-items:center;width:22px;height:22px;min-width:22px;min-height:22px;margin:0;padding:0;border:0;border-radius:6px;background:none;box-shadow:none;color:var(--muted)}
+:root:root:root :is(#titlebar,#docbar) #tabs .tab:is(.on,:hover,:focus-within)>.tab-close {display:grid}
+:root:root:root :is(#titlebar,#docbar) #tabs .tab-close:hover {background:color-mix(in srgb,var(--fg) 14%,transparent)}
+:root:root:root :is(#titlebar,#docbar) #tabs .tab-close .glyph {width:12px;height:12px;stroke-width:2}
 #tabs .tab.on-air>.tab-name:before {content:"";flex:none;width:7px;height:7px;margin:0 4px;border-radius:50%;background:var(--rec)}
 #tabs .tab.on-air>.tab-name>.glyph {display:none}
-#tabs.tight .tab:not(.on) {flex:0 1 36px}
+#tabs.tight .tab:not(.on) {flex:0 0 36px}
 #tabs.tight .tab:not(.on) :is(.tab-name span,.tab-close) {display:none!important}
-:root:root:root #titlebar #tabs.tight .tab:not(.on)>.tab-name {justify-content:center;padding:0}
-:root:root:root #titlebar #tabPlus {display:grid;place-items:center;flex:none;box-sizing:border-box;width:32px;height:32px;min-width:32px;min-height:32px;margin:0;padding:0;border:0;border-radius:8px;background:none;box-shadow:none;color:var(--muted)}
-:root:root:root #titlebar #tabPlus:is(:hover,[aria-expanded=true]) {background:var(--hover);color:var(--fg)}
-:root:root:root #titlebar #tabs button:focus-visible {outline:2px solid var(--accent);outline-offset:-2px}
+:root:root:root :is(#titlebar,#docbar) #tabs.tight .tab:not(.on)>.tab-name {justify-content:center;padding:0}
+:root:root:root :is(#titlebar,#docbar) #tabPlus {display:grid;place-items:center;flex:none;box-sizing:border-box;width:32px;height:32px;min-width:32px;min-height:32px;margin:0;padding:0;border:0;border-radius:50%;background:none;box-shadow:none;color:var(--muted)}
+:root:root:root :is(#titlebar,#docbar) #tabPlus:is(:hover,[aria-expanded=true]) {background:var(--hover);color:var(--fg)}
+:root:root:root :is(#titlebar,#docbar) #tabs button:focus-visible {outline:2px solid var(--accent);outline-offset:-2px}
 #airSlot {display:flex;align-items:center;gap:4px;flex:0 1 auto;min-width:0;overflow:hidden}
 #airSlot .session-status {flex:0 1 auto;min-width:0;max-width:240px;min-height:28px;padding:0 6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border:0;background:none;color:var(--muted);font-size:12px}
 @media(max-width:1230px){#airSlot .session-status {display:none}}
-:root:root:root #titlebar .session-tools {display:flex;align-items:center;gap:6px;flex:none;margin:0 0 0 6px}
-:root:root:root #titlebar .session-tools>button {display:inline-flex;align-items:center;justify-content:center;gap:8px;flex:none;box-sizing:border-box;width:124px;min-width:124px;max-width:124px;height:30px;min-height:30px;margin:0;padding:0 8px;overflow:hidden;border:0;border-radius:8px;font-size:var(--ui-text);font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap;letter-spacing:-.12px}
+:root:root:root #titlebar .session-tools {display:flex;align-items:center;gap:var(--space-3);flex:none;margin:0 0 0 6px}
+:root:root:root #titlebar .session-tools>button {display:inline-flex;align-items:center;justify-content:center;gap:8px;flex:none;box-sizing:border-box;width:124px;min-width:124px;max-width:124px;height:32px;min-height:32px;margin:0;padding:0 8px;overflow:hidden;border:1px solid var(--rim);border-radius:var(--radius);font-size:var(--ui-text);font-weight:500;font-variant-numeric:tabular-nums;white-space:nowrap;letter-spacing:-.12px}
 /* Record and Go live: the same place and the same width, whatever they say. Red only while it happens. */
 :root:root:root #titlebar .session-tools>button:active:not(:disabled) {transform:scale(.97)}
-:root:root:root #titlebar #recordQuick {background:var(--selected);color:var(--fg);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--fg) 14%,transparent)}
-:root:root:root #titlebar #recordQuick:hover {background:color-mix(in srgb,var(--fg) 18%,transparent)}
-:root:root:root #titlebar #recordQuick b {display:inline;font-weight:600}
+:root:root:root #titlebar :is(#recordQuick,#goLive) {background:var(--panel);color:var(--fg);box-shadow:var(--shadow-short)}
+:root:root:root #titlebar :is(#recordQuick,#goLive):hover {background:color-mix(in srgb,var(--fg) 18%,transparent)}
+:root:root:root #titlebar #recordQuick b {display:inline;font-weight:500}
 #recordQuick>span {flex:none;box-sizing:border-box;width:11px;height:11px;border-radius:50%;background:var(--rec);box-shadow:0 0 0 2px color-mix(in srgb,var(--rec) 28%,transparent)}
 :root:root:root #titlebar #recordQuick:is(.on,.needs-retry) {background:color-mix(in srgb,var(--rec) 20%,transparent);color:var(--danger);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--rec) 55%,transparent)}
 :root:root:root #titlebar #recordQuick:is(.on,.needs-retry):hover {background:color-mix(in srgb,var(--rec) 30%,transparent)}
 #recordQuick.on>span {width:10px;height:10px;border-radius:2px;box-shadow:none}
-:root:root:root #titlebar #goLive {background:var(--fg);color:var(--bg);box-shadow:none}
-:root:root:root #titlebar #goLive:hover {background:color-mix(in srgb,var(--fg) 86%,var(--bg))}
+/* Leave the primary action to the current task outside the recording rooms. */
+:root:root:is([data-room=design],[data-room=live]) #titlebar #goLive {background:var(--commit);color:var(--commit-fg);border-color:var(--commit-rim);box-shadow:var(--shadow-commit)}
+:root:root:is([data-room=design],[data-room=live]) #titlebar #goLive:hover {background:color-mix(in srgb,var(--fg) 86%,var(--bg))}
 #goLive svg {flex:none;width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2.1;stroke-linecap:round;stroke-linejoin:round}
 #goLive i {display:none;flex:none;width:10px;height:10px;border-radius:2px;background:currentColor}
 :root:root:root #titlebar #goLive.on {background:var(--rec);color:#fff}
@@ -213,11 +227,28 @@
 #endCard .air-buttons {grid-column:1/-1}
 #endValue {min-width:48px;font-size:44px;line-height:1;font-weight:555;letter-spacing:-.04em;text-align:center;font-variant-numeric:tabular-nums}
 #signalCard.trouble b::before {content:"";display:inline-block;width:8px;height:8px;margin:0 8px 1px 0;border-radius:50%;background:#f5a524}
-:root:root:root #titlebar .window-controls {display:flex;flex:none;height:44px;margin:0 0 0 2px;gap:0}
-:root:root:root #titlebar .window-controls button {display:grid;place-items:center;box-sizing:border-box;width:46px;min-width:46px;height:44px;min-height:44px;margin:0;padding:0;border:0;border-radius:0;background:none;color:var(--fg)}
-:root:root:root #titlebar .window-controls button:hover {background:var(--hover)}
-:root:root:root #titlebar .window-controls #windowClose:hover {background:#c42b1c;color:#fff}
-#titlebar .window-controls svg {width:14px;height:14px;stroke-width:1.2}
+/* The full edge of the frame is clickable, even at the corner of a maximized window. */
+#titlebar,.chat-bar,.set-top {user-select:none}
+:root:root:root #titlebar .window-controls {display:flex;align-items:center;flex:none;height:44px;margin-left:4px;padding:0;gap:0}
+:root:root:root #titlebar .window-controls button {
+ position:relative;display:grid;place-items:center;box-sizing:border-box;width:40px;min-width:40px;height:44px;min-height:44px;
+ margin:0;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;color:var(--fg);transform:none;
+}
+:root:root:root #titlebar .window-controls button::before {
+ content:"";position:absolute;inset:6px 4px;border-radius:var(--radius);background:color-mix(in srgb,var(--fg) 7%,transparent);
+}
+:root:root:root #titlebar .window-controls button:hover::before {background:color-mix(in srgb,var(--fg) 15%,transparent)}
+:root:root:root #titlebar .window-controls #windowClose:hover {color:white}
+:root:root:root #titlebar .window-controls #windowClose:hover::before {background:#be302f}
+:root:root:root #titlebar .window-controls button:active::before {transform:scale(.92)}
+:root:root:root #titlebar .window-controls button:focus-visible {outline:2px solid var(--accent);outline-offset:-4px;border-radius:var(--radius-lg)}
+:root:root:root #titlebar .window-controls svg {position:relative;display:block;width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+#windowMaximize:not([data-maximized=true]) .restore,#windowMaximize[data-maximized=true] .maximize {display:none}
+@media(prefers-reduced-motion:no-preference){
+ #titlebar .window-controls button::before {transition:background-color var(--motion-fast),transform var(--motion-fast) var(--ease)}
+}
+@media(forced-colors:active){#titlebar .window-controls button::before {border:1px solid ButtonText}}
+
 
 /* The room panel opens over the work when there is no space beside it. */
 :root:root:root .left-closed #main .room-heading {padding-left:var(--space)}
@@ -228,9 +259,9 @@
 :root:root:root.room-over #workspace>.pane-resizer.left {display:none}
 
 /* The chat, beside the work or in its place. */
-:root:root:root:not([data-window]) #aiPanel {grid-area:1/2/-1/3;border:0;border-right:1px solid var(--rim);border-radius:0;box-shadow:none;background:var(--rail);box-sizing:border-box}
+:root:root:root:not([data-window]) #aiPanel {grid-area:1/2/-1/3;border:0;margin-block:4px;border-radius:var(--radius-lg);box-shadow:none;background:var(--sheet);box-sizing:border-box}
 #aiPanel>.pane-resizer.chat {right:0;width:6px}
-:root:not([data-window]) #aiPanel#aiPanel#aiPanel .chat-bar {box-sizing:border-box;flex:none;height:44px;gap:0;padding:0 8px 0 12px;border-bottom:1px solid var(--rim)}
+:root:not([data-window]) #aiPanel#aiPanel#aiPanel .chat-bar {box-sizing:border-box;flex:none;height:44px;gap:0;padding:0 8px 0 12px;border:0}
 :root:root:root:not([data-window]) #aiPanel .chat-bar h2 {flex:1 1 auto;max-width:none!important;min-width:0}
 :root:root:root:not([data-window]) #aiPanel .chat-bar .spacer {display:none}
 :root:root:root:not([data-window]) #aiPanel .chat-bar>button {flex:none;margin:0;width:32px;height:32px;min-height:32px;min-width:32px;border-radius:8px}
@@ -276,7 +307,7 @@
 /* Below the desk's minimum usable width, let the conversation occupy the window.
    Keep dialogs and account recovery reachable above it. */
 @media(max-width:600px) {
- :root:root:root:is(.chat-over,.chat-full):not([data-window],.cinema) #app>#aiPanel#aiPanel {grid-area:1/1/-1/-1;z-index:22;width:100%;min-width:0;box-shadow:none;border:0}
+ :root:root:root:is(.chat-over,.chat-full):not([data-window],.cinema) #app>#aiPanel#aiPanel {grid-area:1/1/-1/-1;z-index:22;width:100%;min-width:0;max-width:none;margin:0;box-shadow:none;border:0;border-radius:0}
  :root:root:root:is(.chat-over,.chat-full):not([data-window],.cinema) #app>:is(#workspace,#side,#titlebar,#docbar,.statusbar) {visibility:hidden;overflow:clip}
  /* Never cover controls for a recording or stream already in progress. */
  :root:root:root:is(.chat-over,.chat-full):not([data-window],.cinema) #app:has(#recordQuick.on,#recordQuick.needs-retry,#goLive.on) {
@@ -297,9 +328,9 @@
 .column-empty p {margin:0;line-height:1.5;text-wrap:pretty}
 #utility#utility .column-empty button {padding:0 12px 0 10px;background:var(--hover)}
 #utility#utility .column-empty button:hover {background:var(--selected)}
-:root:root:root #utility#utility.in-column {z-index:8;inset:84px 0 25px auto;margin:0;width:var(--right);min-width:0;max-width:none;height:auto;max-height:none;border:0;border-left:1px solid var(--rim);border-radius:0;box-shadow:none;background:var(--rail);resize:none}
+:root:root:root #utility#utility.in-column {z-index:8;inset:84px var(--space-1) 25px auto;margin:0;width:var(--right);min-width:0;max-width:none;height:auto;max-height:none;border:0;border-radius:0 0 var(--radius-lg) 0;box-shadow:none;background:var(--sheet);resize:none}
 :root:root:root:is([data-room=plugins],.settings-open) #utility#utility.in-column {top:44px}
-:root:root:root.cinema #utility#utility.in-column {z-index:8;inset-block:0}
+:root:root:root.cinema #utility#utility.in-column {z-index:8;inset:0 0 0 auto;border-radius:0}
 :root:root #utility.in-column #panelHeader {box-sizing:border-box;flex:none;height:44px;min-height:44px;gap:0;padding:0 8px 0 16px;cursor:default}
 :root:root #utility.in-column #panelHeader h2 {font-size:var(--ui-text);font-weight:600;letter-spacing:-.12px}
 :root:root #utility.in-column #panelHeader button {display:grid;place-items:center;flex:none;width:32px;height:32px;min-height:32px;min-width:32px;margin:0;padding:0;border-radius:8px;color:var(--muted)}
@@ -381,6 +412,70 @@
 }
 /* Large rows would push Settings out of a short window. */
 @media(max-height:640px){:root:root:root #side {--row:32px}}
+/* A small browser has its own window controls. Keep the native caption
+   intact and never let the open document displace Record or Go live. */
+@media (max-width:940px) {
+ :root:root:root.web-gateway #titlebar .window-controls {display:none}
+ :root:root:root.web-gateway #app>#titlebar {padding-inline-end:8px}
+ :root:root:root #titlebar .session-tools>button {width:102px;min-width:102px}
+ :root:root:root #titlebar #tabs {min-width:36px}
+ :root:root:root #titlebar #location {flex:1;min-width:0}
+ :root:root:root #titlebar .titleSpace {flex:0 0 8px}
+ #airNames:has([hidden]) {display:none}
+}
+/* A docked chat can leave the same space for the caption as a small screen. */
+:root:root:root.compact-caption #titlebar .session-tools {margin:0;gap:8px}
+:root:root:root.compact-caption #titlebar .session-tools>button {width:var(--session-width,92px);min-width:var(--session-width,92px);gap:6px;padding-inline:4px;font-size:var(--meta-text)}
+:root:root:root.compact-caption #titlebar #projectButton {width:28px;min-width:28px;padding:0}
+:root.compact-caption #projectName {display:none}
+:root:root:root.compact-caption #titlebar #projectButton>.glyph:first-of-type {display:none}
+:root:root:root.compact-caption #titlebar #projectButton>.glyph:last-child {display:block;width:16px;height:16px;stroke-width:1.6}
+:root:root:root.compact-caption #titlebar #documentButton {padding:0 4px;gap:4px}
+:root:root:root.compact-caption #titlebar #documentButton>.glyph {display:none}
+:root:root:root.compact-caption #titlebar #location:has(#saveState.bad) #saveState {max-width:100%;padding:0 4px}
+:root:root:root.compact-caption #titlebar #location:has(#saveState.bad) :is(.crumb-slash,#documentButton) {display:none}
+:root:root:root.compact-caption #titlebar .air-sign {width:68px;font-size:var(--meta-text);gap:4px}
+:root:root:root.compact-caption #titlebar:has(.air-sign:not([hidden])) :is(.crumb-slash,#documentButton) {display:none}
+@media (max-width:660px) {
+ /* Five primary destinations and More. The expanded sidebar still owns
+    chat, search, plugins and account actions. */
+ :root:root:root:not(.cinema):not([data-window]) #app {
+  --side:0px;--bottom-nav:calc(56px + env(safe-area-inset-bottom));
+  grid-template-rows:44px auto minmax(0,1fr) 25px var(--bottom-nav);
+ }
+ :root:root:root[data-side=mini] #side {
+  grid-area:5/1/6/-1;width:auto;flex-direction:row;align-items:center;
+  padding:0 4px env(safe-area-inset-bottom);gap:0;
+ }
+ :root:root:root[data-side=mini] #side :is(.side-head,.side-foot,#sideScroll,#sideTools) {display:none}
+ :root:root:root[data-side=mini] #side .side-top {order:2;flex:1;margin:0;height:auto}
+ :root:root:root[data-side=mini] #side #rooms {flex:5;flex-direction:row;gap:0;width:auto;min-width:0}
+ :root:root:root[data-side=mini] #side :is(#rooms button,#sideToggle) {
+  flex:1;flex-direction:column;justify-content:center;gap:3px;
+  height:50px;min-height:44px;width:auto;min-width:0;padding:0 2px;border-radius:var(--radius);
+  font-size:var(--meta-text);line-height:16px;
+ }
+ :root:root:root[data-side=mini] #side #rooms #animateRow {flex:1.15}
+ :root:root:root[data-side=mini] #side #rooms [data-room=live]>span:not(.compact-label),
+ :root:root:root[data-side=mini] #sideToggle .glyph:first-child {display:none}
+ :root:root:root[data-side=mini] #sideToggle .glyph:nth-child(2) {display:block;stroke-width:3}
+ :root:root:root[data-side=mini] #side #rooms button>span.compact-label {display:block}
+ :root:root:root[data-side=mini] #side :is(#rooms button,#sideToggle)>span:not(.sr-only) {
+  display:block;flex:none;max-width:100%;overflow:hidden;text-overflow:ellipsis;
+ }
+ :root:root:root[data-side=mini] #side :is(#rooms button,#sideToggle) .glyph {width:18px;height:18px}
+ :root:root:root[data-side=over] #side {grid-area:1/1/-1/-1;max-width:92vw}
+ :root:root:root #titlebar {--session-width:84px}
+ #drawerOpen>span {display:none}
+ :root:root:root #titlebar .titleSpace {min-width:0;flex-basis:0}
+ :root:root:root #app>#docbar {padding-inline:6px}
+ :root:root:root #docbar #drawerOpen {width:32px;padding:0}
+ :root:root:root #docbar #tabs {min-width:min(188px,56%)}
+ :root:root:root #app>.statusbar {padding:0 10px;gap:6px;font-size:var(--meta-text)}
+ #telemetry {flex:none}
+ :root:root:root:not(.cinema) #utility#utility.in-column {bottom:calc(25px + var(--bottom-nav))}
+ :root:root:root:not(.cinema) #app>#aiPanel#aiPanel {margin:0 4px;max-width:calc(100% - 8px)}
+}
 @media(forced-colors:active){#side,#appMenu {border:1px solid CanvasText}#side :is([aria-current=page],[aria-current=true]) {outline:2px solid Highlight}}
 /* The work is narrower beside the sidebar and the chat, so this follows its width and not the window's. */
 :root:root #main [data-view=live] .transition-row #solo-silence {display:none}

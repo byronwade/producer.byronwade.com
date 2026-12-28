@@ -643,6 +643,7 @@ def main():
             check(page.locator('#refreshSubscription').evaluate('e=>e.type==="button"'),'Refresh cannot submit the assistant form')
             page.evaluate('studio.toggleAI(false)')
             page.set_viewport_size(dict(width=1024,height=680))
+            check(page.locator('#rooms button .glyph:visible').count()==5 and page.locator('#sidePlugins .glyph').is_visible(),'The icons survive the minimum window width')
             open_preferences()
             for section in ['Appearance','Workspace','Assistant','Monitor','Saved layouts']:
                 link=page.get_by_role('button',name='Go to '+section,exact=True)

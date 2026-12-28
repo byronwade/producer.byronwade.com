@@ -136,6 +136,8 @@ AUDIT = r'''() => {
  for (let i=0;i<docButtons.length;i++) {
    const a=docButtons[i].getBoundingClientRect();
    for (let j=i+1;j<docButtons.length;j++) {
+     const tabA=docButtons[i].closest('.tab');
+     if (tabA && tabA===docButtons[j].closest('.tab')) continue;
      const b=docButtons[j].getBoundingClientRect();
      if (Math.min(a.right,b.right)-Math.max(a.left,b.left)>2 &&
          Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>2) {

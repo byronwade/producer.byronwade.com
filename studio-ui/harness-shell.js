@@ -218,8 +218,11 @@ const harnessShell=(()=>{
   const wrap=node('div','hh-page');
   const newBtn=button('New production','Create a new production',openNewProductionModal);
   newBtn.className='commit';
+  const filmHeadBtn=button('Film','Film',()=>studioSidebar.film());
+  filmHeadBtn.title='Open Film multitrack timeline';
   wrap.append(hubHeader('Productions','Persistent creative projects. Each production keeps its own scenes, timelines, revisions, assets and deliverables.',[
    newBtn,
+   filmHeadBtn,
    button('Open timeline','Open video timeline',()=>harnessArtifacts.openKind('video_timeline')),
   ]));
   const grid=node('div','hh-card-grid');
@@ -233,12 +236,18 @@ const harnessShell=(()=>{
     if(ws)badges.append(node('span','hh-badge subtle',ws.name));
    }
    const acts=node('div','hh-card-actions');
+   const filmCardBtn=button('Film','Film',guarded(async()=>{
+    if(projectDesk.available?.())await projectDesk.open(p.id);
+    studioSidebar.film();
+   }));
+   filmCardBtn.title='Open Film multitrack timeline';
    acts.append(
     button('Open','Open '+p.title,guarded(async()=>{
      if(projectDesk.available?.())await projectDesk.open(p.id);
      harnessClient.state.activeProductionId=p.id;
      setView('chat');
     })),
+    filmCardBtn,
     button('Timeline','Open timeline',guarded(async()=>{
      if(projectDesk.available?.())await projectDesk.open(p.id);
      harnessArtifacts.openKind('video_timeline');

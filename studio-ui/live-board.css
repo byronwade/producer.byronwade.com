@@ -1,5 +1,5 @@
 /* The live board: big calm buttons right under the picture. One quiet surface, no colours by kind. Red stays for recording and live. */
-:root #main .live-board {position:relative;flex:none;min-width:0;background:var(--rail);border-top:var(--line)}
+:root #main .live-board {position:relative;flex:none;min-width:0;background:var(--rail)}
 :root #main .live-board[hidden],:root #main .live-board [hidden] {display:none!important}
 :root:root #main [data-view=live] .live-board+.transition-row {border-top:0;padding-top:0}
 .board-list {box-sizing:border-box;display:flex;gap:8px;padding:10px 12px;scroll-padding:10px 48px;scrollbar-width:none;overscroll-behavior:contain}

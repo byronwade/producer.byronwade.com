@@ -405,7 +405,9 @@ const sceneDesk=(()=>{
     const s=i.source,v=node('div','mock-layer');v.dataset.item=i.id;
     if(webGraphics.is(s))v.append(webGraphics.imageFor(s));
     else if(!painted&&(s.name==='Blueprint backdrop'||sourceType(s)==='camera'||sourceType(s)==='scene')){
-     const canvas=node('canvas');canvas.width=1440;canvas.height=810;canvas.getContext('2d').drawImage(el('landscape'),0,0);
+     const sampleImage=idleLandscape(),canvas=node('canvas');
+     canvas.width=sampleImage.width;canvas.height=sampleImage.height;
+     canvas.getContext('2d').drawImage(sampleImage,0,0);
      v.append(canvas);painted=true;
     }else if(s.kind==='color')v.style.background=layerHex(s.settings?.color??0xff202020);
     else if(s.kind==='text')v.append(node('span','',s.settings?.text||s.name));

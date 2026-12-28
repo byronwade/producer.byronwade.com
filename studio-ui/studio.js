@@ -1304,7 +1304,7 @@ const actions={
  scene_text:()=>sourceLibrary.add({type:'graphic',id:'plain'},sceneDesk.scene()),
  scene_shape:()=>sourceLibrary.add({type:'graphic',id:'shape'},sceneDesk.scene()),
  scene_insert:()=>sourcePicker(sceneDesk.scene()),scene_all:()=>sceneBoard.overview(),scene_active:()=>sceneBoard.active(),
- projects:()=>projectDesk.library(),save_version:()=>projectDesk.checkpoint(),cinema:()=>toggleCinema(),ai:()=>toggleAI(),ai_alt:()=>toggleAI(),palette:()=>openPalette(),help:()=>shortcutSettings(),record:()=>pressRecord(),stream:()=>toggleStream(),studio:()=>toggleStudio(),mute:()=>studioSidebar.pressMic(),transition:()=>director.take(),left_drawer:()=>toggleDock('left'),right_drawer:()=>panels.covers()?panels.hide():toggleAI(),sidebar:()=>{if(!state.settings.appearance.cinema)studioSidebar.toggleSide();},new_chat:()=>studioChats.create(),theme:toggleTheme,...Object.fromEntries(roomNames.map(room=>['room_'+room,()=>showRoom(room)]))};
+ projects:()=>projectDesk.library(),save_version:()=>projectDesk.checkpoint(),cinema:()=>toggleCinema(),ai:()=>toggleAI(),ai_alt:()=>toggleAI(),palette:()=>openPalette(),help:()=>shortcutSettings(),record:()=>pressRecord(),stream:()=>toggleStream(),studio:()=>toggleStudio(),mute:()=>studioSidebar.pressMic(),transition:()=>director.take(),left_drawer:()=>toggleDock('left'),right_drawer:()=>panels.covers()?panels.hide():toggleAI(),sidebar:()=>{if(!state.settings.appearance.cinema)studioSidebar.toggleSide();},new_chat:()=>studioChats.create(),theme:toggleTheme,...Object.fromEntries(roomNames.map(room=>['room_'+room,room==='edit'?studioSidebar.edit:()=>showRoom(room)]))};
 function openPalette(){commandDesk.open();}
 function closePalette(){commandDesk.close();}
 function ask(){commandDesk.draft();}
@@ -1346,7 +1346,8 @@ bind('abOriginal',()=>compareAudio(false));bind('abEnhanced',()=>compareAudio(tr
 bind('refreshSubscription',async()=>subscription(await api('subscription_probe')));bind('signIn',()=>settingsPage.open('account'));bind('signOut',async()=>subscription(await api('auth',{action:'logout'})));$('chatForm').onsubmit=e=>{e.preventDefault();sendChat($('chatPrompt').value);};bind('chatExample',()=>sendChat('list scenes'));
 bind('replayButton',async()=>{if(!state.replay){await layerMotion.stop();await tool('obs_configure_replay_buffer',settingsPage.replay());await tool('obs_start_replay_buffer');state.replay=true;}else{await tool('obs_stop_replay_buffer');state.replay=false;}$('saveReplay').hidden=!state.replay;$('replayButton').hidden=!!state.replay;
  const s=settingsPage.replay().max_seconds;toast(state.replay?'Instant replay is on. Save replay keeps the last '+(s%60?s+' seconds':s===60?'minute':s/60+' minutes')+'.':'Instant replay is off');});bind('saveReplay',saveReplay);
-for(const action of ['minimize','toggle_maximize','close'])bind({minimize:'windowMinimize',toggle_maximize:'windowMaximize',close:'windowClose'}[action],async()=>{if(native&&action==='close'&&!panels.mode)return projectDesk.close();if(native)await native('studio_window_'+action);else if(action==='close')await api('shutdown');});for(const bar of [$('titlebar'),$('side').firstElementChild]){bar.onpointerdown=e=>{if(native&&e.button===0&&!e.target.closest('button,input,select,#ask'))native('studio_window_start_dragging').catch(toast);};bar.ondblclick=e=>{if(native&&!e.target.closest('button,input,select,#ask'))native('studio_window_toggle_maximize').catch(toast);};}$('modalBackdrop').onclick=e=>{if(e.target===$('modalBackdrop'))closeModal();};
+windowFrame.install();
+$('modalBackdrop').onclick=e=>{if(e.target===$('modalBackdrop'))closeModal();};
 let resizeFrame=0;window.addEventListener('resize',()=>{if(resizeFrame)return;resizeFrame=requestAnimationFrame(()=>{resizeFrame=0;if(!openAt.held($('contextPop')))closeContext();applyLayout();});});document.addEventListener('visibilitychange',()=>{if(document.hidden){$('livePreviewImg').removeAttribute('src');$('scenePreviewImg').removeAttribute('src');}else if(pollReady&&!panels.mode)schedulePoll(0);else refreshStudio().catch(toast);});window.addEventListener('pagehide',()=>{state.closed=true;$('livePreviewImg').removeAttribute('src');$('scenePreviewImg').removeAttribute('src');sources.destroy();mixer.destroy();});
 let pollCount=0,pollTimer=0,polling=false,pollReady=false;
 // Only a stream, a replay or a recording needs the picture while the window is hidden. Nothing else needs the check often.
@@ -1446,10 +1447,15 @@ async function init(){
 installWorkspace();
 init().catch(e=>{roomSettled=true;startStep();setText('monitorStatusText','Studio could not connect');setText('monitorHint',e.message);toast(e.message);});
 
-// Local artwork for the idle state only. Never enters a capture or export.
-function paintDusk(){
- const canvas=$('landscape'),w=1440,h=810;canvas.width=720;canvas.height=405;const ctx=canvas.getContext('2d');if(ctx)ctx.scale(.5,.5);
- if(!ctx)return;
+// The idle monitor and simulated scenes can be opened in either order.
+// Paint once on first use. This artwork never enters a capture or export.
+function idleLandscape(){
+ const canvas=$('landscape');
+ if(canvas.dataset.painted)return canvas;
+ const w=1440,h=810;canvas.width=720;canvas.height=405;
+ const ctx=canvas.getContext('2d');
+ if(!ctx)return canvas;
+ ctx.scale(.5,.5);
  let seed=730;
  const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
  const sky=ctx.createLinearGradient(0,0,0,h);
@@ -1481,6 +1487,8 @@ function paintDusk(){
   px[i]+=grain;px[i+1]+=grain;px[i+2]+=grain;
  }
  ctx.putImageData(frame,0,0);
+ canvas.dataset.painted='true';
+ return canvas;
 }
 
 function updateGuides(){
@@ -1529,6 +1537,7 @@ function installWorkspace(){
   const label=el.textContent;
   el.setAttribute('aria-label',label);el.title=label;
   el.replaceChildren(icon(el.dataset.room),node('span','',label));
+  if(el.dataset.room==='live')el.append(node('span','compact-label','Live'));
  }
  const navPaths={
   navActivity:'M12 8v4l3 2M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z',
@@ -1569,7 +1578,7 @@ function installWorkspace(){
  new ResizeObserver(updateGuides).observe($('videoWell'));
  $('livePreviewImg').addEventListener('load',updateGuides);
  // The idle picture is drawn the first time it is on screen, so that it does not hold up the start.
- {const land=$('landscape');let painted=false,seen=null;const once=()=>{if(painted)return;painted=true;seen?.disconnect();paintDusk();};const later=()=>window.requestIdleCallback?window.requestIdleCallback(once,{timeout:800}):requestAnimationFrame(once);
+ {const land=$('landscape');let seen=null;const once=()=>{seen?.disconnect();idleLandscape();};const later=()=>window.requestIdleCallback?window.requestIdleCallback(once,{timeout:800}):requestAnimationFrame(once);
   if('IntersectionObserver' in window){seen=new IntersectionObserver(entries=>{if(entries.some(e=>e.isIntersecting))later();});seen.observe(land);}else later();}
 }
 

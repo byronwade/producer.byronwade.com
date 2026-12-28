@@ -6,7 +6,7 @@ const studioTabs=(()=>{
   scene:'M12 3 3 8l9 5 9-5zM3 12.5l9 5 9-5',edit:'M6 6l12 12M6 18 18 6M4 6a2 2 0 1 0 4 0 2 2 0 1 0-4 0M4 18a2 2 0 1 0 4 0 2 2 0 1 0-4 0',
   animate:'M12 3 4 12l8 9 8-9z',inputs:'camera',deliver:'M12 3v12m-5-5 5-5 5 5M4 14v6h16v-6',
   artifact:'M4 4h16v16H4zM8 8h8M8 12h8M8 16h5'};
- const words={live:'Record & live',edit:'Video timeline',animate:'Animate',inputs:'Devices',deliver:'Outputs'};
+ const words={live:'Record & live',edit:'Edit',animate:'Animate',inputs:'Devices',deliver:'Outputs'};
  let list=null,at=null,going=null,recent=[],strip,plus,kept='';
  const scenes=()=>state.studio?.scenes||[];
  // Settings, Plugins, Chat home, Hubs and full-screen chat are pages of their own.
@@ -29,7 +29,7 @@ const studioTabs=(()=>{
  // The tabs of the last time. A scene that is gone, or belongs to another project, drops out without a word.
  function restore(){
   const old=state.settings?.layout?.tabs;list=[];
-  for(const t of Array.isArray(old)?old.slice(0,12):[])if(t&&(words[t.place]||t.place==='scene'&&t.id||t.place==='artifact'&&t.id)&&!list.some(o=>o.place===t.place&&o.id===t.id))list.push({place:t.place,id:t.id,room:t.room,kind:t.kind,name:t.name});
+  for(const t of Array.isArray(old)?old.slice(0,12):[])if(t&&(words[t.place]||t.place==='scene'&&t.id||t.place==='artifact'&&t.id)&&!list.some(o=>o.place===t.place&&o.id===t.id))list.push({place:t.place,id:t.id,room:t.room,film:!!t.film,kind:t.kind,name:t.name});
  }
  function sync(){
   // At the start the place of the last time is still being opened.
@@ -43,12 +43,13 @@ const studioTabs=(()=>{
    if(!tab&&now.place==='scene'){tab=at?.place==='scene'?at:recent.find(t=>t.place==='scene'&&list.includes(t))||list.find(t=>t.place==='scene');if(tab)tab.id=now.id;}
    if(!tab){tab=now;list.splice(at?list.indexOf(at)+1:list.length,0,tab);}
    if(now.room)tab.room=now.room;
+   if(now.place==='edit')tab.film=editorDesk.active();
    at=tab;recent=[tab,...recent.filter(t=>t!==tab)];
   }
   draw();keep();
  }
  function keep(){
-  const value=list.map(({place,id,room,kind,name:tname})=>({place,...(id?{id}:{}),...(room&&room!=='edit'?{room}:{}),...(kind?{kind}:{}),...(place==='artifact'&&tname?{name:tname}:{})})),text=JSON.stringify(value);
+  const value=list.map(({place,id,room,film,kind,name:tname})=>({place,...(id?{id}:{}),...(room&&room!=='edit'?{room}:{}),...(film?{film:true}:{}),...(kind?{kind}:{}),...(place==='artifact'&&tname?{name:tname}:{})})),text=JSON.stringify(value);
   if(text===kept)return;
   const first=!kept;kept=text;
   if(first&&text===JSON.stringify(state.settings.layout.tabs))return;
@@ -63,6 +64,7 @@ const studioTabs=(()=>{
    if(tab.place==='artifact')await harnessArtifacts.openArtifact(tab.id);
    else if(tab.place==='scene'){if(typeof harnessShell!=='undefined')harnessShell.setView('artifact');await sceneDesk.open(tab.id);}
    else if(tab.place==='animate'){if(typeof harnessShell!=='undefined')harnessShell.setView('artifact');await studioSidebar.animate();}
+   else if(tab.place==='edit'&&tab.film&&!editorDesk.active()){if(typeof harnessShell!=='undefined')harnessShell.setView('artifact');await studioSidebar.film();}
    else{if(typeof harnessShell!=='undefined')harnessShell.setView('artifact');showRoom(tab.room||tab.place,true,'',true);}
   }finally{if(going===mine){going=null;sync();}}
  }
@@ -84,7 +86,8 @@ const studioTabs=(()=>{
   const free=scenes().filter(s=>!list.some(t=>t.place==='scene'&&t.id===s.id)),others=['live','edit','animate','inputs','deliver'].filter(p=>!list.some(t=>t.place===p));
   const hidden=[...strip.querySelectorAll('.tab[hidden]')].map(b=>b.tab),items=hidden.length?[{heading:'Open'},...hidden.map(t=>({text:name(t),run:()=>go(t)}))]:[];
   if(free.length)items.push(...(items.length?[null]:[]),{heading:'Scenes'},...free.slice(0,10).map(s=>({text:s.name,run:()=>open('scene',s.id)})));
-  if(others.length)items.push(...(items.length?[null]:[]),{heading:'Native workspaces'},...others.map(p=>({text:words[p],run:()=>open(p)})));
+  if(others.length)items.push(...(items.length?[null]:[]),{heading:'Native workspaces'},...others.map(p=>({text:words[p],run:p==='edit'?studioSidebar.edit:()=>open(p)})));
+  if(!editorDesk.active())items.push({text:'Film',run:studioSidebar.film});
   if(typeof harnessArtifacts!=='undefined'){
    const structured=[
     ['vector_illustration','Vector illustration'],
@@ -107,13 +110,20 @@ const studioTabs=(()=>{
  }
  function draw(){
   const air=!!(state.streaming||state.studio.recording?.active);
-  const away=page(),rows=list.map(t=>[t,name(t),t===at&&!away,air&&t.place==='live']),key=JSON.stringify(rows.map(r=>[r[0].place,r[0].id,...r.slice(1)]))+list.length;
+  const away=page(),rows=list.map(t=>[t,name(t),t===at&&!away,air&&t.place==='live']),key=JSON.stringify(rows.map(r=>[r[0].place,r[0].id,r[0].film,...r.slice(1)]))+list.length;
+  // Full-page tools replace the location. Keep the open views available as
+  // the way back, with the same keyboard handlers and history.
+  const host=$(away?'titlebar':'docbar');
+  if(strip.parentNode!==host)host.insertBefore(strip,away?$('location'):$('workspaceTools'));
   if(strip.dataset.key===key)return;
   strip.dataset.key=key;
   const held=strip.contains(document.activeElement)&&document.activeElement.closest('.tab')?.tab;
   strip.replaceChildren(...rows.map(([tab,text,on,live])=>{
    const box=node('div','tab'),b=button('',text,()=>go(tab));
-   b.className='tab-name';b.title=text;b.append(roomTools.icon(signs[tab.place]),node('span','',text));
+   const caption=on&&tab.place==='scene'?'Canvas':on&&tab.place==='edit'?(tab.film?'Film':words.edit):text;
+   const sign=roomTools.icon(tab.film?'film':signs[tab.place]);
+   b.className='tab-name';b.title=text;b.append(sign,node('span','',caption));
+   if(caption!==text)b.setAttribute('aria-label',caption+' · '+text);
    if(on)b.setAttribute('aria-current','page');
    b.tabIndex=on||away&&tab===at?0:-1;box.classList.toggle('on',on);box.classList.toggle('on-air',live);box.append(b);box.tab=tab;
    if(list.length>1){const x=button('','Close '+text,()=>close(tab));x.className='tab-close';x.title='Close'+(on?' · Ctrl+W':'');x.tabIndex=-1;x.append(roomTools.icon('M6 6l12 12M18 6 6 18'));box.append(x);}
@@ -130,9 +140,14 @@ const studioTabs=(()=>{
  function tight(){
   const tabs=[...strip.querySelectorAll('.tab')],room=strip.clientWidth-38;if(!tabs.length||!strip.clientWidth)return;
   strip.classList.remove('tight');for(const b of tabs)b.hidden=false;
-  const least=tabs.map(b=>Math.min(b.querySelector('span').scrollWidth+44+(b.tab===at?20:0),130)),small=least.reduce((sum,w)=>sum+w+2,0)>room;
+  // Reserve padding, the place glyph and the close button. Keep the active
+  // view legible before spending room on inactive titles.
+  const least=tabs.map(b=>Math.min(b.querySelector('span').scrollWidth+48+(b.classList.contains('on')&&tabs.length>1?18:0),160));
+  const small=least.reduce((sum,w)=>sum+w+2,0)>room;
   strip.classList.toggle('tight',small);
-  const kept=new Set([at,...recent,...list].filter(t=>list.includes(t)).filter((t,i,all)=>all.indexOf(t)===i).slice(0,1+Math.max(0,Math.floor((room-132)/38))));
+  const activeWidth=least[list.indexOf(at)]||36;
+  const count=room<36?0:1+Math.max(0,Math.floor((room-activeWidth)/38));
+  const kept=new Set([at,...recent,...list].filter(t=>list.includes(t)).filter((t,i,all)=>all.indexOf(t)===i).slice(0,count));
   tabs.forEach((b,i)=>{b.style.minWidth=small?'':least[i]+'px';b.hidden=small&&!kept.has(b.tab);});
  }
  function keys(e){
@@ -147,7 +162,7 @@ const studioTabs=(()=>{
   if(panels.mode)return;
   strip=$('tabs');plus=button('','Open another scene or video',more);plus.id='tabPlus';plus.title='Open another scene or video';plus.setAttribute('aria-haspopup','menu');plus.append(roomTools.icon('M12 5v14M5 12h14'));
   strip.addEventListener('keydown',e=>{
-   const all=[...strip.querySelectorAll('.tab-name'),plus],i=all.indexOf(e.target),to={ArrowRight:i+1,ArrowLeft:i-1,Home:0,End:all.length-1}[e.key];
+   const all=[...strip.querySelectorAll('.tab:not([hidden]) .tab-name'),plus],i=all.indexOf(e.target),to={ArrowRight:i+1,ArrowLeft:i-1,Home:0,End:all.length-1}[e.key];
    if(i<0||e.ctrlKey||e.altKey||e.metaKey)return;
    if(e.key==='Delete'&&e.target!==plus){e.preventDefault();e.stopPropagation();return void guarded(()=>close(e.target.closest('.tab').tab))();}
    if(to===undefined)return;

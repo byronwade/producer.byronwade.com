@@ -38,6 +38,10 @@ const harnessArtifacts=(()=>{
   if(sec)sec.hidden=!hasSplit;
   const host=hostEl();
   if(host)host.hidden=!isHarnessEditor;
+  const hub=$('harnessHub'),home=$('chatHomeHeader');
+  const isHub=['activity','productions','library','team','automations','workspaces','connections'].includes(view);
+  if(hub){hub.hidden=!isHub;hub.classList.toggle('active',isHub);}
+  if(home)home.hidden=view!=='chat';
   const splitBtn=$('artifactSplitToggle');
   if(splitBtn){
    splitBtn.setAttribute('aria-pressed',String(hasSplit));
@@ -201,14 +205,16 @@ const harnessArtifacts=(()=>{
  }
 
  function openForRoom(room){
-  harnessClient.state.activeView='artifact';
   harnessClient.state.activeArtifactId=null;
   if(cleanupPrimary){cleanupPrimary();cleanupPrimary=null;}
   const el=hostEl();if(el)el.hidden=true;
-  syncLayoutFlags();
+  if(typeof harnessShell!=='undefined')harnessShell.setView('artifact');
+  else{
+   harnessClient.state.activeView='artifact';
+   syncLayoutFlags();
+   if(typeof studioTabs!=='undefined')studioTabs.sync();
+  }
   renderSecondary();
-  if(typeof harnessShell!=='undefined')harnessShell.dockChatForArtifact();
-  if(typeof studioTabs!=='undefined')studioTabs.sync();
  }
 
  function closeSplit(){

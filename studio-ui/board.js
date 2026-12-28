@@ -126,7 +126,7 @@ const sceneBoard=(()=>{
   const s=record.item?.source;
   if(s&&webGraphics.is(s)){p.el.append(webGraphics.imageFor(s));return;}
   const c=p.canvas;if(!c)return;
-  const sample=$('landscape');c.width=480;c.height=270;
+  const sample=idleLandscape();c.width=480;c.height=270;
   const ctx=c.getContext('2d');
   if(sample?.width)ctx.drawImage(sample,0,0,c.width,c.height);
   if(s?.kind==='color'){ctx.fillStyle=layerHex(s.settings.color);ctx.fillRect(0,0,c.width,c.height);}
