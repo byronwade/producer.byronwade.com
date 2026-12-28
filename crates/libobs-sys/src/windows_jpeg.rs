@@ -7,6 +7,7 @@ use windows::{
         Graphics::Imaging::*,
         System::{
             Com::{StructuredStorage::*, *},
+            Memory::{GlobalLock, GlobalSize, GlobalUnlock},
             Variant::{VARIANT, VT_R4, VT_UI1},
         },
     },
@@ -30,6 +31,70 @@ impl Apartment {
 impl Drop for Apartment {
     fn drop(&mut self) {
         unsafe { CoUninitialize() }
+    }
+}
+
+/// Releases the lock taken on the stream's memory even when a later step fails.
+struct GlobalGuard(HGLOBAL);
+impl Drop for GlobalGuard {
+    fn drop(&mut self) {
+        // SAFETY: the handle was locked exactly once by the code that built this guard.
+        unsafe {
+            let _ = GlobalUnlock(self.0);
+        }
+    }
+}
+
+/// RGB -> BGR for packed 24-bit pixels. `dst` must have room for `len` bytes.
+/// Every 16-byte load starts on a pixel boundary (stride 15 bytes = 5 pixels), so one
+/// `pshufb` swaps five pixels; the sixteenth byte is rewritten by the next store.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "ssse3")]
+unsafe fn swap_rb_ssse3(src: *const u8, dst: *mut u8, len: usize) -> usize {
+    use std::arch::x86_64::*;
+    let mask = _mm_setr_epi8(2, 1, 0, 5, 4, 3, 8, 7, 6, 11, 10, 9, 14, 13, 12, 15);
+    let mut i = 0;
+    // Four steps load bytes i..i + 61.
+    while i + 61 <= len {
+        for k in 0..4 {
+            let o = i + 15 * k;
+            let v = _mm_shuffle_epi8(_mm_loadu_si128(src.add(o).cast()), mask);
+            _mm_storeu_si128(dst.add(o).cast(), v);
+        }
+        i += 60;
+    }
+    while i + 16 <= len {
+        let v = _mm_shuffle_epi8(_mm_loadu_si128(src.add(i).cast()), mask);
+        _mm_storeu_si128(dst.add(i).cast(), v);
+        i += 15;
+    }
+    i
+}
+
+/// Fills `dst` with `src` and the first and third byte of every pixel exchanged.
+fn rgb_to_bgr(src: &[u8], dst: &mut Vec<u8>) {
+    dst.clear();
+    dst.reserve(src.len());
+    let len = src.len() - src.len() % 3;
+    // SAFETY: `dst` has capacity for `src.len()` bytes; vector stores stay below `len` and
+    // the scalar tail fills the rest before `set_len`.
+    unsafe {
+        let (s, d) = (src.as_ptr(), dst.as_mut_ptr());
+        #[cfg(target_arch = "x86_64")]
+        let mut i = if std::is_x86_feature_detected!("ssse3") {
+            swap_rb_ssse3(s, d, len)
+        } else {
+            0
+        };
+        #[cfg(not(target_arch = "x86_64"))]
+        let mut i = 0;
+        while i < len {
+            *d.add(i) = *s.add(i + 2);
+            *d.add(i + 1) = *s.add(i + 1);
+            *d.add(i + 2) = *s.add(i);
+            i += 3;
+        }
+        dst.set_len(len);
     }
 }
 
@@ -65,20 +130,7 @@ impl Encoder {
         let pixels = if bgr {
             pixels
         } else {
-            self.scratch.clear();
-            self.scratch.reserve(pixels.len());
-            unsafe {
-                let dst = self.scratch.as_mut_ptr();
-                let src = pixels.as_ptr();
-                let count = pixels.len() / 3;
-                for i in 0..count {
-                    let o = i * 3;
-                    *dst.add(o) = *src.add(o + 2);
-                    *dst.add(o + 1) = *src.add(o + 1);
-                    *dst.add(o + 2) = *src.add(o);
-                }
-                self.scratch.set_len(pixels.len());
-            }
+            rgb_to_bgr(pixels, &mut self.scratch);
             &self.scratch
         };
         // WIC owns the frame objects while reusing the thread-local stream; input/output
@@ -140,18 +192,27 @@ impl Encoder {
                 ));
             }
             let len = stat.cbSize as usize;
-            out.clear();
-            out.reserve(len);
-            self.stream.Seek(0, STREAM_SEEK_SET, None)?;
-            let mut read = 0;
-            self.stream
-                .Read(out.as_mut_ptr().cast(), len as u32, Some(&mut read))
-                .ok()?;
-            if read as usize != len {
+            // The stream lives in one movable global block: lock it and copy the bytes
+            // straight out instead of Seek + Read through the COM call.
+            let hglobal = GetHGlobalFromStream(&self.stream)?;
+            let src = GlobalLock(hglobal);
+            if src.is_null() || len == 0 {
+                if !src.is_null() {
+                    let _ = GlobalUnlock(hglobal);
+                }
                 return Err(windows::core::Error::from_hresult(
                     windows::Win32::Foundation::E_FAIL,
                 ));
             }
+            let _unlock = GlobalGuard(hglobal);
+            if GlobalSize(hglobal) < len {
+                return Err(windows::core::Error::from_hresult(
+                    windows::Win32::Foundation::E_FAIL,
+                ));
+            }
+            out.clear();
+            out.reserve(len);
+            std::ptr::copy_nonoverlapping(src.cast::<u8>(), out.as_mut_ptr(), len);
             out.set_len(len);
         }
         Ok(())
@@ -185,6 +246,46 @@ pub(crate) fn encode(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Decodes a JPEG through WIC into packed RGB so channel order is judged by the codec.
+    fn decode_rgb(jpeg: &[u8], width: usize, height: usize) -> Vec<u8> {
+        ENCODER.with(|slot| unsafe {
+            let encoder = slot.borrow();
+            let factory = &encoder.as_ref().unwrap().factory;
+            let stream = factory.CreateStream().unwrap();
+            stream.InitializeFromMemory(jpeg).unwrap();
+            let decoder = factory
+                .CreateDecoderFromStream(&stream, std::ptr::null(), WICDecodeMetadataCacheOnLoad)
+                .unwrap();
+            let frame = decoder.GetFrame(0).unwrap();
+            let converter = factory.CreateFormatConverter().unwrap();
+            converter
+                .Initialize(
+                    &frame,
+                    &GUID_WICPixelFormat24bppRGB,
+                    WICBitmapDitherTypeNone,
+                    None,
+                    0.0,
+                    WICBitmapPaletteTypeCustom,
+                )
+                .unwrap();
+            let mut decoded = vec![0; width * height * 3];
+            converter
+                .CopyPixels(std::ptr::null(), (width * 3) as u32, &mut decoded)
+                .unwrap();
+            decoded
+        })
+    }
+
+    fn assert_mostly_red(decoded: &[u8]) {
+        for pixel in decoded.chunks_exact(3) {
+            assert!(
+                pixel[0] > 200 && pixel[1] < 40 && pixel[2] < 40,
+                "{pixel:?}"
+            );
+        }
+    }
+
     #[test]
     fn jpeg_decodes_rgb_and_bgr_without_channel_reversal() {
         for (bgr, color) in [(false, [230, 20, 10]), (true, [10, 20, 230])] {
@@ -193,43 +294,63 @@ mod tests {
             let ptr = jpeg.as_ptr();
             encode(&input, 16, 16, bgr, &mut jpeg).unwrap();
             assert_eq!(ptr, jpeg.as_ptr());
-            ENCODER.with(|slot| unsafe {
-                let encoder = slot.borrow();
-                let factory = &encoder.as_ref().unwrap().factory;
-                let stream = factory.CreateStream().unwrap();
-                stream.InitializeFromMemory(&jpeg).unwrap();
-                let decoder = factory
-                    .CreateDecoderFromStream(
-                        &stream,
-                        std::ptr::null(),
-                        WICDecodeMetadataCacheOnLoad,
-                    )
-                    .unwrap();
-                let frame = decoder.GetFrame(0).unwrap();
-                let converter = factory.CreateFormatConverter().unwrap();
-                converter
-                    .Initialize(
-                        &frame,
-                        &GUID_WICPixelFormat24bppRGB,
-                        WICBitmapDitherTypeNone,
-                        None,
-                        0.0,
-                        WICBitmapPaletteTypeCustom,
-                    )
-                    .unwrap();
-                let mut decoded = vec![0; 16 * 16 * 3];
-                converter
-                    .CopyPixels(std::ptr::null(), 48, &mut decoded)
-                    .unwrap();
-                for pixel in decoded.chunks_exact(3) {
-                    assert!(
-                        pixel[0] > 200 && pixel[1] < 40 && pixel[2] < 40,
-                        "{pixel:?}"
-                    );
-                }
-            });
+            assert!(jpeg.starts_with(&[255, 216]) && jpeg.ends_with(&[255, 217]));
+            assert_mostly_red(&decode_rgb(&jpeg, 16, 16));
         }
         assert!(encode(&[], 0, 0, true, &mut Vec::new()).is_err());
         assert!(encode(&[1, 2], 1, 1, true, &mut Vec::new()).is_err());
+    }
+
+    #[test]
+    fn production_encoders_decode_through_wic_without_channel_reversal_or_realloc() {
+        for (bgr, color) in [(false, [230u8, 20, 10]), (true, [10, 20, 230])] {
+            for (w, h) in [(16u16, 16u16), (64, 36), (1280, 720)] {
+                let input = color.repeat(usize::from(w) * usize::from(h));
+                // Production entry point (WIC on Windows) and the jpeg-encoder engine that
+                // non-Windows builds ship must both decode to the same, unreversed colours.
+                for engine in ["production", "jpeg-encoder"] {
+                    let mut jpeg = Vec::with_capacity(1 << 20);
+                    let ptr = jpeg.as_ptr();
+                    match (engine, bgr) {
+                        ("production", true) => {
+                            crate::video::encode_preview_bgr_jpeg_into(&input, w, h, &mut jpeg)
+                        }
+                        ("production", false) => {
+                            crate::video::encode_preview_jpeg_into(&input, w, h, &mut jpeg)
+                        }
+                        (_, bgr) => crate::video::encode_with_jpeg_encoder(
+                            &input,
+                            w,
+                            h,
+                            if bgr {
+                                jpeg_encoder::ColorType::Bgr
+                            } else {
+                                jpeg_encoder::ColorType::Rgb
+                            },
+                            &mut jpeg,
+                        ),
+                    }
+                    .unwrap();
+                    assert_eq!(ptr, jpeg.as_ptr(), "{engine} {w}x{h} reallocated");
+                    assert!(jpeg.starts_with(&[255, 216]) && jpeg.ends_with(&[255, 217]));
+                    assert_mostly_red(&decode_rgb(&jpeg, usize::from(w), usize::from(h)));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn rgb_to_bgr_swaps_every_pixel_for_all_lengths() {
+        let source: Vec<u8> = (0..3 * 200).map(|i| (i * 7 + 3) as u8).collect();
+        for pixels in 0..=200usize {
+            let src = &source[..pixels * 3];
+            let mut dst = vec![0xEE];
+            rgb_to_bgr(src, &mut dst);
+            let expected: Vec<u8> = src
+                .chunks_exact(3)
+                .flat_map(|p| [p[2], p[1], p[0]])
+                .collect();
+            assert_eq!(dst, expected, "{pixels} pixels");
+        }
     }
 }

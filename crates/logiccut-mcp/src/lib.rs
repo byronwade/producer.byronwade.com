@@ -176,6 +176,12 @@ fn feature_validators(
 pub fn tools() -> Vec<Value> {
     tools_ref().to_vec()
 }
+/// The `tools/list` result serialized once: answering the request then copies a
+/// string instead of deep-cloning every tool schema into a fresh `Value` tree.
+fn tools_list_json() -> &'static str {
+    static JSON: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    JSON.get_or_init(|| serde_json::to_string(tools_ref()).unwrap_or_else(|_| "[]".into()))
+}
 
 pub struct McpServer<B: StudioBackend = MockBackend, R: LogicCutRunner = MockLogicCutRunner> {
     pub controller: ObsController<B>,
@@ -216,6 +222,21 @@ impl<B: StudioBackend, R: LogicCutRunner> McpServer<B, R> {
         }
         let notification = value.get("id").is_none();
         let method = value["method"].as_str().unwrap();
+        if method == "tools/list" && value.get("params").is_none_or(Value::is_object) {
+            if notification {
+                return None;
+            }
+            // Same bytes as serializing `{"id","jsonrpc","result":{"tools":[..]}}` (keys sort
+            // alphabetically), without cloning the tool list into a `Value`.
+            let tools = tools_list_json();
+            let mut out = String::with_capacity(tools.len() + 64);
+            out.push_str("{\"id\":");
+            out.push_str(&id.to_string());
+            out.push_str(",\"jsonrpc\":\"2.0\",\"result\":{\"tools\":");
+            out.push_str(tools);
+            out.push_str("}}");
+            return Some(out);
+        }
         let params = value.get("params").cloned().unwrap_or_else(object);
         let response = if !params.is_object() {
             Err((-32602, "params must be an object".into()))
@@ -435,6 +456,25 @@ mod recording_handoff_tests {
 #[cfg(test)]
 mod call_value_tests {
     use super::*;
+
+    #[test]
+    fn tools_list_fast_path_matches_the_generic_response_bytes() {
+        let mut server = McpServer::default();
+        for id in [json!(1), json!("a\"b"), Value::Null, json!(2.5)] {
+            let request = json!({"jsonrpc":"2.0","id":id,"method":"tools/list"}).to_string();
+            let expected =
+                json!({"jsonrpc":"2.0","id":id,"result":{"tools":tools_ref()}}).to_string();
+            assert_eq!(server.handle_request(&request).unwrap(), expected);
+        }
+        let with_params =
+            json!({"jsonrpc":"2.0","id":7,"method":"tools/list","params":{}}).to_string();
+        assert!(server.handle_request(&with_params).unwrap().contains("\"tools\":["));
+        let bad_params =
+            json!({"jsonrpc":"2.0","id":8,"method":"tools/list","params":[]}).to_string();
+        assert!(server.handle_request(&bad_params).unwrap().contains("-32602"));
+        let notification = json!({"jsonrpc":"2.0","method":"tools/list"}).to_string();
+        assert!(server.handle_request(&notification).is_none());
+    }
 
     #[test]
     fn call_value_returns_raw_data_and_precompiled_validator_errors() {

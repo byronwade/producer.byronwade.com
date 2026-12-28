@@ -430,28 +430,40 @@ pub fn redact(mut value: Value) -> Value {
             _ => {}
         }
     }
-    fn scrub_in_place(value: &mut Value, secrets: &[String]) {
+    fn scrub_in_place(value: &mut Value, secrets: &[String], min_len: usize) {
         match value {
             Value::Object(o) => {
                 for (k, v) in o.iter_mut() {
                     if sensitive(k) {
                         *v = Value::String("***".into());
                     } else {
-                        scrub_in_place(v, secrets);
+                        scrub_in_place(v, secrets, min_len);
                     }
                 }
             }
             Value::Array(a) => {
                 for v in a.iter_mut() {
-                    scrub_in_place(v, secrets);
+                    scrub_in_place(v, secrets, min_len);
                 }
             }
             Value::String(s) => {
-                if !secrets.is_empty() {
-                    for secret in secrets {
-                        if s.contains(secret.as_str()) {
-                            *s = s.replace(secret.as_str(), "***");
-                        }
+                // No secret can occur in a string shorter than the shortest secret.
+                if s.len() < min_len {
+                    return;
+                }
+                if let [secret] = secrets {
+                    // Single secret: a missing first byte rules out any match cheaply.
+                    if s.len() >= secret.len()
+                        && s.as_bytes().contains(&secret.as_bytes()[0])
+                        && s.contains(secret.as_str())
+                    {
+                        *s = s.replace(secret.as_str(), "***");
+                    }
+                    return;
+                }
+                for secret in secrets {
+                    if s.len() >= secret.len() && s.contains(secret.as_str()) {
+                        *s = s.replace(secret.as_str(), "***");
                     }
                 }
             }
@@ -459,16 +471,21 @@ pub fn redact(mut value: Value) -> Value {
         }
     }
     let mut has_sensitive = false;
-    let secrets: Vec<String> = {
-        let mut borrowed = Vec::new();
+    let (secrets, min_len): (Vec<String>, usize) = {
+        let mut borrowed: Vec<&str> = Vec::new();
         collect(&value, &mut borrowed, &mut has_sensitive);
         if !has_sensitive {
             return value;
         }
-        borrowed.sort_by_key(|s| std::cmp::Reverse(s.len()));
-        borrowed.into_iter().map(str::to_owned).collect()
+        if borrowed.is_empty() {
+            (Vec::new(), usize::MAX)
+        } else {
+            borrowed.sort_by_key(|s| std::cmp::Reverse(s.len()));
+            let min_len = borrowed.last().map_or(usize::MAX, |s| s.len());
+            (borrowed.into_iter().map(str::to_owned).collect(), min_len)
+        }
     };
-    scrub_in_place(&mut value, &secrets);
+    scrub_in_place(&mut value, &secrets, min_len);
     value
 }
 fn secret_name(name: &str) -> bool {

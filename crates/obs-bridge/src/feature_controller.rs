@@ -362,6 +362,7 @@ impl<B: StudioBackend> ObsController<B> {
         (self.features.video.clone(), self.features.encoder.clone())
     }
     pub fn feature_status(&self) -> Value {
+        // Only built when a raw collection exists; otherwise every lookup is a miss.
         let raw_sources = self
             .features
             .collection
@@ -384,8 +385,16 @@ impl<B: StudioBackend> ObsController<B> {
                 }
                 map
             });
+        // Detached sources first, then scene sources: a later insert of the same id
+        // overwrites the earlier one (used wins) and the map keeps identifier order.
         let mut mixers = serde_json::Map::new();
-        for source in self.sources().into_values() {
+        let detached = self.features.detached_sources.values();
+        let used = self
+            .scenes
+            .iter()
+            .flat_map(|s| items_ref(&s.items))
+            .map(|i| &i.source);
+        for source in detached.chain(used) {
             let raw = raw_sources
                 .as_ref()
                 .and_then(|m| m.get(source.name.as_str()).copied());
