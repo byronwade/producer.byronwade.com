@@ -42,4 +42,26 @@ jobs:
           }
           "LIBCLANG_PATH=$bin" >> $env:GITHUB_ENV
       - run: cargo check --workspace --tests --locked
+      - name: Install verified FFmpeg and ffprobe for the offline fixtures
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'ffmpeg.zip'
+          $tools = Join-Path $env:RUNNER_TEMP 'ffmpeg'
+          Invoke-WebRequest -Uri 'https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip' -OutFile $archive
+          if ((Get-FileHash -Algorithm SHA256 $archive).Hash -ne 'b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd') {
+            throw 'Unexpected FFmpeg archive checksum'
+          }
+          Expand-Archive -LiteralPath $archive -DestinationPath $tools
+          $bin = Join-Path $tools 'ffmpeg-9.1-essentials_build/bin'
+          foreach ($exe in @('ffmpeg.exe', 'ffprobe.exe')) {
+            if (!(Test-Path -LiteralPath (Join-Path $bin $exe) -PathType Leaf)) { throw "Missing $exe" }
+          }
+          $bin >> $env:GITHUB_PATH
+      - name: Check the required video encoder
+        run: |
+          ffprobe -version
+          if ($LASTEXITCODE -ne 0) { throw 'ffprobe missing' }
+          $encoders = ffmpeg -hide_banner -encoders
+          if ($LASTEXITCODE -ne 0 -or !($encoders -match '\blibx264\b')) {
+            throw 'The media tests need libx264'
+          }
       - run: cargo test --manifest-path crates/media-assemble/Cargo.toml --locked
