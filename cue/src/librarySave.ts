@@ -1,7 +1,7 @@
 /** Why the library was not saved. `final`: the same scripts would be refused again. */
 export type Refusal = { error: string; final: boolean }
 export type SaveState = { kind: 'saved' | 'saving' | 'failed'; error: string }
-type Put = (body: string, last: boolean, stop?: AbortSignal) => Promise<Refusal | null>
+type Put = (body: string, last: boolean, stop: AbortSignal | undefined, sequence: number) => Promise<Refusal | null>
 
 /** Keeps the script library in Producer, and knows whether it really is there. */
 export class LibrarySave {
@@ -10,6 +10,7 @@ export class LibrarySave {
   private kept = ''
   private next: string | null = null
   private running: Promise<void> | null = null
+  private sequence = 0
   private timer: ReturnType<typeof setTimeout> | undefined
   private put: Put
   private patience: number
@@ -37,8 +38,8 @@ export class LibrarySave {
     for (let turn = 0; turn < 3 && this.next !== null && (!turn || this.state.kind !== 'failed'); turn++) await this.send()
     return this.next === null
   }
-  /** The page goes away. Nobody can wait for the answer. */
-  leave = () => { if (this.next !== null) void this.put(this.next, true).catch(() => {}) }
+  /** The page cannot wait for a pending PUT. Producer compares both sequences under its file lock. */
+  leave = () => { if (this.next !== null) void this.put(this.next, true, undefined, ++this.sequence).catch(() => {}) }
 
   private set(kind: SaveState['kind'], error = '') {
     if (this.state.kind === kind && this.state.error === error) return
@@ -57,7 +58,7 @@ export class LibrarySave {
     if (body === null) return
     // Without an end to the waiting, one lost answer would stop every save after it.
     const stop = new AbortController(), timer = setTimeout(() => stop.abort(), this.patience)
-    const refusal = await this.put(body, false, stop.signal).catch((): Refusal => ({ error: 'Producer did not answer.', final: false }))
+    const refusal = await this.put(body, false, stop.signal, ++this.sequence).catch((): Refusal => ({ error: 'Producer did not answer.', final: false }))
     clearTimeout(timer)
     if (refusal) {
       this.set('failed', refusal.error)

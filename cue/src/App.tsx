@@ -189,12 +189,12 @@ export default function App({ live, library }: { live?: LiveSession; library?: L
     if (live ? performance.now() - lastSave.current > 5000 : !playing || performance.now() - lastSave.current > 2500) { persist(); lastSave.current = performance.now() }
   }, [word, playing, persist, live])
   useEffect(() => {
-    const save = () => persist()
+    const save = () => { persist(); library?.save.leave() }
     const visibility = () => { if (document.hidden) { if (!live) { setPlaying(false); setCountdown(null) } persist() } }
     window.addEventListener('pagehide', save)
     document.addEventListener('visibilitychange', visibility)
     return () => { window.removeEventListener('pagehide', save); document.removeEventListener('visibilitychange', visibility) }
-  }, [persist, live])
+  }, [persist, live, library])
 
   useLayoutEffect(() => {
     if (!stageRef.current) return
@@ -291,7 +291,7 @@ export default function App({ live, library }: { live?: LiveSession; library?: L
   }, [total, tempo, notify, live])
   const voiceStopped = useCallback(() => setPlaying(false), [])
   const voice = useVoiceFollow({ text: plainText, wordRef, onAdvance: voiceAdvance, onStop: voiceStopped, language: settings.language, live: Boolean(live) })
-  const voicePosition = useVoicePace(word, voiceEnabled && playing, voice.speaking, total, `${activeId}:${live ? '' : activeScript?.updated}:${voiceEnabled}`)
+  const voicePosition = useVoicePace(word, voiceEnabled && playing, voice.speaking, total, `${activeId}:${session?.epoch ?? activeScript?.updated}:${voiceEnabled}`)
   const readingPosition = voiceEnabled ? voicePosition : word
   const activeLine = lineAtWord(lines, readingPosition)
   const activeLineInfo = lines[activeLine]
@@ -300,7 +300,8 @@ export default function App({ live, library }: { live?: LiveSession; library?: L
   const scrollingRef = useSmoothScroll(offset, `${activeId}:${view}:${stageSize.width}:${stageSize.height}:${fontReady}`, voiceEnabled)
   voiceControl.current = voice
   useEffect(() => { if (!playing) voice.stop() }, [playing, voice.stop])
-  useEffect(() => { setPlaying(false); setCountdown(null); voice.stop() }, [voiceEnabled, settings.language, voice.stop])
+  // A new live take, even with identical words, must never inherit a microphone or transcript.
+  useLayoutEffect(() => { setPlaying(false); setCountdown(null); voice.stop() }, [voiceEnabled, settings.language, voice.stop, session?.epoch])
   const wasVoice = useRef(voiceEnabled)
   useEffect(() => {
     if (voiceEnabled && !wasVoice.current) live?.control({ playing: false })
@@ -446,8 +447,9 @@ export default function App({ live, library }: { live?: LiveSession; library?: L
 
   const selectScript = (script: Script) => {
     positions.current[activeId] = wordRef.current
+    voice.stop(); setPlaying(false); setCountdown(null)
     if (live) { live.load(script, positions.current[script.id] || 0); setView('studio'); setMenuOpen(false); return }
-    setPlaying(false); setCountdown(null); setActiveId(script.id)
+    setActiveId(script.id)
     const nextWord = positions.current[script.id] || 0
     wordRef.current = nextWord; setWord(nextWord)
     setView('studio'); setMenuOpen(false)

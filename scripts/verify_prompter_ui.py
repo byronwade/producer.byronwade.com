@@ -63,6 +63,45 @@ def fits(page):
     return page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')
 
 
+def voice_switch():
+    """A copy is a new take on the host and on editors that receive the change."""
+    with server() as (browser, url), studio(browser, url, (1440, 900)) as page:
+        page.wait_for_function('window.studio?.state?.settings && harnessClient.state.ready')
+        status = page.evaluate('api("prompter", {action:"start",network:false})')
+        context = browser.new_context()
+        # No microphone or speech provider. Keep a late callback from the old take.
+        context.add_init_script("""window.SpeechRecognition = window.webkitSpeechRecognition = class {
+            start() { window.engine = this; this.running = true; this.late = this.onresult; queueMicrotask(() => this.onstart?.()) }
+            abort() { this.running = false; this.onend?.() }
+        }""")
+        try:
+            host, editor = context.new_page(), context.new_page()
+            host.goto(status['studio'])
+            host.locator('.empty-stage button, .edit-script').first.click()
+            host.get_by_label('Live script', exact=True).fill(SCRIPT)
+            host.get_by_label('Script name').fill('Voice take')
+            editor.goto(status['editor']['here'])
+            for screen in (host, editor):
+                screen.locator('.lyric-line').first.wait_for()
+                screen.get_by_label('Voice follow', exact=True).click()
+                screen.get_by_role('button', name='Play', exact=True).click()
+                screen.wait_for_function('window.engine?.running')
+            host.get_by_label('Live script', exact=True).fill(SCRIPT + ' More.')
+            until(lambda: 'More.' in editor.get_by_label('Live script', exact=True).input_value(), 'The voice editor receives a normal edit')
+            check(all(p.evaluate('engine.running') for p in (host, editor)), 'An edit keeps both microphones active')
+            host.get_by_label('Script options', exact=True).click()
+            host.get_by_role('menuitem', name='Duplicate script').click()
+            for screen in (host, editor):
+                until(lambda: screen.get_by_label('Script name').input_value() == 'Voice take (copy)', 'The new take arrives')
+                until(lambda: not screen.evaluate('engine.running'), 'Changing scripts stops voice following')
+                screen.evaluate("""engine.late({resultIndex:0,results:[[{transcript:'good evening welcome to the show'}]]})""")
+                screen.get_by_role('button', name='Play', exact=True).wait_for()
+                check(float(screen.get_by_label('Script progress').input_value()) == 0, 'A late result cannot move the copy')
+        finally:
+            context.close()
+            page.evaluate('api("prompter", {action:"stop"})')
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     with server() as (browser, url), studio(browser, url, (1440, 900)) as page:
@@ -351,7 +390,12 @@ def desktop():
 
 if __name__ == '__main__':
     try:
-        desktop() if '--desktop' in sys.argv else main()
+        if '--voice-switch' in sys.argv:
+            voice_switch()
+        elif '--desktop' in sys.argv:
+            desktop()
+        else:
+            main()
     except BaseException:
         print(f'{len(checks)} checks passed before this. Page errors:', errors[:12])
         raise

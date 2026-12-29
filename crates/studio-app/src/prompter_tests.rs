@@ -55,6 +55,16 @@ impl Stage {
     fn get(&self, path: &str) -> String {
         self.ask(&format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{}", self.port), "")
     }
+    fn library(&self) -> Value {
+        let head = format!("GET /api/workspace HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nX-Cue-Key: {}", self.port, self.key("studio"));
+        let reply = self.ask(&head, "");
+        assert!(reply.starts_with("HTTP/1.1 200"));
+        serde_json::from_str(reply.split_once("\r\n\r\n").unwrap().1).unwrap()
+    }
+    fn library_put(&self, page: &Value, sequence: u64) -> String {
+        let ticket = page["ticket"].as_str().unwrap();
+        format!("PUT /api/workspace HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nX-Cue-Key: {}\r\nX-Cue-Write: {ticket}:{sequence}", self.port, self.key("studio"))
+    }
     fn join(&self, who: &str, client: &str) -> Screen {
         self.join_after(who, client, "")
     }
@@ -117,7 +127,7 @@ fn a_key_opens_only_its_own_part() {
         let library = stage.ask(&format!("GET /api/workspace HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nX-Cue-Key: {}", stage.port, stage.key(who)), "");
         assert_eq!(library.starts_with("HTTP/1.1 200"), who == "studio", "{who}");
     }
-    let put = format!("PUT /api/workspace HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nX-Cue-Key: {}", stage.port, stage.key("studio"));
+    let put = stage.library_put(&stage.library(), 1);
     assert!(stage.ask(&put, "{\"scripts\":3}").starts_with("HTTP/1.1 400"));
     assert!(stage.ask(&put, "{\"scripts\":[{\"id\":\"é\"}]}").starts_with("HTTP/1.1 200"));
     assert!(stage.ask(&put.replacen("PUT", "GET", 1), "").contains("\"id\":\"é\""));
@@ -270,6 +280,29 @@ fn what_others_write_while_studio_saves_waits() {
     assert_eq!((String::from_utf16_lossy(&room.text).as_str(), room.rev, room.held), ("HBA", 3, None));
 }
 #[test]
+fn a_late_library_save_cannot_replace_the_unload_snapshot() {
+    let stage = stage();
+    let first = stage.library();
+    let old = stage.library_put(&first, 1);
+    let unload = stage.library_put(&first, 2);
+    let newest = r#"{"scripts":[{"id":"newest"}]}"#;
+    assert!(stage.ask(old.split_once("\r\nX-Cue-Write").unwrap().0, newest).starts_with("HTTP/1.1 400"));
+    assert!(stage.ask(&stage.library_put(&first, 0), newest).starts_with("HTTP/1.1 409"));
+    // The keepalive PUT reaches the disk before the earlier, slower request.
+    assert!(stage.ask(&unload, newest).starts_with("HTTP/1.1 200"));
+    assert!(stage.ask(&unload, r#"{"scripts":[]}"#).starts_with("HTTP/1.1 409"));
+    assert!(stage.ask(&old, r#"{"scripts":[]}"#).starts_with("HTTP/1.1 409"));
+    let reload = stage.library();
+    assert_eq!(reload["workspace"]["scripts"][0]["id"], "newest");
+    let other = stage.library();
+    assert!(stage.ask(&stage.library_put(&reload, 1), r#"{"scripts":[{"id":"after"}]}"#).starts_with("HTTP/1.1 200"));
+    // A stale page cannot win by retrying with a higher local sequence.
+    for page in [&first, &other] {
+        assert!(stage.ask(&stage.library_put(page, 99), newest).starts_with("HTTP/1.1 409"));
+    }
+    assert_eq!(stage.library()["workspace"]["scripts"][0]["id"], "after");
+}
+#[test]
 fn the_library_is_never_newer_than_the_live_script() {
     let stage = stage();
     // A folder in its place: this file cannot be written.
@@ -278,7 +311,7 @@ fn the_library_is_never_newer_than_the_live_script() {
     let epoch = hear_next(&mut one, "hello")["doc"]["epoch"].clone();
     tell(&mut one, json!({"t":"op","n":1,"epoch":epoch,"base":0,"at":0,"del":0,"ins":"New"}));
     hear_next(&mut one, "op");
-    let put = format!("PUT /api/workspace HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nX-Cue-Key: {}", stage.port, stage.key("studio"));
+    let put = stage.library_put(&stage.library(), 1);
     assert!(stage.ask(&put, "{\"scripts\":[]}").starts_with("HTTP/1.1 500"));
     assert!(!stage._folder.path().join("scripts.json").exists());
     assert!(stage.prompter.request(&json!({"action":"keep"})).is_err());

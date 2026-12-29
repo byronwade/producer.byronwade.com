@@ -4,6 +4,29 @@ import { LibrarySave } from '../src/librarySave.ts'
 
 const settle = async () => { for (let i = 0; i < 10; i++) await Promise.resolve() }
 
+test('the unload snapshot has a later sequence than an outstanding save', async t => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  t.after(() => mock.timers.reset())
+  const writes = []
+  const save = new LibrarySave((body, last, _signal, sequence) => new Promise(done => {
+    writes.push({ body, last, sequence, done })
+  }))
+  save.save('old')
+  mock.timers.tick(300)
+  save.save('new')
+  save.leave()
+  assert.deepEqual(writes.map(w => [JSON.parse(w.body), w.last, w.sequence]), [['old', false, 1], ['new', true, 2]])
+  writes[1].done(null)
+  writes[0].done({ error: 'Out of date.', final: true })
+  await settle()
+  mock.timers.tick(300)
+  assert.equal(writes[2].body, '"new"')
+  assert.equal(writes[2].sequence, 3)
+  writes[2].done(null)
+  await settle()
+  assert.equal(save.state.kind, 'saved')
+})
+
 test('only the newest scripts go out, and it says saved when they are', async t => {
   mock.timers.enable({ apis: ['setTimeout'] })
   t.after(() => mock.timers.reset())

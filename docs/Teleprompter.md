@@ -15,7 +15,9 @@ A reading link only shows the script. An editor link also lets people change the
 
 If a screen loses its connection, it keeps showing the script and joins again by itself. Words typed meanwhile go into the script when it is back. If they cannot, because the script was changed to another one, the editor shows your version to copy. In Producer itself, it becomes a script of its own in the library.
 
-Producer saves scripts as you write. If that fails, the page says so, and the teleprompter asks before it turns off.
+With **Voice follow** on, you can edit the current script while you read. Switching to another script or opening a duplicate stops listening on each screen. Press **Play** on a screen to start listening again.
+
+Producer saves scripts as you write. A late save cannot overwrite a newer save during a reload. If Producer reports that another page has a newer save, copy your unsaved edits before reopening the teleprompter. The teleprompter asks before it turns off if a save failed.
 
 ## Limits
 
@@ -39,6 +41,7 @@ Run that after any change in `cue/src`, and then build Producer. `cue/tests/live
 node --test cue/tests/*.test.mjs
 cargo test -p studio-app --lib prompter
 python scripts/verify_prompter_ui.py
+python scripts/verify_prompter_ui.py --voice-switch
 ```
 
-The last one needs `PRODUCER_VERIFY_EXE` and a disposable `PRODUCER_ARTIFACT_DIR`. With `PRODUCER_PROMPTER_INTERNET=1` it also opens a real temporary link to a sample script.
+Both Python commands need `PRODUCER_VERIFY_EXE` and a disposable `PRODUCER_ARTIFACT_DIR`. The voice check simulates speech on the host and editor. With `PRODUCER_PROMPTER_INTERNET=1` the general check also opens a real temporary link to a sample script.

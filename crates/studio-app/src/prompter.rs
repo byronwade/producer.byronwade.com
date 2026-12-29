@@ -346,6 +346,27 @@ impl Tunnel {
         *self = Self::Off;
     }
 }
+/// A page gets a ticket for the revision it opened. Its unload PUT can overtake
+/// a normal save, and an older page can still be sending after a reload.
+#[derive(Default)]
+struct LibraryOrder {
+    issued: u64,
+    revision: u64,
+    writer: u64,
+    sequence: u64,
+}
+impl LibraryOrder {
+    fn accepts(&self, page: u64, base: u64, sequence: u64) -> bool {
+        if page == 0 || page > self.issued || sequence == 0 {
+            return false;
+        }
+        if page == self.writer {
+            sequence > self.sequence
+        } else {
+            page > self.writer && base == self.revision
+        }
+    }
+}
 struct Shared {
     room: Mutex<Room>,
     tunnel: Mutex<Tunnel>,
@@ -353,12 +374,16 @@ struct Shared {
     tunnels: AtomicUsize,
     sockets: AtomicUsize,
     folder: PathBuf,
-    saving: Mutex<()>,
+    saving: Mutex<LibraryOrder>,
 }
 impl Shared {
     /// Whether the live script is on the disk as it is now.
     fn save(&self) -> bool {
         let _one = lock(&self.saving);
+        self.save_live()
+    }
+    /// Called with the saving lock held, also when saving the library.
+    fn save_live(&self) -> bool {
         let saved = {
             let mut room = lock(&self.room);
             if !std::mem::take(&mut room.unsaved) {
@@ -449,7 +474,7 @@ impl Prompter {
                     tunnels: AtomicUsize::new(0),
                     sockets: AtomicUsize::new(0),
                     folder: self.folder.clone(),
-                    saving: Mutex::new(()),
+                    saving: Mutex::default(),
                 }),
                 running: None,
                 last_port: None,
@@ -965,18 +990,28 @@ fn serve(stream: TcpStream, shared: &Arc<Shared>, stop: &AtomicBool) -> std::io:
         }
     }
 }
+fn write_stamp(head: &str) -> Option<(u64, u64, u64)> {
+    let stamp = security::header(head, "x-cue-write").ok()??;
+    let (page, rest) = stamp.split_once(':')?;
+    let (base, sequence) = rest.split_once(':')?;
+    Some((page.parse().ok()?, base.parse().ok()?, sequence.parse().ok()?))
+}
 /// The script library of the Studio page. A browser would lose it with another port.
 fn workspace(stream: &TcpStream, asked: &Asked, method: &str, length: &str, mut body: Vec<u8>, shared: &Shared) -> std::io::Result<()> {
     let file = shared.folder.join("scripts.json");
     match method {
         "GET" => {
+            let mut order = lock(&shared.saving);
             let saved = match std::fs::read(&file) {
                 Ok(bytes) => serde_json::from_slice::<Value>(&bytes).map_err(|_| ()),
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Value::Null),
                 Err(_) => Err(()),
             };
+            order.issued += 1;
+            let ticket = format!("{}:{}", order.issued, order.revision);
+            drop(order);
             match saved {
-                Ok(saved) => say(stream, asked, "200 OK", &json!({"workspace":saved})),
+                Ok(saved) => say(stream, asked, "200 OK", &json!({"workspace":saved,"ticket":ticket})),
                 Err(()) => say(stream, asked, "500 Internal Server Error", &json!({"error":"Your scripts could not be read. They are still on this PC."})),
             }
         }
@@ -996,15 +1031,27 @@ fn workspace(stream: &TcpStream, asked: &Asked, method: &str, length: &str, mut 
             if !good {
                 return say(stream, asked, "400 Bad Request", &json!({"error":"The scripts did not arrive whole."}));
             }
+            let Some((page, base, sequence)) = write_stamp(asked.head) else {
+                return say(stream, asked, "400 Bad Request", &json!({"error":"Reopen the teleprompter to save scripts."}));
+            };
+            let mut order = lock(&shared.saving);
+            if !order.accepts(page, base, sequence) {
+                drop(order);
+                return say(stream, asked, "409 Conflict", &json!({"error":"The library has a newer save. Copy your edits before reopening the teleprompter."}));
+            }
             // The live script first. After a restart it is written over the one in the
             // library, so it must never be the older of the two.
-            if !shared.save() {
-                return say(stream, asked, "500 Internal Server Error", &json!({"error":"Your scripts could not be saved."}));
+            let saved = shared.save_live() && std::fs::create_dir_all(&shared.folder).and_then(|_| productions::replace(&file, &body)).is_ok();
+            if saved {
+                order.writer = page;
+                order.sequence = sequence;
+                order.revision += 1;
             }
-            let _one = lock(&shared.saving);
-            match std::fs::create_dir_all(&shared.folder).and_then(|_| productions::replace(&file, &body)) {
-                Ok(()) => say(stream, asked, "200 OK", &json!({"saved":true})),
-                Err(_) => say(stream, asked, "500 Internal Server Error", &json!({"error":"Your scripts could not be saved."})),
+            drop(order);
+            if saved {
+                say(stream, asked, "200 OK", &json!({"saved":true}))
+            } else {
+                say(stream, asked, "500 Internal Server Error", &json!({"error":"Your scripts could not be saved."}))
             }
         }
         _ => answer(stream, Some(asked), "405 Method Not Allowed", "text/plain", "", b""),

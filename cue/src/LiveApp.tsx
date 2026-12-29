@@ -20,11 +20,13 @@ function useLibrary(key: string, host: boolean, live: LiveSession) {
   const [library, setLibrary] = useState<{ saved: unknown } | null>(null)
   const [problem, setProblem] = useState('')
   const [turn, setTurn] = useState(0)
-  const [save] = useState(() => new LibrarySave(async (body, last, signal) => {
-    const answer = await fetch('/api/workspace', { method: 'PUT', headers: { 'X-Cue-Key': key }, body, signal, keepalive: last && body.length < SIZE })
+  const ticket = useRef('')
+  const [save] = useState(() => new LibrarySave(async (body, last, signal, sequence) => {
+    const headers = { 'X-Cue-Key': key, 'X-Cue-Write': `${ticket.current}:${sequence}` }
+    const answer = await fetch('/api/workspace', { method: 'PUT', headers, body, signal, keepalive: last && new Blob([body]).size < SIZE })
     if (answer.ok) return null
     const { error } = await answer.json().catch(() => ({}))
-    return { error: error || 'Your scripts could not be saved.', final: answer.status === 413 }
+    return { error: error || 'Your scripts could not be saved.', final: answer.status === 413 || answer.status === 409 }
   }))
   useEffect(() => {
     if (!host) return
@@ -32,7 +34,10 @@ function useLibrary(key: string, host: boolean, live: LiveSession) {
     setProblem('')
     fetch('/api/workspace', { headers: { 'X-Cue-Key': key }, signal: controller.signal }).then(async answer => {
       const body = await answer.json()
+      if (controller.signal.aborted) return
       if (!answer.ok) throw new Error(body.error)
+      if (!body.ticket) throw new Error('Reopen the teleprompter in Producer to save scripts.')
+      ticket.current = body.ticket
       setLibrary({ saved: body.workspace })
     }).catch(error => { if (error.name !== 'AbortError') setProblem(error.message || 'Your scripts could not be read.') })
     return () => controller.abort()
@@ -51,10 +56,9 @@ function useLibrary(key: string, host: boolean, live: LiveSession) {
     }
     opened = true
     window.addEventListener('message', asked)
-    window.addEventListener('pagehide', save.leave)
     const studio = location.ancestorOrigins?.[0] || ''
     if (STUDIO.test(studio)) window.parent.postMessage({ cue: 'ready' }, studio)
-    return () => { opened = false; window.removeEventListener('message', asked); window.removeEventListener('pagehide', save.leave) }
+    return () => { opened = false; window.removeEventListener('message', asked) }
   }, [host, live, save])
   return { library, problem, save, again: () => setTurn(turn => turn + 1) }
 }
