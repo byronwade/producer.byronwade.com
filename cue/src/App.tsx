@@ -396,25 +396,33 @@ export default function App({ live, library }: { live?: LiveSession; library?: L
     const first = initial.scripts.find(script => script.id === initial.activeId)
     if (!live.state.script && first) live.load(first, initial.positions[first.id] || 0)
   }, [live, library, initial])
-  // The library keeps what everyone wrote in the live script.
+  // The library keeps what everyone wrote in the live script, once Producer has it there.
+  // It must never know more than the live script, which replaces it after a restart.
+  const { title: agreedTitle, text: agreedText } = session?.agreed || { title: '', text: '' }
   useEffect(() => {
     if (!library || !activeId) return
     setScripts(previous => {
       const own = previous.find(script => script.id === activeId)
-      if (own?.title === liveTitle && own.text === liveText) return previous
-      const kept: Script = { id: activeId, title: liveTitle, text: liveText, updated: Date.now(), color: own?.color || 'green' }
+      if (own?.title === agreedTitle && own.text === agreedText) return previous
+      const kept: Script = { id: activeId, title: agreedTitle, text: agreedText, updated: Date.now(), color: own?.color || 'green' }
       return own ? previous.map(script => script.id === activeId ? kept : script) : [...previous, kept]
     })
-  }, [library, activeId, liveTitle, liveText])
+  }, [library, activeId, agreedTitle, agreedText])
   // Words that found no place in the live script become a script here, where they last.
+  // The draft goes only when that script is saved.
   const drafts = session?.drafts
+  const saving = useSyncExternalStore(library?.save.subscribe || quiet, library?.save.snapshot || alone)
   useEffect(() => {
     if (!live || !library || !drafts?.length) return
-    setScripts(previous => [...previous, ...drafts.filter(draft => !previous.some(script => script.id === draft.id))
-      .map(({ id, title, text }): Script => ({ id, title: `${title || 'Untitled script'} (your version)`, text, updated: Date.now(), color: 'orange' }))])
-    drafts.forEach(draft => live.dropDraft(draft.id))
-    notify('Changes that did not fit are in your scripts, as “your version”.')
-  }, [live, library, drafts, notify])
+    const added = drafts.filter(draft => !scripts.some(script => script.id === draft.id))
+    if (added.length) {
+      setScripts(previous => [...previous, ...added.map(({ id, title, text }): Script => ({ id, title: `${title || 'Untitled script'} (your version)`, text, updated: Date.now(), color: 'orange' }))])
+      notify('Changes that did not fit are in your scripts, as “your version”.')
+      return
+    }
+    const saved = drafts.find(draft => library.save.holds(draft.id))
+    if (saved) live.dropDraft(saved.id)
+  }, [live, library, drafts, scripts, saving, notify])
   useEffect(() => live?.onNotice(notify), [live, notify])
   // A screen in front of a camera must not fall asleep.
   useEffect(() => {

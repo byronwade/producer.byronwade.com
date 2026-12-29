@@ -47,7 +47,8 @@ function useLibrary(key: string, host: boolean, live: LiveSession) {
     }
     window.addEventListener('message', asked)
     window.addEventListener('pagehide', save.leave)
-    if (window.parent !== window) window.parent.postMessage({ cue: 'ready' }, location.ancestorOrigins?.[0] || '*')
+    const studio = location.ancestorOrigins?.[0] || ''
+    if (STUDIO.test(studio)) window.parent.postMessage({ cue: 'ready' }, studio)
     return () => { window.removeEventListener('message', asked); window.removeEventListener('pagehide', save.leave) }
   }, [host, live, save])
   return { library, problem, save, again: () => setTurn(turn => turn + 1) }
@@ -82,11 +83,11 @@ function Notice({ busy = false, title, children, action }: { busy?: boolean; tit
   </div></main>
 }
 
-function Hosted({ live, saved, save }: { live: LiveSession } & Library) {
+function Hosted({ live, saved, save, children }: { live: LiveSession; children: React.ReactNode } & Library) {
   const [library] = useState<Library>({ saved, save })
   const { kind, error } = useSyncExternalStore(save.subscribe, save.snapshot)
   return <><App live={live} library={library} />
-    {kind === 'failed' && <div className="storage-notice live-unsaved" role="alert"><span>Your scripts are not saved. {error}</span><button onClick={() => void save.sure()}>Try again</button></div>}</>
+    {kind === 'failed' && <>{children}<div className="storage-notice live-unsaved" role="alert"><span>Your scripts are not saved. {error}</span><button onClick={() => void save.sure()}>Try again</button></div></>}</>
 }
 
 function Joined({ live, linkKey }: { live: LiveSession; linkKey: string }) {
@@ -106,7 +107,7 @@ function Joined({ live, linkKey }: { live: LiveSession; linkKey: string }) {
     ? <Notice busy title="The teleprompter is off">This screen joins by itself when it is turned on in Producer.</Notice>
     : <Notice busy title="Joining…" />
   if (state.role !== 'host') return <><App live={live} />{drafts}</>
-  if (library) return <><Hosted live={live} saved={library.saved} save={save} />{drafts}</>
+  if (library) return <Hosted live={live} saved={library.saved} save={save}>{drafts}</Hosted>
   return problem ? <Notice title="Your scripts did not open" action={again}>{problem}</Notice> : <Notice busy title="Opening your scripts…" />
 }
 

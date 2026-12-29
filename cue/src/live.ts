@@ -16,6 +16,8 @@ export type LiveState = {
   play: Play; delay: number; extraDelay: number; people: Person[]; drafts: Draft[]
   /** Whether the drafts are still here when this page is loaded again. */
   draftsKept: boolean
+  /** The script as Producer has it, without what is still on its way there. */
+  agreed: { title: string; text: string }
 }
 /** What this screen had when its last changes could not go into the script. */
 export type Draft = { id: string; title: string; text: string }
@@ -36,7 +38,12 @@ type Change = { pos?: number; playing?: boolean; speed?: number; natural?: boole
 const DRAFTS = 'cue-live-drafts'
 /** What a delayed screen holds back at most, in characters. */
 const MOST_LATE = 8 * MAX_TEXT
-const weigh = (news: News) => news.t === 'op' ? 200 + String(news.ins).length : news.t === 'doc' ? 200 + (news.doc as Doc).text.length : 0
+const weigh = (news: News) => 200 + (news.t === 'op' ? String(news.ins).length : news.doc ? (news.doc as Doc).text.length : 0)
+const placeAt = (play: Play, tempo: ReadingTempo, time: number) => {
+  if (!play.playing) return Math.min(play.pos, tempo.total)
+  const clock = clockAtWord(play.pos, tempo) + Math.max(0, time - play.at) / 60_000 * play.speed
+  return wordAtClock(play.loop && tempo.total ? clock % tempo.total : clock, tempo)
+}
 const words = (text: string) => markdownText(text).split(/\s+/u).filter(Boolean)
 const browser: Outside = {
   open: url => new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${url}`),
@@ -56,7 +63,7 @@ const browser: Outside = {
 export class LiveSession {
   state: LiveState = {
     status: 'joining', role: null, id: 0, script: '', title: '', text: '', epoch: 0,
-    play: { seq: 0, pos: 0, at: 0, playing: false, speed: 140, natural: true, loop: false }, delay: 0, extraDelay: 0, people: [], drafts: [], draftsKept: true,
+    play: { seq: 0, pos: 0, at: 0, playing: false, speed: 140, natural: true, loop: false }, delay: 0, extraDelay: 0, people: [], drafts: [], draftsKept: true, agreed: { title: '', text: '' },
   }
   private listeners = new Set<() => void>()
   private readers = new Set<(changes: Splice[]) => void>()
@@ -114,10 +121,7 @@ export class LiveSession {
   }
   /** Where reading is now, as a word. */
   position() {
-    const { play } = this.state, tempo = this.tempo()
-    if (!play.playing) return Math.min(play.pos, tempo.total)
-    const clock = clockAtWord(play.pos, tempo) + Math.max(0, this.time() - play.at) / 60_000 * play.speed
-    return wordAtClock(play.loop && tempo.total ? clock % tempo.total : clock, tempo)
+    return placeAt(this.state.play, this.tempo(), this.time())
   }
   /** Seconds until reading starts, or 0. */
   countdown() { return this.state.play.playing ? Math.max(0, (this.state.play.at - this.time()) / 1000) : 0 }
@@ -273,25 +277,30 @@ export class LiveSession {
     }
     if (this.late.length) this.timers.late = setTimeout(() => this.catchUp(), Math.max(4, this.late[0].now - this.time()))
   }
-  /** Too much to hold back one by one. A few larger steps end with the same words, and none comes early. */
+  /** Too much to hold back one by one. A few whole steps end the same way, and none comes early. */
   private squash() {
-    const parts = this.late.filter(weigh), size = Math.ceil(parts.length / 4), made = new Map<News, News>()
-    let text = this.base
-    for (let i = 0; i < parts.length; i += size) {
-      const group = parts.slice(i, i + size), last = group.at(-1)!, before = text
-      let whole: News | null = null
+    const { epoch, script, title, play: before } = this.state, size = Math.ceil(this.late.length / 4), steps: News[] = []
+    let doc: Doc = { epoch, rev: this.rev, script, title, text: this.base }, play = before
+    for (let i = 0; i < this.late.length; i += size) {
+      const group = this.late.slice(i, i + size), { now } = group.at(-1)!
+      // The words that the place in `play` counts.
+      let counted = doc.text
       for (const news of group) {
-        if (news.t === 'doc') { whole = news; text = (news.doc as Doc).text }
-        else text = apply(text, news as unknown as Splice)
+        if (news.t === 'op') doc = { ...doc, text: apply(doc.text, news as unknown as Splice), rev: Number(news.rev) }
+        else if (news.t === 'title') doc = { ...doc, title: String(news.title) }
+        else {
+          if (news.doc) doc = news.doc as Doc
+          if (news.play) { play = news.play as Play; counted = doc.text }
+        }
       }
-      if (whole) {
-        const doc = whole.doc as Doc
-        const play = this.late.slice(this.late.indexOf(whole), this.late.indexOf(last)).filter(news => news.t === 'play').at(-1)?.play ?? whole.play
-        made.set(last, { ...whole, play, now: last.now, doc: { ...doc, text, rev: last === whole ? doc.rev : last.rev } })
-      } else made.set(last, { t: 'op', who: 0, now: last.now, rev: last.rev, ...(difference(before, text) ?? { at: 0, del: 0, ins: '' }) })
+      if (counted !== doc.text) {
+        const place = placeAt(play, makeReadingTempo(parseMarkdown(counted), play.natural), now)
+        play = { ...play, pos: samePlace(place, words(counted), words(doc.text)), at: Math.max(play.at, now) }
+      }
+      steps.push({ t: 'step', now, doc, play })
     }
-    this.late = this.late.flatMap(news => !weigh(news) ? [news] : made.has(news) ? [made.get(news)!] : [])
-    this.heavy = this.late.reduce((sum, news) => sum + weigh(news), 0)
+    this.late = steps
+    this.heavy = steps.reduce((sum, news) => sum + weigh(news), 0)
   }
   private welcome(news: News) {
     const doc = news.doc as Doc, same = doc.epoch === this.state.epoch && this.state.role !== null
@@ -329,13 +338,15 @@ export class LiveSession {
     this.base = doc.text
     this.rev = doc.rev
     const text = this.pending.reduce(apply, doc.text)
-    this.set({ epoch: doc.epoch, script: doc.script, title: doc.title, text, play })
+    this.set({ epoch: doc.epoch, script: doc.script, title: doc.title, text, play, agreed: { title: doc.title, text: doc.text } })
     const change = difference(before, text)
     if (change) this.readers.forEach(listener => listener([change]))
     this.arm()
   }
   private take(news: News) {
+    if (news.t === 'step') { this.adopt(news.doc as Doc, news.play as Play); return }
     if (news.t === 'title') {
+      this.set({ agreed: { ...this.state.agreed, title: String(news.title) } })
       // A name given here that is still on its way comes after this one, and stays.
       if (news.who === this.state.id) { if (news.n === this.names) this.naming = null }
       else if (this.naming === null) this.set({ title: String(news.title) })
@@ -363,6 +374,7 @@ export class LiveSession {
     const op = { at: Number(news.at), del: Number(news.del), ins: String(news.ins) }
     this.base = apply(this.base, op)
     this.rev = Number(news.rev)
+    this.set({ agreed: { ...this.state.agreed, text: this.base } })
     if (news.who === this.state.id && news.n === this.pending[0]?.n) {
       this.pending.shift()
       this.sent = false

@@ -262,6 +262,7 @@ test('a delayed screen holds back a bounded amount and still ends with the right
     now = ins
     if (i === 30) { now = 'New'; rev = 0; w.tell({ t: 'doc', doc: { epoch: 6, rev, script: 'n', title: 'New', text: now }, play: { ...play, seq: 2 } }) }
     if (i === 40) w.tell({ t: 'play', who: 9, play: { ...play, seq: 3, speed: 200 } })
+    if (i === 35) w.tell({ t: 'title', who: 9, n: 1, title: 'Newer' })
     const held = w.session.late.reduce((sum, news) => sum + (news.ins?.length || news.doc?.text.length || 0), 0)
     assert.ok(held <= 1_600_000, String(held))
     w.pass(100)
@@ -269,8 +270,39 @@ test('a delayed screen holds back a bounded amount and still ends with the right
   assert.equal(w.session.state.text, text)
   w.pass(61_000)
   assert.equal(w.session.state.text, now)
-  assert.deepEqual([w.session.state.epoch, w.session.state.title, w.session.state.play.speed], [6, 'New', 200])
+  assert.deepEqual([w.session.state.epoch, w.session.state.title, w.session.state.play.speed], [6, 'Newer', 200])
   assert.equal(w.session.heavy, 0)
+  w.end()
+})
+
+test('many controls do not pile up, and the place is the last one', () => {
+  const w = world('reader', { delay: 60 })
+  w.hello()
+  for (let i = 0; i < 20_000; i++) w.tell({ t: 'play', who: 9, play: { ...play, seq: i + 2, pos: i % 9 } })
+  assert.ok(w.session.late.length < 8100, String(w.session.late.length))
+  // Two words come before the place while the steps are made.
+  w.tell({ t: 'play', who: 9, play: { ...play, seq: 30_000, pos: 4 } })
+  w.tell({ t: 'op', who: 9, n: 1, rev: 1, at: 0, del: 0, ins: 'Go on ' })
+  w.session.squash()
+  assert.equal(w.session.late.length, 4)
+  w.pass(61_000)
+  assert.equal(w.session.state.text, `Go on ${text}`)
+  assert.equal(w.session.position(), 6)
+  w.end()
+})
+
+test('the library hears only of words that Producer has', () => {
+  const w = world('host')
+  w.hello()
+  w.session.edit(`${text} A`)
+  w.session.rename('Mine')
+  assert.deepEqual(w.session.state.agreed, { title: 'Show', text })
+  w.tell({ t: 'op', who: 9, n: 1, rev: 1, at: 0, del: 0, ins: 'Oh. ' })
+  assert.deepEqual(w.session.state.agreed, { title: 'Show', text: `Oh. ${text}` })
+  assert.equal(w.session.state.text, `Oh. ${text} A`)
+  w.tell({ t: 'op', who: 1, n: 1, rev: 2, at: `Oh. ${text}`.length, del: 0, ins: ' A' })
+  w.tell({ t: 'title', who: 1, n: 1, title: 'Mine' })
+  assert.deepEqual(w.session.state.agreed, { title: 'Mine', text: `Oh. ${text} A` })
   w.end()
 })
 

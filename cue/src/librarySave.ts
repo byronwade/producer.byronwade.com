@@ -26,6 +26,8 @@ export class LibrarySave {
     if (this.state.kind !== 'failed') this.set('saving')
     this.soon(300)
   }
+  /** Whether a script is in Producer for certain. */
+  holds = (id: string) => this.next === null && this.kept.includes(JSON.stringify(id))
   /** Everything up to now, at once. True when it is all in Producer. */
   sure = async () => {
     clearTimeout(this.timer)

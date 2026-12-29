@@ -59,7 +59,9 @@ test('an answer that never comes does not stop the next try', async () => {
   save.save('a')
   assert.equal(await save.sure(), false)
   assert.equal(save.state.kind, 'failed')
+  assert.equal(save.holds('a'), false)
   assert.equal(await save.sure(), true)
+  assert.equal(save.holds('a'), true)
 })
 
 test('asking to be sure waits for a save that is on its way', async () => {

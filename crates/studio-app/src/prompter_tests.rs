@@ -231,6 +231,9 @@ fn sharing_on_the_network_disturbs_nobody_else() {
         let back = stage.prompter.request(&json!({"action":"start","network":false})).unwrap();
         assert_eq!((&back["on"], &back["network"], &back["studio"]), (&json!(true), &json!(false), &first["studio"]));
         assert_eq!(hear_next(&mut far, "bye")["why"], "moved");
+        // Whoever stays sees both, and then only one.
+        while hear_next(&mut here, "people")["people"].as_array().unwrap().len() != 2 {}
+        while hear_next(&mut here, "people")["people"].as_array().unwrap().len() != 1 {}
         assert!(stage.join_at("127.0.0.2", "reader", "far", "").is_err());
     }
     tell(&mut here, json!({"t":"ping","c":7}));
@@ -282,6 +285,12 @@ fn the_library_is_never_newer_than_the_live_script() {
     std::fs::remove_dir_all(stage._folder.path().join("session.json")).unwrap();
     assert!(stage.ask(&put, "{\"scripts\":[]}").starts_with("HTTP/1.1 200"));
     assert!(std::fs::read_to_string(stage._folder.path().join("session.json")).unwrap().contains("New"));
+    // The last words are not on the disk when it turns off, and it says so.
+    std::fs::remove_file(stage._folder.path().join("session.json")).unwrap();
+    std::fs::create_dir_all(stage._folder.path().join("session.json/x")).unwrap();
+    tell(&mut one, json!({"t":"op","n":2,"epoch":epoch,"base":1,"at":0,"del":0,"ins":"Very "}));
+    hear_next(&mut one, "op");
+    assert_eq!(stage.prompter.request(&json!({"action":"stop"})).unwrap()["unsaved"], true);
 }
 #[test]
 fn large_changes_do_not_pile_up_and_a_name_stays_with_its_script() {

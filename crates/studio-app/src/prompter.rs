@@ -461,7 +461,12 @@ impl Prompter {
                     opened?;
                 }
             }
-            "stop" => desk.stop(),
+            "stop" => {
+                let saved = desk.stop();
+                let mut status = desk.status();
+                status["unsaved"] = json!(!saved);
+                return Ok(status);
+            }
             // Turning off begins here: hold what others write, save, and then stop.
             "hold" if desk.running.is_some() => {
                 let mark = {
@@ -593,11 +598,13 @@ impl Desk {
     }
     fn open_wide(&mut self) -> StudioResult<()> {
         const NOT: &str = "Producer could not share the teleprompter on this network.";
-        let running = self.running.as_mut().ok_or(NOT)?;
-        if running.wide.is_some() {
+        let address = wide_address().ok_or(NOT)?;
+        if self.running.as_ref().and_then(|r| r.wide.as_ref()).is_some_and(|w| w.address == address) {
             return Ok(());
         }
-        let address = wide_address().ok_or(NOT)?;
+        // This PC may have another address than before.
+        self.close_wide();
+        let running = self.running.as_mut().ok_or(NOT)?;
         let listener = TcpListener::bind((address, running.port)).map_err(|_| NOT)?;
         let stop = Arc::new(AtomicBool::new(false));
         let (shared, ended) = (self.shared.clone(), stop.clone());
@@ -612,7 +619,11 @@ impl Desk {
     fn close_wide(&mut self) {
         let Some((port, wide)) = self.running.as_mut().and_then(|r| Some((r.port, r.wide.take()?))) else { return };
         wide.stop.store(true, Ordering::Release);
-        lock(&self.shared.room).leave("moved", |p| p.socket.local_addr().map_or(true, |a| a.ip() != Ipv4Addr::LOCALHOST));
+        {
+            let mut room = lock(&self.shared.room);
+            room.leave("moved", |p| p.socket.local_addr().map_or(true, |a| a.ip() != Ipv4Addr::LOCALHOST));
+            room.tell_people();
+        }
         // The other listener answers at 127.0.0.1. Every other 127 address leads to this one.
         let address = if wide.address.is_unspecified() { Ipv4Addr::new(127, 0, 0, 2).into() } else { wide.address };
         finish(wide.worker, Duration::from_secs(2), || {
@@ -634,7 +645,8 @@ impl Desk {
             finish(worker, Duration::from_secs(2), visit);
         }
     }
-    fn stop(&mut self) {
+    /// Whether the script as it was at the end is saved. If not, it is still here for the next start.
+    fn stop(&mut self) -> bool {
         self.shared.hang_up();
         self.stop_serving("off");
         {
@@ -645,13 +657,13 @@ impl Desk {
                 room.unsaved = true;
             }
         }
-        self.shared.save();
+        self.shared.save()
     }
     /// Where a screen can open it: this PC, this network, the internet.
     fn bases(&self) -> [Option<String>; 3] {
         let Some(running) = &self.running else { return [None, None, None] };
         let port = running.port;
-        let line = running.wide.as_ref().and_then(|_| phase6::address_of_this_pc());
+        let line = running.wide.as_ref().and_then(|w| if w.address.is_unspecified() { phase6::address_of_this_pc() } else { Some(w.address) });
         [
             Some(format!("http://127.0.0.1:{port}")),
             line.map(|ip| format!("http://{ip}:{port}")),

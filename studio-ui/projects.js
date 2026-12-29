@@ -533,6 +533,8 @@ const projectDesk=(()=>{
    if(request||dirty)await save();
    if(request||dirty||sceneDesk.busy()||edits.size)throw Error('An edit changed while closing. Save it and try again.');
    if(outputs.length)throw Error(outputs.join(' '));
+   // Closing can take longer than other people's changes wait. This saves the last of them.
+   await prompterDesk.flush();
    clearTimeout(timer);finalizing=true;
    await native('studio_window_close');
   }catch(e){

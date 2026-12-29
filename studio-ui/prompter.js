@@ -75,7 +75,9 @@ const prompterDesk=(()=>{
   drawSwitch();
   try{
    if(!on)await safely();
-   await ask(on?'start':'stop');
+   try{await ask(on?'start':'stop');}
+   catch(error){await resume();await ask('status').catch(()=>{});throw error;}
+   if(status.unsaved)toast('The teleprompter is off, but its last changes could not be saved. Turn it on again before you close Producer.',true);
    if(on)await harnessShell.setView('prompter');
   }finally{busy=false;drawSwitch();draw();}
  }
