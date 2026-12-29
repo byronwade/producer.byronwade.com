@@ -98,9 +98,10 @@ export function follow(position: number, from: string, changes: Splice[], to: st
     if (at >= change.at + change.del) at += change.ins.length - change.del
     else if (at > change.at) at = change.at + Math.min(at - change.at, change.ins.length)
   }
+  // The word is gone, and only the end of what was before it is here. The next one comes now.
+  const gone = at > 0 && /\S/u.test(to[at - 1]) && !/\S/u.test(to[at] || ' ')
+  if (gone) while (at < to.length && /\s/u.test(to[at])) at++
   const now = wordAt(to, at)
   if (now < 0) return samePlace(position, before, words(to))
-  // The word is gone, and only the end of the one before it is here. The next one comes now.
-  const gone = at > 0 && /\S/u.test(to[at - 1]) && !/\S/u.test(to[at] || ' ')
-  return gone ? now + 1 : now + position - word
+  return gone ? now : now + position - word
 }

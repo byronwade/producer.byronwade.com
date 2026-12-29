@@ -222,6 +222,9 @@ def main():
         frame.get_by_label('Script library').click()
         frame.get_by_role('button', name='New script').first.click()
         frame.get_by_label('Your script', exact=True).fill('Another script entirely.')
+        switch.click()
+        until(lambda: 'you are writing is not saved yet' in page.locator('body').inner_text() and not switch.is_disabled(), 'Producer says that a new script is not saved')
+        check(ask('status')['on'] and frame.get_by_label('Your script', exact=True).input_value() == 'Another script entirely.', 'A script that is being written keeps the teleprompter on')
         frame.get_by_role('button', name='Create script').click()
         amy2.get_by_label('Your version').wait_for()
         check('LOST?' in amy2.get_by_label('Your version').input_value(), 'Words without a place are given back')
@@ -247,7 +250,17 @@ def main():
         until(lambda: 'LATER.' in frame.locator('.lyric-stage').inner_text(), 'The script is still there')
         frame.get_by_label('Script library').click()
         until(lambda: frame.locator('.library-card').count() >= 2 and 'KEPT. LAST.' in frame.locator('.library-grid').inner_text(), 'Every script was saved before it turned off')
-        frame.get_by_label('Back to prompter').click()
+
+        # Said once, a second press leaves a script that was never saved.
+        frame.get_by_role('button', name='New script').first.click()
+        frame.get_by_label('Your script', exact=True).fill('Never mind this one.')
+        switch.click()
+        until(lambda: ask('status')['on'] and not switch.is_disabled() and switch.is_checked(), 'The first press keeps it on')
+        switch.click()
+        page.locator('.pr-off').wait_for()
+        checks.append('A second press turns it off without saving')
+        switch.click()
+        until(lambda: 'LATER.' in frame.locator('.lyric-stage').inner_text(), 'The open script is back')
 
         # Layouts and themes of the page.
         for width, height in ((1440, 900), (1024, 680), (940, 500), (390, 844)):

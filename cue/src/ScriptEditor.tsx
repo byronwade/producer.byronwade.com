@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ArrowRight, Bold, Heading2, Italic, List, Quote, Upload } from 'lucide-react'
 import { Modal } from './Modal'
 import { MarkdownText } from './MarkdownText'
@@ -8,6 +8,7 @@ import type { Script } from './model'
 import { format as formatted } from './formatting'
 import type { Format } from './formatting'
 import { apply } from './liveText'
+import { openDraft } from './openDraft'
 
 export function ScriptEditor({ script, onSave, onClose, notify }: { script: Script | null; onSave: (title: string, text: string) => void; onClose: () => void; notify: (message: string) => void }) {
   const [name, setName] = useState(script?.title || '')
@@ -23,6 +24,7 @@ export function ScriptEditor({ script, onSave, onClose, notify }: { script: Scri
   const tabId = useId()
   const words = useMemo(() => markdownWordCount(text), [text])
   const dirty = name !== (script?.title || '') || text !== (script?.text || '')
+  useEffect(() => { openDraft.dirty = dirty; return () => { openDraft.dirty = false } }, [dirty])
   const requestClose = () => {
     if (discarding) { setDiscarding(false); return }
     if (!dirty) { onClose(); return }

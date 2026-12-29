@@ -3,7 +3,7 @@
 // The reading stage is Cue, served by Producer for this and every other screen.
 // Its frame is never moved or rebuilt while it is on: someone may be reading.
 const prompterDesk=(()=>{
- let status={on:false},timer=0,busy=false,shown=false,place='network',code='',ending=0,leaving=0,ready=null,empty=null,asked=0;
+ let status={on:false},timer=0,busy=false,shown=false,place='network',code='',ending=0,leaving=0,warned='',ready=null,empty=null,asked=0;
  let desk,part;
  const seconds=n=>Number(n.toFixed(1))+(n===1?' second':' seconds');
 
@@ -63,26 +63,29 @@ const prompterDesk=(()=>{
   const frame=frameOf();
   if(!frame||!await greet(frame))return;
   const id=++asked;
+  let draft=false;
   const saved=await new Promise(done=>{
-   const hear=e=>{if(e.source===frame.contentWindow&&e.origin===origin()&&e.data?.cue==='saved'&&e.data.id===id)end(e.data.ok===true);};
+   const hear=e=>{if(e.source===frame.contentWindow&&e.origin===origin()&&e.data?.cue==='saved'&&e.data.id===id){draft=e.data.draft===true;end(e.data.ok===true);}};
    const limit=setTimeout(()=>end(false),6000);
    function end(ok){clearTimeout(limit);removeEventListener('message',hear);done(ok);}
    addEventListener('message',hear);
    frame.contentWindow.postMessage({cue:'save',id,mark},origin());
   });
+  if(draft)throw Error('A teleprompter script you are writing is not saved yet. Save or discard it first.');
   if(!saved)throw Error('The latest changes to your teleprompter scripts are not saved.');
  }
- // Nothing is lost by surprise. Asking a second time goes ahead anyway.
+ // Nothing is lost by surprise. Asking a second time goes ahead anyway, but not past something else.
  async function safely(){
-  if(!leaving){
-   try{await flush();}
-   catch(error){
-    leaving=setTimeout(()=>{leaving=0;},10000);
-    throw Error(error.message+' It is still on. Turn it off again to leave them.');
-   }
-  }
+  const known=leaving?warned:'';
   clearTimeout(leaving);
   leaving=0;
+  try{await flush();}
+  catch(error){
+   if(error.message===known)return;
+   warned=error.message;
+   leaving=setTimeout(()=>{leaving=0;},10000);
+   throw Error(error.message+' It is still on. Turn it off again to leave without saving.');
+  }
  }
  async function turn(on){
   if(busy)return;

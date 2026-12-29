@@ -5,6 +5,7 @@ import { LibrarySave } from './librarySave'
 import { LiveSession } from './live'
 import type { Draft } from './live'
 import { savedName } from './LiveEditor'
+import { openDraft } from './openDraft'
 import './live.css'
 
 /** The script library of Producer. It is kept there, because this page may open at another port tomorrow. */
@@ -42,11 +43,13 @@ function useLibrary(key: string, host: boolean, live: LiveSession) {
     const asked = async (event: MessageEvent) => {
       if (event.source !== window.parent || !STUDIO.test(event.origin)) return
       if (event.data?.cue !== 'save') return
+      const answer = (ok: boolean) => window.parent.postMessage({ cue: 'saved', id: event.data.id, ok, draft: openDraft.dirty }, event.origin)
+      if (openDraft.dirty) { answer(false); return }
       const sent = await live.settle(2000, event.data.mark)
       // The library takes the live script over when the page is drawn again.
       await new Promise(done => setTimeout(done, 60))
       const kept = await save.sure()
-      window.parent.postMessage({ cue: 'saved', id: event.data.id, ok: sent && kept }, event.origin)
+      answer(sent && kept && !openDraft.dirty)
     }
     opened = true
     window.addEventListener('message', asked)
