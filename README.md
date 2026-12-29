@@ -49,7 +49,7 @@ Producer is built for the other way of working. You record and edit on your own 
 - **Customizable UI:** resizable split panes, collapsible rails, workspace presets, a cinema mode, light and dark themes, accent palettes, and density controls.
 - **Live video and WASAPI audio:** frame pacing, scene and LUT switching, peak-hold audio metering, and device recovery.
 - **AI command bar and local MCP server:** control scenes, audio, color, and stream health from Ctrl+K, the floating AI panel, or a connected AI tool.
-- **Portable Windows bundle:** extract `Producer-v1.0.1-win64.zip` to a folder where you can save files, then run `producer.exe`. The OBS runtime is included.
+- **Portable Windows bundle:** version 1.0.1 uses the original LogicCut Studio name. Extract [`LogicCut-Studio-v1.0.1-win64.zip`](https://github.com/byronwade/producer.byronwade.com/releases/download/v1.0.1/LogicCut-Studio-v1.0.1-win64.zip) to a writable folder, then run `logiccut-studio.exe`. The OBS runtime is included.
 
 Known limits of 1.0.1, stated plainly:
 

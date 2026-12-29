@@ -442,6 +442,7 @@ td:nth-child(2){color:var(--type)}
 .get{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:48px 80px;align-items:start}
 .get .title{margin-bottom:16px}
 .get .actions{margin-top:28px}
+.get .actions+.note{margin-top:14px}
 .get ol{display:grid;gap:20px;counter-reset:s}
 .get li{display:grid;grid-template-columns:28px 1fr;counter-increment:s;color:var(--marker)}
 .get li::before{content:counter(s);color:var(--type);font-variant-numeric:tabular-nums}
