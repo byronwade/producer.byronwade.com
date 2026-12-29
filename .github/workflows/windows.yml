@@ -1,0 +1,45 @@
+name: Windows validation
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  studio:
+    name: Check the studio and offline media tests
+    runs-on: windows-2025
+    timeout-minutes: 40
+    env:
+      RUSTUP_TOOLCHAIN: "1.91.1"
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install 1.91.1 --profile minimal
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: cargo-${{ runner.os }}-${{ runner.arch }}-debug-1.91.1-${{ hashFiles('Cargo.lock', 'crates/media-assemble/Cargo.lock') }}
+      - name: Locate the image's LLVM installation
+        run: |
+          $bin = Split-Path -Parent (Get-Command clang.exe -CommandType Application | Select-Object -First 1).Source
+          if (!(Test-Path -LiteralPath (Join-Path $bin 'libclang.dll'))) {
+            throw 'The Windows image needs LLVM with libclang for the OBS headers'
+          }
+          "LIBCLANG_PATH=$bin" >> $env:GITHUB_ENV
+      - run: cargo check --workspace --tests --locked
+      - run: cargo test --manifest-path crates/media-assemble/Cargo.toml --locked
