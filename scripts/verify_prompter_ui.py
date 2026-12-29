@@ -102,6 +102,67 @@ def voice_switch():
             page.evaluate('api("prompter", {action:"stop"})')
 
 
+def delete_pending():
+    """Hold the last edit and the script switch separately so both replies reach React."""
+    with server() as (browser, url), studio(browser, url, (1440, 900)) as page:
+        page.wait_for_function('window.studio?.state?.settings && harnessClient.state.ready')
+        status = page.evaluate('api("prompter", {action:"start",network:false})')
+        host = browser.new_page()
+        try:
+            host.goto(status['studio'])
+            host.locator('.empty-stage button, .edit-script').first.click()
+            words = host.get_by_label('Live script', exact=True)
+            title = host.get_by_label('Script name')
+            words.fill(SCRIPT)
+            title.fill('Retained take')
+            host.wait_for_function("!JSON.parse(sessionStorage.getItem('cue-live-drafts') || '[]').some(d => d.unconfirmed)")
+            host.get_by_label('Script options', exact=True).click()
+            host.get_by_role('menuitem', name='Duplicate script').click()
+            until(lambda: title.input_value() == 'Retained take (copy)', 'The copy opens before the final edit')
+            host.evaluate("""() => {
+                window.library = async () => (await (await fetch('/api/workspace', {headers:{'X-Cue-Key':location.hash.slice(1)}})).json()).workspace
+                const send = WebSocket.prototype.send
+                window.held = {}
+                WebSocket.prototype.send = function (data) {
+                    const {t} = JSON.parse(data)
+                    if (t === 'op' || t === 'load') { held[t] = () => send.call(this, data); return }
+                    send.call(this, data)
+                }
+            }""")
+            host.wait_for_function("async () => (await library())?.scripts.some(s => s.title === 'Retained take (copy)')")
+            copied = host.evaluate("async () => (await library()).activeId")
+            words.fill('The last edit arrives late.')
+            host.wait_for_function('!!held.op')
+            host.get_by_label('Script options', exact=True).click()
+            host.get_by_role('menuitem', name='Delete script').click()
+            host.get_by_role('dialog').get_by_role('button', name='Delete script', exact=True).click()
+            check(host.evaluate('!held.load'), 'Changing scripts waits for the outstanding edit')
+            host.evaluate('held.op()')
+            host.wait_for_function('!!held.load')
+            host.evaluate('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))')
+            check(not host.get_by_text('Script deleted.', exact=True).count(), 'A pending switch does not claim the script is deleted')
+            host.evaluate('held.load()')
+            host.get_by_text('Script deleted.', exact=True).wait_for()
+            check(host.evaluate('async id => !(await library()).scripts.some(s => s.id === id)', copied),
+                  'Producer confirms deletion only after saving the library')
+            host.reload()
+            host.get_by_label('Script library').click()
+            check(host.locator('.library-card', has_text='Retained take (copy)').count() == 0,
+                  'A late acknowledgement cannot restore the deleted copy after reload')
+            check(host.locator('.library-card', has_text='Retained take').count() == 1, 'The original is still in the library')
+            host.locator('.library-card-main', has_text='Retained take').click()
+            host.get_by_label('Script options', exact=True).click()
+            host.get_by_role('menuitem', name='Delete script').click()
+            host.get_by_role('dialog').get_by_role('button', name='Delete script', exact=True).click()
+            host.get_by_text('Script deleted.', exact=True).wait_for()
+            host.reload()
+            host.get_by_label('Script library').click()
+            check(not host.locator('.library-card', has_text='Retained take').count(), 'Removing the remaining take survives reload')
+        finally:
+            host.close()
+            page.evaluate('api("prompter", {action:"stop"})')
+
+
 def guest_reload():
     """Drop a guest socket and keep the page available for an offline reload."""
     with server() as (browser, url), studio(browser, url, (1440, 900)) as page:
@@ -450,6 +511,8 @@ if __name__ == '__main__':
             voice_switch()
         elif '--guest-reload' in sys.argv:
             guest_reload()
+        elif '--delete-pending' in sys.argv:
+            delete_pending()
         elif '--desktop' in sys.argv:
             desktop()
         else:

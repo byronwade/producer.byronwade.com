@@ -45,6 +45,7 @@ cargo test -p studio-app --lib prompter
 python scripts/verify_prompter_ui.py
 python scripts/verify_prompter_ui.py --voice-switch
 python scripts/verify_prompter_ui.py --guest-reload
+python scripts/verify_prompter_ui.py --delete-pending
 ```
 
-The Python checks need `PRODUCER_VERIFY_EXE` and a disposable `PRODUCER_ARTIFACT_DIR`. The voice check simulates speech on the host and editor. The guest check reloads a disconnected tab and checks the draft after it rejoins. With `PRODUCER_PROMPTER_INTERNET=1` the general check also opens a real temporary link to a sample script.
+The Python checks need `PRODUCER_VERIFY_EXE` and a disposable `PRODUCER_ARTIFACT_DIR`. The voice check simulates speech on the host and editor. The guest check reloads a disconnected tab and checks the draft after it rejoins. The deletion check delays the last edit and the switch to the next script. With `PRODUCER_PROMPTER_INTERNET=1` the general check also opens a real temporary link to a sample script.

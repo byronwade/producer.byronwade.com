@@ -64,6 +64,7 @@ export default function App({ live, library }: { live?: LiveSession; library?: L
   const [editing, setEditing] = useState(session?.role === 'editor')
   const [idle, setIdle] = useState(false)
   const [scripts, setScripts] = useState<Script[]>(initial.scripts)
+  const [deleting, setDeleting] = useState<string | null>(null)
   const [ownId, setActiveId] = useState(initial.activeId)
   const activeId = live ? library ? session!.script : 'live' : ownId
   const [ownSettings, setOwnSettings] = useState<Settings>(initial.settings)
@@ -410,6 +411,19 @@ export default function App({ live, library }: { live?: LiveSession; library?: L
       return own ? previous.map(script => script.id === activeId ? kept : script) : [...previous, kept]
     })
   }, [library, activeId, agreedTitle, agreedText])
+  // Producer can still acknowledge edits to the old script while a switch is
+  // waiting. Keep it until the replacement (or an empty stage) is confirmed.
+  useEffect(() => {
+    if (!library || !deleting || activeId === deleting) return
+    if (scripts.some(script => script.id === deleting)) {
+      delete positions.current[deleting]
+      setScripts(previous => previous.filter(script => script.id !== deleting))
+      return
+    }
+    // The persistence effect above has now queued the library without this script.
+    setDeleting(null)
+    void library.save.sure().then(kept => { if (kept) notify('Script deleted.') })
+  }, [library, activeId, deleting, scripts, notify])
   // Words that found no place in the live script become a script here, where they last.
   // The draft goes only when that script is saved.
   const drafts = session?.drafts
@@ -448,6 +462,7 @@ export default function App({ live, library }: { live?: LiveSession; library?: L
   const selectScript = (script: Script) => {
     positions.current[activeId] = wordRef.current
     voice.stop(); setPlaying(false); setCountdown(null)
+    if (script.id === deleting) { setDeleting(null); notify('Script kept.') }
     if (live) { live.load(script, positions.current[script.id] || 0); setView('studio'); setMenuOpen(false); return }
     setActiveId(script.id)
     const nextWord = positions.current[script.id] || 0
@@ -488,8 +503,14 @@ export default function App({ live, library }: { live?: LiveSession; library?: L
   }
   const deleteScript = () => {
     const next = scripts.filter(s => s.id !== activeId)
-    setPlaying(false); setCountdown(null); setScripts(next); delete positions.current[activeId]
-    if (live) { live.load(next[0] || { id: '', title: '', text: '' }, positions.current[next[0]?.id] || 0); setModal(null); notify('Script deleted.'); return }
+    voice.stop(); setPlaying(false); setCountdown(null)
+    if (live) {
+      setDeleting(activeId)
+      live.load(next[0] || { id: '', title: '', text: '' }, positions.current[next[0]?.id] || 0)
+      setModal(null); notify('Deleting script…')
+      return
+    }
+    setScripts(next); delete positions.current[activeId]
     const nextId = next[0]?.id || ''; setActiveId(nextId)
     wordRef.current = positions.current[nextId] || 0; setWord(wordRef.current)
     setModal(null); notify('Script deleted from this device.')
@@ -537,7 +558,7 @@ export default function App({ live, library }: { live?: LiveSession; library?: L
           <div className="menu-divider" role="separator" />
           <button role="menuitem" onClick={exportScript} disabled={!activeScript}><Download size={16} />Export Markdown</button>
           {(!live || library) && <><button role="menuitem" onClick={duplicateScript} disabled={!activeScript}><Copy size={16} />Duplicate script</button>
-          <button role="menuitem" className="danger" disabled={!activeScript} onClick={() => { setPlaying(false); setCountdown(null); setMenuOpen(false); setModal('delete') }}><Trash2 size={16} />Delete script</button></>}
+          <button role="menuitem" className="danger" disabled={!activeScript || !!deleting} onClick={() => { setPlaying(false); setCountdown(null); setMenuOpen(false); setModal('delete') }}><Trash2 size={16} />Delete script</button></>}
         </div></>}</div>
       </nav>
     </header>}
