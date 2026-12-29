@@ -5,6 +5,7 @@ verify_review_ui. Everything stays on this PC, unless PRODUCER_PROMPTER_INTERNET
 is 1: that also opens a temporary Cloudflare link to a sample script and closes it.
 With --desktop it checks the real desktop window instead.
 """
+import json
 import os
 import re
 import sys
@@ -104,13 +105,18 @@ def voice_switch():
 
 def delete_pending():
     """Hold the last edit and the script switch separately so both replies reach React."""
+    # A single take lets us test the final deletion as well as a switch.
+    folder = ARTIFACTS / 'prompter'
+    folder.mkdir(parents=True)
+    with (folder / 'scripts.json').open('x', encoding='utf-8') as file:
+        json.dump({'activeId': 'original', 'scripts': [{'id': 'original', 'title': 'Take', 'text': 'Start here.'}]}, file)
     with server() as (browser, url), studio(browser, url, (1440, 900)) as page:
         page.wait_for_function('window.studio?.state?.settings && harnessClient.state.ready')
         status = page.evaluate('api("prompter", {action:"start",network:false})')
         host = browser.new_page()
         try:
             host.goto(status['studio'])
-            host.locator('.empty-stage button, .edit-script').first.click()
+            host.locator('.edit-script').click()
             words = host.get_by_label('Live script', exact=True)
             title = host.get_by_label('Script name')
             words.fill(SCRIPT)
@@ -129,8 +135,12 @@ def delete_pending():
                     send.call(this, data)
                 }
             }""")
-            host.wait_for_function("async () => (await library())?.scripts.some(s => s.title === 'Retained take (copy)')")
-            copied = host.evaluate("async () => (await library()).activeId")
+            # The copy may already exist in a snapshot where the original is still active.
+            copied = host.wait_for_function("""async () => {
+                const saved = await library()
+                const copy = saved?.scripts.find(s => s.title === 'Retained take (copy)')
+                return copy && saved.activeId === copy.id && copy.id !== 'original' && copy.id
+            }""").json_value()
             words.fill('The last edit arrives late.')
             host.wait_for_function('!!held.op')
             host.get_by_label('Script options', exact=True).click()
@@ -143,7 +153,11 @@ def delete_pending():
             check(not host.get_by_text('Script deleted.', exact=True).count(), 'A pending switch does not claim the script is deleted')
             host.evaluate('held.load()')
             host.get_by_text('Script deleted.', exact=True).wait_for()
-            check(host.evaluate('async id => !(await library()).scripts.some(s => s.id === id)', copied),
+            check(host.evaluate("""async id => {
+                const saved = await library()
+                return saved.activeId === 'original' && saved.scripts.length === 1 &&
+                    saved.scripts[0].id === 'original' && !saved.scripts.some(s => s.id === id)
+            }""", copied),
                   'Producer confirms deletion only after saving the library')
             host.reload()
             host.get_by_label('Script library').click()
@@ -156,8 +170,10 @@ def delete_pending():
             host.get_by_role('dialog').get_by_role('button', name='Delete script', exact=True).click()
             host.get_by_text('Script deleted.', exact=True).wait_for()
             host.reload()
+            host.locator('.empty-stage').wait_for()
             host.get_by_label('Script library').click()
-            check(not host.locator('.library-card', has_text='Retained take').count(), 'Removing the remaining take survives reload')
+            host.locator('.library-grid').wait_for(state='attached')
+            check(host.locator('.library-card').count() == 0, 'Removing the last take leaves the library empty after reload')
         finally:
             host.close()
             page.evaluate('api("prompter", {action:"stop"})')
