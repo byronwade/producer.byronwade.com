@@ -78,3 +78,26 @@ export function samePlace(position: number, from: string[], to: string[]): numbe
   // This very word changed. Stay at it, and never go past what replaced it.
   return Math.min(position, Math.max(start, to.length - end))
 }
+
+const MARK = '\uE000'
+/** The same as `samePlace` after many changes in different places, without counting all words after each one.
+ * The word being read is found in the script itself, and moves along with every change. */
+export function follow(position: number, from: string, changes: Splice[], to: string, words: (text: string) => string[]): number {
+  const before = words(from), word = Math.floor(position)
+  // At the end of the script, words that are added there come next.
+  if (word >= before.length) return words(to.slice(0, changes.reduce(moved, from.length))).length
+  const wordAt = (text: string, at: number) => words(text.slice(0, at) + MARK + text.slice(at)).findIndex(one => one.includes(MARK))
+  let at = -1, next = 0
+  for (let i = 0; i <= word && i < before.length; i++) {
+    const found = from.indexOf(before[i], next)
+    if (i === word) at = found
+    if (found >= 0) next = found + before[i].length
+  }
+  if (from.includes(MARK) || to.includes(MARK) || at < 0 || wordAt(from, at) !== word) return samePlace(position, before, words(to))
+  for (const change of changes) {
+    if (at >= change.at + change.del) at += change.ins.length - change.del
+    else if (at > change.at) at = change.at + Math.min(at - change.at, change.ins.length)
+  }
+  const now = wordAt(to, at)
+  return now < 0 ? samePlace(position, before, words(to)) : now + position - word
+}

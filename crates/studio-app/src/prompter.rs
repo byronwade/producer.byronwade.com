@@ -450,7 +450,7 @@ impl Prompter {
         }
         let desk = desk.as_mut().ok_or("The teleprompter is unavailable.")?;
         match action {
-            "status" => {}
+            "status" => desk.follow_network(),
             "start" => {
                 desk.start()?;
                 let asked = args["network"].as_bool();
@@ -515,6 +515,21 @@ impl Prompter {
             _ => return Err("Unknown teleprompter action.".into()),
         }
         Ok(desk.status())
+    }
+    /// Before the window goes: the last words are on the disk, or Producer stays open.
+    /// It goes on when that fails, also when it was turned off with unsaved words before.
+    pub(crate) fn finish(&self) -> StudioResult<()> {
+        const NOT: &str = "The last changes to your teleprompter script could not be saved on this PC.";
+        let mut desk = lock(&self.desk);
+        let Some(desk) = desk.as_mut() else { return Ok(()) };
+        if desk.running.is_some() {
+            lock(&desk.shared.room).held = Some(Instant::now() + HOLD);
+        }
+        if !desk.shared.save() {
+            lock(&desk.shared.room).held = None;
+            return Err(NOT.into());
+        }
+        if desk.stop() { Ok(()) } else { Err(NOT.into()) }
     }
     pub(crate) fn shutdown(&self) {
         if let Some(desk) = lock(&self.desk).as_mut() {
@@ -614,6 +629,18 @@ impl Desk {
             .map_err(|e| e.to_string())?;
         running.wide = Some(Wide { stop, worker, address });
         Ok(())
+    }
+    /// This PC may have joined another network, or none. An old link must not stay on show.
+    fn follow_network(&mut self) {
+        if self.running.is_none() || !lock(&self.shared.room).network {
+            return;
+        }
+        if wide_address().is_none() {
+            self.close_wide();
+        } else {
+            // Without it there is no link to show, and the next look tries again.
+            let _ = self.open_wide();
+        }
     }
     /// Everyone who came over the network leaves. The others notice nothing.
     fn close_wide(&mut self) {

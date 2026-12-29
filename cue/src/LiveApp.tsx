@@ -38,7 +38,9 @@ function useLibrary(key: string, host: boolean, live: LiveSession) {
   useEffect(() => {
     if (!host) return
     const asked = async (event: MessageEvent) => {
-      if (event.source !== window.parent || !STUDIO.test(event.origin) || event.data?.cue !== 'save') return
+      if (event.source !== window.parent || !STUDIO.test(event.origin)) return
+      if (event.data?.cue === 'hello') window.parent.postMessage({ cue: 'ready' }, event.origin)
+      if (event.data?.cue !== 'save') return
       const sent = await live.settle(2000, event.data.mark)
       // The library takes the live script over when the page is drawn again.
       await new Promise(done => setTimeout(done, 60))

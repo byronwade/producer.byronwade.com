@@ -181,6 +181,33 @@ test('another script waits for the words of this one, also without a line', asyn
   w.end()
 })
 
+test('choosing the script that is open does not put an older copy over it', async () => {
+  const w = world('host')
+  w.hello()
+  w.sockets.at(-1).onclose()
+  w.session.edit(`${text} A`)
+  // The library has only what Producer had: the text without A.
+  w.session.load({ id: 's', title: 'Show', text })
+  await new Promise(setImmediate)
+  w.pass(500)
+  w.hello({ missed: [] })
+  w.tell({ t: 'op', who: 1, n: 1, rev: 1, at: text.length, del: 0, ins: ' A' })
+  assert.equal(w.sent('load').length, 0)
+  assert.equal(w.session.state.text, `${text} A`)
+  assert.equal(w.session.settled, true)
+  // Another one, and then back to this one before it came.
+  w.session.edit(`${text} A B`)
+  w.session.load({ id: 'next', title: 'Next', text: 'Next' })
+  w.session.load({ id: 's', title: 'Show', text })
+  w.tell({ t: 'op', who: 1, n: 2, rev: 2, at: text.length + 2, del: 0, ins: ' B' })
+  assert.equal(w.sent('load').length, 0)
+  // It is on its way already, so this one has to be asked for.
+  w.session.load({ id: 'next', title: 'Next', text: 'Next' })
+  w.session.load({ id: 's', title: 'Show', text: `${text} A B` })
+  assert.deepEqual(w.sent('load').map(({ script }) => script), ['next', 's'])
+  w.end()
+})
+
 test('a name given without a line arrives later', async () => {
   const w = world('editor')
   w.hello()
@@ -289,6 +316,29 @@ test('many controls do not pile up, and the place is the last one', () => {
   assert.equal(w.session.state.text, `Go on ${text}`)
   assert.equal(w.session.position(), 6)
   w.end()
+})
+
+test('changes on both sides of the reading place, taken together, leave it at its word', () => {
+  const at = (from, pos, ...changes) => {
+    const w = world('reader', { delay: 60 })
+    w.hello({ doc: { ...w.doc, text: from }, play: { ...play, pos } })
+    changes.forEach(([at, del, ins], i) => w.tell({ t: 'op', who: 9, n: i + 1, rev: i + 1, at, del, ins }))
+    // Four steps are made, so with these all changes come into the first one.
+    for (let i = 0; i < 12; i++) w.tell({ t: 'title', who: 9, n: i + 1, title: 'Show' })
+    w.session.squash()
+    assert.equal(w.session.late.length, 4)
+    w.pass(61_000)
+    const place = w.session.position()
+    w.end()
+    return place
+  }
+  assert.equal(at('A B C D', 2, [0, 0, 'X '], [9, 0, ' Y']), 3)
+  assert.equal(at('A B C D', 2.5, [0, 2, ''], [5, 0, ' Y']), 1.5)
+  // Marks and the address of a link are not words.
+  assert.equal(at('# A\n\n- **B** [see](https://a.b/c) C D', 3, [2, 0, 'X '], [38, 0, ' Y']), 4)
+  // The word itself becomes another one, and there are words after the end.
+  assert.equal(at('A B C D', 2, [0, 0, 'X '], [6, 1, 'Z'], [9, 0, ' Y']), 3)
+  assert.equal(at('A B', 2, [0, 0, 'X '], [5, 0, ' Y']), 3)
 })
 
 test('the library hears only of words that Producer has', () => {

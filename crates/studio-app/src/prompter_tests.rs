@@ -290,7 +290,29 @@ fn the_library_is_never_newer_than_the_live_script() {
     std::fs::create_dir_all(stage._folder.path().join("session.json/x")).unwrap();
     tell(&mut one, json!({"t":"op","n":2,"epoch":epoch,"base":1,"at":0,"del":0,"ins":"Very "}));
     hear_next(&mut one, "op");
+    // Closing Producer does not go past it, whether it is on or off.
+    assert!(stage.prompter.finish().is_err());
+    let status = stage.prompter.request(&json!({"action":"status"})).unwrap();
+    assert_eq!(status["on"], true);
+    tell(&mut one, json!({"t":"op","n":3,"epoch":epoch,"base":2,"at":0,"del":0,"ins":"Oh. "}));
+    assert_eq!(hear_next(&mut one, "op")["ins"], "Oh. ");
     assert_eq!(stage.prompter.request(&json!({"action":"stop"})).unwrap()["unsaved"], true);
+    assert!(stage.prompter.finish().is_err());
+    std::fs::remove_dir_all(stage._folder.path().join("session.json")).unwrap();
+    stage.prompter.finish().unwrap();
+    assert!(std::fs::read_to_string(stage._folder.path().join("session.json")).unwrap().contains("Oh. Very New"));
+}
+#[test]
+fn closing_turns_it_off_and_a_lost_network_link_comes_back() {
+    assert!(Prompter::new("nowhere".into()).finish().is_ok());
+    let stage = stage();
+    stage.prompter.request(&json!({"action":"start","network":true})).unwrap();
+    lock(&stage.prompter.desk).as_mut().unwrap().close_wide();
+    let status = stage.prompter.request(&json!({"action":"status"})).unwrap();
+    assert!(status["reader"]["network"].is_string(), "{status}");
+    hear_next(&mut stage.join_at("127.0.0.2", "reader", "far", "").unwrap(), "hello");
+    stage.prompter.finish().unwrap();
+    assert_eq!(stage.prompter.request(&json!({"action":"status"})).unwrap()["on"], false);
 }
 #[test]
 fn large_changes_do_not_pile_up_and_a_name_stays_with_its_script() {

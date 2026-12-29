@@ -146,6 +146,10 @@ impl Phase6 {
             false
         }
     }
+    /// Saves and closes the teleprompter, or says why it stays open.
+    pub fn finish_prompter(&self) -> crate::StudioResult<()> {
+        self.prompter.finish()
+    }
     /// Closes the teleprompter and its internet link.
     pub fn shutdown_prompter(&self) {
         self.prompter.shutdown();

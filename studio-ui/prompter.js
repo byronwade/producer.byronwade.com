@@ -43,10 +43,19 @@ const prompterDesk=(()=>{
    throw error;
   }
  }
- const resume=async()=>{if(status.on)await api('prompter',{action:'release'}).catch(()=>{});};
+ // Closing may have turned it off already, so this also asks how things are.
+ const resume=async()=>{if(status.on)await ask('release').catch(()=>{});};
+ // A page that is still opening has nothing to save, and does not answer.
+ async function greet(frame){
+  for(let n=0;ready!==frame&&n<20;n++){
+   if(n%5===0)frame.contentWindow.postMessage({cue:'hello'},origin());
+   await new Promise(done=>setTimeout(done,50));
+  }
+  return ready===frame;
+ }
  async function framed(mark){
   const frame=frameOf();
-  if(!frame||ready!==frame)return;
+  if(!frame||!await greet(frame))return;
   const id=++asked;
   const saved=await new Promise(done=>{
    const hear=e=>{if(e.source===frame.contentWindow&&e.origin===origin()&&e.data?.cue==='saved'&&e.data.id===id)end(e.data.ok===true);};
@@ -77,7 +86,7 @@ const prompterDesk=(()=>{
    if(!on)await safely();
    try{await ask(on?'start':'stop');}
    catch(error){await resume();await ask('status').catch(()=>{});throw error;}
-   if(status.unsaved)toast('The teleprompter is off, but its last changes could not be saved. Turn it on again before you close Producer.',true);
+   if(status.unsaved)toast('The teleprompter is off, but its last changes could not be saved. They are still here, and Producer tries again when it closes.',true);
    if(on)await harnessShell.setView('prompter');
   }finally{busy=false;drawSwitch();draw();}
  }

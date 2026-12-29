@@ -1,4 +1,4 @@
-import { apply, difference, join, MAX_TEXT, samePlace, under } from './liveText.ts'
+import { apply, difference, follow, join, MAX_TEXT, samePlace, under } from './liveText.ts'
 import type { Splice } from './liveText.ts'
 import { markdownText, parseMarkdown } from './markdown.ts'
 import { clockAtWord, makeReadingTempo, wordAtClock } from './pacing.ts'
@@ -164,6 +164,8 @@ export class LiveSession {
   }
   load(script: { id: string; title: string; text: string }, pos = 0) {
     if (script.text.length > MAX_TEXT) { this.notices.forEach(listener => listener('This script is too long for the teleprompter.')); return }
+    // It is here already, with newer words than any copy of it. Another one that was chosen before is not wanted now.
+    if (script.id === this.state.script && !(this.wanted && this.asked)) { this.wanted = null; return }
     this.wanted = { script: script.id, title: script.title, text: script.text, pos }
     this.asked = false
     this.flush()
@@ -284,18 +286,22 @@ export class LiveSession {
     for (let i = 0; i < this.late.length; i += size) {
       const group = this.late.slice(i, i + size), { now } = group.at(-1)!
       // The words that the place in `play` counts.
-      let counted = doc.text
+      let counted = doc.text, changes: Splice[] = []
       for (const news of group) {
-        if (news.t === 'op') doc = { ...doc, text: apply(doc.text, news as unknown as Splice), rev: Number(news.rev) }
+        if (news.t === 'op') {
+          const change = { at: Number(news.at), del: Number(news.del), ins: String(news.ins) }
+          changes.push(change)
+          doc = { ...doc, text: apply(doc.text, change), rev: Number(news.rev) }
+        }
         else if (news.t === 'title') doc = { ...doc, title: String(news.title) }
         else {
           if (news.doc) doc = news.doc as Doc
-          if (news.play) { play = news.play as Play; counted = doc.text }
+          if (news.play) { play = news.play as Play; counted = doc.text; changes = [] }
         }
       }
       if (counted !== doc.text) {
         const place = placeAt(play, makeReadingTempo(parseMarkdown(counted), play.natural), now)
-        play = { ...play, pos: samePlace(place, words(counted), words(doc.text)), at: Math.max(play.at, now) }
+        play = { ...play, pos: follow(place, counted, changes, doc.text, words), at: Math.max(play.at, now) }
       }
       steps.push({ t: 'step', now, doc, play })
     }
