@@ -6,14 +6,14 @@ Producer includes [Cue](../cue/README.md), a teleprompter that lights up the lin
 
 **Teleprompter** in the sidebar opens the script and its controls. **Add a screen** gives a link and a code to scan:
 
-- **This network** works on phones, tablets, and computers on the same network. At first only this PC can open the teleprompter, until you choose **Share on this network**. Windows may then ask whether Producer may use the network. **Stop sharing on this network** goes back to this PC only, without stopping the reading.
+- **This network** works on phones, tablets, and computers on the same network. At first only this PC can open the teleprompter, until you choose **Share on this network**. Windows may then ask whether Producer may use the network. **Stop sharing on this network** goes back to this PC only. Screens on this PC and on an **Anywhere** link read on.
 - **Anywhere** makes a temporary link through [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/do-more-with-tunnels/trycloudflare/). It needs the free `cloudflared` program on this PC. The script then travels through Cloudflare while the link is open. The link ends when you close it, turn the teleprompter off, or close Producer.
 
 A reading link only shows the script. An editor link also lets people change the words and run the show. Several people can type at once. Anyone who has a link can use it, so choose **End all links** when the wrong person has one: everyone is disconnected and the links change.
 
 **Delay** makes reading screens follow later, up to two minutes, to match a delayed stream. A reading screen can add a delay of its own under its settings.
 
-If a screen loses its connection, it keeps showing the script and joins again by itself. Words typed meanwhile go into the script when it is back. If they cannot, because the script was changed to another one, the editor shows your version to copy.
+If a screen loses its connection, it keeps showing the script and joins again by itself. Words typed meanwhile go into the script when it is back. If they cannot, because the script was changed to another one, the editor shows your version to copy. In Producer itself, it becomes a script of its own in the library.
 
 Producer saves scripts as you write. If that fails, the page says so, and the teleprompter asks before it turns off.
 

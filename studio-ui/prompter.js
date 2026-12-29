@@ -32,25 +32,38 @@ const prompterDesk=(()=>{
   if(status.on&&frame&&e.source===frame.contentWindow&&e.origin===origin()&&e.data?.cue==='ready')ready=frame;
  });
  async function flush(){
+  if(!status.on)return;
+  // Other people's changes wait from this mark on. Everything before it gets saved.
+  const {mark}=await api('prompter',{action:'hold'});
+  try{
+   await framed(mark);
+   await api('prompter',{action:'keep'});
+  }catch(error){
+   await resume();
+   throw error;
+  }
+ }
+ const resume=async()=>{if(status.on)await api('prompter',{action:'release'}).catch(()=>{});};
+ async function framed(mark){
   const frame=frameOf();
-  if(!status.on||!frame||ready!==frame)return;
+  if(!frame||ready!==frame)return;
   const id=++asked;
   const saved=await new Promise(done=>{
    const hear=e=>{if(e.source===frame.contentWindow&&e.origin===origin()&&e.data?.cue==='saved'&&e.data.id===id)end(e.data.ok===true);};
    const limit=setTimeout(()=>end(false),6000);
    function end(ok){clearTimeout(limit);removeEventListener('message',hear);done(ok);}
    addEventListener('message',hear);
-   frame.contentWindow.postMessage({cue:'save',id},origin());
+   frame.contentWindow.postMessage({cue:'save',id,mark},origin());
   });
   if(!saved)throw Error('The latest changes to your teleprompter scripts are not saved.');
  }
  // Nothing is lost by surprise. Asking a second time goes ahead anyway.
- async function safely(next){
+ async function safely(){
   if(!leaving){
    try{await flush();}
    catch(error){
     leaving=setTimeout(()=>{leaving=0;},10000);
-    throw Error(error.message+' '+next);
+    throw Error(error.message+' It is still on. Turn it off again to leave them.');
    }
   }
   clearTimeout(leaving);
@@ -61,7 +74,7 @@ const prompterDesk=(()=>{
   busy=true;
   drawSwitch();
   try{
-   if(!on)await safely('It is still on. Turn it off again to leave them.');
+   if(!on)await safely();
    await ask(on?'start':'stop');
    if(on)await harnessShell.setView('prompter');
   }finally{busy=false;drawSwitch();draw();}
@@ -148,13 +161,8 @@ const prompterDesk=(()=>{
   part.says=node('p','pr-says');
   part.act=button('','',guarded(()=>during(part.act,async()=>{
    if(place==='internet')await ask('internet',{on:true});
-   else await shareHere(true);
+   else await ask('start',{network:true});
   })));
-  // Everyone joins again after this. The script and the place in it stay.
-  async function shareHere(network){
-   await safely('Try again to go on without them.');
-   await ask('start',{network});
-  }
   const copy=(who,name)=>guarded(async()=>{
    const link=status[who][place];
    if(!link)return;
@@ -166,7 +174,7 @@ const prompterDesk=(()=>{
   part.here=button('Open here','Open a reading screen on this PC',guarded(()=>api('prompter',{action:'open'})));
   part.buttons=node('div','pr-buttons');
   part.buttons.append(part.copyRead,part.here);
-  part.close=button('','',guarded(()=>during(part.close,()=>place==='internet'?ask('internet',{on:false}):shareHere(false))));
+  part.close=button('','',guarded(()=>during(part.close,()=>place==='internet'?ask('internet',{on:false}):ask('start',{network:false}))));
   part.close.className='pr-quiet';
   part.join.append(part.square,part.says,part.act,part.buttons,part.close);
 
@@ -319,5 +327,5 @@ const prompterDesk=(()=>{
   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&status.on)look();});
   look();
  }
- return {install,sync,turn,flush,isOn:()=>status.on};
+ return {install,sync,turn,flush,resume,isOn:()=>status.on};
 })();

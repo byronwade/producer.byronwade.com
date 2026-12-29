@@ -10,13 +10,15 @@ import './live.css'
 /** The script library of Producer. It is kept there, because this page may open at another port tomorrow. */
 export type Library = { saved: unknown; save: LibrarySave }
 const SIZE = 60_000
+/** Where the pages of Producer itself come from. */
+const STUDIO = /^(tauri:\/\/localhost|https?:\/\/tauri\.localhost|http:\/\/127\.0\.0\.1:\d+)$/
 
 function useLibrary(key: string, host: boolean, live: LiveSession) {
   const [library, setLibrary] = useState<{ saved: unknown } | null>(null)
   const [problem, setProblem] = useState('')
   const [turn, setTurn] = useState(0)
-  const [save] = useState(() => new LibrarySave(async (body, last) => {
-    const answer = await fetch('/api/workspace', { method: 'PUT', headers: { 'X-Cue-Key': key }, body, keepalive: last && body.length < SIZE })
+  const [save] = useState(() => new LibrarySave(async (body, last, signal) => {
+    const answer = await fetch('/api/workspace', { method: 'PUT', headers: { 'X-Cue-Key': key }, body, signal, keepalive: last && body.length < SIZE })
     if (answer.ok) return null
     const { error } = await answer.json().catch(() => ({}))
     return { error: error || 'Your scripts could not be saved.', final: answer.status === 413 }
@@ -36,8 +38,8 @@ function useLibrary(key: string, host: boolean, live: LiveSession) {
   useEffect(() => {
     if (!host) return
     const asked = async (event: MessageEvent) => {
-      if (event.source !== window.parent || event.data?.cue !== 'save') return
-      const sent = await live.settle(2000)
+      if (event.source !== window.parent || !STUDIO.test(event.origin) || event.data?.cue !== 'save') return
+      const sent = await live.settle(2000, event.data.mark)
       // The library takes the live script over when the page is drawn again.
       await new Promise(done => setTimeout(done, 60))
       const kept = await save.sure()
@@ -45,14 +47,14 @@ function useLibrary(key: string, host: boolean, live: LiveSession) {
     }
     window.addEventListener('message', asked)
     window.addEventListener('pagehide', save.leave)
-    if (window.parent !== window) window.parent.postMessage({ cue: 'ready' }, '*')
+    if (window.parent !== window) window.parent.postMessage({ cue: 'ready' }, location.ancestorOrigins?.[0] || '*')
     return () => { window.removeEventListener('message', asked); window.removeEventListener('pagehide', save.leave) }
   }, [host, live, save])
   return { library, problem, save, again: () => setTurn(turn => turn + 1) }
 }
 
 /** Words that could not go into the script. They stay here until whoever wrote them is done with them. */
-function Drafts({ live, drafts }: { live: LiveSession; drafts: Draft[] }) {
+function Drafts({ live, drafts, kept }: { live: LiveSession; drafts: Draft[]; kept: boolean }) {
   const field = useRef<HTMLTextAreaElement>(null)
   const [copied, setCopied] = useState('')
   const draft = drafts.at(-1)
@@ -65,7 +67,7 @@ function Drafts({ live, drafts }: { live: LiveSession; drafts: Draft[] }) {
     catch { if (document.execCommand('copy')) setCopied(draft.id) }
   }
   return <section className="live-draft" aria-label="Changes that were not added">
-    <p role="alert"><strong>Your last changes to “{draft.title || 'Untitled script'}” were not added.</strong> The script changed while you were writing. This is your version{drafts.length > 1 ? `, and there ${drafts.length === 2 ? 'is 1 more' : `are ${drafts.length - 1} more`}` : ''}.</p>
+    <p role="alert"><strong>Your last changes to “{draft.title || 'Untitled script'}” were not added.</strong> The script changed while you were writing. This is your version{drafts.length > 1 ? `, and there ${drafts.length === 2 ? 'is 1 more' : `are ${drafts.length - 1} more`}` : ''}.{!kept && ' This browser cannot keep it. Copy it before you close this page.'}</p>
     <textarea ref={field} readOnly value={draft.text} aria-label="Your version" />
     <div><button className="button primary" onClick={() => void copy()}><Copy size={16} />{copied === draft.id ? 'Copied' : 'Copy my version'}</button><button className="button secondary" onClick={() => live.dropDraft(draft.id)}>Discard it</button></div>
   </section>
@@ -98,7 +100,7 @@ function Joined({ live, linkKey }: { live: LiveSession; linkKey: string }) {
     document.addEventListener('visibilitychange', back)
     return () => { window.removeEventListener('online', back); document.removeEventListener('visibilitychange', back) }
   }, [live])
-  const drafts = <Drafts live={live} drafts={state.drafts} />
+  const drafts = <Drafts live={live} drafts={state.drafts} kept={state.draftsKept} />
   if (state.status === 'ended') return <><Notice title="This link has ended">Ask whoever runs the show for a new one.</Notice>{drafts}</>
   if (!state.role) return state.status === 'off'
     ? <Notice busy title="The teleprompter is off">This screen joins by itself when it is turned on in Producer.</Notice>

@@ -59,8 +59,11 @@ impl Stage {
         self.join_after(who, client, "")
     }
     fn join_after(&self, who: &str, client: &str, known: &str) -> Screen {
-        let host = format!("127.0.0.1:{}", self.port);
-        let stream = TcpStream::connect(&host).unwrap();
+        self.join_at("127.0.0.1", who, client, known).unwrap()
+    }
+    fn join_at(&self, address: &str, who: &str, client: &str, known: &str) -> std::io::Result<Screen> {
+        let host = format!("{address}:{}", self.port);
+        let stream = TcpStream::connect_timeout(&host.parse().unwrap(), Duration::from_secs(2))?;
         stream.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
         let request = tungstenite::http::Request::builder()
             .uri(format!("ws://{host}/live?k={}&c={client}{known}", self.key(who)))
@@ -72,7 +75,7 @@ impl Stage {
             .header("Sec-WebSocket-Key", tungstenite::handshake::client::generate_key())
             .body(())
             .unwrap();
-        tungstenite::client(request, stream).unwrap().0
+        Ok(tungstenite::client(request, stream).unwrap().0)
     }
 }
 fn hear_next(screen: &mut Screen, kind: &str) -> Value {
@@ -145,6 +148,8 @@ fn people_write_together_and_a_reader_only_reads() {
     assert_eq!(String::from_utf16(&text).unwrap(), "Good morning 😀, all");
     // The answer got lost, so the page sends it again. It must not count twice.
     tell(&mut one, json!({"t":"op","n":1,"epoch":epoch,"base":0,"at":5,"del":7,"ins":"morning 😀"}));
+    // It is told so: without an answer it would wait for ever.
+    assert_eq!(hear_next(&mut one, "doc")["refused"], "twice");
     // The middle of the face is no place.
     tell(&mut one, json!({"t":"op","n":2,"epoch":epoch,"base":2,"at":14,"del":0,"ins":"x"}));
     assert_eq!(hear_next(&mut one, "doc")["refused"], "place");
@@ -210,16 +215,94 @@ fn stopping_does_not_wait_for_ever() {
     assert!(finish(thread::spawn(thread::park), Duration::from_secs(5), || {}));
 }
 #[test]
-fn sharing_on_the_network_is_a_choice_that_can_be_taken_back() {
-    let folder = tempfile::tempdir().unwrap();
-    let prompter = Prompter::new(folder.path().into());
-    let first = prompter.request(&json!({"action":"start"})).unwrap();
+fn sharing_on_the_network_disturbs_nobody_else() {
+    let stage = stage();
+    let first = stage.prompter.request(&json!({"action":"status"})).unwrap();
     assert_eq!((&first["network"], &first["reader"]["network"]), (&json!(false), &Value::Null));
-    // The other way around, so that no firewall asks anything here.
-    lock(&lock(&prompter.desk).as_ref().unwrap().shared.room).network = true;
-    let back = prompter.request(&json!({"action":"start","network":false})).unwrap();
-    assert_eq!((&back["on"], &back["network"], &back["studio"]), (&json!(true), &json!(false), &first["studio"]));
-    prompter.shutdown();
+    let mut here = stage.join("reader", "here");
+    hear_next(&mut here, "hello");
+    // In tests this address stands for the network, so that no firewall asks anything.
+    assert!(stage.join_at("127.0.0.2", "reader", "far", "").is_err());
+    for _ in 0..2 {
+        let open = stage.prompter.request(&json!({"action":"start","network":true})).unwrap();
+        assert_eq!((&open["network"], &open["studio"]), (&json!(true), &first["studio"]));
+        let mut far = stage.join_at("127.0.0.2", "reader", "far", "").unwrap();
+        hear_next(&mut far, "hello");
+        let back = stage.prompter.request(&json!({"action":"start","network":false})).unwrap();
+        assert_eq!((&back["on"], &back["network"], &back["studio"]), (&json!(true), &json!(false), &first["studio"]));
+        assert_eq!(hear_next(&mut far, "bye")["why"], "moved");
+        assert!(stage.join_at("127.0.0.2", "reader", "far", "").is_err());
+    }
+    tell(&mut here, json!({"t":"ping","c":7}));
+    assert_eq!(hear_next(&mut here, "pong")["c"], 7);
+}
+#[test]
+fn what_others_write_while_studio_saves_waits() {
+    let stage = stage();
+    let ask = |action: &str| stage.prompter.request(&json!({"action":action}));
+    let (mut host, mut one) = (stage.join("studio", "h"), stage.join("editor", "a"));
+    let epoch = hear_next(&mut one, "hello")["doc"]["epoch"].clone();
+    let op = |n: u64, base: u64, ins: &str| json!({"t":"op","n":n,"epoch":epoch,"base":base,"at":0,"del":0,"ins":ins});
+    tell(&mut one, op(1, 0, "A"));
+    hear_next(&mut one, "op");
+    assert_eq!(ask("hold").unwrap()["mark"], json!({"epoch":epoch,"rev":1}));
+    tell(&mut one, op(2, 1, "B"));
+    thread::sleep(Duration::from_millis(150));
+    // Studio itself still finishes what it was doing.
+    tell(&mut host, op(1, 1, "H"));
+    assert_eq!(hear_next(&mut one, "op")["ins"], "H");
+    ask("keep").unwrap();
+    let saved = std::fs::read_to_string(stage._folder.path().join("session.json")).unwrap();
+    assert!(saved.contains("\"HA\""), "{saved}");
+    ask("release").unwrap();
+    assert_eq!(hear_next(&mut one, "op")["ins"], "B");
+    // It turns off after all. The change was not heard, and nobody says that it was.
+    ask("hold").unwrap();
+    tell(&mut one, op(3, 3, "C"));
+    ask("stop").unwrap();
+    assert_eq!(hear_next(&mut one, "bye")["why"], "off");
+    assert_eq!(ask("hold").unwrap()["on"], false);
+    let desk = lock(&stage.prompter.desk);
+    let room = lock(&desk.as_ref().unwrap().shared.room);
+    assert_eq!((String::from_utf16_lossy(&room.text).as_str(), room.rev, room.held), ("HBA", 3, None));
+}
+#[test]
+fn the_library_is_never_newer_than_the_live_script() {
+    let stage = stage();
+    // A folder in its place: this file cannot be written.
+    std::fs::create_dir_all(stage._folder.path().join("session.json/x")).unwrap();
+    let mut one = stage.join("editor", "a");
+    let epoch = hear_next(&mut one, "hello")["doc"]["epoch"].clone();
+    tell(&mut one, json!({"t":"op","n":1,"epoch":epoch,"base":0,"at":0,"del":0,"ins":"New"}));
+    hear_next(&mut one, "op");
+    let put = format!("PUT /api/workspace HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nX-Cue-Key: {}", stage.port, stage.key("studio"));
+    assert!(stage.ask(&put, "{\"scripts\":[]}").starts_with("HTTP/1.1 500"));
+    assert!(!stage._folder.path().join("scripts.json").exists());
+    assert!(stage.prompter.request(&json!({"action":"keep"})).is_err());
+    std::fs::remove_dir_all(stage._folder.path().join("session.json")).unwrap();
+    assert!(stage.ask(&put, "{\"scripts\":[]}").starts_with("HTTP/1.1 200"));
+    assert!(std::fs::read_to_string(stage._folder.path().join("session.json")).unwrap().contains("New"));
+}
+#[test]
+fn large_changes_do_not_pile_up_and_a_name_stays_with_its_script() {
+    let mut room = Room::restore(&Value::Null);
+    let whole: Vec<u16> = vec![120; MAX_TEXT];
+    for n in 1..=12 {
+        let (epoch, rev, del) = (room.epoch, room.rev, room.text.len());
+        room.change(epoch, rev, Splice { at: 0, del, ins: whole.clone() }, "a", n).unwrap();
+        assert_eq!(room.kept, room.changes.iter().map(|c| c.splice.ins.len()).sum::<usize>());
+        assert!(room.kept <= KEPT_WORDS);
+    }
+    assert_eq!(room.missed(room.epoch, room.rev - 9, "a"), Value::Null);
+    let stage = stage();
+    let (mut host, mut one) = (stage.join("studio", "h"), stage.join("editor", "a"));
+    let before = hear_next(&mut one, "hello")["doc"]["epoch"].clone();
+    tell(&mut host, json!({"t":"load","script":"b","title":"Second","text":"","pos":0}));
+    let epoch = hear_next(&mut one, "doc")["doc"]["epoch"].clone();
+    tell(&mut one, json!({"t":"title","n":1,"epoch":before,"title":"First"}));
+    tell(&mut one, json!({"t":"title","n":2,"epoch":epoch,"title":"Third"}));
+    let named = hear_next(&mut one, "title");
+    assert_eq!((&named["title"], &named["n"]), (&json!("Third"), &json!(2)));
 }
 #[cfg(windows)]
 #[test]

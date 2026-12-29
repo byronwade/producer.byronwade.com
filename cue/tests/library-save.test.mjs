@@ -53,6 +53,15 @@ test('a refusal is told, kept, and tried again', async t => {
   assert.equal(await save.sure(), true)
 })
 
+test('an answer that never comes does not stop the next try', async () => {
+  let tries = 0
+  const save = new LibrarySave((body, last, stop) => tries++ ? Promise.resolve(null) : new Promise((_, fail) => stop.addEventListener('abort', () => fail(stop.reason))), 30)
+  save.save('a')
+  assert.equal(await save.sure(), false)
+  assert.equal(save.state.kind, 'failed')
+  assert.equal(await save.sure(), true)
+})
+
 test('asking to be sure waits for a save that is on its way', async () => {
   const done = []
   const save = new LibrarySave(body => new Promise(ok => setTimeout(() => { done.push(body); ok(null) }, 20)))

@@ -1,7 +1,7 @@
 /** Why the library was not saved. `final`: the same scripts would be refused again. */
 export type Refusal = { error: string; final: boolean }
 export type SaveState = { kind: 'saved' | 'saving' | 'failed'; error: string }
-type Put = (body: string, last: boolean) => Promise<Refusal | null>
+type Put = (body: string, last: boolean, stop?: AbortSignal) => Promise<Refusal | null>
 
 /** Keeps the script library in Producer, and knows whether it really is there. */
 export class LibrarySave {
@@ -12,8 +12,9 @@ export class LibrarySave {
   private running: Promise<void> | null = null
   private timer: ReturnType<typeof setTimeout> | undefined
   private put: Put
+  private patience: number
 
-  constructor(put: Put) { this.put = put }
+  constructor(put: Put, patience = 10_000) { this.put = put; this.patience = patience }
 
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener) } }
   snapshot = () => this.state
@@ -52,7 +53,10 @@ export class LibrarySave {
   private async write() {
     const body = this.next
     if (body === null) return
-    const refusal = await this.put(body, false).catch((): Refusal => ({ error: 'Producer did not answer.', final: false }))
+    // Without an end to the waiting, one lost answer would stop every save after it.
+    const stop = new AbortController(), timer = setTimeout(() => stop.abort(), this.patience)
+    const refusal = await this.put(body, false, stop.signal).catch((): Refusal => ({ error: 'Producer did not answer.', final: false }))
+    clearTimeout(timer)
     if (refusal) {
       this.set('failed', refusal.error)
       if (!refusal.final || this.next !== body) this.soon(4000)

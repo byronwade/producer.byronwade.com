@@ -16,7 +16,7 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::{HashMap, VecDeque},
     io::{BufRead, BufReader, Read, Write},
-    net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream},
+    net::{IpAddr, Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream},
     path::PathBuf,
     process::{Child, Command, Stdio},
     sync::{
@@ -42,6 +42,10 @@ const MAX_WORKSPACE: usize = 8 * 1024 * 1024;
 const SCREENS: usize = 48;
 const SOCKETS: usize = 96;
 const KEPT_CHANGES: usize = 500;
+/// UTF-16 units of all changes that are kept for those who come back.
+const KEPT_WORDS: usize = 4 * MAX_TEXT;
+/// Studio saves and closes well within this. If it does not, people write on.
+const HOLD: Duration = Duration::from_secs(15);
 const MAX_DELAY: f64 = 120.0;
 /// Screens say something every five seconds.
 const SILENT: Duration = Duration::from_secs(20);
@@ -154,6 +158,10 @@ struct Room {
     epoch: u64,
     rev: u64,
     changes: VecDeque<Change>,
+    /// The words in `changes`, counted.
+    kept: usize,
+    /// Until then, changes of other people wait: Studio is saving to turn this off.
+    held: Option<Instant>,
     play: Play,
     delay: f64,
     network: bool,
@@ -218,6 +226,8 @@ impl Room {
             epoch: now() as u64,
             rev: 0,
             changes: VecDeque::new(),
+            kept: 0,
+            held: None,
             play: Play {
                 seq: 1,
                 pos: number(&saved["pos"], 0.0, 1e6, 0.0),
@@ -276,12 +286,21 @@ impl Room {
         }
         self.text.splice(change.at..end, change.ins.iter().copied());
         self.rev += 1;
-        if self.changes.len() == KEPT_CHANGES {
-            self.changes.pop_front();
-        }
+        self.kept += change.ins.len();
         self.changes.push_back(Change { splice: change.clone(), client: client.into(), n });
+        while self.changes.len() > KEPT_CHANGES || self.kept > KEPT_WORDS {
+            let Some(old) = self.changes.pop_front() else { break };
+            self.kept -= old.splice.ins.len();
+        }
         self.unsaved = true;
         Ok(change)
+    }
+    /// Whoever writes while Studio saves is heard after that. Nothing is refused, and
+    /// a change that was not heard is sent again when the teleprompter is back.
+    fn waits(&self, id: u64, message: &Value) -> bool {
+        self.held.is_some_and(|until| Instant::now() < until)
+            && matches!(message["t"].as_str(), Some("op" | "title"))
+            && self.people.get(&id).is_some_and(|p| p.role == Role::Editor)
     }
     /// End the visit of everyone who fits. The writer sends the last words, then closes.
     fn leave(&mut self, why: &str, which: impl Fn(&Person) -> bool) {
@@ -333,12 +352,13 @@ struct Shared {
     saving: Mutex<()>,
 }
 impl Shared {
-    fn save(&self) {
+    /// Whether the live script is on the disk as it is now.
+    fn save(&self) -> bool {
         let _one = lock(&self.saving);
         let saved = {
             let mut room = lock(&self.room);
             if !std::mem::take(&mut room.unsaved) {
-                return;
+                return true;
             }
             room.saved()
         };
@@ -347,6 +367,7 @@ impl Shared {
         if done.is_err() {
             lock(&self.room).unsaved = true;
         }
+        done.is_ok()
     }
     fn hang_up(&self) {
         self.tunnels.fetch_add(1, Ordering::AcqRel);
@@ -372,6 +393,26 @@ struct Running {
     port: u16,
     stop: Arc<AtomicBool>,
     workers: Vec<JoinHandle<()>>,
+    /// The way in for this network. Studio and the internet link never use it, so it
+    /// opens and closes while they go on.
+    wide: Option<Wide>,
+}
+struct Wide {
+    stop: Arc<AtomicBool>,
+    worker: JoinHandle<()>,
+    address: IpAddr,
+}
+/// Windows gives visitors from this PC to the listener that names this PC, and
+/// all others to the one that names no address.
+fn wide_address() -> Option<IpAddr> {
+    // No firewall asks about this one.
+    if cfg!(test) {
+        Some(Ipv4Addr::new(127, 0, 0, 2).into())
+    } else if cfg!(windows) {
+        Some(Ipv4Addr::UNSPECIFIED.into())
+    } else {
+        phase6::address_of_this_pc()
+    }
 }
 struct Desk {
     shared: Arc<Shared>,
@@ -391,7 +432,7 @@ impl Prompter {
         let mut desk = lock(&self.desk);
         let action = args["action"].as_str().unwrap_or("");
         if desk.is_none() {
-            if matches!(action, "status" | "stop") {
+            if matches!(action, "status" | "stop" | "hold" | "release" | "keep") {
                 return Ok(json!({"on":false}));
             }
             let saved = std::fs::read(self.folder.join("session.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null);
@@ -411,24 +452,34 @@ impl Prompter {
         match action {
             "status" => {}
             "start" => {
-                let mut before = None;
-                if let Some(network) = args["network"].as_bool() {
-                    let mut room = lock(&desk.shared.room);
-                    if room.network != network {
-                        room.network = network;
-                        room.unsaved = true;
-                        drop(room);
-                        before = desk.stop_serving("moved");
-                    }
+                desk.start()?;
+                let asked = args["network"].as_bool();
+                let network = asked.unwrap_or_else(|| lock(&desk.shared.room).network);
+                let opened = desk.share_here(network);
+                // It is on in any case. Only who asked for the network hears that it failed.
+                if asked.is_some() {
+                    opened?;
                 }
-                let started = desk.start(before);
-                // The internet link leads to a port. It stays as long as that one does.
-                if before.is_some() && desk.running.as_ref().map(|r| r.port) != before {
-                    desk.shared.hang_up();
-                }
-                started?;
             }
             "stop" => desk.stop(),
+            // Turning off begins here: hold what others write, save, and then stop.
+            "hold" if desk.running.is_some() => {
+                let mark = {
+                    let mut room = lock(&desk.shared.room);
+                    room.held = Some(Instant::now() + HOLD);
+                    json!({"epoch":room.epoch,"rev":room.rev})
+                };
+                let mut status = desk.status();
+                status["mark"] = mark;
+                return Ok(status);
+            }
+            "hold" => {}
+            "release" => lock(&desk.shared.room).held = None,
+            "keep" => {
+                if !desk.shared.save() {
+                    return Err("The live script could not be saved on this PC.".into());
+                }
+            }
             "internet" => {
                 if args["on"] == true {
                     let port = desk.running.as_ref().ok_or("Turn on the teleprompter first.")?.port;
@@ -486,17 +537,14 @@ fn finish(worker: JoinHandle<()>, patience: Duration, wake: impl Fn()) -> bool {
     worker.join().is_ok()
 }
 impl Desk {
-    fn start(&mut self, before: Option<u16>) -> StudioResult<()> {
+    fn start(&mut self) -> StudioResult<()> {
         if self.running.is_some() {
             return Ok(());
         }
-        let address = if lock(&self.shared.room).network { Ipv4Addr::UNSPECIFIED } else { Ipv4Addr::LOCALHOST };
-        let listener = before
-            .into_iter()
-            .chain(PORT..PORT + 10)
+        let listener = (PORT..PORT + 10)
             .filter(|port| !answered(*port))
             .chain([0])
-            .find_map(|port| TcpListener::bind((address, port)).ok())
+            .find_map(|port| TcpListener::bind((Ipv4Addr::LOCALHOST, port)).ok())
             .ok_or("The teleprompter could not open a port on this PC.")?;
         let port = listener.local_addr().map_err(|e| e.to_string())?.port();
         let stop = Arc::new(AtomicBool::new(false));
@@ -516,7 +564,7 @@ impl Desk {
                 }
             })
             .map_err(|e| e.to_string());
-        self.running = Some(Running { port, stop, workers: vec![door] });
+        self.running = Some(Running { port, stop, workers: vec![door], wide: None });
         match keeper {
             Ok(keeper) => {
                 if let Some(running) = &mut self.running {
@@ -530,17 +578,61 @@ impl Desk {
             }
         }
     }
-    /// Returns the port that it had.
-    fn stop_serving(&mut self, why: &str) -> Option<u16> {
-        let running = self.running.take()?;
+    fn share_here(&mut self, network: bool) -> StudioResult<()> {
+        let opened = if network {
+            self.open_wide()
+        } else {
+            self.close_wide();
+            Ok(())
+        };
+        let network = network && opened.is_ok();
+        let mut room = lock(&self.shared.room);
+        room.unsaved |= room.network != network;
+        room.network = network;
+        opened
+    }
+    fn open_wide(&mut self) -> StudioResult<()> {
+        const NOT: &str = "Producer could not share the teleprompter on this network.";
+        let running = self.running.as_mut().ok_or(NOT)?;
+        if running.wide.is_some() {
+            return Ok(());
+        }
+        let address = wide_address().ok_or(NOT)?;
+        let listener = TcpListener::bind((address, running.port)).map_err(|_| NOT)?;
+        let stop = Arc::new(AtomicBool::new(false));
+        let (shared, ended) = (self.shared.clone(), stop.clone());
+        let worker = thread::Builder::new()
+            .name("prompter-network".into())
+            .spawn(move || accept(&listener, &shared, &ended))
+            .map_err(|e| e.to_string())?;
+        running.wide = Some(Wide { stop, worker, address });
+        Ok(())
+    }
+    /// Everyone who came over the network leaves. The others notice nothing.
+    fn close_wide(&mut self) {
+        let Some((port, wide)) = self.running.as_mut().and_then(|r| Some((r.port, r.wide.take()?))) else { return };
+        wide.stop.store(true, Ordering::Release);
+        lock(&self.shared.room).leave("moved", |p| p.socket.local_addr().map_or(true, |a| a.ip() != Ipv4Addr::LOCALHOST));
+        // The other listener answers at 127.0.0.1. Every other 127 address leads to this one.
+        let address = if wide.address.is_unspecified() { Ipv4Addr::new(127, 0, 0, 2).into() } else { wide.address };
+        finish(wide.worker, Duration::from_secs(2), || {
+            drop(TcpStream::connect_timeout(&SocketAddr::from((address, port)), Duration::from_millis(200)))
+        });
+    }
+    fn stop_serving(&mut self, why: &str) {
+        self.close_wide();
+        let Some(running) = self.running.take() else { return };
         running.stop.store(true, Ordering::Release);
-        lock(&self.shared.room).leave(why, |_| true);
+        {
+            let mut room = lock(&self.shared.room);
+            room.leave(why, |_| true);
+            room.held = None;
+        }
         // The listener waits for a visitor. This is the last one.
         let visit = || drop(TcpStream::connect_timeout(&SocketAddr::from((Ipv4Addr::LOCALHOST, running.port)), Duration::from_millis(200)));
         for worker in running.workers {
             finish(worker, Duration::from_secs(2), visit);
         }
-        Some(running.port)
     }
     fn stop(&mut self) {
         self.shared.hang_up();
@@ -559,8 +651,7 @@ impl Desk {
     fn bases(&self) -> [Option<String>; 3] {
         let Some(running) = &self.running else { return [None, None, None] };
         let port = running.port;
-        let network = lock(&self.shared.room).network;
-        let line = network.then(phase6::address_of_this_pc).flatten();
+        let line = running.wide.as_ref().and_then(|_| phase6::address_of_this_pc());
         [
             Some(format!("http://127.0.0.1:{port}")),
             line.map(|ip| format!("http://{ip}:{port}")),
@@ -855,6 +946,11 @@ fn workspace(stream: &TcpStream, asked: &Asked, method: &str, length: &str, mut 
             if !good {
                 return say(stream, asked, "400 Bad Request", &json!({"error":"The scripts did not arrive whole."}));
             }
+            // The live script first. After a restart it is written over the one in the
+            // library, so it must never be the older of the two.
+            if !shared.save() {
+                return say(stream, asked, "500 Internal Server Error", &json!({"error":"Your scripts could not be saved."}));
+            }
             let _one = lock(&shared.saving);
             match std::fs::create_dir_all(&shared.folder).and_then(|_| productions::replace(&file, &body)) {
                 Ok(()) => say(stream, asked, "200 OK", &json!({"saved":true})),
@@ -953,17 +1049,27 @@ fn converse(stream: TcpStream, rest: Vec<u8>, visit: Visit, shared: &Arc<Shared>
             }
             let Message::Text(text) = message else { continue };
             let Ok(message) = serde_json::from_str::<Value>(&text) else { break };
-            if !hear(&mut lock(&shared.room), id, &message) {
+            let goes_on = loop {
+                let mut room = lock(&shared.room);
+                if !room.waits(id, &message) {
+                    break hear(&mut room, id, &message);
+                }
+                drop(room);
+                thread::sleep(Duration::from_millis(40));
+            };
+            if !goes_on {
                 break;
             }
         }
         let mut room = lock(&shared.room);
         if room.people.remove(&id).is_some() {
             room.tell_people();
+            let _ = stream.shutdown(Shutdown::Both);
         }
     }
-    let _ = stream.shutdown(Shutdown::Both);
+    // Whoever was asked to leave still hears why. The writer closes after that.
     let _ = writer.join();
+    let _ = stream.shutdown(Shutdown::Both);
     Ok(())
 }
 /// False ends the visit.
@@ -997,11 +1103,15 @@ fn hear(room: &mut Room, id: u64, message: &Value) -> bool {
             else {
                 return false;
             };
-            if at.max(del) > 2 * MAX_TEXT as u64 || room.seen.get(&client).is_some_and(|seen| *seen >= n) {
-                return true;
-            }
-            let change = Splice { at: at as usize, del: del as usize, ins: ins.encode_utf16().collect() };
-            match room.change(epoch, base, change, &client, n) {
+            // Every change gets an answer. A browser sends nothing more until it has one.
+            let done = if room.seen.get(&client).is_some_and(|seen| *seen >= n) {
+                Err("twice")
+            } else if at.max(del) > 2 * MAX_TEXT as u64 {
+                Err("place")
+            } else {
+                room.change(epoch, base, Splice { at: at as usize, del: del as usize, ins: ins.encode_utf16().collect() }, &client, n)
+            };
+            match done {
                 Ok(done) => {
                     if room.seen.len() > 1000 {
                         room.seen.clear();
@@ -1041,10 +1151,11 @@ fn hear(room: &mut Room, id: u64, message: &Value) -> bool {
                 room.play.playing &= message["playing"] != false;
             }
         }
-        "title" => {
+        // A name for the script before this one is not for this one.
+        "title" if message["epoch"].as_u64() == Some(room.epoch) => {
             room.title = short(&message["title"], 100);
             room.unsaved = true;
-            let message = json!({"t":"title","title":room.title,"who":id,"now":time});
+            let message = json!({"t":"title","title":room.title,"who":id,"n":message["n"],"now":time});
             room.tell_all(&message);
         }
         "load" if role == Role::Host => {
@@ -1056,6 +1167,7 @@ fn hear(room: &mut Room, id: u64, message: &Value) -> bool {
             room.epoch += 1;
             room.rev = 0;
             room.changes.clear();
+            room.kept = 0;
             room.play = Play { seq: room.play.seq + 1, pos: number(&message["pos"], 0.0, 1e6, 0.0), at: time, playing: false, ..room.play.clone() };
             room.unsaved = true;
             let message = json!({"t":"doc","doc":room.doc(),"play":room.play.json(),"now":time});

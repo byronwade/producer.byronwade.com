@@ -406,6 +406,15 @@ export default function App({ live, library }: { live?: LiveSession; library?: L
       return own ? previous.map(script => script.id === activeId ? kept : script) : [...previous, kept]
     })
   }, [library, activeId, liveTitle, liveText])
+  // Words that found no place in the live script become a script here, where they last.
+  const drafts = session?.drafts
+  useEffect(() => {
+    if (!live || !library || !drafts?.length) return
+    setScripts(previous => [...previous, ...drafts.filter(draft => !previous.some(script => script.id === draft.id))
+      .map(({ id, title, text }): Script => ({ id, title: `${title || 'Untitled script'} (your version)`, text, updated: Date.now(), color: 'orange' }))])
+    drafts.forEach(draft => live.dropDraft(draft.id))
+    notify('Changes that did not fit are in your scripts, as “your version”.')
+  }, [live, library, drafts, notify])
   useEffect(() => live?.onNotice(notify), [live, notify])
   // A screen in front of a camera must not fall asleep.
   useEffect(() => {

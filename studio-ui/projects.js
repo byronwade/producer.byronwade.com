@@ -537,7 +537,7 @@ const projectDesk=(()=>{
    await native('studio_window_close');
   }catch(e){
    closing=finalizing=false;document.body.inert=wasInert;
-   if(!recovery)await resumeWindows();
+   if(!recovery){await resumeWindows();await prompterDesk.resume();}
    if(focused?.isConnected)focused.focus({preventScroll:true});
    if(dirty)autosave(2000);
    if(e.unsaved){unsavedEdits.review();if(outputs.length)toast(outputs.join(' '),true);}

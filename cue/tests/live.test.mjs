@@ -14,7 +14,7 @@ function world(role, { delay = 0, works = true } = {}) {
     clock: () => time,
     works: async () => outside.answer,
     answer: works,
-    keep: all => drafts.splice(0, drafts.length, ...all),
+    keep: all => { drafts.splice(0, drafts.length, ...all); return true },
     kept: () => [],
     open: () => { const s = { readyState: 1, sent: [], send: m => s.sent.push(JSON.parse(m)), close() {} }; sockets.push(s); return s },
   }
@@ -190,9 +190,87 @@ test('a name given without a line arrives later', async () => {
   w.pass(500)
   w.hello()
   assert.equal(w.session.state.title, 'Late show ')
-  assert.deepEqual(w.sent('title'), [{ t: 'title', title: 'Late show ' }])
-  w.tell({ t: 'title', who: 1, title: 'Late show' })
+  assert.deepEqual(w.sent('title'), [{ t: 'title', n: 2, epoch: 5, title: 'Late show ' }])
+  // Someone else was a moment earlier. This name comes after theirs.
+  w.tell({ t: 'title', who: 9, n: 1, title: 'Theirs' })
+  assert.equal(w.session.state.title, 'Late show ')
+  w.tell({ t: 'title', who: 1, n: 2, title: 'Late show' })
   assert.equal(w.session.settled, true)
+  w.end()
+})
+
+test('a change whose answer was lost too long ago does not stop the next one', async () => {
+  const w = world('editor')
+  w.hello()
+  w.session.edit(`${text} mine`)
+  await lose(w)
+  // Others put the old words back meanwhile, so the text alone tells nothing.
+  w.hello({ missed: null, doc: { ...w.doc, rev: 900 } })
+  assert.equal(w.sent('op').length, 0)
+  assert.equal(w.drafts[0].text, `${text} mine`)
+  w.session.edit(`${text}!`)
+  assert.deepEqual(w.sent('op').map(({ base, ins }) => ({ base, ins })), [{ base: 900, ins: '!' }])
+  w.end()
+})
+
+test('a new name for a script that is gone is kept with it', () => {
+  const w = world('editor')
+  w.hello()
+  w.session.rename('Mine')
+  w.tell({ t: 'doc', doc: { ...w.doc, epoch: 6, script: 'other', title: 'Other', text: 'Other' }, play })
+  assert.equal(w.session.state.title, 'Other')
+  assert.deepEqual(w.drafts.map(({ title, text }) => ({ title, text })), [{ title: 'Mine', text }])
+  assert.equal(w.session.settled, true)
+  w.end()
+})
+
+test('no draft is dropped, and it is said when they do not last', () => {
+  const w = world('editor')
+  w.outside.keep = () => false
+  w.hello()
+  for (let i = 1; i <= 25; i++) {
+    w.session.edit(`Mine ${i}`)
+    w.tell({ t: 'doc', doc: { ...w.doc, epoch: 5 + i }, play })
+  }
+  assert.equal(w.session.state.drafts.length, 25)
+  assert.equal(w.session.state.draftsKept, false)
+  w.end()
+})
+
+test('Producer is sure only when the last words of others are here too', async () => {
+  const w = world('host')
+  w.hello()
+  let done = null
+  const wait = w.session.settle(2000, { epoch: 5, rev: 1 }).then(ok => { done = ok })
+  await new Promise(setImmediate)
+  assert.equal(done, null)
+  w.tell({ t: 'op', who: 9, n: 1, rev: 1, at: 0, del: 0, ins: 'Oh. ' })
+  w.pass(40)
+  await wait
+  assert.equal(done, true)
+  w.end()
+})
+
+test('a delayed screen holds back a bounded amount and still ends with the right words', () => {
+  const w = world('reader', { delay: 60 })
+  w.hello()
+  let now = text, rev = 0
+  const big = 'word '.repeat(39_000)
+  for (let i = 0; i < 60; i++) {
+    const ins = `${i} ${big}`
+    w.tell({ t: 'op', who: 9, n: i, rev: ++rev, at: 0, del: now.length, ins })
+    now = ins
+    if (i === 30) { now = 'New'; rev = 0; w.tell({ t: 'doc', doc: { epoch: 6, rev, script: 'n', title: 'New', text: now }, play: { ...play, seq: 2 } }) }
+    if (i === 40) w.tell({ t: 'play', who: 9, play: { ...play, seq: 3, speed: 200 } })
+    const held = w.session.late.reduce((sum, news) => sum + (news.ins?.length || news.doc?.text.length || 0), 0)
+    assert.ok(held <= 1_600_000, String(held))
+    w.pass(100)
+  }
+  assert.equal(w.session.state.text, text)
+  w.pass(61_000)
+  assert.equal(w.session.state.text, now)
+  assert.deepEqual([w.session.state.epoch, w.session.state.title, w.session.state.play.speed], [6, 'New', 200])
+  assert.equal(w.session.heavy, 0)
   w.end()
 })
 
