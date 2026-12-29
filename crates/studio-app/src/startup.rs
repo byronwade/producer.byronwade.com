@@ -331,17 +331,24 @@ mod tests {
         }
     }
 
+    fn scratch_library(root: &tempfile::TempDir) -> PathBuf {
+        let library = crate::artifact_dir(root.path());
+        assert_eq!(library.parent(), Some(root.path()));
+        library
+    }
+
     #[test]
     fn a_folder_that_cannot_be_written_to_is_named() {
         let folder = unpacked();
         assert_eq!(check_folder(folder.path(), false), Ok(()));
-        let own = folder.path().join("target").join(WINDOW_FOLDER);
+        let library = scratch_library(&folder);
+        let own = library.join(WINDOW_FOLDER);
         assert!(
             std::fs::read_dir(&own).unwrap().next().is_none(),
             "the write test leaves nothing behind"
         );
         // A file in the place of a folder fails like a protected folder does.
-        for blocked in [own, folder.path().join("target")] {
+        for blocked in [own, library] {
             std::fs::remove_dir_all(&blocked).unwrap();
             std::fs::write(&blocked, []).unwrap();
             let text = check_folder(folder.path(), false).unwrap_err();
@@ -356,7 +363,7 @@ mod tests {
     #[test]
     fn a_window_folder_in_use_does_not_stop_studio() {
         let root = tempfile::tempdir().unwrap();
-        let usual = root.path().join("target").join(WINDOW_FOLDER);
+        let usual = scratch_library(&root).join(WINDOW_FOLDER);
         let mut tried = vec![];
         let opened = in_a_free_folder(root.path(), |folder| {
             tried.push(folder);
@@ -463,7 +470,7 @@ mod tests {
         let text = check_folder(folder.path(), false).unwrap_err();
         plain(&text);
         assert!(text.contains("Extract All"));
-        assert!(!folder.path().join("target").exists());
+        assert!(!scratch_library(&folder).exists());
         assert_eq!(check_folder(folder.path(), true), Ok(()));
     }
 
@@ -508,7 +515,8 @@ mod tests {
         }
         let other = engine(&Error::Native("audio initialization failed".into()));
         plain(&other);
-        assert!(other.contains("/producer/issues") && other.contains("audio"));
+        assert!(other.contains("https://github.com/byronwade/producer.byronwade.com/issues"));
+        assert!(other.contains("audio initialization failed"));
     }
 
     #[test]
