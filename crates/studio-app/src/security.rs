@@ -708,7 +708,8 @@ mod tests {
     #[test]
     fn no_request_reaches_the_sign_in_or_the_windows_own_data() {
         let d = tempfile::tempdir().unwrap();
-        let target = d.path().join("target");
+        let target = crate::artifact_dir(d.path());
+        assert!(target.starts_with(d.path()), "the test library must stay in the scratch folder");
         std::fs::create_dir_all(target.join("recordings")).unwrap();
         let allowed = target.join("recordings/take.mkv");
         assert!(validate_paths(&json!({"output_path":allowed}), d.path()).is_ok());
