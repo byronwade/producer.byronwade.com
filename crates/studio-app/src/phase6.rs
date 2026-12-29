@@ -11,6 +11,9 @@ mod phase7;
 pub use phase7::import_custom_lut;
 #[path = "stream_guard.rs"]
 mod stream_guard;
+pub(crate) fn address_of_this_pc() -> Option<std::net::IpAddr> {
+    stream_guard::address_of_this_pc()
+}
 #[path = "settings_store.rs"]
 mod settings_store;
 #[path = "assistant_notes.rs"]
@@ -49,6 +52,7 @@ pub struct Phase6 {
     ai_active: Arc<Mutex<Option<Arc<std::sync::atomic::AtomicBool>>>>,
     ai_closing: Arc<std::sync::atomic::AtomicBool>,
     progress: Arc<Mutex<Option<ai_chat::Progress>>>,
+    pub(crate) prompter: crate::prompter::Prompter,
 }
 impl Phase6 {
     pub fn new(studio: StudioState, root: PathBuf) -> Self {
@@ -96,6 +100,7 @@ impl Phase6 {
             project_session:Default::default(),
             output_lock: Arc::new(Mutex::new(())),
             looking: Arc::new(Mutex::new(())),
+            prompter: crate::prompter::Prompter::new(base.join("prompter")),
             live: Default::default(),
             data: Arc::new(Mutex::new(Data {
                 stores,
@@ -140,6 +145,14 @@ impl Phase6 {
         } else {
             false
         }
+    }
+    /// Saves and closes the teleprompter, or says why it stays open.
+    pub fn finish_prompter(&self) -> crate::StudioResult<()> {
+        self.prompter.finish()
+    }
+    /// Closes the teleprompter and its internet link.
+    pub fn shutdown_prompter(&self) {
+        self.prompter.shutdown();
     }
     pub fn shutdown_ai(&self) {
         self.ai_closing
@@ -381,6 +394,7 @@ impl Phase6 {
             }
             "producer_run" => self.queue_job(args),
             "producer_jobs" => Ok(self.data.lock().unwrap().jobs.clone()),
+            "prompter" => self.prompter.request(&args),
             "harness" => {
                 let domain = args["domain"].as_str().unwrap_or("");
                 let action = args["action"].as_str().unwrap_or("");

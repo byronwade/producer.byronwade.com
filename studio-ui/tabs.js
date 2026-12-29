@@ -10,7 +10,7 @@ const studioTabs=(()=>{
  let list=null,at=null,going=null,recent=[],strip,plus,kept='';
  const scenes=()=>state.studio?.scenes||[];
  // Settings, Plugins, Chat home, Hubs and full-screen chat are pages of their own.
- const hubView=()=>typeof harnessClient!=='undefined'&&['chat','activity','productions','library','team','automations','workspaces','connections'].includes(harnessClient.state.activeView);
+ const hubView=()=>typeof harnessClient!=='undefined'&&['chat','activity','productions','library','team','automations','workspaces','connections','prompter'].includes(harnessClient.state.activeView);
  const page=()=>document.documentElement.classList.contains('settings-open')||state.room==='plugins'||fullChat()||hubView();
  const fullChat=()=>studioSidebar.isFull()&&!$('aiPanel').hidden;
  const sceneOf=id=>scenes().find(s=>s.id===id);

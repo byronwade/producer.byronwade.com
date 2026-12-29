@@ -49,7 +49,7 @@ Producer is built for the other way of working. You record and edit on your own 
 - **Customizable UI:** resizable split panes, collapsible rails, workspace presets, a cinema mode, light and dark themes, accent palettes, and density controls.
 - **Live video and WASAPI audio:** frame pacing, scene and LUT switching, peak-hold audio metering, and device recovery.
 - **AI command bar and local MCP server:** control scenes, audio, color, and stream health from Ctrl+K, the floating AI panel, or a connected AI tool.
-- **Portable Windows bundle:** extract `Producer-v1.0.1-win64.zip` to a folder where you can save files, then run `producer.exe`. The OBS runtime is included.
+- **Portable Windows bundle:** version 1.0.1 uses the original LogicCut Studio name. Extract [`LogicCut-Studio-v1.0.1-win64.zip`](https://github.com/byronwade/producer.byronwade.com/releases/download/v1.0.1/LogicCut-Studio-v1.0.1-win64.zip) to a writable folder, then run `logiccut-studio.exe`. The OBS runtime is included.
 
 Known limits of 1.0.1, stated plainly:
 
@@ -63,7 +63,7 @@ Known limits of 1.0.1, stated plainly:
 
 ## What is on `main` beyond 1.0.1
 
-The `main` branch (workspace version 1.1.0-preview.2) holds development source that is newer than the 1.0.1 package. It includes the redesigned window, where inputs and layers are grouped under Scenes and Editing and Live share the header switcher, plus captions and word editing, accounts, working together, scene changes, and assistant changes. These changes have not been published as a release, and the published 1.0.1 package predates them.
+The `main` branch (workspace version 1.1.0-preview.2) holds development source that is newer than the 1.0.1 package. It includes the redesigned window, where inputs and layers are grouped under Scenes and Editing and Live share the header switcher, plus captions and word editing, accounts, working together, scene changes, and assistant changes. It also has redesigned pages for streaming, animation and film, and a [teleprompter](docs/Teleprompter.md) that other screens can read and edit together. These changes have not been published as a release, and the published 1.0.1 package predates them.
 
 ## What's Inside the Repo
 
@@ -77,6 +77,7 @@ The repository has three layers: the root Rust workspace that builds the desktop
 | `crates/obs-bridge`, `crates/libobs-sys` | The bridge to libobs and its Rust bindings. |
 | `crates/producer-mcp` | The local MCP server that lets AI tools drive Studio. |
 | `studio-ui` | The desktop UI. |
+| `cue` | The teleprompter pages, which are built into the desktop app. See [docs/Teleprompter.md](docs/Teleprompter.md). |
 | `docs` | The website (GitHub Pages) and design notes, including [docs/Movie-editor.md](docs/Movie-editor.md). |
 | `scripts` | Build, packaging, and verification scripts. |
 | `vendor` | Vendored dependencies. |

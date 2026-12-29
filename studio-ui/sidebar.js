@@ -110,7 +110,7 @@ const studioChats=(()=>{
   }
   if(typeof harnessShell!=='undefined'){
    harnessShell.loadConversationMessages?.(chat);
-   if(['activity','productions','library','team','automations','workspaces','connections'].includes(harnessClient?.state?.activeView))harnessShell.setView('chat');
+   if(['activity','productions','library','team','automations','workspaces','connections','prompter'].includes(harnessClient?.state?.activeView))harnessShell.setView('chat');
   }
   reveal();
  }

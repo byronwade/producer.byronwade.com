@@ -1,0 +1,80 @@
+/* A live session of Producer. The stage is the same; what surrounds it depends on who is here. */
+.live-notice { min-height: 100dvh; display: grid; place-items: center; padding: 24px; background: #111512; }
+.live-notice > div { max-width: 380px; }
+.live-notice .brand { font-size: 27px; margin-bottom: 44px; }
+.live-notice h1 { display: flex; align-items: center; gap: 11px; margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -.03em; line-height: 1.35; }
+.live-notice h1 svg { flex-shrink: 0; color: var(--mint); }
+.live-notice p { margin: 12px 0 0; font-size: 14px; line-height: 1.7; color: #b1c0a7; }
+.live-notice .button { margin-top: 24px; min-height: 44px; }
+.live-notice .spinner { animation: live-turn 1.1s linear infinite; }
+@keyframes live-turn { to { rotate: 1turn; } }
+
+.live-status { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 10px; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; color: #aabe9c; white-space: nowrap; }
+.live-status:not(.on) { color: #efcea9; }
+
+.simple-app .workspace.with-editor { display: grid; grid-template-columns: minmax(300px, 38%) minmax(0, 1fr); gap: 16px; max-width: 1760px; }
+.live-editor { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 12px 14px 10px; border: 1px solid #2d3929; border-radius: 14px; background: #171d16; }
+.live-editor > header { display: flex; align-items: center; gap: 8px; }
+.live-title { flex: 1; min-width: 0; height: 40px; padding: 0 8px; margin-left: -8px; border: 0; border-radius: 7px; background: none; color: #edf4e7; font: 700 16px/1.4 Manrope, sans-serif; letter-spacing: -.02em; text-overflow: ellipsis; }
+.live-title:hover { background: #c4eeb50a; }
+.live-title:focus-visible { background: #11170f; }
+.live-editor .format-toolbar { border-bottom: 1px solid #2d3929; margin-bottom: 10px; }
+.live-editor .format-toolbar > span { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: #efcea9; }
+.live-editor .format-toolbar > span.live-saved { color: #a4b698; }
+.live-editor textarea { flex: 1; min-height: 60px; max-height: none; width: 100%; padding: 6px 2px; border: 0; background: none; color: #e0ead8; resize: none; font: 500 15px/1.8 Manrope, sans-serif; scrollbar-width: thin; scrollbar-color: #4b603c transparent; }
+.live-editor textarea::placeholder { color: #8fa182; }
+.live-editor textarea:focus-visible { outline: none; }
+.live-editor:has(textarea:focus-visible) { border-color: #5a7848; }
+.live-editor footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 36px; padding-top: 6px; font-size: 11px; color: #a4b698; }
+.live-editor footer > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.live-editor footer label { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.live-editor footer input { width: 112px; height: 30px; padding: 0 9px; border: 1px solid #3b4b33; border-radius: 6px; background: #11170f; color: #dcebcf; font-size: 12px; }
+
+/* A reader's screen shows words. Its two buttons go away when the hand does. */
+.simple-app.live-reader .main-content { padding: 0; }
+.simple-app.live-reader .workspace { max-width: none; }
+.simple-app.live-reader .studio, .simple-app.live-reader .studio:fullscreen { display: block; position: relative; height: 100%; padding: 0; }
+.simple-app.live-reader .lyric-stage { border: 0; border-radius: 0; }
+.simple-app.live-reader .lyric-track { left: max(56px, env(safe-area-inset-left)); right: max(56px, env(safe-area-inset-right)); }
+.simple-app.live-reader.focus-mode .main-content { padding: 0; }
+.live-reader .lyric-line { cursor: default; }
+.live-reader.is-idle { cursor: none; }
+.screen-tools { position: absolute; z-index: 6; right: max(14px, env(safe-area-inset-right)); bottom: max(14px, env(safe-area-inset-bottom)); display: flex; gap: 4px; padding: 4px; border-radius: 28px; background: #0d120fd9; transition: opacity .2s ease-out; }
+.screen-tools .icon-button { width: 44px; height: 44px; color: #dcebd1; }
+.is-idle .screen-tools:not(:focus-within) { opacity: 0; transition-duration: .6s; }
+.screen-note { position: absolute; z-index: 6; left: max(16px, env(safe-area-inset-left)); bottom: max(22px, env(safe-area-inset-bottom)); margin: 0; padding: 8px 13px; max-width: calc(100% - 150px); border-radius: 8px; background: #513a28; color: #f5dcc0; font-size: 12px; line-height: 1.5; }
+.screen-note.is-waiting { background: #0d120fd9; color: #cfdfbf; }
+
+@media (max-width: 900px) {
+  .simple-app .workspace.with-editor { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1.05fr); gap: 8px; }
+  .with-editor .live-editor { order: 2; margin-bottom: 6px; }
+  .simple-app .with-editor .studio { grid-template-rows: minmax(70px, 1fr) auto; }
+  .simple-app .with-editor .timeline { display: none; }
+  .simple-app .with-editor .transport { height: 64px; }
+  .live-editor textarea { font-size: 16px; line-height: 1.65; }
+  .live-editor .format-toolbar { padding: 2px 0; margin-bottom: 4px; }
+}
+@media (max-width: 760px) {
+  .live-status > span { display: none; }
+  .live-status { padding: 0 6px; }
+  .simple-app.live-reader .lyric-track { left: 26px; right: 26px; }
+}
+@media (max-height: 560px) and (max-width: 900px) {
+  .simple-app .workspace.with-editor { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+  .with-editor .live-editor { order: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .live-notice .spinner { animation-duration: 4s; }.screen-tools { transition: none; } }
+
+/* Words that did not make it, and a library that did not either. */
+.live-draft { position: fixed; z-index: 60; right: max(16px, env(safe-area-inset-right)); bottom: max(16px, env(safe-area-inset-bottom)); display: grid; gap: 12px; width: min(420px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: auto; padding: 16px; border: 1px solid #6d5236; border-radius: 14px; background: #231d15; color: #f5dcc0; box-shadow: 0 18px 50px #0009; font-size: 13px; line-height: 1.55; }
+.live-draft p { margin: 0; }
+.live-draft strong { display: block; color: #fff3e2; }
+.live-draft textarea { width: 100%; height: 110px; padding: 9px 11px; border: 1px solid #6d5236; border-radius: 8px; background: #17130d; color: #f1e4d2; resize: vertical; font: 500 13px/1.6 Manrope, sans-serif; }
+.live-draft > div { display: flex; flex-wrap: wrap; gap: 8px; }
+.live-draft .button { min-height: 44px; }
+.live-unsaved { display: flex; align-items: center; gap: 12px; }
+.live-unsaved button { min-height: 36px; padding: 0 12px; border: 1px solid currentColor; border-radius: 7px; background: none; color: inherit; font: inherit; font-weight: 700; cursor: pointer; white-space: nowrap; }
+/* Neither of them may cover the controls of a running show. */
+.storage-notice.live-unsaved { top: 78px; bottom: auto; width: max-content; }
+@media (min-width: 901px) { .live-draft { bottom: 146px; max-height: calc(100dvh - 230px); } }
+@media (max-width: 900px) { .live-draft { top: max(12px, env(safe-area-inset-top)); bottom: auto; } }

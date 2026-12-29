@@ -348,6 +348,7 @@ fn main() {
                 tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit
             ) {
                 app.state::<Phase6>().shutdown_ai();
+                app.state::<Phase6>().shutdown_prompter();
             }
             if matches!(event, tauri::RunEvent::Exit) {
                 way_out::end_after(way_out::LONGEST);

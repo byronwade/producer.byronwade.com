@@ -234,10 +234,15 @@ def layouts():
                 page.keyboard.press('End')
                 assert page.evaluate("document.activeElement.id==='tabPlus'")
                 if width == 390:
-                    page.locator('#sideNewChat').focus()
+                    # Home leads the mobile bar. New chat remains in More.
+                    page.locator('#studioHome').focus()
                     page.keyboard.press('ArrowRight')
                     assert page.evaluate("document.activeElement.id==='navProductions'")
                     page.get_by_role('button', name='More places', exact=True).click()
+                    page.locator('#sideNewChat').wait_for()
+                    page.locator('#sideNewChat').focus()
+                    page.keyboard.press('ArrowDown')
+                    assert page.evaluate("document.activeElement.id==='headerFind'")
                 page.locator('#appearanceSettings').click()
                 page.locator('#settingsPage').wait_for()
                 key = f'settings-{width}'

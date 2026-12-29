@@ -491,6 +491,15 @@ static_assets! {
     "/tokens.css" => ("tokens.css", "text/css; charset=utf-8"),
     "/workflow.css" => ("workflow.css", "text/css; charset=utf-8"),
     "/harness.css" => ("harness.css", "text/css; charset=utf-8"),
+    "/cinema.css" => ("cinema.css", "text/css; charset=utf-8"),
+    "/prompter.css" => ("prompter.css", "text/css; charset=utf-8"),
+    "/prompter.js" => ("prompter.js", "text/javascript; charset=utf-8"),
+    "/cutting-room.css" => ("cutting-room.css", "text/css; charset=utf-8"),
+    "/illustrations/coast.webp" => ("illustrations/coast.webp", "image/webp"),
+    "/illustrations/animate.webp" => ("illustrations/animate.webp", "image/webp"),
+    "/illustrations/stream.webp" => ("illustrations/stream.webp", "image/webp"),
+    "/illustrations/tools.webp" => ("illustrations/tools.webp", "image/webp"),
+    "/illustrations/studio.webp" => ("illustrations/studio.webp", "image/webp"),
     "/harness-client.js" => ("harness-client.js", "text/javascript; charset=utf-8"),
     "/harness-editors.js" => ("harness-editors.js", "text/javascript; charset=utf-8"),
     "/harness-artifacts.js" => ("harness-artifacts.js", "text/javascript; charset=utf-8"),
@@ -1898,6 +1907,42 @@ mod tests {
             (
                 "/harness.css",
                 include_bytes!("../../../studio-ui/harness.css"),
+            ),
+            (
+                "/prompter.css",
+                include_bytes!("../../../studio-ui/prompter.css"),
+            ),
+            (
+                "/prompter.js",
+                include_bytes!("../../../studio-ui/prompter.js"),
+            ),
+            (
+                "/cinema.css",
+                include_bytes!("../../../studio-ui/cinema.css"),
+            ),
+            (
+                "/cutting-room.css",
+                include_bytes!("../../../studio-ui/cutting-room.css"),
+            ),
+            (
+                "/illustrations/coast.webp",
+                include_bytes!("../../../studio-ui/illustrations/coast.webp"),
+            ),
+            (
+                "/illustrations/animate.webp",
+                include_bytes!("../../../studio-ui/illustrations/animate.webp"),
+            ),
+            (
+                "/illustrations/stream.webp",
+                include_bytes!("../../../studio-ui/illustrations/stream.webp"),
+            ),
+            (
+                "/illustrations/tools.webp",
+                include_bytes!("../../../studio-ui/illustrations/tools.webp"),
+            ),
+            (
+                "/illustrations/studio.webp",
+                include_bytes!("../../../studio-ui/illustrations/studio.webp"),
             ),
             (
                 "/harness-client.js",

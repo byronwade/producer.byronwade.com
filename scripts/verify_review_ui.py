@@ -18,7 +18,7 @@ from playwright.sync_api import sync_playwright
 
 from verify_comfort_ui import NOTICE, REPLY, ROOT, wait_for
 
-ARTIFACTS = Path(os.environ['PRODUCER_ARTIFACT_DIR'])
+ARTIFACTS = Path(os.environ['PRODUCER_ARTIFACT_DIR']).resolve()
 OUT = ARTIFACTS/'review-ui'
 checks = []
 
@@ -38,17 +38,23 @@ def server():
     for name in (meta.name, *keep):
         (ARTIFACTS/name).unlink(missing_ok=True)
     log = (OUT/'server.log').open('wb')
-    child = subprocess.Popen([str(exe), '--serve-ui'], cwd=ROOT, env=dict(os.environ, PRODUCER_MOCK_OBS='1'),
+    # Packaged builds honor the disposable library only in verification mode.
+    env = dict(os.environ, PRODUCER_MOCK_OBS='1', PRODUCER_ARTIFACT_DIR=str(ARTIFACTS),
+               PRODUCER_AUTH_HOME=str(ARTIFACTS/'review-auth'))
+    child = subprocess.Popen([str(exe), '--serve-ui', '--verify-ui'], cwd=ROOT, env=env,
                              stdout=log, stderr=log, creationflags=subprocess.CREATE_NO_WINDOW)
     try:
         end = time.monotonic()+90
         while not meta.exists() or not meta.stat().st_size:
             assert child.poll() is None and time.monotonic() < end, 'The test server did not start'
             time.sleep(.05)
+        receipt = json.loads(meta.read_text())
+        if receipt.get('pid') != child.pid or child.poll() is not None:
+            raise RuntimeError('The UI server record does not belong to the test process.')
         with sync_playwright() as pw:
             browser = pw.chromium.launch(headless=True, channel=os.environ.get('PRODUCER_BROWSER_CHANNEL', 'msedge'))
             try:
-                yield browser, json.loads(meta.read_text())['url']
+                yield browser, receipt['url']
             finally:
                 browser.close()
     finally:
@@ -69,7 +75,10 @@ def studio(browser, url, size, **options):
     pages = os.environ.get('PRODUCER_UI_DIR')
 
     def local(route):
-        name = urllib.parse.urlsplit(route.request.url).path.strip('/') or 'prototype.html'
+        asked = urllib.parse.urlsplit(route.request.url)
+        if asked.netloc != urllib.parse.urlsplit(url).netloc:
+            return route.continue_()
+        name = asked.path.strip('/') or 'prototype.html'
         file = Path(pages)/name
         if route.request.method != 'GET' or not file.is_file():
             return route.continue_()
@@ -387,7 +396,7 @@ def details(browser, url):
         names = page.locator('#pluginList b:visible')
         names.nth(2).wait_for()
         sizes = names.evaluate_all("items=>items.map(item=>getComputedStyle(item).fontSize)")
-        check(len(sizes) >= 3 and set(sizes) == {'13px'}, 'Plugin names share a size: '+str(sizes))
+        check(len(sizes) >= 3 and set(sizes) == {'14px'}, 'Plugin names share a size: '+str(sizes))
         room(page, 'color')
         heights = page.evaluate("[...document.querySelectorAll('.grade-value')].filter(b=>b.checkVisibility()).map(b=>b.getBoundingClientRect().height)")
         check(heights and min(heights) >= 24, 'Reset values are 24 px targets: '+str(heights[:3]))

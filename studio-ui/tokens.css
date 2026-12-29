@@ -3,6 +3,7 @@
   color-scheme: dark;
   /* Typography */
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Georgia", "Cambria", ui-serif, serif;
   --font-mono: "Geist Mono", ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
   --mono: var(--font-mono);
   --meta-text: 12px;
@@ -54,9 +55,9 @@
   --z-toast: 90;
   --z-countdown: 110;
   --z-air: 120;
-  /* Dark surfaces (Thorbis cool void + brighter sheet + inverted-L frame) */
-  --canvas: oklch(14.5% 0 none);
-  --surface: oklch(20.5% 0 none);
+  /* Keep neutral chrome around color-sensitive work. Video mattes stay black. */
+  --canvas: oklch(16.5% .002 265);
+  --surface: oklch(20.8% .003 265);
   --bg: var(--canvas);
   --rail: var(--canvas);
   --panel: var(--surface);
@@ -65,10 +66,10 @@
   --field: color-mix(in oklab, var(--canvas) 72%, var(--sheet));
   --stage-bg: oklch(8% 0 none);
   --video-matte: #000;
-  /* Dark inks (warm cream on cool neutral) */
-  --fg: oklch(96.8% .009 84.6);
-  --body: oklch(94.1% .013 255.5);
-  --muted: oklch(78% 0 none);
+  /* Dark inks */
+  --fg: oklch(97.5% .002 90);
+  --body: oklch(90.5% .002 265);
+  --muted: oklch(74% .002 265);
   /* Rims, borders & state washes */
   --rim: color-mix(in oklab, var(--fg) 10%, transparent);
   --rim-strong: color-mix(in oklab, var(--fg) 18%, transparent);

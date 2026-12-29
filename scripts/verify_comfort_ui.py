@@ -104,6 +104,9 @@ def main():
             wait_for(page, "!document.getElementById('sendChat').disabled")
             page.evaluate('studio.toggleAI(false)')
 
+            # The project button belongs to a room, outside conversation home.
+            room('design')
+            page.locator('#projectButton').wait_for()
             # Closing a panel returns the keyboard to what opened it.
             page.locator('#projectButton').focus()
             page.keyboard.press('Enter')

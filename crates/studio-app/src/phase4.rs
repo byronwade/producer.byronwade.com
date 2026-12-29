@@ -995,6 +995,14 @@ pub async fn studio_window_close(
         }
     }
     let mut reopen = Reopen(Some(phase6.inner()));
+    // While the window can still stay. After this only the exit itself is left.
+    let prompter = phase6.inner().clone();
+    let finished = tauri::async_runtime::spawn_blocking(move || prompter.finish_prompter())
+        .await
+        .map_err(|e| e.to_string())?;
+    if discard != Some(true) {
+        finished?;
+    }
     phase6.shutdown_ai();
     // Keep the WebView, dispatcher and graphics resources alive until native
     // capture has stopped. Joining OBS from RunEvent::Exit is too late for WGC.

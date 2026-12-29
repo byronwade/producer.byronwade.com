@@ -1,0 +1,407 @@
+/* Cutting room. Keep the caption, sheet, render planes, meters and timeline
+   coordinates under their existing owners. These paints belong to the desks. */
+:root {
+  --cut-rail: var(--panel);
+  --cut-well: var(--field);
+  --cut-console: var(--panel-raised);
+  --cut-rule: var(--rim);
+  --cut-control: color-mix(in oklab, var(--fg) 58%, var(--cut-well));
+  --cut-pick: color-mix(in oklab, var(--accent) 17%, var(--cut-console));
+  --cut-light: color-mix(in oklab, var(--accent-text) 60%, var(--fg));
+  --cut-falloff: radial-gradient(ellipse at 50% 38%, var(--cut-console), var(--cut-well) 74%);
+}
+:root[data-theme=dark] {
+  --cut-rail: color-mix(in oklab, var(--sheet) 56%, #192039);
+  --cut-well: color-mix(in oklab, var(--canvas) 48%, #10152a);
+  --cut-console: color-mix(in oklab, var(--panel-raised) 42%, #27324d);
+}
+:root[data-contrast=more] {
+  --cut-rule: var(--rim-strong);
+  --cut-control: var(--muted);
+}
+
+/* The library and the inspector meet the viewer on opposite sides. */
+:root:not(.cinema) #workspace :is(#deck, #designLibrary, #library, #deliveryLibrary, #inspector),
+:root:not(.cinema) #utility.in-column :is(#panelHeader, #panelContent) {
+  background-color: var(--cut-rail);
+}
+:root #deck :is(#designHead, .order-heading, .dock-heading, .live-audio-head),
+:root #utility.in-column #panelHeader,
+:root #main .room > .room-heading,
+:root #movieDesk .movie-bin-title {
+  background-color: var(--cut-rail);
+  box-shadow: inset 0 -1px var(--cut-rule);
+}
+:root #deck :is(#designHead h2, .order-heading strong, .dock-heading h2),
+:root #main :is(.room-heading h1, .output-head strong, .audio-master h2),
+:root #movieDesk .movie-bin-open {
+  color: var(--fg);
+  font-weight: 620;
+  letter-spacing: -.025em;
+}
+:root #deck :is(#sourceSearch, #producerPanel select, #producerPanel input:not([type=range],[type=checkbox]), #quickInputs select),
+:root #main :is(.grade-grid select, .color-source select, .audio-master input, .export-controls select, .export-controls input),
+:root #movieDesk .movie-filter {
+  background-color: var(--cut-well);
+  border-color: var(--rim-strong);
+}
+:root #designTree:not(:has(.layer-row[aria-selected=true])) .outline-scene[data-selected],
+:root #designTree .layer-row[aria-selected=true],
+:root #deck #sceneList .scene-row[aria-pressed=true],
+:root #deck #sourceList .source-row.selected-source,
+:root #showOrder .cue-card.on,
+:root #main :is(#outputTabs, .seg, #editTabs) button[aria-pressed=true] {
+  color: var(--fg);
+  background-color: var(--cut-pick);
+  box-shadow: inset 2px 0 var(--accent), inset 0 0 0 1px var(--rim);
+}
+:root #main .room :is(.room-heading, .cut-tools, .transition-row, .color-source, .export-controls) button:enabled:active,
+:root #movieDesk .movie-tools button:enabled:active,
+:root #settingsPage .set-button:enabled:active {
+  box-shadow: inset 0 0 0 1px var(--rim-strong), var(--shadow-button-press);
+  transition-duration: 0s;
+}
+
+/* Design — drafting marks only outside the scene. Keep hand, board and
+   presentation modes free to draw their own backgrounds and focus outlines. */
+:root:not(.cinema) #main .room[data-view=design] #designViewport:is(:not([data-board]), [data-board=""]) {
+  background:
+    radial-gradient(circle, var(--rim) .75px, transparent 1px) center / 20px 20px,
+    var(--cut-falloff);
+}
+:root #main .room[data-view=design] #designControls {
+  background: var(--cut-console);
+  border-color: var(--rim-strong);
+  box-shadow: var(--shadow-short), var(--shadow-panel);
+}
+:root #main .room[data-view=design] #designControls button[aria-pressed=true] {
+  background: var(--cut-pick);
+  color: var(--cut-light);
+}
+:root #main .room[data-view=design] #designControls hr { background: var(--rim-strong) }
+:root #main .room[data-view=design] #canvasCaption #designSize {
+  font-family: var(--font-mono);
+  color: var(--muted);
+}
+
+/* Live — numbered cues and a continuous bank of programmable keys. Leave
+   on-air, muted, countdown and drag-state treatments to the live board. */
+:root #showOrder .cue-card kbd {
+  font: 500 var(--meta-text)/1.5 var(--font-mono);
+  color: var(--muted);
+}
+:root #showOrder .cue-card.on kbd { color: var(--cut-light) }
+:root #main .room[data-view=live] :is(.live-board, .transition-row),
+:root #deck #liveAudio { background-color: var(--cut-rail) }
+:root #main .room[data-view=live] .board-tile:not([data-state=on], .moving) .board-press:not(:hover, :active) {
+  background-color: var(--cut-console);
+  box-shadow: inset 0 0 0 1px var(--cut-rule), var(--shadow-button);
+}
+:root #main .room[data-view=live] .board-press::after {
+  font-family: var(--font-mono);
+  letter-spacing: -.02em;
+}
+
+/* Inputs — frame the source controls outside the camera and microphone feeds. */
+:root #main .room[data-view=inputs] :is(.wall-toolbar, .mic-audition, #inputMixer),
+:root #deck #quickInputs { background-color: var(--cut-rail) }
+:root #main .room[data-view=inputs] :is(.wall-toolbar, .mic-audition header),
+:root #deck #quickInputs { box-shadow: inset 0 1px var(--cut-rule) }
+:root #main .room[data-view=inputs] #wallNotice {
+  text-wrap: balance;
+}
+:root #deck #sourceList .source-name strong { font-weight: 550 }
+:root #deck .source-glyph { box-shadow: inset 0 0 0 1px var(--cut-rule) }
+
+/* Edit and Film — a small strip of exposed film, painted only on empty desks.
+   The image is decorative and consumes no input or timeline hit targets. */
+:root #main .room[data-view=edit] {
+  --cut-frame:
+    repeating-linear-gradient(90deg, #b5bfd7 0 4px, transparent 4px 10px) center 4px / calc(100% - 14px) 3px no-repeat,
+    repeating-linear-gradient(90deg, #b5bfd7 0 4px, transparent 4px 10px) center calc(100% - 4px) / calc(100% - 14px) 3px no-repeat,
+    linear-gradient(#10162a 14%, transparent 14% 86%, #10162a 86%),
+    linear-gradient(156deg, transparent 55%, #1c263f 55.5%),
+    linear-gradient(203deg, transparent 59%, #283454 59.5%),
+    linear-gradient(147deg, transparent 53%, #555478 53.5%),
+    radial-gradient(circle at 65% 42%, #ffdf9a 0 9%, transparent 9.7%),
+    linear-gradient(172deg, #374571 12%, #a2788d 40%, #ffa163 59%, #cb7e68);
+}
+:root #main .room[data-view=edit] #clipEmpty:not([hidden]),
+:root #main .room[data-view=audio] .loudness-view.no-mic,
+:root #main .room[data-view=deliver] #outputMonitor:has(#outputMessage:not([hidden])) {
+  background: var(--cut-falloff);
+}
+:root #main .room[data-view=edit] #clipEmpty strong,
+:root #main .room[data-view=audio] .first-mic h2,
+:root #main .room[data-view=deliver] #outputHint {
+  font-size: var(--title-text);
+  line-height: 1.25;
+  font-weight: 610;
+  letter-spacing: -.035em;
+  color: var(--fg);
+  text-wrap: balance;
+}
+:root #main .room[data-view=edit] #clipEmpty p,
+:root #main .room[data-view=audio] .first-mic p,
+:root #movieDesk .movie-intro p {
+  font-size: var(--ui-text);
+  line-height: 1.5;
+  text-wrap: balance;
+}
+:root #main .room[data-view=edit] :is(#clipTimeline, .cut-tools) {
+  background-color: var(--cut-rail);
+}
+:root #main .room[data-view=edit] #cutTime,
+:root #movieDesk #movieTime {
+  font-family: var(--font-mono);
+  color: var(--cut-light);
+  font-variant-numeric: tabular-nums;
+}
+:root #movieDesk:not([hidden]) {
+  --movie-track-bg: var(--cut-well);
+  --rail: var(--cut-rail);
+}
+:root #movieDesk .movie-bin-foot,
+:root #movieDesk .movie-toolbar {
+  box-shadow: inset 0 1px var(--cut-rule), inset 0 -1px var(--cut-rule);
+}
+:root #movieDesk .movie-lane:nth-child(even) { background-color: var(--wash) }
+:root #movieDesk .movie-ruler { border-bottom-color: var(--rim-strong) }
+:root #movieDesk .movie-tools button[aria-pressed=true]:not(:hover) {
+  background-color: var(--cut-pick);
+  color: var(--cut-light);
+}
+:root #movieDesk:not(.has-movie) .movie-canvas::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: var(--cut-falloff);
+}
+:root #movieDesk .movie-intro {
+  color: var(--fg);
+  max-height: 100%;
+  max-width: 100%;
+  overflow: auto;
+  justify-content: safe center;
+}
+:root #movieDesk .movie-intro h2 { font-weight: 620; line-height: 1.22; letter-spacing: -.04em }
+:root #movieDesk .movie-intro p { color: var(--muted) }
+:root #movieDesk .movie-intro .movie-row button:not(.commit) {
+  color: var(--fg);
+  background: var(--cut-rail);
+  box-shadow: inset 0 0 0 1px var(--rim-strong);
+}
+:root #movieDesk .movie-intro .movie-row button:not(.commit):hover { background: var(--selected) }
+:root #movieDesk .movie-intro .movie-row button.commit {
+  background: var(--commit);
+  color: var(--commit-fg);
+  box-shadow: var(--shadow-commit);
+}
+:root #movieDesk .movie-intro .movie-row button.commit:hover { background: var(--commit-hover) }
+:root #movieDesk .movie-intro .movie-row button:focus-visible {
+  outline-offset: 2px;
+}
+@media (min-height: 650px) {
+  :root #main #clipEmpty::before,
+  :root #movieDesk .movie-intro::before {
+    content: "";
+    width: 124px;
+    height: 78px;
+    flex: 0 1 78px;
+    min-height: 0;
+    margin-bottom: var(--space-3);
+    background: var(--cut-frame);
+    border-radius: var(--radius-xs);
+    box-shadow: 0 0 0 1px var(--rim-strong), 0 10px 24px #05081938;
+    pointer-events: none;
+  }
+}
+
+/* Color — the surround stays neutral at the picture. Use inset readouts to
+   distinguish scrubbable numbers from their labels without moving sliders. */
+:root #main .room[data-view=color] .grade-controls {
+  background-color: var(--cut-rail);
+  box-shadow: inset 0 1px var(--cut-rule);
+}
+:root #main .room[data-view=color] .grade-grid .grade-value {
+  background: var(--cut-well);
+  color: var(--fg);
+  font-family: var(--font-mono);
+  box-shadow: inset 0 0 0 1px var(--rim-strong);
+}
+:root #main .room[data-view=color] .grade-grid .grade-value:hover { background: var(--cut-pick) }
+:root #main .room[data-view=color] .grade-grid input[type=range] {
+  accent-color: var(--cut-light);
+}
+
+/* Audio — a quiet waveform on the disconnected view only. No generated
+   signals or decoration under the measured history or the channel strips. */
+:root #main .room[data-view=audio] :is(.audio-master, #audioMixer) {
+  background-color: var(--cut-rail);
+  box-shadow: inset 0 1px var(--cut-rule);
+}
+:root #main .room:is([data-view=inputs], [data-view=audio]) #mixer,
+:root #main .room:is([data-view=inputs], [data-view=audio]) #mixer .dock-heading {
+  background-color: var(--cut-rail);
+}
+:root #main .room[data-view=audio] #audioPeak {
+  font-family: var(--font-mono);
+  letter-spacing: -.045em;
+}
+:root #main .room[data-view=audio] #connectFirstMic:not(:hover) {
+  background-color: var(--cut-console);
+  color: var(--fg);
+  box-shadow: inset 0 0 0 1px var(--rim-strong);
+}
+@media (min-height: 650px) {
+  :root #main .room[data-view=audio] .first-mic::before {
+    content: "";
+    width: 138px;
+    height: 54px;
+    margin-bottom: var(--space-2);
+    background: linear-gradient(90deg, var(--cut-control), var(--cut-light) 45%, var(--cut-control));
+    mask: repeating-linear-gradient(90deg, black 0 3px, transparent 3px 7px);
+    clip-path: polygon(0 46%, 10% 40%, 16% 16%, 24% 45%, 32% 28%, 37% 0, 46% 40%, 53% 20%, 62% 46%, 70% 30%, 75% 8%, 85% 41%, 92% 33%, 100% 48%, 100% 52%, 92% 67%, 85% 59%, 75% 92%, 70% 70%, 62% 54%, 53% 80%, 46% 60%, 37% 100%, 32% 72%, 24% 55%, 16% 84%, 10% 60%, 0 54%);
+  }
+}
+
+/* Deliver — separate the review monitor, queue and destination controls. */
+:root #main .room[data-view=deliver] :is(.output-head, #queueSheet, .export-controls) {
+  background-color: var(--cut-rail);
+}
+:root #main .room[data-view=deliver] #queueSheet { box-shadow: inset 1px 0 var(--cut-rule) }
+:root #main .room[data-view=deliver] .export-controls { box-shadow: inset 0 1px var(--cut-rule) }
+:root #main .room[data-view=deliver] #outputSymbol .glyph {
+  color: var(--cut-light);
+  stroke-width: 1.5;
+}
+:root #main .room[data-view=deliver] #outputMessage { justify-content: safe center }
+:root #main .room[data-view=deliver] #outputHint { max-width: 25ch; margin-bottom: var(--space-2) }
+:root #main .room[data-view=deliver] #queueChoose:not(:hover),
+:root #main .room[data-view=edit] #clipOpen:not(:hover) {
+  box-shadow: var(--shadow-commit);
+}
+:root #main .room[data-view=deliver] .job-row { border-color: var(--cut-rule) }
+
+/* Plugins — a two-column catalog, with a single index on narrow desks.
+   Preserve the existing container breakpoints, filtering and action widths. */
+:root #main .room[data-view=plugins] #pluginHome,
+:root:root:root #settingsPage {
+  background: linear-gradient(180deg, var(--cut-rail), var(--sheet) 480px);
+}
+:root #main .room[data-view=plugins] #pluginHome .plug {
+  max-width: 980px;
+  padding-block-start: clamp(22px, 5vh, 56px);
+}
+:root #main .room[data-view=plugins] #pluginHome h1,
+:root:root:root #settingsPage .set-head h2 {
+  font-size: clamp(var(--title-text), 2.1vw, calc(var(--title-text) + 10px));
+  font-weight: 630;
+  line-height: 1.2;
+  letter-spacing: -.045em;
+  text-wrap: balance;
+}
+:root #main .room[data-view=plugins] #pluginHome .plug-find,
+:root:root:root #settingsNav .set-find {
+  background: var(--cut-well);
+  border-color: var(--rim-strong);
+}
+:root #main .room[data-view=plugins] #pluginKinds {
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--cut-rule);
+  margin-bottom: var(--space-2);
+}
+:root #main .room[data-view=plugins] #pluginKinds button {
+  border-radius: var(--radius-sm);
+  font-weight: 520;
+}
+:root #main .room[data-view=plugins] #pluginKinds [aria-pressed=true] {
+  background: var(--cut-pick);
+  color: var(--fg);
+  box-shadow: inset 0 0 0 1px var(--rim);
+}
+:root #main .room[data-view=plugins] #pluginList .plug-row {
+  min-height: calc(var(--row) + 36px);
+  box-shadow: inset 0 -1px var(--border);
+}
+:root #main .room[data-view=plugins] #pluginList .plug-art {
+  background: var(--cut-console);
+  box-shadow: inset 0 0 0 1px var(--rim-strong);
+}
+:root #main .room[data-view=plugins] #pluginList .plug-text b {
+  font-size: var(--body-text);
+  font-weight: 590;
+  letter-spacing: -.02em;
+}
+:root #main .room[data-view=plugins] #pluginList .plug-press:not(.on) {
+  border-radius: var(--radius-sm);
+  box-shadow: inset 0 0 0 1px var(--cut-rule);
+}
+:root #main .room[data-view=plugins] #pluginList .plug-none {
+  padding-block: var(--space-6);
+  text-align: center;
+  text-wrap: balance;
+}
+
+/* Settings — navigation, headings, and full-width groups share a baseline.
+   Keep preview artwork and switch positions controlled by the native page. */
+:root:root:root #settingsNav .set-label {
+  font-weight: 580;
+  letter-spacing: .015em;
+}
+:root:root:root #settingsNav .set-item[aria-current=page] {
+  background: var(--cut-pick);
+  box-shadow: inset 0 0 0 1px var(--cut-rule);
+  font-weight: 570;
+}
+:root:root:root #settingsPage .set-column {
+  padding-top: clamp(22px, 5vh, 56px);
+  max-width: 796px;
+}
+:root:root:root #settingsPage .set-group h3 {
+  font-weight: 600;
+  letter-spacing: -.025em;
+}
+:root:root:root #settingsPage .set-card {
+  background-color: var(--cut-rail);
+  box-shadow: inset 0 0 0 1px var(--cut-rule);
+  border-radius: var(--radius-md);
+  padding-inline: var(--space-4);
+}
+:root:root:root #settingsPage .set-card > .set-row + .set-row {
+  box-shadow: inset 0 1px var(--cut-rule);
+}
+:root:root:root #settingsPage .set-card .set-text b { font-weight: 550 }
+:root:root:root #settingsPage :is(.set-pick, .set-menu select, .set-number input) {
+  border-color: var(--rim-strong);
+  background-color: var(--cut-well);
+}
+:root:root:root #settingsPage .set-pick label:has(:checked) {
+  background: var(--cut-pick);
+  color: var(--fg);
+  box-shadow: inset 0 0 0 1px var(--rim);
+}
+:root:root:root #settingsPage input.setting-toggle {
+  box-shadow: 0 0 0 1px var(--cut-control);
+}
+:root:root:root #settingsPage input.setting-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+@container (width < 560px) {
+  :root:root:root #settingsPage .set-card { padding-inline: var(--space-2) }
+}
+@media (max-height: 640px), (max-width: 560px) {
+  :root #main .room[data-view=deliver] #outputHint { font-size: var(--body-text); margin: 0 }
+  :root #main .room[data-view=edit] #clipEmpty strong,
+  :root #main .room[data-view=audio] .first-mic h2 { font-size: var(--room-text) }
+  :root #movieDesk .movie-intro { gap: 6px; padding: 8px }
+  :root #movieDesk .movie-intro p { margin-bottom: var(--space-1) }
+}
+@media (forced-colors: active) {
+  :root #main #clipEmpty::before,
+  :root #movieDesk .movie-intro::before,
+  :root #main .room[data-view=audio] .first-mic::before { content: none }
+}

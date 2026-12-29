@@ -773,7 +773,7 @@ function applyLayout(){
  updateGuides();
  root.dataset.theme=a.theme||'dark';root.dataset.accent=a.accent||'cobalt';root.dataset.density=a.density||'comfortable';root.dataset.preset=a.preset||'Director';root.classList.toggle('cinema',a.cinema===true);
  const chatHome=!panels.mode&&typeof harnessClient!=='undefined'&&harnessClient.state.activeView==='chat';
- const isHub=!panels.mode&&typeof harnessClient!=='undefined'&&['activity','productions','library','team','automations','workspaces','connections'].includes(harnessClient.state.activeView);
+ const isHub=!panels.mode&&typeof harnessClient!=='undefined'&&['activity','productions','library','team','automations','workspaces','connections','prompter'].includes(harnessClient.state.activeView);
  const open=chatHome||(!isHub&&((l.right_open===true&&!panels.has('chat')&&panels.mode!=='chat')||(panels.mode==='chat'&&l.right_open===true)));
  // The chat and the settings of a thing have a column each.
  const frame=studioSidebar.arrange(l,open,panels.docked()),{left,right}=frame;
@@ -1304,7 +1304,7 @@ const actions={
  scene_text:()=>sourceLibrary.add({type:'graphic',id:'plain'},sceneDesk.scene()),
  scene_shape:()=>sourceLibrary.add({type:'graphic',id:'shape'},sceneDesk.scene()),
  scene_insert:()=>sourcePicker(sceneDesk.scene()),scene_all:()=>sceneBoard.overview(),scene_active:()=>sceneBoard.active(),
- projects:()=>projectDesk.library(),save_version:()=>projectDesk.checkpoint(),cinema:()=>toggleCinema(),ai:()=>toggleAI(),ai_alt:()=>toggleAI(),palette:()=>openPalette(),help:()=>shortcutSettings(),record:()=>pressRecord(),stream:()=>toggleStream(),studio:()=>toggleStudio(),mute:()=>studioSidebar.pressMic(),transition:()=>director.take(),left_drawer:()=>toggleDock('left'),right_drawer:()=>panels.covers()?panels.hide():toggleAI(),sidebar:()=>{if(!state.settings.appearance.cinema)studioSidebar.toggleSide();},new_chat:()=>studioChats.create(),theme:toggleTheme,...Object.fromEntries(roomNames.map(room=>['room_'+room,room==='edit'?studioSidebar.edit:()=>showRoom(room)]))};
+ projects:()=>projectDesk.library(),save_version:()=>projectDesk.checkpoint(),cinema:()=>toggleCinema(),ai:()=>toggleAI(),ai_alt:()=>toggleAI(),palette:()=>openPalette(),help:()=>shortcutSettings(),record:()=>pressRecord(),stream:()=>toggleStream(),studio:()=>toggleStudio(),mute:()=>studioSidebar.pressMic(),transition:()=>director.take(),left_drawer:()=>toggleDock('left'),right_drawer:()=>panels.front()?panels.hide():toggleAI(),sidebar:()=>{if(!state.settings.appearance.cinema)studioSidebar.toggleSide();},new_chat:()=>studioChats.create(),theme:toggleTheme,...Object.fromEntries(roomNames.map(room=>['room_'+room,room==='edit'?studioSidebar.edit:()=>showRoom(room)]))};
 function openPalette(){commandDesk.open();}
 function closePalette(){commandDesk.close();}
 function ask(){commandDesk.draft();}

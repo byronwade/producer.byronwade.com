@@ -181,6 +181,7 @@ const commandDesk = (() => {
     ['Automations','automations','workflows|plugins|batch|tools'],
     ['Workspaces','workspaces','ai context|memory|instructions|style'],
     ['Connections','connections','mcp|providers|channels|hardware|cameras|lights'],
+    ['Teleprompter','prompter','cue|script|autocue|lines|read|lyrics'],
    ]){
     add(label,'Workspace',()=>harnessShell.setView(view),tags);
    }
