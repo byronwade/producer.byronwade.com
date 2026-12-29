@@ -773,7 +773,7 @@ function applyLayout(){
  updateGuides();
  root.dataset.theme=a.theme||'dark';root.dataset.accent=a.accent||'cobalt';root.dataset.density=a.density||'comfortable';root.dataset.preset=a.preset||'Director';root.classList.toggle('cinema',a.cinema===true);
  const chatHome=!panels.mode&&typeof harnessClient!=='undefined'&&harnessClient.state.activeView==='chat';
- const isHub=!panels.mode&&typeof harnessClient!=='undefined'&&['activity','productions','library','team','automations','workspaces','connections'].includes(harnessClient.state.activeView);
+ const isHub=!panels.mode&&typeof harnessClient!=='undefined'&&['activity','productions','library','team','automations','workspaces','connections','prompter'].includes(harnessClient.state.activeView);
  const open=chatHome||(!isHub&&((l.right_open===true&&!panels.has('chat')&&panels.mode!=='chat')||(panels.mode==='chat'&&l.right_open===true)));
  // The chat and the settings of a thing have a column each.
  const frame=studioSidebar.arrange(l,open,panels.docked()),{left,right}=frame;

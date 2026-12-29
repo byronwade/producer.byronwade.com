@@ -2,12 +2,25 @@
 //! by name and never pass arbitrary files or shell commands.
 #[cfg(windows)]
 pub(super) fn browser(url:&str)->Result<(),String>{
+    if !url.starts_with("https://"){return Err("Invalid browser link.".into());}
+    show(url)
+}
+/// The teleprompter's own page on this PC. The caller makes the link itself.
+#[cfg(windows)]
+pub(super) fn own_page(url:&str)->Result<(),String>{
+    if !url.starts_with("http://127.0.0.1:"){return Err("Invalid browser link.".into());}
+    show(url)
+}
+#[cfg(not(windows))]
+pub(super) fn own_page(_: &str)->Result<(),String>{Err("Open this link on Windows.".into())}
+#[cfg(windows)]
+fn show(url:&str)->Result<(),String>{
     use std::ptr::null;
     #[link(name="shell32")]
     extern "system" {
         fn ShellExecuteW(hwnd:*mut std::ffi::c_void,op:*const u16,file:*const u16,params:*const u16,dir:*const u16,show:i32)->isize;
     }
-    if !url.starts_with("https://") || url.chars().any(char::is_control){return Err("Invalid browser link.".into());}
+    if url.chars().any(char::is_control){return Err("Invalid browser link.".into());}
     let url:Vec<_>=url.encode_utf16().chain(Some(0)).collect();
     let result=unsafe{ShellExecuteW(std::ptr::null_mut(),null(),url.as_ptr(),null(),null(),1)};
     if result>32{Ok(())}else{Err("Couldn't open the default browser.".into())}

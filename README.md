@@ -63,7 +63,7 @@ Known limits of 1.0.1, stated plainly:
 
 ## What is on `main` beyond 1.0.1
 
-The `main` branch (workspace version 1.1.0-preview.2) holds development source that is newer than the 1.0.1 package. It includes the redesigned window, where inputs and layers are grouped under Scenes and Editing and Live share the header switcher, plus captions and word editing, accounts, working together, scene changes, and assistant changes. These changes have not been published as a release, and the published 1.0.1 package predates them.
+The `main` branch (workspace version 1.1.0-preview.2) holds development source that is newer than the 1.0.1 package. It includes the redesigned window, where inputs and layers are grouped under Scenes and Editing and Live share the header switcher, plus captions and word editing, accounts, working together, scene changes, and assistant changes. It also has redesigned pages for streaming, animation and film, and a [teleprompter](docs/Teleprompter.md) that other screens can read and edit together. These changes have not been published as a release, and the published 1.0.1 package predates them.
 
 ## What's Inside the Repo
 
@@ -77,6 +77,7 @@ The repository has three layers: the root Rust workspace that builds the desktop
 | `crates/obs-bridge`, `crates/libobs-sys` | The bridge to libobs and its Rust bindings. |
 | `crates/producer-mcp` | The local MCP server that lets AI tools drive Studio. |
 | `studio-ui` | The desktop UI. |
+| `cue` | The teleprompter pages, which are built into the desktop app. See [docs/Teleprompter.md](docs/Teleprompter.md). |
 | `docs` | The website (GitHub Pages) and design notes, including [docs/Movie-editor.md](docs/Movie-editor.md). |
 | `scripts` | Build, packaging, and verification scripts. |
 | `vendor` | Vendored dependencies. |

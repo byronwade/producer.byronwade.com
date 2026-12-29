@@ -1,0 +1,10 @@
+[
+  { "mine": { "at": 5, "del": 0, "ins": "x" }, "theirs": { "at": 2, "del": 0, "ins": "ab" }, "want": { "at": 7, "del": 0, "ins": "x" } },
+  { "mine": { "at": 2, "del": 0, "ins": "x" }, "theirs": { "at": 2, "del": 0, "ins": "ab" }, "want": { "at": 4, "del": 0, "ins": "x" } },
+  { "mine": { "at": 1, "del": 0, "ins": "x" }, "theirs": { "at": 2, "del": 3, "ins": "" }, "want": { "at": 1, "del": 0, "ins": "x" } },
+  { "mine": { "at": 3, "del": 0, "ins": "x" }, "theirs": { "at": 1, "del": 5, "ins": "ab" }, "want": { "at": 3, "del": 0, "ins": "x" } },
+  { "mine": { "at": 1, "del": 3, "ins": "x" }, "theirs": { "at": 2, "del": 5, "ins": "ab" }, "want": { "at": 1, "del": 1, "ins": "x" } },
+  { "mine": { "at": 3, "del": 6, "ins": "x" }, "theirs": { "at": 2, "del": 4, "ins": "ab" }, "want": { "at": 4, "del": 3, "ins": "x" } },
+  { "mine": { "at": 0, "del": 9, "ins": "" }, "theirs": { "at": 2, "del": 1, "ins": "abc" }, "want": { "at": 0, "del": 11, "ins": "" } },
+  { "mine": { "at": 3, "del": 1, "ins": "x" }, "theirs": { "at": 2, "del": 4, "ins": "" }, "want": { "at": 2, "del": 0, "ins": "x" } }
+]

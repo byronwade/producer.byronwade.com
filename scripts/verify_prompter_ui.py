@@ -1,0 +1,270 @@
+"""The teleprompter as people meet it: the switch, the page, two editors and reading screens.
+
+Runs the Rust gateway with simulated capture and a scratch library, like
+verify_review_ui. Everything stays on this PC, unless PRODUCER_PROMPTER_INTERNET
+is 1: that also opens a temporary Cloudflare link to a sample script and closes it.
+With --desktop it checks the real desktop window instead.
+"""
+import os
+import re
+import sys
+import time
+
+from verify_review_ui import ARTIFACTS, server, studio
+
+OUT = ARTIFACTS / 'prompter-ui'
+SCRIPT = ('# Good evening\n\nWelcome to the show. Tonight we read together, line by line.\n\n'
+          'The first guest is a carpenter. The second guest is a clock.\n\n'
+          'Stay with us until the end, because the end is the best part.')
+START = time.monotonic()
+
+
+class Checks(list):
+    def append(self, label):
+        super().append(label)
+        print(f'{time.monotonic() - START:5.1f}  {label}', flush=True)
+
+
+checks = Checks()
+errors = []
+
+
+def check(value, label):
+    assert value, label
+    checks.append(label)
+
+
+def until(ask, label, seconds=12):
+    end = time.monotonic() + seconds
+    while True:
+        value = ask()
+        if value:
+            checks.append(label)
+            return value
+        assert time.monotonic() < end, label
+        time.sleep(.05)
+
+
+def watch(page, name):
+    page.on('pageerror', lambda e: errors.append((name, str(e))))
+    page.on('console', lambda m: errors.append((name, m.text)) if m.type == 'error' else None)
+
+
+def screen(browser, link, name, size=(1280, 720), **more):
+    context = browser.new_context(viewport=dict(width=size[0], height=size[1]), **more)
+    page = context.new_page()
+    page.set_default_timeout(8000)
+    watch(page, name)
+    page.goto(link)
+    return page
+
+
+def fits(page):
+    return page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')
+
+
+def main():
+    OUT.mkdir(parents=True, exist_ok=True)
+    with server() as (browser, url), studio(browser, url, (1440, 900)) as page:
+        watch(page, 'studio')
+        page.wait_for_function('window.studio?.state?.settings && harnessClient.state.ready')
+        ask = lambda action, **args: page.evaluate('a => api("prompter", a)', dict(action=action, **args))
+        shot = lambda who, name: who.screenshot(path=OUT / (name + '.png'))
+        # Stay off the network, so Windows does not ask about its firewall.
+        ask('start', network=False)
+        ask('stop')
+
+        # The switch at the foot of the sidebar.
+        switch = page.locator('#prompterToggle')
+        check(switch.is_visible() and not switch.is_checked(), 'The switch starts off')
+        gap = page.evaluate("document.querySelector('.side-foot').getBoundingClientRect().top - document.getElementById('sidePrompter').getBoundingClientRect().bottom")
+        check(0 <= gap < 16, 'The switch is at the bottom of the sidebar')
+        page.locator('#navPrompter').click()
+        check(page.locator('.pr-off').is_visible(), 'The page explains itself while off')
+        check(page.locator('#navPrompter').get_attribute('aria-current') == 'page', 'The page is marked in the sidebar')
+        shot(page, 'off')
+        page.locator('#studioHome').click()
+        switch.focus()
+        page.keyboard.press('Space')
+        page.locator('.pr-live').wait_for()
+        check(switch.is_checked() and page.locator('#prompterPower').is_checked(), 'The keyboard turns it on, and both switches agree')
+        status = ask('status')
+        check(status['on'] and not status['network'], 'It serves this PC only')
+
+        # The host writes a script inside Producer.
+        frame = page.frame_locator('.pr-stage iframe')
+
+        frame.locator('.empty-stage button, .edit-script').first.click()
+        host = frame.get_by_label('Live script', exact=True)
+        host.fill(SCRIPT)
+        frame.get_by_label('Script name').fill('Opening night')
+        until(lambda: page.locator('.pr-head p').inner_text() == 'Opening night', 'The page names the script')
+        shot(page, 'host-editing')
+
+        # A reading screen and two other editors, each in a browser of its own.
+        read = screen(browser, status['reader']['here'], 'reader')
+        phone = screen(browser, status['reader']['here'], 'phone', (390, 844), has_touch=True, is_mobile=True)
+        amy = screen(browser, status['editor']['here'], 'editor one')
+        ben = screen(browser, status['editor']['here'], 'editor two', (390, 844), has_touch=True, is_mobile=True)
+        for who in (read, phone):
+            who.locator('.lyric-line').first.wait_for()
+            check('Good evening' in who.locator('.lyric-stage').inner_text(), 'The script is on the reading screen')
+            check(who.locator('textarea, .play-button').count() == 0, 'A reading screen has nothing that changes the show')
+            check(fits(who), 'The reading screen fits')
+        until(lambda: page.locator('.pr-crowd li').count() == 4, 'The page counts four screens')
+        for who in (amy, ben):
+            who.get_by_label('Live script', exact=True).wait_for()
+            check(fits(who), 'The editor fits')
+
+        # Both type at once, at different places. Nobody loses a letter.
+        a, b = amy.get_by_label('Live script', exact=True), ben.get_by_label('Live script', exact=True)
+        a.evaluate('n => { n.focus(); n.setSelectionRange(0, 0); }')
+        b.evaluate('n => { n.focus(); n.setSelectionRange(n.value.length, n.value.length); }')
+        for left, right in zip('AMY WROTE THIS. ', ' BEN WROTE THAT.'):
+            amy.keyboard.type(left)
+            ben.keyboard.type(right)
+        want = 'AMY WROTE THIS. ' + SCRIPT + ' BEN WROTE THAT.'
+        for name, box in (('one editor', a), ('the other editor', b), ('Producer', host)):
+            until(lambda: box.input_value() == want, f'Both people\'s words arrive in {name}')
+        until(lambda: 'AMY WROTE THIS.' in read.locator('.lyric-stage').inner_text(), 'Reading screens follow the words')
+        shot(amy, 'editor')
+        shot(ben, 'editor-phone')
+
+        # Playback goes from Producer to every screen.
+        frame.get_by_label('Close editor').click()
+        frame.locator('.play-button').click()
+        until(lambda: ask('status')['playing'], 'Play runs the show')
+        line = lambda who: who.evaluate("[...document.querySelectorAll('.lyric-line')].find(n => n.classList.contains('current'))?.textContent")
+        first = line(read)
+        until(lambda: line(read) != first, 'The reading screen moves on by itself', 25)
+        # A phone breaks its lines elsewhere, so compare the place in the script.
+        plain = ' '.join(want.replace('#', ' ').split())
+        def place(who):
+            text = ' '.join(line(who).split())
+            return plain.index(text), plain.index(text) + len(text)
+        def together():
+            (a0, a1), (b0, b1) = place(read), place(phone)
+            return a0 < b1 and b0 < a1
+        until(together, 'A phone and a monitor read the same words', 3)
+        shot(page, 'host-playing')
+        shot(read, 'reader')
+        shot(phone, 'reader-phone')
+        # Going to another page of Producer must not stop a show.
+        page.evaluate("document.querySelector('.pr-stage iframe').dataset.same = 'yes'")
+        page.locator('#studioHome').click()
+        check(page.locator('#prompterDesk').is_hidden(), 'Home covers the teleprompter')
+        check(ask('status')['playing'], 'The show goes on behind other pages')
+        page.locator('#navPrompter').click()
+        check(page.locator('.pr-stage iframe').get_attribute('data-same') == 'yes', 'Coming back does not start the frame again')
+        frame.locator('.play-button').click()
+        until(lambda: not ask('status')['playing'], 'Pause stops the show')
+
+        # Delay.
+        page.locator('#prompterDelay').fill('3')
+        page.locator('#prompterDelay').press('Tab')
+        until(lambda: ask('status')['delay'] == 3, 'The delay is kept')
+        a.evaluate('n => { n.focus(); n.setSelectionRange(0, 0); }')
+        sent = time.monotonic()
+        amy.keyboard.type('LATER. ')
+        until(lambda: host.count() == 0 and 'LATER.' in frame.locator('.lyric-stage').inner_text(), 'Producer shows a change at once', 2)
+        until(lambda: 'LATER.' in read.locator('.lyric-stage').inner_text(), 'The delayed screen shows it too')
+        check(2.5 < time.monotonic() - sent < 6, 'It comes after the delay')
+        page.locator('#prompterDelay').fill('0')
+        page.locator('#prompterDelay').press('Tab')
+
+        # Links.
+        code = page.evaluate("async () => { const q = await api('prompter', {action: 'qr', who: 'reader', place: 'here'}); return [q.cells.length === q.width ** 2, q.link]; }")
+        check(code == [True, status['reader']['here']], 'The square holds the reading link')
+        end = page.get_by_role('button', name='End all links')
+        end.click()
+        check(ask('status')['reader'] == status['reader'], 'The first press only asks')
+        end.click()
+        for who in (read, phone, amy, ben):
+            who.get_by_text('This link has ended').wait_for()
+        checks.append('Old links end for everyone')
+        fresh = ask('status')
+        check(fresh['reader']['here'] != status['reader']['here'], 'There are new links')
+        late = screen(browser, status['reader']['here'], 'old link')
+        late.get_by_text('This link has ended').wait_for()
+        checks.append('An old link stays closed')
+
+        # Off and on again: a waiting screen returns by itself, with the same script.
+        wall = screen(browser, fresh['reader']['here'], 'wall')
+        wall.locator('.lyric-line').first.wait_for()
+        switch.click()
+        page.locator('.pr-off').wait_for()
+        check(page.locator('.pr-stage iframe').count() == 0, 'Off closes the frame')
+        until(lambda: 'not reachable' in wall.locator('body').inner_text() or 'off' in wall.locator('body').inner_text().lower(), 'A screen says that it lost Producer')
+        shot(wall, 'reader-off')
+        switch.click()
+        until(lambda: page.locator('.pr-crowd li').count() == 1, 'The screen joins again by itself', 40)
+        until(lambda: 'LATER.' in frame.locator('.lyric-stage').inner_text(), 'The script is still there')
+
+        # Layouts and themes of the page.
+        for width, height in ((1440, 900), (1024, 680), (940, 500), (390, 844)):
+            page.set_viewport_size(dict(width=width, height=height))
+            page.wait_for_timeout(250)
+            bad = page.evaluate("""() => [...document.querySelectorAll('#prompterDesk, #prompterDesk *, #sidePrompter')].filter(n => n.checkVisibility() && n.scrollWidth > n.clientWidth + 2 && getComputedStyle(n).display !== 'inline' && !n.closest('svg, .pr-head p, li')).map(n => n.className || n.id || n.tagName)""")
+            check(not bad, f'The page fits {width} by {height}: {bad}')
+            shot(page, f'page-{width}')
+        page.set_viewport_size(dict(width=1440, height=900))
+        page.evaluate("document.documentElement.dataset.theme = 'light'")
+        shot(page, 'page-light')
+        page.locator('.pr-places button').nth(1).click()
+        shot(page, 'page-anywhere')
+
+        if os.environ.get('PRODUCER_PROMPTER_INTERNET') == '1':
+            try:
+                page.locator('.pr-join button', has_text='Make a link').click()
+                link = until(lambda: ask('status')['reader']['internet'], 'An internet link opens', 60)
+                check(re.match(r'https://[a-z0-9-]+\.trycloudflare\.com/', link), 'It is a temporary Cloudflare link')
+                far = screen(browser, 'about:blank', 'internet')
+                # A new name can take a moment to be known everywhere.
+                for turn in range(15):
+                    try:
+                        far.goto(link, timeout=8000)
+                        far.locator('.lyric-line').first.wait_for(timeout=5000)
+                        break
+                    except Exception:
+                        time.sleep(2)
+                check('LATER.' in far.locator('.lyric-stage').inner_text(), 'The script reads over the internet')
+                until(lambda: len(ask('status')['people']) == 2, 'The internet screen is counted')
+                page.locator('.pr-square svg').wait_for()
+                shot(page, 'internet')
+            finally:
+                ask('internet', on=False)
+            until(lambda: ask('status')['internet']['state'] == 'off', 'The internet link closes')
+        ask('stop')
+    # Lost connections and ended links are what this test causes on purpose.
+    real = [e for e in errors if not re.search(r'WebSocket|Failed to load resource|ERR_|chrome-error', e[1])]
+    assert not real, real
+    print(f'{len(checks)} teleprompter checks passed. Pictures: {OUT}')
+
+
+def desktop():
+    """The same page in the real WebView2 window, which has other rules for frames than a browser."""
+    from verify_chat_panel import producer, window
+    with producer() as browser:
+        found = []
+        page = window(browser, found)
+        page.set_default_timeout(15000)
+        until(lambda: page.evaluate('Boolean(window.studio?.state?.settings && harnessClient.state.ready)'), 'The desktop window opens', 60)
+        page.evaluate("api('prompter', {action: 'start', network: false}).then(() => harnessShell.setView('prompter'))")
+        frame = page.frame_locator('.pr-stage iframe')
+        frame.locator('.edit-script').click()
+        frame.get_by_label('Live script', exact=True).fill(SCRIPT)
+        until(lambda: 'Good evening' in frame.locator('.lyric-stage').inner_text(), 'The desktop window shows the script')
+        check(page.evaluate("document.querySelector('.pr-stage iframe').allow.includes('microphone')"), 'The frame may ask for the microphone')
+        OUT.mkdir(parents=True, exist_ok=True)
+        page.screenshot(path=OUT / 'desktop.png')
+        page.evaluate("api('prompter', {action: 'stop'})")
+        until(lambda: page.evaluate("api('prompter', {action: 'status'}).then(s => !s.on)"), 'The desktop window turns it off')
+        assert not found, found
+
+
+if __name__ == '__main__':
+    try:
+        desktop() if '--desktop' in sys.argv else main()
+    except BaseException:
+        print(f'{len(checks)} checks passed before this. Page errors:', errors[:12])
+        raise

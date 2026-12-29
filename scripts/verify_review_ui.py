@@ -69,7 +69,10 @@ def studio(browser, url, size, **options):
     pages = os.environ.get('PRODUCER_UI_DIR')
 
     def local(route):
-        name = urllib.parse.urlsplit(route.request.url).path.strip('/') or 'prototype.html'
+        asked = urllib.parse.urlsplit(route.request.url)
+        if asked.netloc != urllib.parse.urlsplit(url).netloc:
+            return route.continue_()
+        name = asked.path.strip('/') or 'prototype.html'
         file = Path(pages)/name
         if route.request.method != 'GET' or not file.is_file():
             return route.continue_()

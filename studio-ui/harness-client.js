@@ -6,6 +6,7 @@ const harnessClient=(()=>{
  const listeners=new Set();
  const state={
   ready:false,
+  homeMode:'all',
   activeView:'chat', // chat | activity | productions | library | team | automations | workspaces | connections | artifact
   activeWorkspaceId:null,
   activeProductionId:null,
@@ -56,6 +57,7 @@ const harnessClient=(()=>{
  function loadPrefs(){
   try{
    const saved=JSON.parse(localStorage.getItem('producer.harness.v1')||'{}');
+   if(['all','stream','animate','film'].includes(saved.homeMode))state.homeMode=saved.homeMode;
    if(saved.activeWorkspaceId)state.activeWorkspaceId=saved.activeWorkspaceId;
    if(typeof saved.splitRatio==='number'&&saved.splitRatio>=0.25&&saved.splitRatio<=0.75)state.splitRatio=saved.splitRatio;
   }catch{/* ignore malformed local prefs */}
@@ -64,6 +66,7 @@ const harnessClient=(()=>{
   try{
    localStorage.setItem('producer.harness.v1',JSON.stringify({
     activeWorkspaceId:state.activeWorkspaceId,
+    homeMode:state.homeMode,
     splitRatio:state.splitRatio,
    }));
   }catch{/* ignore quota errors */}
@@ -118,14 +121,20 @@ const harnessClient=(()=>{
   emit('arrangements',state.arrangements);
   return state.arrangements;
  }
+ let libraryRequest=0;
  async function refreshLibrary(filters={}){
+  const request=++libraryRequest;
   const res=await call('library','search',filters);
+  if(request!==libraryRequest)return state.library;
   state.library=res||{assets:[],total:0,counts:{}};
   emit('library',state.library);
   return state.library;
  }
+ let activityRequest=0;
  async function refreshActivity(category='all'){
+  const request=++activityRequest;
   const res=await call('activity','list',{category,limit:120});
+  if(request!==activityRequest)return state.activity;
   state.activity=res.events||[];
   emit('activity',state.activity);
   return state.activity;

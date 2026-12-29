@@ -336,8 +336,8 @@ const studioCopilot=(()=>{
    return [{tool:'production',op:'create',kind:rawKind,title:m[2].trim()}];
   }
   // Open hubs
-  const hubs={activity:'activity',productions:'productions',library:'library','asset library':'library',team:'team',crew:'team',automations:'automations',workflows:'automations',workspaces:'workspaces',connections:'connections'};
-  if((m=l.match(/^(?:open|show|go to|view)(?: the| my)? (activity|productions|library|asset library|team|crew|automations|workflows|workspaces|connections)(?: hub| page| view)?$/))){
+  const hubs={activity:'activity',productions:'productions',library:'library','asset library':'library',team:'team',crew:'team',automations:'automations',workflows:'automations',workspaces:'workspaces',connections:'connections',teleprompter:'prompter',prompter:'prompter'};
+  if((m=l.match(/^(?:open|show|go to|view)(?: the| my)? (activity|productions|library|asset library|team|crew|automations|workflows|workspaces|connections|teleprompter|prompter)(?: hub| page| view)?$/))){
    const view=hubs[m[1]];
    return [{tool:'open',name:'__hub_'+view}];
   }

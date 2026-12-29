@@ -9,6 +9,11 @@ use std::time::Duration;
 mod keeper;
 use keeper::{Choice, Guard, Target, World};
 
+/// Where other devices on this network find this PC.
+pub(super) fn address_of_this_pc() -> Option<std::net::IpAddr> {
+    keeper::lines_of_this_pc().into_iter().find(|l| !l.phone && l.ip.is_ipv4()).map(|l| l.ip)
+}
+
 pub(super) type Live = Arc<Mutex<Option<Guard>>>;
 
 /// Fifteen minutes is the longest delay that fits in memory without trouble.

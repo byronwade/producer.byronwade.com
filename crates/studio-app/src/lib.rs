@@ -300,6 +300,7 @@ pub use productions::studio_production;
 pub use scene_designer::{studio_graphic_frame,studio_share_frame};
 mod preview_server;
 mod level_server;
+mod prompter;
 pub use phase4::*;
 
 struct Inner {
