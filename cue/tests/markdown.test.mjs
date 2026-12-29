@@ -66,4 +66,3 @@ test('steady mode and abbreviations do not introduce false sentence pauses', () 
   assert.equal(clockAtWord(2.5, steady), 2.5)
   assert.equal(clockAtWord(-5, steady), 0)
 })
-

@@ -303,4 +303,3 @@ textarea { height: min(39vh, 380px); line-height: 1.85; }
   .modal { max-height: calc(var(--visual-height, 100dvh) - 10px); }.modal-heading { margin-bottom: 15px; }.sheet-handle { margin-bottom: 14px; }
 }
 @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
-
