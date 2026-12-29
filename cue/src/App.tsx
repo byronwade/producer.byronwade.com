@@ -120,7 +120,8 @@ export default function App({ live, library }: { live?: LiveSession; library?: L
     const boundedWord = clamp(wordRef.current, 0, tempo.total)
     wordRef.current = boundedWord; setWord(boundedWord)
     clockRef.current = clockAtWord(boundedWord, tempo); setReadingClock(clockRef.current)
-  }, [tempo, live])
+    // A copy has the same words, so the tempo alone does not tell that another script is open.
+  }, [tempo, live, activeId, activeScript?.updated])
   const actualFontSize = settings.fontSize * (stageSize.width < 500 ? 0.75 : 1)
   const lineHeight = actualFontSize * settings.spacing
   const elapsed = readingClock / settings.speed * 60

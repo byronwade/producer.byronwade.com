@@ -87,6 +87,21 @@ test('playback follows words per minute, pauses, seeks, counts down, and loops',
   await page.getByRole('button', { name: 'Pause', exact: true }).click()
 })
 
+test('a copy of a script that was read starts at its own beginning', async ({ page }) => {
+  await settings(page)
+  await page.getByLabel('Start countdown', { exact: true }).selectOption('0')
+  await closeSettings(page)
+  const progress = page.getByRole('slider', { name: 'Script progress' })
+  await progress.focus(); await page.keyboard.press('End'); await page.keyboard.press('ArrowLeft')
+  expect(Number(await progress.inputValue())).toBeGreaterThan(20)
+  await options(page)
+  await page.getByRole('menuitem', { name: 'Duplicate script', exact: true }).click()
+  await expect(progress).toHaveValue('0')
+  await page.getByRole('button', { name: 'Play', exact: true }).click()
+  await expect.poll(async () => Number(await progress.inputValue())).toBeGreaterThan(0)
+  expect(Number(await progress.inputValue())).toBeLessThan(15)
+})
+
 test('reading controls, keyboard shortcuts, focus mode, and reload persistence', async ({ page }) => {
   await settings(page)
   await page.getByRole('switch', { name: 'Mirror text', exact: true }).click()

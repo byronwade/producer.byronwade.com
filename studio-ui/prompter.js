@@ -63,26 +63,26 @@ const prompterDesk=(()=>{
   const frame=frameOf();
   if(!frame||!await greet(frame))return;
   const id=++asked;
-  let draft=false;
+  let draft=0;
   const saved=await new Promise(done=>{
-   const hear=e=>{if(e.source===frame.contentWindow&&e.origin===origin()&&e.data?.cue==='saved'&&e.data.id===id){draft=e.data.draft===true;end(e.data.ok===true);}};
+   const hear=e=>{if(e.source===frame.contentWindow&&e.origin===origin()&&e.data?.cue==='saved'&&e.data.id===id){draft=e.data.draft;end(e.data.ok===true);}};
    const limit=setTimeout(()=>end(false),6000);
    function end(ok){clearTimeout(limit);removeEventListener('message',hear);done(ok);}
    addEventListener('message',hear);
    frame.contentWindow.postMessage({cue:'save',id,mark},origin());
   });
-  if(draft)throw Error('A teleprompter script you are writing is not saved yet. Save or discard it first.');
-  if(!saved)throw Error('The latest changes to your teleprompter scripts are not saved.');
+  const problems=[!saved&&'The latest changes to your teleprompter scripts are not saved.',draft&&'A teleprompter script you are writing is not saved yet. Save or discard it first.'].filter(Boolean);
+  if(problems.length)throw Object.assign(Error(problems.join(' ')),{draft});
  }
  // Nothing is lost by surprise. Asking a second time goes ahead anyway, but not past something else.
  async function safely(){
-  const known=leaving?warned:'';
+  const known=leaving?warned:'',about=error=>error.message+(error.draft||'');
   clearTimeout(leaving);
   leaving=0;
   try{await flush();}
   catch(error){
-   if(error.message===known)return;
-   warned=error.message;
+   if(about(error)===known)return;
+   warned=about(error);
    leaving=setTimeout(()=>{leaving=0;},10000);
    throw Error(error.message+' It is still on. Turn it off again to leave without saving.');
   }

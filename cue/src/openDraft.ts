@@ -1,3 +1,3 @@
-/** Whether a script is being written in its own window and is in no library yet.
- * Producer asks before it turns the teleprompter off or closes. */
-export const openDraft = { dirty: false }
+/** A script that is being written, but is not saved yet. It is only in the open editor.
+ * `turn` is another number whenever its words are, so Producer knows which one it warned about. */
+export const openDraft = { dirty: false, turn: 0 }

@@ -24,7 +24,7 @@ export function ScriptEditor({ script, onSave, onClose, notify }: { script: Scri
   const tabId = useId()
   const words = useMemo(() => markdownWordCount(text), [text])
   const dirty = name !== (script?.title || '') || text !== (script?.text || '')
-  useEffect(() => { openDraft.dirty = dirty; return () => { openDraft.dirty = false } }, [dirty])
+  useEffect(() => { openDraft.dirty = dirty; openDraft.turn++; return () => { openDraft.dirty = false } }, [dirty, name, text])
   const requestClose = () => {
     if (discarding) { setDiscarding(false); return }
     if (!dirty) { onClose(); return }

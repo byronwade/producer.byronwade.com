@@ -100,7 +100,10 @@ export function follow(position: number, from: string, changes: Splice[], to: st
   }
   // The word is gone, and only the end of what was before it is here. The next one comes now.
   const gone = at > 0 && /\S/u.test(to[at - 1]) && !/\S/u.test(to[at] || ' ')
-  if (gone) while (at < to.length && /\s/u.test(to[at])) at++
+  if (gone) {
+    while (at < to.length && /\s/u.test(to[at])) at++
+    if (at === to.length) return words(to).length
+  }
   const now = wordAt(to, at)
   if (now < 0) return samePlace(position, before, words(to))
   return gone ? now : now + position - word

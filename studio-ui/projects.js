@@ -523,7 +523,7 @@ const projectDesk=(()=>{
    if(!recovery)await editorDesk.beforeClose();
    document.body.inert=true;
    if(!recovery){await holdWindows();await finishDrafts();await prompterDesk.flush();}
-   if(recovery){if(outputs.length)throw Error(outputs.join(' '));clearTimeout(timer);clearTimeout(saveTimer);finalizing=true;await native('studio_window_close');return;}
+   if(recovery){if(outputs.length)throw Error(outputs.join(' '));await prompterDesk.flush();clearTimeout(timer);clearTimeout(saveTimer);finalizing=true;await native('studio_window_close');return;}
    panels.hide(false);animationDesk.leave();if(typeof lightsDesk!=='undefined')await lightsDesk.disarm();await layerMotion.stop();await flush();clearTimeout(saveTimer);
    // A layout preference that can't be written never holds the window open.
    if(state.settings)await studioSafety.preferences().catch(()=>new Promise(done=>setTimeout(done,400)).then(()=>studioSafety.preferences())).catch(()=>{});
@@ -539,7 +539,8 @@ const projectDesk=(()=>{
    await native('studio_window_close');
   }catch(e){
    closing=finalizing=false;document.body.inert=wasInert;
-   if(!recovery){await resumeWindows();await prompterDesk.resume();}
+   if(!recovery)await resumeWindows();
+   await prompterDesk.resume();
    if(focused?.isConnected)focused.focus({preventScroll:true});
    if(dirty)autosave(2000);
    if(e.unsaved){unsavedEdits.review();if(outputs.length)toast(outputs.join(' '),true);}

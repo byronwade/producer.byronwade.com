@@ -303,6 +303,27 @@ fn the_library_is_never_newer_than_the_live_script() {
     assert!(std::fs::read_to_string(stage._folder.path().join("session.json")).unwrap().contains("Oh. Very New"));
 }
 #[test]
+fn off_and_on_again_keeps_the_address_of_waiting_screens() {
+    let stage = stage();
+    let port = || lock(&stage.prompter.desk).as_ref().unwrap().running.as_ref().unwrap().port;
+    let again = || {
+        stage.prompter.request(&json!({"action":"stop"})).unwrap();
+        stage.prompter.request(&json!({"action":"start","network":false})).unwrap();
+    };
+    // As if the usual ports were taken at the first start, and are free now.
+    let free = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    lock(&stage.prompter.desk).as_mut().unwrap().last_port = Some(free);
+    for _ in 0..2 {
+        again();
+        assert_eq!(port(), free);
+    }
+    // Somebody else has it meanwhile. It still opens.
+    stage.prompter.request(&json!({"action":"stop"})).unwrap();
+    let _other = TcpListener::bind(("127.0.0.1", free)).unwrap();
+    again();
+    assert_ne!(port(), free);
+}
+#[test]
 fn closing_turns_it_off_and_a_lost_network_link_comes_back() {
     assert!(Prompter::new("nowhere".into()).finish().is_ok());
     let stage = stage();

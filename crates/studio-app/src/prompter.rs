@@ -421,6 +421,8 @@ fn wide_address() -> Option<IpAddr> {
 struct Desk {
     shared: Arc<Shared>,
     running: Option<Running>,
+    /// Screens that wait for the next start know this one, also when another has become free.
+    last_port: Option<u16>,
 }
 #[derive(Clone)]
 pub(crate) struct Prompter {
@@ -450,6 +452,7 @@ impl Prompter {
                     saving: Mutex::new(()),
                 }),
                 running: None,
+                last_port: None,
             });
         }
         let desk = desk.as_mut().ok_or("The teleprompter is unavailable.")?;
@@ -565,7 +568,10 @@ impl Desk {
         if self.running.is_some() {
             return Ok(());
         }
-        let listener = (PORT..PORT + 10)
+        let listener = self
+            .last_port
+            .into_iter()
+            .chain(PORT..PORT + 10)
             .filter(|port| !answered(*port))
             .chain([0])
             .find_map(|port| TcpListener::bind((Ipv4Addr::LOCALHOST, port)).ok())
@@ -589,6 +595,7 @@ impl Desk {
             })
             .map_err(|e| e.to_string());
         self.running = Some(Running { port, stop, workers: vec![door], wide: None });
+        self.last_port = Some(port);
         match keeper {
             Ok(keeper) => {
                 if let Some(running) = &mut self.running {

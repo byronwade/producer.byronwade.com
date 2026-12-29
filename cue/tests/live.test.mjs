@@ -354,6 +354,9 @@ test('changes on both sides of the reading place, taken together, leave it at it
   assert.equal(at('# B C D', 0, [1, 2, '']), 0)
   assert.equal(at('A\n\n- B C\n- D', 1, [4, 2, '']), 1)
   assert.equal(at('A\n\n- B C\n- D', 2, [6, 2, '']), 2)
+  // The last word goes away, so everything has been read.
+  assert.equal(at('A B C', 2, [3, 2, '']), 2)
+  assert.equal(at('A B C\n', 2, [3, 2, '']), 2)
   // The word itself becomes another one, and there are words after the end.
   assert.equal(at('A B C D', 2, [0, 0, 'X '], [6, 1, 'Z'], [9, 0, ' Y']), 3)
   assert.equal(at('A B', 2, [0, 0, 'X '], [5, 0, ' Y']), 3)
