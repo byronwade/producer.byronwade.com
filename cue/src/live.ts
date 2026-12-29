@@ -165,7 +165,11 @@ export class LiveSession {
   load(script: { id: string; title: string; text: string }, pos = 0) {
     if (script.text.length > MAX_TEXT) { this.notices.forEach(listener => listener('This script is too long for the teleprompter.')); return }
     // It is here already, with newer words than any copy of it. Another one that was chosen before is not wanted now.
-    if (script.id === this.state.script && !(this.wanted && this.asked)) { this.wanted = null; return }
+    if (script.id === this.state.script) {
+      // Unless that other one is on its way already. Then this one comes back after it, as it was at the end.
+      this.wanted = this.wanted && this.asked ? { script: script.id, title: '', text: '', pos } : null
+      return
+    }
     this.wanted = { script: script.id, title: script.title, text: script.text, pos }
     this.asked = false
     this.flush()
@@ -206,6 +210,12 @@ export class LiveSession {
     this.pending = []
     this.sent = false
     this.keepDrafts([...drafts, { id: `${this.client}-${++this.count}`, title, text }])
+  }
+  /** Another script is here, or the same one again after a lost line. Is it the one that was wanted? */
+  private arrived(doc: Doc) {
+    if (!this.wanted) return
+    if (doc.script === this.wanted.script) this.wanted = null
+    else if (this.wanted.script === this.state.script) { this.wanted = { ...this.wanted, ...this.state.agreed }; this.asked = false }
   }
   private flush() {
     if (this.sent || this.state.status !== 'on') return
@@ -316,10 +326,9 @@ export class LiveSession {
     this.bestTrip = Infinity
     this.offset = news.now - this.heard
     this.sent = this.asked = false
-    if (!same) {
-      this.setAside(true)
-      if (doc.script === this.wanted?.script) this.wanted = null
-    } else if (this.pending.length) this.replay(news.missed as (Splice & { n: number | null })[] | null, doc)
+    this.arrived(doc)
+    if (!same) this.setAside(true)
+    else if (this.pending.length) this.replay(news.missed as (Splice & { n: number | null })[] | null, doc)
     this.set({ status: 'on', role: news.role as Role, id: Number(news.id), delay: Number(news.delay), people: news.people as Person[] })
     this.adopt(doc, news.play as Play)
     if (this.naming !== null) this.rename(this.naming)
@@ -370,7 +379,7 @@ export class LiveSession {
       if (news.refused) {
         if (news.n !== this.pending[0]?.n) return
         if (news.refused === 'long') this.notices.forEach(listener => listener('This script is full. Your last change was not added.'))
-      } else if (doc.script === this.wanted?.script) this.wanted = null
+      } else this.arrived(doc)
       this.setAside(!news.refused)
       this.adopt(doc, news.refused ? this.state.play : news.play as Play)
       this.flush()

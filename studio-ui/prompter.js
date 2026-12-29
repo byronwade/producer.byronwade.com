@@ -3,7 +3,7 @@
 // The reading stage is Cue, served by Producer for this and every other screen.
 // Its frame is never moved or rebuilt while it is on: someone may be reading.
 const prompterDesk=(()=>{
- let status={on:false},timer=0,busy=false,shown=false,place='network',code='',ending=0,leaving=0,ready=null,asked=0;
+ let status={on:false},timer=0,busy=false,shown=false,place='network',code='',ending=0,leaving=0,ready=null,empty=null,asked=0;
  let desk,part;
  const seconds=n=>Number(n.toFixed(1))+(n===1?' second':' seconds');
 
@@ -29,7 +29,10 @@ const prompterDesk=(()=>{
  const origin=()=>new URL(status.studio).origin;
  addEventListener('message',e=>{
   const frame=frameOf();
-  if(status.on&&frame&&e.source===frame.contentWindow&&e.origin===origin()&&e.data?.cue==='ready')ready=frame;
+  if(status.on&&frame&&e.source===frame.contentWindow&&e.origin===origin()){
+   if(e.data?.cue==='ready')ready=frame;
+   if(e.data?.cue==='empty')empty=frame;
+  }
  });
  async function flush(){
   if(!status.on)return;
@@ -45,12 +48,15 @@ const prompterDesk=(()=>{
  }
  // Closing may have turned it off already, so this also asks how things are.
  const resume=async()=>{if(status.on)await ask('release').catch(()=>{});};
- // A page that is still opening has nothing to save, and does not answer.
+ // Whether the page has scripts open. It says so itself, unless it is still loading.
  async function greet(frame){
-  for(let n=0;ready!==frame&&n<20;n++){
+  empty=null;
+  for(let n=0;ready!==frame&&frame.dataset.loaded&&n<120;n++){
+   if(empty===frame)return false;
    if(n%5===0)frame.contentWindow.postMessage({cue:'hello'},origin());
    await new Promise(done=>setTimeout(done,50));
   }
+  if(ready!==frame&&frame.dataset.loaded)throw Error('The teleprompter page does not answer, so its latest changes may not be saved.');
   return ready===frame;
  }
  async function framed(mark){
@@ -273,6 +279,7 @@ const prompterDesk=(()=>{
    next.title='Teleprompter script and controls';
    next.allow='microphone; fullscreen; screen-wake-lock; clipboard-write';
    next.dataset.link=status.studio;
+   next.onload=()=>{next.dataset.loaded='yes';};
    next.src=status.studio;
    part.stage.replaceChildren(next);
   }

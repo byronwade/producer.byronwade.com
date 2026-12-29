@@ -203,8 +203,20 @@ test('choosing the script that is open does not put an older copy over it', asyn
   assert.equal(w.sent('load').length, 0)
   // It is on its way already, so this one has to be asked for.
   w.session.load({ id: 'next', title: 'Next', text: 'Next' })
-  w.session.load({ id: 's', title: 'Show', text: `${text} A B` })
-  assert.deepEqual(w.sent('load').map(({ script }) => script), ['next', 's'])
+  w.session.load({ id: 's', title: 'Old', text })
+  assert.equal(w.sent('load').length, 1)
+  w.tell({ t: 'op', who: 9, n: 1, rev: 3, at: 0, del: 0, ins: 'Oh. ' })
+  w.tell({ t: 'doc', doc: { ...w.doc, epoch: 6, script: 'next', title: 'Next', text: 'Next' }, play })
+  assert.deepEqual(w.sent('load').map(({ script, title, text }) => [script, title, text]), [['next', 'Next', 'Next'], ['s', 'Show', `Oh. ${text} A B`]])
+  w.tell({ t: 'doc', doc: { ...w.doc, epoch: 7, text: `Oh. ${text} A B` }, play })
+  assert.equal(w.session.settled, true)
+  // The line is lost before the other one was heard. This one just stays.
+  w.session.load({ id: 'next', title: 'Next', text: 'Next' })
+  w.session.load({ id: 's', title: 'Old', text })
+  await lose(w)
+  w.hello({ missed: [], doc: { ...w.doc, epoch: 7, text: `Oh. ${text} A B` } })
+  assert.equal(w.sent('load').length, 0)
+  assert.equal(w.session.settled, true)
   w.end()
 })
 
@@ -336,6 +348,8 @@ test('changes on both sides of the reading place, taken together, leave it at it
   assert.equal(at('A B C D', 2.5, [0, 2, ''], [5, 0, ' Y']), 1.5)
   // Marks and the address of a link are not words.
   assert.equal(at('# A\n\n- **B** [see](https://a.b/c) C D', 3, [2, 0, 'X '], [38, 0, ' Y']), 4)
+  assert.equal(at('A B C', 1, [1, 2, '']), 1)
+  assert.equal(at('A B C', 1.5, [2, 2, '']), 1.5)
   // The word itself becomes another one, and there are words after the end.
   assert.equal(at('A B C D', 2, [0, 0, 'X '], [6, 1, 'Z'], [9, 0, ' Y']), 3)
   assert.equal(at('A B', 2, [0, 0, 'X '], [5, 0, ' Y']), 3)

@@ -10,6 +10,8 @@ import './live.css'
 /** The script library of Producer. It is kept there, because this page may open at another port tomorrow. */
 export type Library = { saved: unknown; save: LibrarySave }
 const SIZE = 60_000
+/** Whether this page has the scripts open. */
+let opened = false
 /** Where the pages of Producer itself come from. */
 const STUDIO = /^(tauri:\/\/localhost|https?:\/\/tauri\.localhost|http:\/\/127\.0\.0\.1:\d+)$/
 
@@ -39,7 +41,6 @@ function useLibrary(key: string, host: boolean, live: LiveSession) {
     if (!host) return
     const asked = async (event: MessageEvent) => {
       if (event.source !== window.parent || !STUDIO.test(event.origin)) return
-      if (event.data?.cue === 'hello') window.parent.postMessage({ cue: 'ready' }, event.origin)
       if (event.data?.cue !== 'save') return
       const sent = await live.settle(2000, event.data.mark)
       // The library takes the live script over when the page is drawn again.
@@ -47,11 +48,12 @@ function useLibrary(key: string, host: boolean, live: LiveSession) {
       const kept = await save.sure()
       window.parent.postMessage({ cue: 'saved', id: event.data.id, ok: sent && kept }, event.origin)
     }
+    opened = true
     window.addEventListener('message', asked)
     window.addEventListener('pagehide', save.leave)
     const studio = location.ancestorOrigins?.[0] || ''
     if (STUDIO.test(studio)) window.parent.postMessage({ cue: 'ready' }, studio)
-    return () => { window.removeEventListener('message', asked); window.removeEventListener('pagehide', save.leave) }
+    return () => { opened = false; window.removeEventListener('message', asked); window.removeEventListener('pagehide', save.leave) }
   }, [host, live, save])
   return { library, problem, save, again: () => setTurn(turn => turn + 1) }
 }
@@ -115,6 +117,14 @@ function Joined({ live, linkKey }: { live: LiveSession; linkKey: string }) {
 
 export function LiveApp({ linkKey }: { linkKey: string }) {
   const [live, setLive] = useState<LiveSession | null>(null)
+  // Producer asks whether scripts are open here that it has to wait for.
+  useEffect(() => {
+    const greeted = (event: MessageEvent) => {
+      if (event.source === window.parent && STUDIO.test(event.origin) && event.data?.cue === 'hello') window.parent.postMessage({ cue: opened ? 'ready' : 'empty' }, event.origin)
+    }
+    window.addEventListener('message', greeted)
+    return () => window.removeEventListener('message', greeted)
+  }, [])
   useEffect(() => {
     if (!linkKey) return
     const session = new LiveSession(linkKey)

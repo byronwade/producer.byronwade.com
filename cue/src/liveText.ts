@@ -99,5 +99,8 @@ export function follow(position: number, from: string, changes: Splice[], to: st
     else if (at > change.at) at = change.at + Math.min(at - change.at, change.ins.length)
   }
   const now = wordAt(to, at)
-  return now < 0 ? samePlace(position, before, words(to)) : now + position - word
+  if (now < 0) return samePlace(position, before, words(to))
+  // The word is gone, and only the end of the one before it is here. The next one comes now.
+  const gone = at > 0 && /\S/u.test(to[at - 1]) && !/\S/u.test(to[at] || ' ')
+  return gone ? now + 1 : now + position - word
 }

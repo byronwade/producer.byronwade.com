@@ -337,7 +337,11 @@ impl Tunnel {
     fn close(&mut self) {
         if let Self::Starting { child, .. } | Self::On { child, .. } = self {
             let _ = child.kill();
-            let _ = child.wait();
+            // Its job ends it too. Closing Producer never hangs on it.
+            let end = Instant::now() + Duration::from_secs(2);
+            while matches!(child.try_wait(), Ok(None)) && Instant::now() < end {
+                thread::sleep(Duration::from_millis(5));
+            }
         }
         *self = Self::Off;
     }
