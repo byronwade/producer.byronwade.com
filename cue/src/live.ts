@@ -20,7 +20,7 @@ export type LiveState = {
   agreed: { title: string; text: string }
 }
 /** What this screen had when its last changes could not go into the script. */
-export type Draft = { id: string; title: string; text: string }
+export type Draft = { id: string; title: string; text: string; unconfirmed?: boolean }
 type Doc = { epoch: number; rev: number; script: string; title: string; text: string }
 /** `out`: the server may have it, so it must stay as it is. */
 type Pending = Splice & { n: number; out?: boolean }
@@ -29,7 +29,7 @@ type Socket = Pick<WebSocket, 'send' | 'close' | 'readyState'> & { onmessage: un
 export type Outside = {
   open(url: string): Socket
   works(key: string): Promise<boolean | null>
-  keep(drafts: Draft[]): boolean
+  keep(drafts: Draft[], writing?: Draft): boolean
   kept(): Draft[]
   clock(): number
 }
@@ -55,7 +55,10 @@ const browser: Outside = {
       return role === null ? false : role ? true : null
     } catch { return null }
   },
-  keep: drafts => { try { sessionStorage.setItem(DRAFTS, JSON.stringify(drafts)); return true } catch { return false } },
+  keep: (drafts, writing) => {
+    try { sessionStorage.setItem(DRAFTS, JSON.stringify(writing ? [...drafts, writing] : drafts)); return true }
+    catch { return false }
+  },
   kept: () => { try { return JSON.parse(sessionStorage.getItem(DRAFTS) || '[]') } catch { return [] } },
   clock: () => performance.now(),
 }
@@ -77,6 +80,7 @@ export class LiveSession {
   private base = ''
   private rev = 0
   private pending: Pending[] = []
+  private writing: Draft | undefined
   private sent = false
   /** The script to show next. It waits until the words typed in this one have arrived. */
   private wanted: { script: string; title: string; text: string; pos: number } | null = null
@@ -160,6 +164,7 @@ export class LiveSession {
     if (!this.canEdit) return
     this.naming = title
     this.set({ title })
+    this.keepDrafts()
     this.send({ t: 'title', n: ++this.names, epoch: this.state.epoch, title })
   }
   load(script: { id: string; title: string; text: string }, pos = 0) {
@@ -199,7 +204,18 @@ export class LiveSession {
   private send(message: Record<string, unknown>) {
     if (this.socket?.readyState === 1 && this.state.status === 'on') this.socket.send(JSON.stringify(message))
   }
-  private keepDrafts(drafts: Draft[]) { this.set({ drafts, draftsKept: this.outside.keep(drafts) }) }
+  // Keep one replaceable copy while waiting for Producer. Only a reloaded page
+  // sees it as a draft. Never replay unconfirmed words over someone else's edits.
+  private keepDrafts(drafts = this.state.drafts) {
+    const title = this.naming ?? this.state.title, text = this.state.text
+    const writing = this.pending.length || this.naming !== null
+      ? { id: `${this.client}-writing`, title, text, unconfirmed: true } : undefined
+    if (drafts === this.state.drafts && writing?.title === this.writing?.title &&
+        writing?.text === this.writing?.text && this.state.draftsKept) return
+    this.writing = writing
+    const draftsKept = this.outside.keep(drafts, writing)
+    if (drafts !== this.state.drafts || !draftsKept || !this.state.draftsKept) this.set({ drafts, draftsKept })
+  }
   /** These changes have no place in the script any more. Keep the words for whoever wrote them.
    * `over`: the script itself is gone, so a new name for it has no place either. */
   private setAside(over = false) {
@@ -354,6 +370,7 @@ export class LiveSession {
     this.rev = doc.rev
     const text = this.pending.reduce(apply, doc.text)
     this.set({ epoch: doc.epoch, script: doc.script, title: doc.title, text, play, agreed: { title: doc.title, text: doc.text } })
+    this.keepDrafts()
     const change = difference(before, text)
     if (change) this.readers.forEach(listener => listener([change]))
     this.arm()
@@ -365,6 +382,7 @@ export class LiveSession {
       // A name given here that is still on its way comes after this one, and stays.
       if (news.who === this.state.id) { if (news.n === this.names) this.naming = null }
       else if (this.naming === null) this.set({ title: String(news.title) })
+      this.keepDrafts()
       return
     }
     if (news.t === 'play') {
@@ -393,6 +411,7 @@ export class LiveSession {
     if (news.who === this.state.id && news.n === this.pending[0]?.n) {
       this.pending.shift()
       this.sent = false
+      this.keepDrafts()
       if (!this.pending.length) this.anchor()
       this.flush()
       return
@@ -408,6 +427,7 @@ export class LiveSession {
     const ended = play.playing && !play.loop && position >= this.tempo().total && position > 0
     const pos = samePlace(position, words(this.state.text), words(text))
     this.set({ text, play: { ...play, pos, at: Math.max(play.at, this.time()), playing: play.playing && !ended } })
+    this.keepDrafts()
     this.arm()
   }
   private anchor() {

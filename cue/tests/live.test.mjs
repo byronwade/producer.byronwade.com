@@ -8,14 +8,18 @@ const play = { seq: 1, pos: 0, at: 0, playing: false, speed: 60, natural: false,
 /** The other end of the line: a clock that only moves when told, and a server that a test speaks for. */
 function world(role, { delay = 0, works = true } = {}) {
   mock.timers.enable({ apis: ['setTimeout'] })
-  let time = 0
+  let time = 0, saved = []
   const sockets = [], drafts = []
   const outside = {
     clock: () => time,
     works: async () => outside.answer,
     answer: works,
-    keep: all => { drafts.splice(0, drafts.length, ...all); return true },
-    kept: () => [],
+    keep: (all, writing) => {
+      drafts.splice(0, drafts.length, ...all)
+      saved = writing ? [...all, writing] : [...all]
+      return true
+    },
+    kept: () => [...saved],
     open: () => { const s = { readyState: 1, sent: [], send: m => s.sent.push(JSON.parse(m)), close() {} }; sockets.push(s); return s },
   }
   const session = new LiveSession('k', outside)
@@ -118,6 +122,40 @@ test('a reader cannot change anything', () => {
 })
 
 const lose = async w => { w.sockets.at(-1).onclose(); await new Promise(setImmediate); w.pass(500) }
+
+test('an offline guest can recover the last words and title after reload without overwriting the show', async t => {
+  const w = world('editor', { works: null })
+  t.after(() => w.end())
+  w.hello()
+  await lose(w)
+  w.session.edit('First attempt')
+  w.session.rename('My take')
+  w.session.edit('My latest words')
+  assert.deepEqual(w.session.state.drafts, [])
+  // The backup must exist before any close or unload event runs.
+  const reopened = new LiveSession('k', w.outside)
+  t.after(() => reopened.close())
+  assert.deepEqual(reopened.state.drafts.map(({title, text}) => [title, text]), [['My take', 'My latest words']])
+  w.hello({ doc: { ...w.doc, text: 'Someone else kept writing' } })
+  assert.equal(reopened.state.text, 'Someone else kept writing')
+  assert.equal(w.sent('op').length + w.sent('title').length, 0)
+  reopened.dropDraft(reopened.state.drafts[0].id)
+  assert.deepEqual(w.outside.kept(), [])
+})
+
+test('only unconfirmed edits need a reload backup, including a rename waiting for its own reply', t => {
+  const w = world('editor')
+  t.after(() => w.end())
+  w.hello()
+  w.session.edit(text + '!')
+  w.session.rename('One more')
+  assert.equal(w.outside.kept().length, 1)
+  w.tell({ t: 'op', who: 1, n: 1, rev: 1, at: text.length, del: 0, ins: '!' })
+  assert.equal(w.outside.kept()[0].title, 'One more')
+  w.tell({ t: 'title', who: 1, n: 1, title: 'One more' })
+  assert.deepEqual(w.outside.kept(), [])
+  assert.deepEqual(w.session.state.drafts, [])
+})
 
 test('a deletion made without a line survives changes on both sides of it', async () => {
   const w = world('editor')
@@ -269,6 +307,7 @@ test('no draft is dropped, and it is said when they do not last', () => {
   w.hello()
   for (let i = 1; i <= 25; i++) {
     w.session.edit(`Mine ${i}`)
+    assert.equal(w.session.state.draftsKept, false)
     w.tell({ t: 'doc', doc: { ...w.doc, epoch: 5 + i }, play })
   }
   assert.equal(w.session.state.drafts.length, 25)

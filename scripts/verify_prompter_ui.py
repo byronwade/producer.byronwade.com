@@ -102,6 +102,62 @@ def voice_switch():
             page.evaluate('api("prompter", {action:"stop"})')
 
 
+def guest_reload():
+    """Drop a guest socket and keep the page available for an offline reload."""
+    with server() as (browser, url), studio(browser, url, (1440, 900)) as page:
+        page.wait_for_function('window.studio?.state?.settings && harnessClient.state.ready')
+        status = page.evaluate('api("prompter", {action:"start",network:false})')
+        context = browser.new_context(viewport={'width': 390, 'height': 844})
+        guest = context.new_page()
+        guest.add_init_script("""window.WebSocket = class extends WebSocket {
+            constructor(url, ...args) {
+                if (sessionStorage.holdSocket) return {readyState: 0, close() {}}
+                super(url, ...args); window.showSocket = this
+            }
+        }""")
+        try:
+            guest.goto(status['editor']['here'])
+            field = guest.get_by_label('Live script', exact=True)
+            field.wait_for()
+            original = field.input_value()
+            guest.evaluate("sessionStorage.holdSocket = 'yes'; showSocket.close()")
+            guest.get_by_text('Waiting for the connection').wait_for()
+            field.fill('My first draft.')
+            guest.get_by_label('Script name').fill('Offline take')
+            field.fill('My last words before reload.')
+            guest.reload()
+            recovered = guest.get_by_label('Your version')
+            recovered.wait_for()
+            check(recovered.input_value() == 'My last words before reload.', 'A reload without a connection brings the last words back')
+            check('Offline take' in guest.locator('.live-draft').inner_text(), 'The offline name comes back with the words')
+            check(fits(guest), 'The recovery notice fits on a phone')
+            guest.evaluate('delete sessionStorage.holdSocket')
+            guest.reload()
+            field.wait_for()
+            check(field.input_value() == original, 'Recovering a draft leaves the live script alone')
+            check(recovered.input_value() == 'My last words before reload.', 'Joining again keeps the draft available to copy')
+            guest.get_by_role('button', name='Discard it').click()
+            guest.reload()
+            field.wait_for()
+            check(not recovered.count(), 'Discarding the draft lasts through a reload')
+            guest.evaluate("""() => {
+                sessionStorage.holdSocket = 'yes'
+                showSocket.close()
+                const write = Storage.prototype.setItem
+                Storage.prototype.setItem = function(key, value) {
+                    if (key === 'cue-live-drafts') throw new DOMException('Storage full', 'QuotaExceededError')
+                    write.call(this, key, value)
+                }
+            }""")
+            guest.get_by_text('Waiting for the connection').wait_for()
+            field.fill('Copy these words.')
+            guest.get_by_text('This tab cannot keep a backup.', exact=False).wait_for()
+            check(field.input_value() == 'Copy these words.', 'When storage is full the editor warns and leaves the words available')
+        finally:
+            context.close()
+            page.evaluate('api("prompter", {action:"stop"})')
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     with server() as (browser, url), studio(browser, url, (1440, 900)) as page:
@@ -392,6 +448,8 @@ if __name__ == '__main__':
     try:
         if '--voice-switch' in sys.argv:
             voice_switch()
+        elif '--guest-reload' in sys.argv:
+            guest_reload()
         elif '--desktop' in sys.argv:
             desktop()
         else:

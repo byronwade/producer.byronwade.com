@@ -68,7 +68,7 @@ function Drafts({ live, drafts, kept }: { live: LiveSession; drafts: Draft[]; ke
   const field = useRef<HTMLTextAreaElement>(null)
   const [copied, setCopied] = useState('')
   const draft = drafts.at(-1)
-  if (!draft) return null
+  if (!draft) return kept || live.settled ? null : <div className="storage-notice live-unsaved" role="alert">This tab cannot keep a backup. Copy your changes before reloading.</div>
   const copy = async () => {
     // A page on the network has no clipboard of its own. Selected text can be copied anywhere.
     const box = field.current!
@@ -77,7 +77,9 @@ function Drafts({ live, drafts, kept }: { live: LiveSession; drafts: Draft[]; ke
     catch { if (document.execCommand('copy')) setCopied(draft.id) }
   }
   return <section className="live-draft" aria-label="Changes that were not added">
-    <p role="alert"><strong>Your last changes to “{draft.title || 'Untitled script'}” were not added.</strong> The script changed while you were writing. This is your version{drafts.length > 1 ? `, and there ${drafts.length === 2 ? 'is 1 more' : `are ${drafts.length - 1} more`}` : ''}.{!kept && ' This browser cannot keep it. Copy it before you close this page.'}</p>
+    <p role="alert"><strong>{draft.unconfirmed
+      ? `Producer did not confirm your changes to “${draft.title || 'Untitled script'}”.`
+      : `Your last changes to “${draft.title || 'Untitled script'}” were not added.`}</strong> This is your version{drafts.length > 1 ? `, and there ${drafts.length === 2 ? 'is 1 more' : `are ${drafts.length - 1} more`}` : ''}.{!kept && ' This browser cannot keep it. Copy it before you close this page.'}</p>
     <textarea ref={field} readOnly value={draft.text} aria-label="Your version" />
     <div><button className="button primary" onClick={() => void copy()}><Copy size={16} />{copied === draft.id ? 'Copied' : 'Copy my version'}</button><button className="button secondary" onClick={() => live.dropDraft(draft.id)}>Discard it</button></div>
   </section>
@@ -112,9 +114,9 @@ function Joined({ live, linkKey }: { live: LiveSession; linkKey: string }) {
   }, [live])
   const drafts = <Drafts live={live} drafts={state.drafts} kept={state.draftsKept} />
   if (state.status === 'ended') return <><Notice title="This link has ended">Ask whoever runs the show for a new one.</Notice>{drafts}</>
-  if (!state.role) return state.status === 'off'
+  if (!state.role) return <>{state.status === 'off'
     ? <Notice busy title="The teleprompter is off">This screen joins by itself when it is turned on in Producer.</Notice>
-    : <Notice busy title="Joining…" />
+    : <Notice busy title="Joining…" />}{drafts}</>
   if (state.role !== 'host') return <><App live={live} />{drafts}</>
   if (library) return <Hosted live={live} saved={library.saved} save={save}>{drafts}</Hosted>
   return problem ? <Notice title="Your scripts did not open" action={again}>{problem}</Notice> : <Notice busy title="Opening your scripts…" />

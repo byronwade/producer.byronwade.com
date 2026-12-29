@@ -13,7 +13,9 @@ A reading link only shows the script. An editor link also lets people change the
 
 **Delay** makes reading screens follow later, up to two minutes, to match a delayed stream. A reading screen can add a delay of its own under its settings.
 
-If a screen loses its connection, it keeps showing the script and joins again by itself. Words typed meanwhile go into the script when it is back. If they cannot, because the script was changed to another one, the editor shows your version to copy. In Producer itself, it becomes a script of its own in the library.
+If a screen loses its connection, it keeps showing the script and joins again by itself. Words typed meanwhile go into the script when it is back. If the script changed to a different one, the editor shows your version to copy. In Producer itself, it becomes a script of its own in the library.
+
+Until Producer confirms your changes, the editor keeps a draft in the current tab. If you reload that tab, use **Copy my version** to recover the words. Compare them with the live script before pasting. If the browser cannot keep a backup, copy the text before reloading or closing the tab.
 
 With **Voice follow** on, you can edit the current script while you read. Switching to another script or opening a duplicate stops listening on each screen. Press **Play** on a screen to start listening again.
 
@@ -42,6 +44,7 @@ node --test cue/tests/*.test.mjs
 cargo test -p studio-app --lib prompter
 python scripts/verify_prompter_ui.py
 python scripts/verify_prompter_ui.py --voice-switch
+python scripts/verify_prompter_ui.py --guest-reload
 ```
 
-Both Python commands need `PRODUCER_VERIFY_EXE` and a disposable `PRODUCER_ARTIFACT_DIR`. The voice check simulates speech on the host and editor. With `PRODUCER_PROMPTER_INTERNET=1` the general check also opens a real temporary link to a sample script.
+The Python checks need `PRODUCER_VERIFY_EXE` and a disposable `PRODUCER_ARTIFACT_DIR`. The voice check simulates speech on the host and editor. The guest check reloads a disconnected tab and checks the draft after it rejoins. With `PRODUCER_PROMPTER_INTERNET=1` the general check also opens a real temporary link to a sample script.
