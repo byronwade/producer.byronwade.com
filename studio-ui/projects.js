@@ -522,7 +522,7 @@ const projectDesk=(()=>{
    // native requests and detached panels may still finish asynchronously.
    if(!recovery)await editorDesk.beforeClose();
    document.body.inert=true;
-   if(!recovery){await holdWindows();await finishDrafts();}
+   if(!recovery){await holdWindows();await finishDrafts();await prompterDesk.flush();}
    if(recovery){if(outputs.length)throw Error(outputs.join(' '));clearTimeout(timer);clearTimeout(saveTimer);finalizing=true;await native('studio_window_close');return;}
    panels.hide(false);animationDesk.leave();if(typeof lightsDesk!=='undefined')await lightsDesk.disarm();await layerMotion.stop();await flush();clearTimeout(saveTimer);
    // A layout preference that can't be written never holds the window open.

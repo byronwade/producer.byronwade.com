@@ -203,7 +203,7 @@ def main():
             check(not page.locator('.settings-json').count(),'Source settings need no raw JSON')
             page.locator('#panelClose').click()
             page.keyboard.press('Control+k');check(page.locator('#commandSearch').evaluate('e=>e===document.activeElement'),'Ctrl+K focuses Ask bar')
-            page.locator('#commandSearch').fill('dtngtls');check(page.locator('.command-row').count()>0,'Fuzzy command matching');page.keyboard.press('Enter');check(page.locator('[data-view=edit]').is_visible(),'Command executes room action')
+            page.locator('#commandSearch').fill('prdcrprcssng');check(page.locator('.command-row').count()>0,'Fuzzy command matching');page.locator('#commandSearch').fill('edit room');page.keyboard.press('Enter');check(page.locator('[data-view=edit]').is_visible(),'Command executes room action')
             page.locator('#main').focus();page.keyboard.press('[');check(page.locator('#deck').is_hidden(),'Left drawer collapses');page.keyboard.press('[');check(page.locator('#deck').is_visible(),'Left drawer reopens')
             page.keyboard.press(']');check(page.locator('#aiPanel').is_visible(),'Agent drawer opens');page.locator('#main').focus();page.keyboard.press(']');check(page.locator('#aiPanel').is_hidden(),'Agent drawer closes')
             def saved_settings(response):

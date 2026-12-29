@@ -176,7 +176,7 @@ export default function App({ live, library }: { live?: LiveSession; library?: L
 
   const persist = useCallback(() => {
     positions.current[activeId] = wordRef.current
-    if (library) { library.save({ scripts, activeId, settings, positions: positions.current }); return }
+    if (library) { library.save.save({ scripts, activeId, settings, positions: positions.current }); return }
     try {
       if (live) { localStorage.setItem(LIVE_LOOK, JSON.stringify(settings)); return }
       localStorage.setItem(STORAGE_KEY, JSON.stringify({ scripts, activeId, settings, positions: positions.current }))
@@ -443,7 +443,12 @@ export default function App({ live, library }: { live?: LiveSession; library?: L
     const saved: Script = { id, title, text, updated: Date.now(), color: editingScript?.color || ['green', 'purple', 'orange'][scripts.length % 3] }
     setScripts(prev => editingScript ? prev.map(s => s.id === id ? saved : s) : [...prev, saved])
     positions.current[id] = 0
-    if (live) { live.load(saved); setModal(null); setView('studio'); notify('Script saved.'); return }
+    if (live) {
+      live.load(saved); setModal(null); setView('studio')
+      // It says so when it is true. Until then the page shows what is wrong.
+      setTimeout(() => void library?.save.sure().then(kept => { if (kept) notify('Script saved.') }), 60)
+      return
+    }
     wordRef.current = 0; setWord(0)
     setActiveId(id); setModal(null); setView('studio')
     notify(editingScript ? 'Changes saved.' : 'Script saved.')
@@ -522,7 +527,7 @@ export default function App({ live, library }: { live?: LiveSession; library?: L
         <div className="search-field library-search" role="search"><Search size={18} /><input id="library-search-input" aria-label="Search your library" placeholder="Search scripts" value={query} onChange={event => setQuery(event.target.value)} />{query && <button className="clear-search" aria-label="Clear search" onClick={() => { setQuery(''); document.getElementById('library-search-input')?.focus() }}><X size={16} /></button>}</div>
         <div className="library-grid">{filteredScripts.map(script => <article className={`library-card ${script.id === activeId ? 'is-current' : ''}`} key={script.id}><button className="library-card-main" aria-current={script.id === activeId ? 'true' : undefined} onClick={() => selectScript(script)}><FileText size={20} /><div><div className="library-card-title"><h2>{script.title}</h2>{script.id === activeId && <span>Current</span>}</div><p>{markdownText(script.text).replace(/\n/g, ' ')}</p><small>{countWords(script.text)} words · {formatTime(countWords(script.text) / settings.speed * 60)}</small></div><ChevronRight size={17} /></button></article>)}</div>
         {!filteredScripts.length && <p className="library-empty">{query ? 'No matching scripts.' : 'Add a script to start reading.'}</p>}
-      </section> : <div className={`workspace ${editing && live && !focusMode ? 'with-editor' : ''}`}>{editing && live && !focusMode && <LiveEditor key={session!.epoch} live={live} state={session!} words={total} onClose={() => setEditing(false)} />}<div className={`studio ${focusMode ? 'is-focused' : ''}`} ref={studioRef}>
+      </section> : <div className={`workspace ${editing && live && !focusMode ? 'with-editor' : ''}`}>{editing && live && !focusMode && <LiveEditor key={session!.epoch} live={live} state={session!} words={total} save={library?.save} onClose={() => setEditing(false)} />}<div className={`studio ${focusMode ? 'is-focused' : ''}`} ref={studioRef}>
         <div className={`lyric-stage ${settings.theme} ${settings.mode} ${settings.guide ? 'with-guide' : ''}`} ref={stageRef} aria-label="Teleprompter reading area" onWheel={event => { if (total && countdown === null) seek(wordRef.current + event.deltaY / 20) }} onPointerDown={event => { if (event.pointerType === 'touch' && event.isPrimary && countdown === null) gesture.current = { y: event.clientY, word: wordRef.current, moved: false, ratio: Math.max(3, activeLineInfo?.count || 4) / activeLineHeight } }} onPointerMove={event => {
           const start = gesture.current
           if (!start || event.pointerType !== 'touch' || !event.isPrimary) return

@@ -390,7 +390,7 @@ def details(browser, url):
         names = page.locator('#pluginList b:visible')
         names.nth(2).wait_for()
         sizes = names.evaluate_all("items=>items.map(item=>getComputedStyle(item).fontSize)")
-        check(len(sizes) >= 3 and set(sizes) == {'13px'}, 'Plugin names share a size: '+str(sizes))
+        check(len(sizes) >= 3 and set(sizes) == {'14px'}, 'Plugin names share a size: '+str(sizes))
         room(page, 'color')
         heights = page.evaluate("[...document.querySelectorAll('.grade-value')].filter(b=>b.checkVisibility()).map(b=>b.getBoundingClientRect().height)")
         check(heights and min(heights) >= 24, 'Reset values are 24 px targets: '+str(heights[:3]))

@@ -153,7 +153,7 @@ struct Room {
     /// Another script is another epoch. Changes to the one before are not for this one.
     epoch: u64,
     rev: u64,
-    changes: VecDeque<Splice>,
+    changes: VecDeque<Change>,
     play: Play,
     delay: f64,
     network: bool,
@@ -166,7 +166,41 @@ struct Room {
     host: String,
     unsaved: bool,
 }
+/// A change that is in the text, and which change of which browser it was.
+struct Change {
+    splice: Splice,
+    client: String,
+    n: u64,
+}
 impl Room {
+    /// The host key only counts from Studio on this PC.
+    fn role(&self, key: &str, here: bool) -> Option<Role> {
+        if security::token_equal(key, &self.reader) {
+            Some(Role::Reader)
+        } else if security::token_equal(key, &self.editor) {
+            Some(Role::Editor)
+        } else if here && security::token_equal(key, &self.host) {
+            Some(Role::Host)
+        } else {
+            None
+        }
+    }
+    /// Every change since a browser lost its line, so that what was typed there
+    /// meanwhile finds its place. Nothing when that is too long ago.
+    fn missed(&self, epoch: u64, rev: u64, client: &str) -> Value {
+        let behind = self.rev.checked_sub(rev).filter(|n| epoch == self.epoch && *n <= self.changes.len() as u64);
+        let Some(behind) = behind else { return Value::Null };
+        let since = self.changes.range(self.changes.len() - behind as usize..);
+        if since.clone().map(|c| c.splice.ins.len()).sum::<usize>() > 2 * MAX_TEXT {
+            return Value::Null;
+        }
+        since
+            .map(|c| {
+                let n = (!client.is_empty() && c.client == client).then_some(c.n);
+                json!({"at":c.splice.at,"del":c.splice.del,"ins":String::from_utf16_lossy(&c.splice.ins),"n":n})
+            })
+            .collect()
+    }
     fn doc(&self) -> Value {
         json!({"epoch":self.epoch,"rev":self.rev,"script":self.script,"title":self.title,"text":String::from_utf16_lossy(&self.text)})
     }
@@ -194,7 +228,7 @@ impl Room {
                 again: saved["loop"] == true,
             },
             delay: number(&saved["delay"], 0.0, MAX_DELAY, 0.0),
-            network: saved["network"] != false,
+            network: saved["network"] == true,
             people: HashMap::new(),
             next: 1,
             seen: HashMap::new(),
@@ -225,12 +259,12 @@ impl Room {
         let message = json!({"t":"people","people":self.who()});
         self.tell_all(&message);
     }
-    fn change(&mut self, epoch: u64, base: u64, change: Splice) -> Result<Splice, &'static str> {
+    fn change(&mut self, epoch: u64, base: u64, change: Splice, client: &str, n: u64) -> Result<Splice, &'static str> {
         if epoch != self.epoch || base > self.rev || self.rev - base > self.changes.len() as u64 {
             return Err("old");
         }
         let behind = (self.rev - base) as usize;
-        let change = self.changes.range(self.changes.len() - behind..).fold(change, |mine, theirs| rebase(&mine, theirs));
+        let change = self.changes.range(self.changes.len() - behind..).fold(change, |mine, theirs| rebase(&mine, &theirs.splice));
         let end = change.at.saturating_add(change.del);
         // Half of a character is not text.
         let splits = |at: usize| self.text.get(at).is_some_and(|c| (0xDC00..0xE000).contains(c)) && at > 0;
@@ -245,7 +279,7 @@ impl Room {
         if self.changes.len() == KEPT_CHANGES {
             self.changes.pop_front();
         }
-        self.changes.push_back(change.clone());
+        self.changes.push_back(Change { splice: change.clone(), client: client.into(), n });
         self.unsaved = true;
         Ok(change)
     }
@@ -314,6 +348,19 @@ impl Shared {
             lock(&self.room).unsaved = true;
         }
     }
+    fn hang_up(&self) {
+        self.tunnels.fetch_add(1, Ordering::AcqRel);
+        lock(&self.tunnel).close();
+    }
+    /// An internet link that never came is as good as closed.
+    fn give_up_waiting(&self, patience: Duration) {
+        let mut tunnel = lock(&self.tunnel);
+        if matches!(&*tunnel, Tunnel::Starting { since, .. } if since.elapsed() > patience) {
+            self.tunnels.fetch_add(1, Ordering::AcqRel);
+            tunnel.close();
+            *tunnel = Tunnel::Failed("The internet link did not open. Check your connection and try again.".into());
+        }
+    }
     fn tunnel_host(&self) -> Option<String> {
         match &*lock(&self.tunnel) {
             Tunnel::On { host, .. } => Some(host.clone()),
@@ -364,16 +411,22 @@ impl Prompter {
         match action {
             "status" => {}
             "start" => {
+                let mut before = None;
                 if let Some(network) = args["network"].as_bool() {
                     let mut room = lock(&desk.shared.room);
                     if room.network != network {
                         room.network = network;
                         room.unsaved = true;
                         drop(room);
-                        desk.stop_serving("moved");
+                        before = desk.stop_serving("moved");
                     }
                 }
-                desk.start()?;
+                let started = desk.start(before);
+                // The internet link leads to a port. It stays as long as that one does.
+                if before.is_some() && desk.running.as_ref().map(|r| r.port) != before {
+                    desk.shared.hang_up();
+                }
+                started?;
             }
             "stop" => desk.stop(),
             "internet" => {
@@ -381,8 +434,7 @@ impl Prompter {
                     let port = desk.running.as_ref().ok_or("Turn on the teleprompter first.")?.port;
                     open_tunnel(&desk.shared, port)?;
                 } else {
-                    desk.shared.tunnels.fetch_add(1, Ordering::AcqRel);
-                    lock(&desk.shared.tunnel).close();
+                    desk.shared.hang_up();
                 }
             }
             "new_links" => {
@@ -419,13 +471,29 @@ impl Prompter {
 fn answered(port: u16) -> bool {
     TcpStream::connect_timeout(&SocketAddr::from((Ipv4Addr::LOCALHOST, port)), Duration::from_millis(120)).is_ok()
 }
+/// Wait for a thread, but not for ever: whoever asks holds up all of Studio.
+/// One that is left behind ends by itself at its next turn.
+fn finish(worker: JoinHandle<()>, patience: Duration, wake: impl Fn()) -> bool {
+    let end = Instant::now() + patience;
+    while !worker.is_finished() {
+        if Instant::now() >= end {
+            return false;
+        }
+        worker.thread().unpark();
+        wake();
+        thread::sleep(Duration::from_millis(5));
+    }
+    worker.join().is_ok()
+}
 impl Desk {
-    fn start(&mut self) -> StudioResult<()> {
+    fn start(&mut self, before: Option<u16>) -> StudioResult<()> {
         if self.running.is_some() {
             return Ok(());
         }
         let address = if lock(&self.shared.room).network { Ipv4Addr::UNSPECIFIED } else { Ipv4Addr::LOCALHOST };
-        let listener = (PORT..PORT + 10)
+        let listener = before
+            .into_iter()
+            .chain(PORT..PORT + 10)
             .filter(|port| !answered(*port))
             .chain([0])
             .find_map(|port| TcpListener::bind((address, port)).ok())
@@ -444,6 +512,7 @@ impl Desk {
                 while !ended.load(Ordering::Acquire) {
                     thread::park_timeout(Duration::from_secs(2));
                     shared.save();
+                    shared.give_up_waiting(TUNNEL_PATIENCE);
                 }
             })
             .map_err(|e| e.to_string());
@@ -461,20 +530,20 @@ impl Desk {
             }
         }
     }
-    fn stop_serving(&mut self, why: &str) {
-        self.shared.tunnels.fetch_add(1, Ordering::AcqRel);
-        lock(&self.shared.tunnel).close();
-        let Some(running) = self.running.take() else { return };
+    /// Returns the port that it had.
+    fn stop_serving(&mut self, why: &str) -> Option<u16> {
+        let running = self.running.take()?;
         running.stop.store(true, Ordering::Release);
         lock(&self.shared.room).leave(why, |_| true);
         // The listener waits for a visitor. This is the last one.
-        let _ = TcpStream::connect_timeout(&SocketAddr::from((Ipv4Addr::LOCALHOST, running.port)), Duration::from_secs(1));
+        let visit = || drop(TcpStream::connect_timeout(&SocketAddr::from((Ipv4Addr::LOCALHOST, running.port)), Duration::from_millis(200)));
         for worker in running.workers {
-            worker.thread().unpark();
-            let _ = worker.join();
+            finish(worker, Duration::from_secs(2), visit);
         }
+        Some(running.port)
     }
     fn stop(&mut self) {
+        self.shared.hang_up();
         self.stop_serving("off");
         {
             // Nobody sees it, so it does not go on. It waits where the script begins.
@@ -507,7 +576,8 @@ impl Desk {
         }?;
         let room = lock(&self.shared.room);
         let key = if who == "editor" { &room.editor } else { &room.reader };
-        // What follows # is never sent to a server on the way, nor kept in its log.
+        // A browser does not send what follows # when it opens the page. The page then
+        // sends it to ask for the script.
         Some(format!("{base}/#{key}"))
     }
     fn square(&self, args: &Value) -> StudioResult<Value> {
@@ -519,15 +589,7 @@ impl Desk {
         Ok(json!({"link":link,"width":code.width(),"cells":rows}))
     }
     fn status(&self) -> Value {
-        // An internet link that never came is as good as closed.
-        {
-            let mut tunnel = lock(&self.shared.tunnel);
-            if matches!(&*tunnel, Tunnel::Starting { since, .. } if since.elapsed() > TUNNEL_PATIENCE) {
-                self.shared.tunnels.fetch_add(1, Ordering::AcqRel);
-                tunnel.close();
-                *tunnel = Tunnel::Failed("The internet link did not open. Check your connection and try again.".into());
-            }
-        }
+        self.shared.give_up_waiting(TUNNEL_PATIENCE);
         let (internet, problem) = match &*lock(&self.shared.tunnel) {
             Tunnel::Off => ("off", None),
             Tunnel::Starting { .. } => ("starting", None),
@@ -583,8 +645,9 @@ fn open_tunnel(shared: &Arc<Shared>, port: u16) -> StudioResult<()> {
     let words = child.stderr.take().ok_or("The internet link could not start.")?;
     let turn = shared.tunnels.fetch_add(1, Ordering::AcqRel) + 1;
     *lock(&shared.tunnel) = Tunnel::Starting { since: Instant::now(), _job: Some(job), child };
+    let owner = shared;
     let shared = shared.clone();
-    thread::Builder::new()
+    let listening = thread::Builder::new()
         .name("prompter-link".into())
         .spawn(move || {
             let mut host = None;
@@ -609,8 +672,12 @@ fn open_tunnel(shared: &Arc<Shared>, port: u16) -> StudioResult<()> {
                 tunnel.close();
                 *tunnel = Tunnel::Failed("The internet link closed. Turn it on again for a new link.".into());
             }
-        })
-        .map_err(|e| e.to_string())?;
+        });
+    // Nobody would hear what the program says, or notice its end.
+    if let Err(error) = listening {
+        owner.hang_up();
+        return Err(error.to_string());
+    }
     Ok(())
 }
 fn tunnel_name(line: &str) -> Option<String> {
@@ -709,18 +776,7 @@ fn serve(stream: TcpStream, shared: &Arc<Shared>, stop: &AtomicBool) -> std::io:
     let (method, target) = (first.next().unwrap_or(""), first.next().unwrap_or(""));
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
     let value = |name: &str| query.split('&').find_map(|p| p.strip_prefix(name)?.strip_prefix('=')).unwrap_or("");
-    let role = |key: &str| {
-        let room = lock(&shared.room);
-        if security::token_equal(key, &room.reader) {
-            Some(Role::Reader)
-        } else if security::token_equal(key, &room.editor) {
-            Some(Role::Editor)
-        } else if asked.here && security::token_equal(key, &room.host) {
-            Some(Role::Host)
-        } else {
-            None
-        }
-    };
+    let role = |key: &str| lock(&shared.room).role(key, asked.here);
     if path == "/api/workspace" {
         if role(field("x-cue-key")) != Some(Role::Host) {
             return say(&stream, &asked, "401 Unauthorized", &json!({}));
@@ -737,9 +793,9 @@ fn serve(stream: TcpStream, shared: &Arc<Shared>, stop: &AtomicBool) -> std::io:
             None => say(&stream, &asked, "404 Not Found", &json!({"role":null})),
         },
         "/live" => {
-            let Some(role) = role(value("k")) else {
+            if role(value("k")).is_none() {
                 return say(&stream, &asked, "401 Unauthorized", &json!({}));
-            };
+            }
             let key = field("sec-websocket-key");
             // A browser always names the page that opens a socket. A page without a name gets none.
             if key.is_empty() || origin.is_empty() || !field("upgrade").eq_ignore_ascii_case("websocket") || field("sec-websocket-version") != "13" {
@@ -748,7 +804,9 @@ fn serve(stream: TcpStream, shared: &Arc<Shared>, stop: &AtomicBool) -> std::io:
             let accept = derive_accept_key(key.as_bytes());
             (&stream).write_all(format!("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n\r\n").as_bytes())?;
             let client: String = value("c").chars().filter(char::is_ascii_alphanumeric).take(40).collect();
-            converse(stream, rest, role, client, shared, stop)
+            let known = value("e").parse().ok().zip(value("r").parse().ok());
+            let visit = Visit { key: value("k").into(), here: asked.here, client, known };
+            converse(stream, rest, visit, shared, stop)
         }
         _ => {
             let path = if path == "/" { "/index.html" } else { path };
@@ -828,7 +886,34 @@ impl Write for Wire {
         self.stream.flush()
     }
 }
-fn converse(stream: TcpStream, rest: Vec<u8>, role: Role, client: String, shared: &Arc<Shared>, stop: &AtomicBool) -> std::io::Result<()> {
+struct Visit {
+    key: String,
+    here: bool,
+    client: String,
+    /// The script and the change that the browser had when it lost its line.
+    known: Option<(u64, u64)>,
+}
+/// The key counts at this moment: links can end while someone is at the door.
+fn admit(room: &mut Room, visit: &Visit, out: SyncSender<Arc<str>>, socket: TcpStream) -> Option<u64> {
+    let role = room.role(&visit.key, visit.here)?;
+    let client = &visit.client;
+    // The same browser that lost its line. Its old visit must not speak after this.
+    if !client.is_empty() {
+        room.leave("again", |p| p.client == *client);
+    }
+    if room.people.len() >= SCREENS {
+        return None;
+    }
+    let id = room.next;
+    room.next += 1;
+    let missed = visit.known.map_or(Value::Null, |(epoch, rev)| room.missed(epoch, rev, client));
+    room.people.insert(id, Person { role, name: String::new(), client: client.clone(), out, socket });
+    let hello = json!({"t":"hello","id":id,"role":role.name(),"now":now(),"missed":missed,"doc":room.doc(),"play":room.play.json(),"delay":room.delay,"people":room.who()});
+    room.tell(id, &hello);
+    room.tell_people();
+    Some(id)
+}
+fn converse(stream: TcpStream, rest: Vec<u8>, visit: Visit, shared: &Arc<Shared>, stop: &AtomicBool) -> std::io::Result<()> {
     stream.set_read_timeout(Some(SILENT))?;
     let turn = Arc::new(Mutex::new(()));
     let config = WebSocketConfig::default().max_message_size(Some(MAX_MESSAGE)).max_frame_size(Some(MAX_MESSAGE));
@@ -844,23 +929,15 @@ fn converse(stream: TcpStream, rest: Vec<u8>, role: Role, client: String, shared
         }
         let _ = end.shutdown(Shutdown::Both);
     })?;
+    // Whoever does not get in lets go of `out` here, and that ends the writer.
+    let socket = stream.try_clone()?;
     let joined = {
         let mut room = lock(&shared.room);
-        if stop.load(Ordering::Acquire) || room.people.len() >= SCREENS {
+        if stop.load(Ordering::Acquire) {
+            drop(out);
             None
         } else {
-            // The same browser that lost its line. Its old visit must not speak after this.
-            if !client.is_empty() {
-                room.leave("again", |p| p.client == client);
-            }
-            let id = room.next;
-            room.next += 1;
-            let seen = room.seen.get(&client).copied().unwrap_or(0);
-            room.people.insert(id, Person { role, name: String::new(), client: client.clone(), out, socket: stream.try_clone()? });
-            let hello = json!({"t":"hello","id":id,"role":role.name(),"now":now(),"seen":seen,"doc":room.doc(),"play":room.play.json(),"delay":room.delay,"people":room.who()});
-            room.tell(id, &hello);
-            room.tell_people();
-            Some(id)
+            admit(&mut room, &visit, out, socket)
         }
     };
     if let Some(id) = joined {
@@ -924,7 +1001,7 @@ fn hear(room: &mut Room, id: u64, message: &Value) -> bool {
                 return true;
             }
             let change = Splice { at: at as usize, del: del as usize, ins: ins.encode_utf16().collect() };
-            match room.change(epoch, base, change) {
+            match room.change(epoch, base, change, &client, n) {
                 Ok(done) => {
                     if room.seen.len() > 1000 {
                         room.seen.clear();

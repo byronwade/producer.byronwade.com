@@ -1,4 +1,4 @@
-import { apply, difference, join, samePlace, under } from './liveText.ts'
+import { apply, difference, join, MAX_TEXT, samePlace, under } from './liveText.ts'
 import type { Splice } from './liveText.ts'
 import { markdownText, parseMarkdown } from './markdown.ts'
 import { clockAtWord, makeReadingTempo, wordAtClock } from './pacing.ts'
@@ -13,8 +13,10 @@ export type LiveState = {
   /** `off`: Producer turned it off, or cannot be reached. `ended`: this link does not work any more. */
   status: 'joining' | 'on' | 'off' | 'ended'
   role: Role | null; id: number; script: string; title: string; text: string; epoch: number
-  play: Play; delay: number; extraDelay: number; people: Person[]
+  play: Play; delay: number; extraDelay: number; people: Person[]; drafts: Draft[]
 }
+/** What this screen had when its last changes could not go into the script. */
+export type Draft = { id: string; title: string; text: string }
 type Doc = { epoch: number; rev: number; script: string; title: string; text: string }
 /** `out`: the server may have it, so it must stay as it is. */
 type Pending = Splice & { n: number; out?: boolean }
@@ -23,10 +25,13 @@ type Socket = Pick<WebSocket, 'send' | 'close' | 'readyState'> & { onmessage: un
 export type Outside = {
   open(url: string): Socket
   works(key: string): Promise<boolean | null>
+  keep(drafts: Draft[]): void
+  kept(): Draft[]
   clock(): number
 }
 type Change = { pos?: number; playing?: boolean; speed?: number; natural?: boolean; loop?: boolean; countdown?: number }
 
+const DRAFTS = 'cue-live-drafts'
 const words = (text: string) => markdownText(text).split(/\s+/u).filter(Boolean)
 const browser: Outside = {
   open: url => new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${url}`),
@@ -38,13 +43,15 @@ const browser: Outside = {
       return role === null ? false : role ? true : null
     } catch { return null }
   },
+  keep: drafts => { try { sessionStorage.setItem(DRAFTS, JSON.stringify(drafts)) } catch { /* they last as long as this page */ } },
+  kept: () => { try { return JSON.parse(sessionStorage.getItem(DRAFTS) || '[]') } catch { return [] } },
   clock: () => performance.now(),
 }
 
 export class LiveSession {
   state: LiveState = {
     status: 'joining', role: null, id: 0, script: '', title: '', text: '', epoch: 0,
-    play: { seq: 0, pos: 0, at: 0, playing: false, speed: 140, natural: true, loop: false }, delay: 0, extraDelay: 0, people: [],
+    play: { seq: 0, pos: 0, at: 0, playing: false, speed: 140, natural: true, loop: false }, delay: 0, extraDelay: 0, people: [], drafts: [],
   }
   private listeners = new Set<() => void>()
   private readers = new Set<(changes: Splice[]) => void>()
@@ -59,6 +66,10 @@ export class LiveSession {
   private rev = 0
   private pending: Pending[] = []
   private sent = false
+  /** The script to show next. It waits until the words typed in this one have arrived. */
+  private wanted: { script: string; title: string; text: string; pos: number } | null = null
+  private asked = false
+  private naming: string | null = null
   private count = 0
   private plays = 0
   private late: News[] = []
@@ -73,6 +84,7 @@ export class LiveSession {
   constructor(key: string, outside: Outside = browser) {
     this.key = key
     this.outside = outside
+    this.state.drafts = outside.kept()
     this.connect()
     this.beat()
   }
@@ -133,10 +145,20 @@ export class LiveSession {
     this.rewrite(apply(this.state.text, change))
     this.flush()
   }
-  rename(title: string) { if (this.canEdit) { this.set({ title }); this.send({ t: 'title', title }) } }
+  rename(title: string) { if (this.canEdit) { this.naming = title; this.set({ title }); this.send({ t: 'title', title }) } }
   load(script: { id: string; title: string; text: string }, pos = 0) {
-    this.send({ t: 'load', script: script.id, title: script.title, text: script.text, pos })
+    if (script.text.length > MAX_TEXT) { this.notices.forEach(listener => listener('This script is too long for the teleprompter.')); return }
+    this.wanted = { script: script.id, title: script.title, text: script.text, pos }
+    this.asked = false
+    this.flush()
   }
+  /** Whether Producer has everything that was done here. */
+  get settled() { return !this.pending.length && !this.wanted && this.naming === null }
+  async settle(patience: number) {
+    for (const end = this.outside.clock() + patience; !this.settled && this.outside.clock() < end;) await new Promise(done => setTimeout(done, 30))
+    return this.settled
+  }
+  dropDraft(id: string) { this.keepDrafts(this.state.drafts.filter(draft => draft.id !== id)) }
   introduce(name: string) { this.name = name; this.send({ t: 'name', name }) }
   waitLonger(extraDelay: number) { this.set({ extraDelay }); this.arm(); this.catchUp() }
   retry = () => { if (!this.socket && this.state.status !== 'ended') { clearTimeout(this.timers.again); this.connect() } }
@@ -153,8 +175,21 @@ export class LiveSession {
   private send(message: Record<string, unknown>) {
     if (this.socket?.readyState === 1 && this.state.status === 'on') this.socket.send(JSON.stringify(message))
   }
+  private keepDrafts(drafts: Draft[]) { this.set({ drafts }); this.outside.keep(drafts) }
+  /** These changes have no place in the script any more. Keep the words for whoever wrote them. */
+  private setAside() {
+    if (!this.pending.length) return
+    const { title, text, drafts } = this.state
+    this.pending = []
+    this.sent = false
+    this.keepDrafts([...drafts, { id: `${this.client}-${++this.count}`, title, text }].slice(-20))
+  }
   private flush() {
-    if (this.sent || !this.pending.length || this.state.status !== 'on') return
+    if (this.sent || this.state.status !== 'on') return
+    if (!this.pending.length) {
+      if (this.wanted && !this.asked) { this.asked = true; this.send({ t: 'load', ...this.wanted }) }
+      return
+    }
     const { n, at, del, ins } = this.pending[0]
     this.sent = this.pending[0].out = true
     this.send({ t: 'op', n, epoch: this.state.epoch, base: this.rev, at, del, ins })
@@ -162,7 +197,7 @@ export class LiveSession {
 
   private connect() {
     if (this.closed) return
-    const socket = this.outside.open(`/live?k=${this.key}&c=${this.client}`)
+    const socket = this.outside.open(`/live?k=${this.key}&c=${this.client}${this.state.role ? `&e=${this.state.epoch}&r=${this.rev}` : ''}`)
     this.socket = socket
     this.heard = this.outside.clock()
     socket.onmessage = (event: { data: string }) => { if (this.socket === socket) this.hear(JSON.parse(event.data)) }
@@ -170,11 +205,11 @@ export class LiveSession {
   }
   private async lost() {
     this.socket = null
-    this.sent = false
+    this.sent = this.asked = false
     if (this.state.status === 'on') this.set({ status: 'joining', people: [] })
     const works = await this.outside.works(this.key)
     if (this.closed || this.socket) return
-    if (works === false) { this.set({ status: 'ended', play: { ...this.state.play, playing: false, pos: this.position() } }); return }
+    if (works === false) { this.setAside(); this.set({ status: 'ended', play: { ...this.state.play, playing: false, pos: this.position() } }); return }
     if (works === null) this.set({ status: 'off' })
     this.timers.again = setTimeout(() => this.connect(), Math.min(5000, 400 * 2 ** this.tries++))
   }
@@ -200,7 +235,7 @@ export class LiveSession {
     if (news.t === 'people') { this.set({ people: news.people as Person[] }); return }
     if (news.t === 'delay') { this.set({ delay: Number(news.delay) }); this.arm(); this.catchUp(); return }
     if (news.t === 'bye') {
-      if (news.why === 'links') this.set({ status: 'ended', people: [] })
+      if (news.why === 'links') { this.setAside(); this.set({ status: 'ended', people: [] }) }
       return
     }
     if (this.state.role === 'reader') { this.late.push(news); this.catchUp() }
@@ -218,20 +253,31 @@ export class LiveSession {
     this.tries = 0
     this.bestTrip = Infinity
     this.offset = news.now - this.heard
-    this.sent = false
-    if (same && this.pending.length && Number(news.seen) >= this.pending[0].n) this.base = apply(this.base, this.pending.shift()!)
+    this.sent = this.asked = false
+    if (!same) {
+      this.setAside()
+      this.naming = null
+      if (doc.script === this.wanted?.script) this.wanted = null
+    } else if (this.pending.length) this.replay(news.missed as (Splice & { n: number | null })[] | null, doc)
     this.set({ status: 'on', role: news.role as Role, id: Number(news.id), delay: Number(news.delay), people: news.people as Person[] })
-    this.adopt(doc, news.play as Play, same)
+    this.adopt(doc, news.play as Play)
+    if (this.naming !== null) this.rename(this.naming)
     if (this.name) this.send({ t: 'name', name: this.name })
     this.send({ t: 'ping', c: this.outside.clock() })
     this.flush()
   }
-  /** Take a whole script. What this screen has typed since stays, if it is still that script. */
-  private adopt(doc: Doc, play: Play, same: boolean) {
-    const missed = same ? difference(this.base, doc.text) : null
+  /** Hear what happened without this screen, one change after the other, as if it had been there. */
+  private replay(missed: (Splice & { n: number | null })[] | null, doc: Doc) {
+    for (const op of missed || []) {
+      this.base = apply(this.base, op)
+      if (op.n !== null && op.n === this.pending[0]?.n) this.pending.shift()
+      else this.pending = under(op, this.pending).pending
+    }
+    if (this.base !== doc.text) this.setAside()
+  }
+  /** Take a whole script, with what this screen has typed that is not in it yet. */
+  private adopt(doc: Doc, play: Play) {
     const before = this.state.text
-    if (!same) this.pending = []
-    else if (missed) this.pending = under(missed, this.pending).pending
     this.base = doc.text
     this.rev = doc.rev
     const text = this.pending.reduce(apply, doc.text)
@@ -241,7 +287,11 @@ export class LiveSession {
     this.arm()
   }
   private take(news: News) {
-    if (news.t === 'title') { if (news.who !== this.state.id) this.set({ title: String(news.title) }); return }
+    if (news.t === 'title') {
+      if (news.who !== this.state.id) { this.naming = null; this.set({ title: String(news.title) }) }
+      else if (this.naming?.trim() === news.title) this.naming = null
+      return
+    }
     if (news.t === 'play') {
       const play = news.play as Play, mine = news.who === this.state.id
       if (mine && Number(news.n) < this.plays) { this.set({ play: { ...this.state.play, seq: play.seq } }); return }
@@ -253,11 +303,13 @@ export class LiveSession {
       const doc = news.doc as Doc
       if (news.refused) {
         if (news.n !== this.pending[0]?.n) return
-        this.pending.shift()
-        this.sent = false
         if (news.refused === 'long') this.notices.forEach(listener => listener('This script is full. Your last change was not added.'))
-      } else this.sent = false
-      this.adopt(doc, news.refused ? this.state.play : news.play as Play, Boolean(news.refused) && doc.epoch === this.state.epoch)
+      } else {
+        this.naming = null
+        if (doc.script === this.wanted?.script) this.wanted = null
+      }
+      this.setAside()
+      this.adopt(doc, news.refused ? this.state.play : news.play as Play)
       this.flush()
       return
     }
@@ -268,8 +320,8 @@ export class LiveSession {
     if (news.who === this.state.id && news.n === this.pending[0]?.n) {
       this.pending.shift()
       this.sent = false
-      if (this.pending.length) this.flush()
-      else this.anchor()
+      if (!this.pending.length) this.anchor()
+      this.flush()
       return
     }
     const { pending, seen } = under(op, this.pending)
@@ -305,5 +357,5 @@ export class LiveSession {
   }
 }
 
-/** The key follows # in the link, so it is not in the address that a server or a log sees. */
+/** The key follows # in the link, so opening the page does not send it. The connection for the script does. */
 export const liveKey = () => location.hash.match(/^#([a-z0-9]{32})$/i)?.[1] || ''

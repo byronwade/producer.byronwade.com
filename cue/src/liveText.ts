@@ -1,6 +1,9 @@
 /** One change of the script: at a place, take some characters away and put others in. */
 export type Splice = { at: number; del: number; ins: string }
 
+/** UTF-16 units, as in crates/studio-app/src/prompter.rs. */
+export const MAX_TEXT = 200_000
+
 export const apply = (text: string, { at, del, ins }: Splice) => text.slice(0, at) + ins + text.slice(at + del)
 
 /** Half of a character is not text. */

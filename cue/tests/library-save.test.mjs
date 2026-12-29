@@ -1,0 +1,64 @@
+import test, { mock } from 'node:test'
+import assert from 'node:assert/strict'
+import { LibrarySave } from '../src/librarySave.ts'
+
+const settle = async () => { for (let i = 0; i < 10; i++) await Promise.resolve() }
+
+test('only the newest scripts go out, and it says saved when they are', async t => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  t.after(() => mock.timers.reset())
+  const sent = []
+  let answer
+  const save = new LibrarySave(body => { sent.push(JSON.parse(body)); return new Promise(done => { answer = done }) })
+  save.save(1); save.save(2)
+  assert.equal(save.state.kind, 'saving')
+  mock.timers.tick(300)
+  save.save(3)
+  answer(null)
+  await settle()
+  assert.equal(save.state.kind, 'saving')
+  mock.timers.tick(300)
+  answer(null)
+  await settle()
+  assert.deepEqual(sent, [2, 3])
+  assert.equal(save.state.kind, 'saved')
+  save.save(3)
+  mock.timers.tick(5000)
+  assert.equal(sent.length, 2)
+})
+
+test('a refusal is told, kept, and tried again', async t => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  t.after(() => mock.timers.reset())
+  let refusal = { error: 'No room.', final: false }, tries = 0
+  const save = new LibrarySave(async () => { tries++; return refusal })
+  save.save('a')
+  assert.equal(await save.sure(), false)
+  assert.deepEqual(save.state, { kind: 'failed', error: 'No room.' })
+  refusal = null
+  mock.timers.tick(4000)
+  await settle()
+  assert.equal(save.state.kind, 'saved')
+  assert.equal(await save.sure(), true)
+  // Too large stays too large, until the scripts change.
+  refusal = { error: 'Full.', final: true }
+  tries = 0
+  save.save('b')
+  assert.equal(await save.sure(), false)
+  mock.timers.tick(60_000)
+  await settle()
+  assert.equal(tries, 1)
+  refusal = null
+  save.save('c')
+  assert.equal(await save.sure(), true)
+})
+
+test('asking to be sure waits for a save that is on its way', async () => {
+  const done = []
+  const save = new LibrarySave(body => new Promise(ok => setTimeout(() => { done.push(body); ok(null) }, 20)))
+  save.save('a')
+  const first = save.sure()
+  save.save('b')
+  assert.equal(await first && await save.sure(), true)
+  assert.deepEqual(done, ['"a"', '"b"'])
+})

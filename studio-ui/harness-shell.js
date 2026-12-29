@@ -50,6 +50,8 @@ const harnessShell=(()=>{
   document.documentElement.classList.toggle('harness-chat-home',view==='chat');
   updateNavCurrent(view);
   updateShortcuts(view);
+  // Before anything that waits: it must not cover the page that comes next.
+  prompterDesk.sync(view);
   const hub=hubEl();
   const isHub=HUB_VIEWS.includes(view)&&view!=='chat';
   if(hub){
@@ -69,7 +71,6 @@ const harnessShell=(()=>{
    if((!previous||previous==='chat'||previous==='artifact')&&state.settings)applyLayout();
    if(isHub)await renderHub(view);
   }
-  prompterDesk.sync(harnessClient.state.activeView);
   harnessArtifacts.syncLayoutFlags();
   if(typeof studioTabs!=='undefined')studioTabs.sync();
  }

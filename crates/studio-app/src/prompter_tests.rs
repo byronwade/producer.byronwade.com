@@ -56,11 +56,14 @@ impl Stage {
         self.ask(&format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{}", self.port), "")
     }
     fn join(&self, who: &str, client: &str) -> Screen {
+        self.join_after(who, client, "")
+    }
+    fn join_after(&self, who: &str, client: &str, known: &str) -> Screen {
         let host = format!("127.0.0.1:{}", self.port);
         let stream = TcpStream::connect(&host).unwrap();
         stream.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
         let request = tungstenite::http::Request::builder()
-            .uri(format!("ws://{host}/live?k={}&c={client}", self.key(who)))
+            .uri(format!("ws://{host}/live?k={}&c={client}{known}", self.key(who)))
             .header("Host", &host)
             .header("Origin", format!("http://{host}"))
             .header("Connection", "Upgrade")
@@ -152,9 +155,90 @@ fn people_write_together_and_a_reader_only_reads() {
     let hello = hear_next(&mut late, "hello");
     assert_eq!(hello["doc"]["text"], "Good morning 😀, all");
     assert_eq!(hello["play"]["speed"], 120.0);
-    // A page that comes back learns which of its changes arrived.
-    let mut again = stage.join("editor", "a");
-    assert_eq!(hear_next(&mut again, "hello")["seen"], 1);
+    // A page that comes back hears every change that it missed, and which one was its own.
+    let mut again = stage.join_after("editor", "a", &format!("&e={epoch}&r=0"));
+    let missed = hear_next(&mut again, "hello")["missed"].clone();
+    assert_eq!(missed[0], json!({"at":5,"del":7,"ins":"morning 😀","n":1}));
+    assert_eq!(missed[1], json!({"at":second["at"],"del":0,"ins":", all","n":null}));
+    // Of another script, or of a change that never was, there is nothing to tell.
+    for known in ["&e=1&r=0".to_string(), format!("&e={epoch}&r=9")] {
+        let mut lost = stage.join_after("editor", "z", &known);
+        assert_eq!(hear_next(&mut lost, "hello")["missed"], Value::Null);
+    }
+}
+#[test]
+fn a_full_room_turns_people_away_without_keeping_anything() {
+    let stage = stage();
+    let shared = lock(&stage.prompter.desk).as_ref().unwrap().shared.clone();
+    let mut inside: Vec<Screen> = (0..SCREENS).map(|_| stage.join("reader", "")).collect();
+    for screen in &mut inside {
+        hear_next(screen, "hello");
+    }
+    for _ in 0..3 {
+        assert!(stage.join("reader", "").read().is_err());
+    }
+    let end = Instant::now() + Duration::from_secs(5);
+    while shared.sockets.load(Ordering::Acquire) > SCREENS {
+        assert!(Instant::now() < end, "Someone who did not get in still holds a place.");
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(lock(&shared.room).people.len(), SCREENS);
+}
+#[test]
+fn a_link_that_ends_at_the_door_does_not_open_it() {
+    let mut room = Room::restore(&Value::Null);
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let socket = || TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    let mut visit = Visit { key: room.editor.clone(), here: true, client: String::new(), known: None };
+    let (out, _news) = sync_channel(8);
+    assert!(admit(&mut room, &visit, out.clone(), socket()).is_some());
+    room.editor = new_key();
+    assert!(admit(&mut room, &visit, out.clone(), socket()).is_none());
+    // The host key does not work from another machine.
+    (visit.key, visit.here) = (room.host.clone(), false);
+    assert!(admit(&mut room, &visit, out, socket()).is_none());
+    assert_eq!(room.people.len(), 1);
+}
+#[test]
+fn stopping_does_not_wait_for_ever() {
+    let (hold, held) = sync_channel::<()>(0);
+    let stuck = thread::spawn(move || { let _ = held.recv(); });
+    let start = Instant::now();
+    assert!(!finish(stuck, Duration::from_millis(100), || {}));
+    assert!(start.elapsed() < Duration::from_secs(2));
+    drop(hold);
+    assert!(finish(thread::spawn(thread::park), Duration::from_secs(5), || {}));
+}
+#[test]
+fn sharing_on_the_network_is_a_choice_that_can_be_taken_back() {
+    let folder = tempfile::tempdir().unwrap();
+    let prompter = Prompter::new(folder.path().into());
+    let first = prompter.request(&json!({"action":"start"})).unwrap();
+    assert_eq!((&first["network"], &first["reader"]["network"]), (&json!(false), &Value::Null));
+    // The other way around, so that no firewall asks anything here.
+    lock(&lock(&prompter.desk).as_ref().unwrap().shared.room).network = true;
+    let back = prompter.request(&json!({"action":"start","network":false})).unwrap();
+    assert_eq!((&back["on"], &back["network"], &back["studio"]), (&json!(true), &json!(false), &first["studio"]));
+    prompter.shutdown();
+}
+#[cfg(windows)]
+#[test]
+fn an_internet_link_that_never_comes_is_closed_without_anyone_asking() {
+    let stage = stage();
+    let shared = lock(&stage.prompter.desk).as_ref().unwrap().shared.clone();
+    let child = Command::new("ping").args(["-n", "60", "127.0.0.1"]).stdout(Stdio::null()).spawn().unwrap();
+    *lock(&shared.tunnel) = Tunnel::Starting { since: Instant::now(), _job: None, child };
+    shared.give_up_waiting(TUNNEL_PATIENCE);
+    assert!(matches!(&*lock(&shared.tunnel), Tunnel::Starting { .. }));
+    if let Tunnel::Starting { since, .. } = &mut *lock(&shared.tunnel) {
+        *since = Instant::now() - TUNNEL_PATIENCE;
+    }
+    // Only the keeper looks at it now.
+    let end = Instant::now() + Duration::from_secs(8);
+    while !matches!(&*lock(&shared.tunnel), Tunnel::Failed(_)) {
+        assert!(Instant::now() < end);
+        thread::sleep(Duration::from_millis(50));
+    }
 }
 #[test]
 fn links_end_when_asked_and_come_back_with_the_same_session() {

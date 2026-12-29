@@ -3,7 +3,7 @@
 // The reading stage is Cue, served by Producer for this and every other screen.
 // Its frame is never moved or rebuilt while it is on: someone may be reading.
 const prompterDesk=(()=>{
- let status={on:false},timer=0,busy=false,shown=false,place='network',code='',ending=0;
+ let status={on:false},timer=0,busy=false,shown=false,place='network',code='',ending=0,leaving=0,ready=null,asked=0;
  let desk,part;
  const seconds=n=>Number(n.toFixed(1))+(n===1?' second':' seconds');
 
@@ -24,11 +24,44 @@ const prompterDesk=(()=>{
   try{await ask('status');}
   catch{clearTimeout(timer);timer=setTimeout(look,8000);}
  }
+ // The page in the frame keeps the scripts. It answers when all of them are saved.
+ const frameOf=()=>part?.stage.firstElementChild;
+ const origin=()=>new URL(status.studio).origin;
+ addEventListener('message',e=>{
+  const frame=frameOf();
+  if(status.on&&frame&&e.source===frame.contentWindow&&e.origin===origin()&&e.data?.cue==='ready')ready=frame;
+ });
+ async function flush(){
+  const frame=frameOf();
+  if(!status.on||!frame||ready!==frame)return;
+  const id=++asked;
+  const saved=await new Promise(done=>{
+   const hear=e=>{if(e.source===frame.contentWindow&&e.origin===origin()&&e.data?.cue==='saved'&&e.data.id===id)end(e.data.ok===true);};
+   const limit=setTimeout(()=>end(false),6000);
+   function end(ok){clearTimeout(limit);removeEventListener('message',hear);done(ok);}
+   addEventListener('message',hear);
+   frame.contentWindow.postMessage({cue:'save',id},origin());
+  });
+  if(!saved)throw Error('The latest changes to your teleprompter scripts are not saved.');
+ }
+ // Nothing is lost by surprise. Asking a second time goes ahead anyway.
+ async function safely(next){
+  if(!leaving){
+   try{await flush();}
+   catch(error){
+    leaving=setTimeout(()=>{leaving=0;},10000);
+    throw Error(error.message+' '+next);
+   }
+  }
+  clearTimeout(leaving);
+  leaving=0;
+ }
  async function turn(on){
   if(busy)return;
   busy=true;
   drawSwitch();
   try{
+   if(!on)await safely('It is still on. Turn it off again to leave them.');
    await ask(on?'start':'stop');
    if(on)await harnessShell.setView('prompter');
   }finally{busy=false;drawSwitch();draw();}
@@ -91,7 +124,7 @@ const prompterDesk=(()=>{
   start.className='commit';
   about.append(node('h2','','Your script, on any screen'),
    node('p','','Open it on a phone, a tablet or the monitor by your camera. Every screen reads along, and people can change the words while you are live.'),start,
-   node('p','pr-small','Windows may ask whether Producer can use your network. Other screens can only join if you allow it.'));
+   node('p','pr-small','It opens on this PC only. You choose when to share it on your network or the internet.'));
   part.off.append(words,about);
 
   part.live=node('div','pr-live');
@@ -115,10 +148,16 @@ const prompterDesk=(()=>{
   part.says=node('p','pr-says');
   part.act=button('','',guarded(()=>during(part.act,async()=>{
    if(place==='internet')await ask('internet',{on:true});
-   else await ask('start',{network:true});
+   else await shareHere(true);
   })));
+  // Everyone joins again after this. The script and the place in it stay.
+  async function shareHere(network){
+   await safely('Try again to go on without them.');
+   await ask('start',{network});
+  }
   const copy=(who,name)=>guarded(async()=>{
-   const link=status[who][place]||status[who].here;
+   const link=status[who][place];
+   if(!link)return;
    await navigator.clipboard.writeText(link);
    toast(name+' copied');
   });
@@ -127,7 +166,7 @@ const prompterDesk=(()=>{
   part.here=button('Open here','Open a reading screen on this PC',guarded(()=>api('prompter',{action:'open'})));
   part.buttons=node('div','pr-buttons');
   part.buttons.append(part.copyRead,part.here);
-  part.close=button('Close internet link','Close internet link',guarded(()=>during(part.close,()=>ask('internet',{on:false}))));
+  part.close=button('','',guarded(()=>during(part.close,()=>place==='internet'?ask('internet',{on:false}):shareHere(false))));
   part.close.className='pr-quiet';
   part.join.append(part.square,part.says,part.act,part.buttons,part.close);
 
@@ -224,8 +263,8 @@ const prompterDesk=(()=>{
   let says='',act='';
   if(link)says=web?'Anyone with this link can read the script, on any connection.':'Scan with a phone or tablet on this network.';
   else if(!web){
-   says=status.network?'This PC has no network address right now. Connect it, or use Anywhere.':'Only this PC can open the teleprompter.';
-   if(!status.network)act='Allow this network';
+   says=status.network?'This PC has no network address right now. Connect it, or use Anywhere.':'Only this PC can open the teleprompter. Share it to add phones and tablets on this network. Windows may ask you to allow that.';
+   if(!status.network)act='Share on this network';
   }else if(net==='starting')says='Opening a link. This takes a few seconds.';
   else if(!installed)says='Links that work anywhere need the free cloudflared program from Cloudflare. Install it, then open this page again.';
   else{
@@ -239,7 +278,12 @@ const prompterDesk=(()=>{
   part.act.hidden=!act;
   part.square.hidden=!link;
   part.copyRead.hidden=!link;
-  part.close.hidden=!web||!['starting','on'].includes(net);
+  const close=web?'Close internet link':'Stop sharing on this network';
+  put(part.close,close);
+  part.close.setAttribute('aria-label',close);
+  part.close.hidden=web?!['starting','on'].includes(net):!status.network;
+  part.copyEdit.disabled=!status.editor[place];
+  part.copyEdit.title=status.editor[place]?'Copy the link for people who may change the script':web?'Make a link first':'Share on this network first';
   part.join.dataset.state=link?'ready':net==='starting'&&web?'busy':'none';
   if(shown)drawCode(link||'').catch(()=>{code='';});
   if(document.activeElement!==part.delay)part.delay.value=status.delay;
@@ -275,5 +319,5 @@ const prompterDesk=(()=>{
   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&status.on)look();});
   look();
  }
- return {install,sync,turn,isOn:()=>status.on};
+ return {install,sync,turn,flush,isOn:()=>status.on};
 })();

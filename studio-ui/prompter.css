@@ -127,7 +127,7 @@
  #prompterDesk .pr-places button[aria-pressed=true] { border: 2px solid Highlight; }
  .pr-square { forced-color-adjust: none; }
 }
-@media (max-height: 600px) and (min-width: 661px) {
+@media (max-height: 700px) and (min-width: 661px) {
  :root[data-side=mini] .side-prompter { margin-top: 0; padding-top: 2px; }
  :root:root:root[data-side=mini] #side .side-prompter #navPrompter { height: 28px; }
  :root:root:root[data-side=mini] #side .side-head button { height: 28px; min-height: 28px; }

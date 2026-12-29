@@ -1,18 +1,24 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Bold, Check, Heading2, Italic, List, Quote, X } from 'lucide-react'
 import { format } from './formatting'
 import type { Format } from './formatting'
 import { apply, difference, moved, rebase } from './liveText'
 import type { Splice } from './liveText'
+import type { LibrarySave } from './librarySave'
 import type { LiveSession, LiveState } from './live'
 
 const NAME = 'cue-live-name'
 const tools = [['bold', 'Bold', Bold], ['italic', 'Italic', Italic], ['heading', 'Heading', Heading2], ['list', 'Bullet list', List], ['quote', 'Quote', Quote]] as const
 
+const never = () => () => {}
+const alone = { kind: 'saved' }
+const nothing = () => alone
+
 export const savedName = () => { try { return localStorage.getItem(NAME) || '' } catch { return '' } }
 
 /** The script itself, for everyone who may write in it. What you type is on every screen at once. */
-export function LiveEditor({ live, state, words, onClose }: { live: LiveSession; state: LiveState; words: number; onClose: () => void }) {
+export function LiveEditor({ live, state, words, save, onClose }: { live: LiveSession; state: LiveState; words: number; save?: LibrarySave; onClose: () => void }) {
+  const { kind } = useSyncExternalStore(save?.subscribe || never, save?.snapshot || nothing)
   const field = useRef<HTMLTextAreaElement>(null)
   const [first] = useState(state.text)
   // An input method shows letters that are not chosen yet. Nothing may touch the field until they are.
@@ -59,7 +65,7 @@ export function LiveEditor({ live, state, words, onClose }: { live: LiveSession;
       <input className="live-title" aria-label="Script name" value={state.title} maxLength={100} placeholder="Untitled script" onChange={event => live.rename(event.target.value)} />
       <button type="button" className="icon-button" aria-label="Close editor" title="Close editor" onClick={onClose}><X size={18} /></button>
     </header>
-    <div className="format-toolbar" role="toolbar" aria-label="Markdown formatting">{tools.map(([kind, label, Icon]) => <button key={kind} type="button" aria-label={label} title={label} onMouseDown={event => event.preventDefault()} onClick={() => use(kind)}><Icon size={17} /></button>)}<span className={state.status === 'on' ? 'live-saved' : ''}>{state.status === 'on' ? <><Check size={13} />Live on every screen</> : 'Waiting for the connection'}</span></div>
+    <div className="format-toolbar" role="toolbar" aria-label="Markdown formatting">{tools.map(([kind, label, Icon]) => <button key={kind} type="button" aria-label={label} title={label} onMouseDown={event => event.preventDefault()} onClick={() => use(kind)}><Icon size={17} /></button>)}<span className={state.status === 'on' && kind !== 'failed' ? 'live-saved' : ''}>{state.status !== 'on' ? 'Waiting for the connection' : kind === 'failed' ? 'Live, but not saved' : kind === 'saving' ? 'Live · saving…' : <><Check size={13} />{save ? 'Live and saved' : 'Live on every screen'}</>}</span></div>
     <textarea ref={field} aria-label="Live script" defaultValue={first} maxLength={200_000} spellCheck placeholder="Write or paste your script. It appears on every screen as you type." onChange={typed}
       onCompositionStart={() => { composing.current = { from: live.state.text, since: [] } }} onCompositionEnd={composed}
       onKeyDown={event => { const key = event.key.toLowerCase(); if ((event.ctrlKey || event.metaKey) && !event.altKey && (key === 'b' || key === 'i')) { event.preventDefault(); use(key === 'b' ? 'bold' : 'italic') } }} />

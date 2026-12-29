@@ -64,3 +64,17 @@
   .with-editor .live-editor { order: 0; }
 }
 @media (prefers-reduced-motion: reduce) { .live-notice .spinner { animation-duration: 4s; }.screen-tools { transition: none; } }
+
+/* Words that did not make it, and a library that did not either. */
+.live-draft { position: fixed; z-index: 60; right: max(16px, env(safe-area-inset-right)); bottom: max(16px, env(safe-area-inset-bottom)); display: grid; gap: 12px; width: min(420px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: auto; padding: 16px; border: 1px solid #6d5236; border-radius: 14px; background: #231d15; color: #f5dcc0; box-shadow: 0 18px 50px #0009; font-size: 13px; line-height: 1.55; }
+.live-draft p { margin: 0; }
+.live-draft strong { display: block; color: #fff3e2; }
+.live-draft textarea { width: 100%; height: 110px; padding: 9px 11px; border: 1px solid #6d5236; border-radius: 8px; background: #17130d; color: #f1e4d2; resize: vertical; font: 500 13px/1.6 Manrope, sans-serif; }
+.live-draft > div { display: flex; flex-wrap: wrap; gap: 8px; }
+.live-draft .button { min-height: 44px; }
+.live-unsaved { display: flex; align-items: center; gap: 12px; }
+.live-unsaved button { min-height: 36px; padding: 0 12px; border: 1px solid currentColor; border-radius: 7px; background: none; color: inherit; font: inherit; font-weight: 700; cursor: pointer; white-space: nowrap; }
+/* Neither of them may cover the controls of a running show. */
+.storage-notice.live-unsaved { top: 78px; bottom: auto; width: max-content; }
+@media (min-width: 901px) { .live-draft { bottom: 146px; max-height: calc(100dvh - 230px); } }
+@media (max-width: 900px) { .live-draft { top: max(12px, env(safe-area-inset-top)); bottom: auto; } }

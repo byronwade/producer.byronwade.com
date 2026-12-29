@@ -1,20 +1,26 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { LoaderCircle, Link2, RefreshCw } from 'lucide-react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { Copy, LoaderCircle, Link2, RefreshCw } from 'lucide-react'
 import App from './App'
+import { LibrarySave } from './librarySave'
 import { LiveSession } from './live'
+import type { Draft } from './live'
 import { savedName } from './LiveEditor'
 import './live.css'
 
 /** The script library of Producer. It is kept there, because this page may open at another port tomorrow. */
-export type Library = { saved: unknown; save: (workspace: unknown) => void }
+export type Library = { saved: unknown; save: LibrarySave }
 const SIZE = 60_000
 
-function useLibrary(key: string, host: boolean) {
+function useLibrary(key: string, host: boolean, live: LiveSession) {
   const [library, setLibrary] = useState<{ saved: unknown } | null>(null)
   const [problem, setProblem] = useState('')
   const [turn, setTurn] = useState(0)
-  const next = useRef<string | null>(null)
-  const busy = useRef(false)
+  const [save] = useState(() => new LibrarySave(async (body, last) => {
+    const answer = await fetch('/api/workspace', { method: 'PUT', headers: { 'X-Cue-Key': key }, body, keepalive: last && body.length < SIZE })
+    if (answer.ok) return null
+    const { error } = await answer.json().catch(() => ({}))
+    return { error: error || 'Your scripts could not be saved.', final: answer.status === 413 }
+  }))
   useEffect(() => {
     if (!host) return
     const controller = new AbortController()
@@ -26,25 +32,43 @@ function useLibrary(key: string, host: boolean) {
     }).catch(error => { if (error.name !== 'AbortError') setProblem(error.message || 'Your scripts could not be read.') })
     return () => controller.abort()
   }, [key, host, turn])
-  const send = useCallback(async (last = false) => {
-    if (busy.current || next.current === null) return
-    const body = next.current
-    next.current = null
-    busy.current = true
-    try {
-      const answer = await fetch('/api/workspace', { method: 'PUT', headers: { 'X-Cue-Key': key }, body, keepalive: last && body.length < SIZE })
-      if (!answer.ok) next.current ??= body
-    } catch { next.current ??= body }
-    busy.current = false
-  }, [key])
+  // Producer asks before it turns this off, and waits for the answer.
   useEffect(() => {
     if (!host) return
-    const timer = setInterval(() => void send(), 1000), leave = () => void send(true)
-    window.addEventListener('pagehide', leave)
-    return () => { clearInterval(timer); window.removeEventListener('pagehide', leave) }
-  }, [host, send])
-  const save = useCallback((workspace: unknown) => { next.current = JSON.stringify(workspace) }, [])
+    const asked = async (event: MessageEvent) => {
+      if (event.source !== window.parent || event.data?.cue !== 'save') return
+      const sent = await live.settle(2000)
+      // The library takes the live script over when the page is drawn again.
+      await new Promise(done => setTimeout(done, 60))
+      const kept = await save.sure()
+      window.parent.postMessage({ cue: 'saved', id: event.data.id, ok: sent && kept }, event.origin)
+    }
+    window.addEventListener('message', asked)
+    window.addEventListener('pagehide', save.leave)
+    if (window.parent !== window) window.parent.postMessage({ cue: 'ready' }, '*')
+    return () => { window.removeEventListener('message', asked); window.removeEventListener('pagehide', save.leave) }
+  }, [host, live, save])
   return { library, problem, save, again: () => setTurn(turn => turn + 1) }
+}
+
+/** Words that could not go into the script. They stay here until whoever wrote them is done with them. */
+function Drafts({ live, drafts }: { live: LiveSession; drafts: Draft[] }) {
+  const field = useRef<HTMLTextAreaElement>(null)
+  const [copied, setCopied] = useState('')
+  const draft = drafts.at(-1)
+  if (!draft) return null
+  const copy = async () => {
+    // A page on the network has no clipboard of its own. Selected text can be copied anywhere.
+    const box = field.current!
+    box.focus(); box.select()
+    try { await navigator.clipboard.writeText(draft.text); setCopied(draft.id) }
+    catch { if (document.execCommand('copy')) setCopied(draft.id) }
+  }
+  return <section className="live-draft" aria-label="Changes that were not added">
+    <p role="alert"><strong>Your last changes to “{draft.title || 'Untitled script'}” were not added.</strong> The script changed while you were writing. This is your version{drafts.length > 1 ? `, and there ${drafts.length === 2 ? 'is 1 more' : `are ${drafts.length - 1} more`}` : ''}.</p>
+    <textarea ref={field} readOnly value={draft.text} aria-label="Your version" />
+    <div><button className="button primary" onClick={() => void copy()}><Copy size={16} />{copied === draft.id ? 'Copied' : 'Copy my version'}</button><button className="button secondary" onClick={() => live.dropDraft(draft.id)}>Discard it</button></div>
+  </section>
 }
 
 function Notice({ busy = false, title, children, action }: { busy?: boolean; title: string; children?: React.ReactNode; action?: () => void }) {
@@ -56,9 +80,16 @@ function Notice({ busy = false, title, children, action }: { busy?: boolean; tit
   </div></main>
 }
 
+function Hosted({ live, saved, save }: { live: LiveSession } & Library) {
+  const [library] = useState<Library>({ saved, save })
+  const { kind, error } = useSyncExternalStore(save.subscribe, save.snapshot)
+  return <><App live={live} library={library} />
+    {kind === 'failed' && <div className="storage-notice live-unsaved" role="alert"><span>Your scripts are not saved. {error}</span><button onClick={() => void save.sure()}>Try again</button></div>}</>
+}
+
 function Joined({ live, linkKey }: { live: LiveSession; linkKey: string }) {
   const state = useSyncExternalStore(live.subscribe, live.snapshot)
-  const { library, problem, save, again } = useLibrary(linkKey, state.role === 'host')
+  const { library, problem, save, again } = useLibrary(linkKey, state.role === 'host', live)
   useEffect(() => {
     const name = savedName()
     if (name) live.introduce(name)
@@ -67,12 +98,13 @@ function Joined({ live, linkKey }: { live: LiveSession; linkKey: string }) {
     document.addEventListener('visibilitychange', back)
     return () => { window.removeEventListener('online', back); document.removeEventListener('visibilitychange', back) }
   }, [live])
-  if (state.status === 'ended') return <Notice title="This link has ended">Ask whoever runs the show for a new one.</Notice>
+  const drafts = <Drafts live={live} drafts={state.drafts} />
+  if (state.status === 'ended') return <><Notice title="This link has ended">Ask whoever runs the show for a new one.</Notice>{drafts}</>
   if (!state.role) return state.status === 'off'
     ? <Notice busy title="The teleprompter is off">This screen joins by itself when it is turned on in Producer.</Notice>
     : <Notice busy title="Joining…" />
-  if (state.role !== 'host') return <App live={live} />
-  if (library) return <App live={live} library={{ saved: library.saved, save }} />
+  if (state.role !== 'host') return <><App live={live} />{drafts}</>
+  if (library) return <><Hosted live={live} saved={library.saved} save={save} />{drafts}</>
   return problem ? <Notice title="Your scripts did not open" action={again}>{problem}</Notice> : <Notice busy title="Opening your scripts…" />
 }
 

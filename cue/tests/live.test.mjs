@@ -9,11 +9,13 @@ const play = { seq: 1, pos: 0, at: 0, playing: false, speed: 60, natural: false,
 function world(role, { delay = 0, works = true } = {}) {
   mock.timers.enable({ apis: ['setTimeout'] })
   let time = 0
-  const sockets = []
+  const sockets = [], drafts = []
   const outside = {
     clock: () => time,
     works: async () => outside.answer,
     answer: works,
+    keep: all => drafts.splice(0, drafts.length, ...all),
+    kept: () => [],
     open: () => { const s = { readyState: 1, sent: [], send: m => s.sent.push(JSON.parse(m)), close() {} }; sockets.push(s); return s },
   }
   const session = new LiveSession('k', outside)
@@ -21,7 +23,7 @@ function world(role, { delay = 0, works = true } = {}) {
   const doc = { epoch: 5, rev: 0, script: 's', title: 'Show', text }
   const hello = more => tell({ t: 'hello', id: 1, role, seen: 0, doc, play, delay, people: [], ...more })
   const pass = ms => { for (let left = ms; left > 0; left -= 10) { time += 10; mock.timers.tick(10) } }
-  return { session, tell, hello, pass, outside, doc, sockets, now: () => time, sent: kind => sockets.at(-1).sent.filter(m => m.t === kind), end() { session.close(); mock.timers.reset() } }
+  return { session, tell, hello, pass, outside, doc, sockets, drafts, now: () => time, sent: kind => sockets.at(-1).sent.filter(m => m.t === kind), end() { session.close(); mock.timers.reset() } }
 }
 
 test('every screen works out the same place, and stops at the end', () => {
@@ -84,7 +86,7 @@ test('typing without a line arrives once, when the line is back', async () => {
   w.pass(500)
   assert.equal(w.sockets.length, 2)
   // The first change got through before the line was lost, and someone else wrote too.
-  w.hello({ seen: 1, doc: { ...w.doc, rev: 2, text: `Oh. ${text} A` } })
+  w.hello({ missed: [{ at: text.length, del: 0, ins: ' A', n: 1 }, { at: 0, del: 0, ins: 'Oh. ', n: null }], doc: { ...w.doc, rev: 2, text: `Oh. ${text} A` } })
   assert.equal(w.session.state.text, `Oh. ${text} A B`)
   assert.deepEqual(w.sent('op'), [{ t: 'op', n: 2, epoch: 5, base: 2, at: `Oh. ${text} A`.length, del: 0, ins: ' B' }])
   w.end()
@@ -112,5 +114,94 @@ test('a reader cannot change anything', () => {
   w.session.control({ pos: 4, playing: true })
   assert.equal(w.session.state.text, text)
   assert.equal(w.sent('op').length + w.sent('play').length, 0)
+  w.end()
+})
+
+const lose = async w => { w.sockets.at(-1).onclose(); await new Promise(setImmediate); w.pass(500) }
+
+test('a deletion made without a line survives changes on both sides of it', async () => {
+  const w = world('editor')
+  const doc = { ...w.doc, text: 'abc' }
+  w.hello({ doc })
+  w.sockets.at(-1).onclose()
+  w.session.edit('ac')
+  await new Promise(setImmediate)
+  w.pass(500)
+  w.hello({ doc: { ...doc, rev: 2, text: 'XabcY' }, missed: [{ at: 0, del: 0, ins: 'X', n: null }, { at: 4, del: 0, ins: 'Y', n: null }] })
+  assert.equal(w.session.state.text, 'XacY')
+  assert.deepEqual(w.sent('op').map(({ base, at, del, ins }) => ({ base, at, del, ins })), [{ base: 2, at: 2, del: 1, ins: '' }])
+  assert.equal(w.drafts.length, 0)
+  w.end()
+})
+
+test('words that can no longer go into the script are kept for whoever wrote them', async () => {
+  const w = world('editor')
+  w.hello()
+  // Producer forgot what happened since.
+  w.sockets.at(-1).onclose()
+  w.session.edit(`${text} mine`)
+  await new Promise(setImmediate)
+  w.pass(500)
+  w.hello({ missed: null, doc: { ...w.doc, rev: 900, text: 'All new' } })
+  assert.equal(w.session.state.text, 'All new')
+  assert.deepEqual(w.session.state.drafts.map(({ title, text }) => ({ title, text })), [{ title: 'Show', text: `${text} mine` }])
+  assert.equal(w.sent('op').length, 0)
+  // Another script comes while a change is on its way.
+  w.session.edit('All new things')
+  w.tell({ t: 'doc', doc: { ...w.doc, epoch: 6, script: 'other', text: 'Other' }, play })
+  w.tell({ t: 'doc', refused: 'old', n: 2, doc: { ...w.doc, epoch: 6, script: 'other', text: 'Other' }, play })
+  assert.equal(w.session.state.text, 'Other')
+  assert.deepEqual(w.drafts.map(draft => draft.text), [`${text} mine`, 'All new things'])
+  w.session.dropDraft(w.drafts[0].id)
+  assert.equal(w.drafts.length, 1)
+  // The next change is a normal one again.
+  w.session.edit('Other!')
+  assert.equal(w.sent('op').at(-1).epoch, 6)
+  w.end()
+})
+
+test('another script waits for the words of this one, also without a line', async () => {
+  const w = world('host')
+  w.hello()
+  w.session.edit(`${text} A`)
+  w.session.edit(`${text} A B`)
+  w.session.load({ id: 'next', title: 'Next', text: 'Next' })
+  assert.equal(w.sent('load').length, 0)
+  w.tell({ t: 'op', who: 1, n: 1, rev: 1, at: text.length, del: 0, ins: ' A' })
+  assert.equal(w.sent('load').length, 0)
+  w.tell({ t: 'op', who: 1, n: 2, rev: 2, at: text.length + 2, del: 0, ins: ' B' })
+  assert.deepEqual(w.sent('load'), [{ t: 'load', script: 'next', title: 'Next', text: 'Next', pos: 0 }])
+  await lose(w)
+  w.hello({ missed: [], doc: { ...w.doc, rev: 2, text: `${text} A B` } })
+  assert.equal(w.sent('load').length, 1)
+  assert.equal(w.session.settled, false)
+  w.tell({ t: 'doc', doc: { ...w.doc, epoch: 6, script: 'next', title: 'Next', text: 'Next' }, play })
+  assert.equal(w.session.settled, true)
+  assert.equal(w.drafts.length, 0)
+  w.end()
+})
+
+test('a name given without a line arrives later', async () => {
+  const w = world('editor')
+  w.hello()
+  w.sockets.at(-1).onclose()
+  w.session.rename('Late show ')
+  await new Promise(setImmediate)
+  w.pass(500)
+  w.hello()
+  assert.equal(w.session.state.title, 'Late show ')
+  assert.deepEqual(w.sent('title'), [{ t: 'title', title: 'Late show ' }])
+  w.tell({ t: 'title', who: 1, title: 'Late show' })
+  assert.equal(w.session.settled, true)
+  w.end()
+})
+
+test('an ended link keeps what was not sent', async () => {
+  const w = world('editor')
+  w.hello()
+  w.session.edit('Mine')
+  w.tell({ t: 'bye', why: 'links' })
+  assert.equal(w.session.state.status, 'ended')
+  assert.equal(w.drafts[0].text, 'Mine')
   w.end()
 })

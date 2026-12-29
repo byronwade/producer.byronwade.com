@@ -91,6 +91,9 @@ def main():
         status = ask('status')
         check(status['on'] and not status['network'], 'It serves this PC only')
 
+        check(page.get_by_role('button', name='Share on this network').is_visible(), 'Sharing on the network is a choice')
+        check(page.locator('.pr-row button').is_disabled(), 'No editor link is offered that others cannot open')
+
         # The host writes a script inside Producer.
         frame = page.frame_locator('.pr-stage iframe')
 
@@ -108,7 +111,7 @@ def main():
         ben = screen(browser, status['editor']['here'], 'editor two', (390, 844), has_touch=True, is_mobile=True)
         for who in (read, phone):
             who.locator('.lyric-line').first.wait_for()
-            check('Good evening' in who.locator('.lyric-stage').inner_text(), 'The script is on the reading screen')
+            until(lambda: 'Good evening' in who.locator('.lyric-stage').inner_text(), 'The script is on the reading screen')
             check(who.locator('textarea, .play-button').count() == 0, 'A reading screen has nothing that changes the show')
             check(fits(who), 'The reading screen fits')
         until(lambda: page.locator('.pr-crowd li').count() == 4, 'The page counts four screens')
@@ -188,6 +191,49 @@ def main():
         late.get_by_text('This link has ended').wait_for()
         checks.append('An old link stays closed')
 
+        # A slow page must not leave the teleprompter in front of it.
+        page.evaluate("() => { window.realApi = window.api; window.api = (...a) => a[0] === 'prompter' ? realApi(...a) : new Promise(done => setTimeout(done, 1500)).then(() => realApi(...a)); }")
+        page.locator('#studioHome').click()
+        check(page.locator('#prompterDesk').is_hidden(), 'The next page comes to the front at once')
+        page.evaluate('() => { window.api = realApi; }')
+        page.locator('#navPrompter').click()
+        page.locator('.pr-live').wait_for()
+
+        # Scripts that are not saved hold the switch, once.
+        refuse = lambda route: route.fulfill(status=500, content_type='application/json', body='{"error":"The disk is full."}') if route.request.method == 'PUT' else route.continue_()
+        page.context.route('**/api/workspace', refuse)
+        amy2 = screen(browser, fresh['editor']['here'], 'editor again')
+        box = amy2.get_by_label('Live script', exact=True)
+        box.evaluate('n => { n.focus(); n.setSelectionRange(0, 0); }')
+        amy2.keyboard.type('KEPT. ')
+        frame.get_by_text('Your scripts are not saved. The disk is full.').wait_for()
+        checks.append('A failed save is said in the page')
+        shot(page, 'not-saved')
+        switch.click()
+        until(lambda: 'not saved' in page.locator('body').inner_text() and not switch.is_disabled(), 'Producer says why it stays on')
+        check(ask('status')['on'] and switch.is_checked(), 'Unsaved scripts keep the teleprompter on')
+        page.context.unroute('**/api/workspace', refuse)
+        amy2.keyboard.type('LAST. ')
+        until(lambda: 'LAST.' in frame.locator('.lyric-stage').inner_text(), 'The last words arrive in Producer')
+
+        # Changing the script while somebody writes without a line keeps their words.
+        amy2.evaluate("() => { const p = WebSocket.prototype, send = p.send; p.send = function (m) { if (!JSON.parse(m).del && JSON.parse(m).t === 'op') return; send.call(this, m); }; }")
+        amy2.keyboard.type('LOST? ')
+        frame.get_by_label('Script library').click()
+        frame.get_by_role('button', name='New script').first.click()
+        frame.get_by_label('Your script', exact=True).fill('Another script entirely.')
+        frame.get_by_role('button', name='Create script').click()
+        amy2.get_by_label('Your version').wait_for()
+        check('LOST?' in amy2.get_by_label('Your version').input_value(), 'Words without a place are given back')
+        check('LOST?' not in box.input_value() and 'Another script' in amy2.get_by_label('Live script', exact=True).input_value(), 'The editor shows the new script')
+        shot(amy2, 'draft')
+        amy2.get_by_role('button', name='Discard it').click()
+        check(amy2.get_by_label('Your version').count() == 0, 'The old version can be put away')
+        amy2.close()
+        frame.get_by_label('Script library').click()
+        frame.locator('.library-card-main', has_text='Opening night').click()
+        until(lambda: 'LATER.' in frame.locator('.lyric-stage').inner_text(), 'The first script opens again')
+
         # Off and on again: a waiting screen returns by itself, with the same script.
         wall = screen(browser, fresh['reader']['here'], 'wall')
         wall.locator('.lyric-line').first.wait_for()
@@ -199,6 +245,9 @@ def main():
         switch.click()
         until(lambda: page.locator('.pr-crowd li').count() == 1, 'The screen joins again by itself', 40)
         until(lambda: 'LATER.' in frame.locator('.lyric-stage').inner_text(), 'The script is still there')
+        frame.get_by_label('Script library').click()
+        until(lambda: frame.locator('.library-card').count() >= 2 and 'KEPT. LAST.' in frame.locator('.library-grid').inner_text(), 'Every script was saved before it turned off')
+        frame.get_by_label('Back to prompter').click()
 
         # Layouts and themes of the page.
         for width, height in ((1440, 900), (1024, 680), (940, 500), (390, 844)):
