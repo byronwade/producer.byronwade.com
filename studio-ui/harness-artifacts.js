@@ -138,34 +138,38 @@ const harnessArtifacts=(()=>{
   return doc;
  }
 
+ function revealNative(kind,meta,opts={}){
+  if(opts.split){
+   const currentId=harnessClient.state.activeArtifactId;
+   if(currentId&&openDocs.has(currentId)){
+    harnessClient.state.split=true;
+    harnessClient.state.secondaryArtifactId=currentId;
+   }
+  }
+  harnessClient.state.activeArtifactId=null;
+  if(cleanupPrimary){cleanupPrimary();cleanupPrimary=null;}
+  const el=hostEl();if(el)el.hidden=true;
+  harnessShell.setView('artifact');
+  if(meta.editor==='native-animation'){
+   showRoom('edit',true);
+   if(typeof animationDesk!=='undefined')animationDesk.open?.();
+  }else{
+   showRoom(meta.studio_room||'edit',true);
+  }
+  if(typeof harnessShell!=='undefined')harnessShell.dockChatForArtifact();
+  syncLayoutFlags();
+  renderSecondary();
+  return {kind,title:meta.label,native:true};
+ }
+
  async function createAndOpen(kind,{title='',state=undefined,split=false,createdBy='user'}={}){
   const meta=harnessClient.kindMeta(kind);
   if(meta.editor==='hub-library'){
    harnessShell.setView('library');
    return {kind,title:'Library'};
   }
-  if(meta.editor==='native'&&!state){
-   harnessClient.state.activeArtifactId=null;
-   if(cleanupPrimary){cleanupPrimary();cleanupPrimary=null;}
-   const el=hostEl();if(el)el.hidden=true;
-   harnessShell.setView('artifact');
-   if(meta.studio_room)showRoom(meta.studio_room,true);
-   if(typeof harnessShell!=='undefined')harnessShell.dockChatForArtifact();
-   syncLayoutFlags();
-   renderSecondary();
-   return {kind,title:meta.label,native:true};
-  }
-  if(meta.editor==='native-animation'&&!state){
-   harnessClient.state.activeArtifactId=null;
-   if(cleanupPrimary){cleanupPrimary();cleanupPrimary=null;}
-   const el=hostEl();if(el)el.hidden=true;
-   harnessShell.setView('artifact');
-   showRoom('edit',true);
-   if(typeof animationDesk!=='undefined')animationDesk.open?.();
-   if(typeof harnessShell!=='undefined')harnessShell.dockChatForArtifact();
-   syncLayoutFlags();
-   renderSecondary();
-   return {kind,title:meta.label,native:true};
+  if((meta.editor==='native'||meta.editor==='native-animation')&&!state){
+   return revealNative(kind,meta,{split});
   }
   const prodId=typeof projectDesk!=='undefined'?projectDesk.summary?.()?.id||null:null;
   const res=await harnessClient.call('artifacts','create',{
@@ -184,22 +188,10 @@ const harnessArtifacts=(()=>{
   const meta=harnessClient.kindMeta(kind);
   if(meta.editor==='hub-library')return harnessShell.setView('library');
   if(meta.editor==='native'||meta.editor==='native-animation'){
-   harnessClient.state.activeArtifactId=null;
-   if(cleanupPrimary){cleanupPrimary();cleanupPrimary=null;}
-   const el=hostEl();if(el)el.hidden=true;
-   harnessShell.setView('artifact');
-   if(meta.editor==='native-animation'){
-    showRoom('edit',true);
-    if(typeof animationDesk!=='undefined')animationDesk.open?.();
-   }else{
-    showRoom(meta.studio_room||'edit',true);
-   }
-   if(typeof harnessShell!=='undefined')harnessShell.dockChatForArtifact();
-   syncLayoutFlags();
-   renderSecondary();
-   return {kind,native:true};
+   return revealNative(kind,meta,opts);
   }
-  const existing=harnessClient.state.artifacts.find(a=>a.kind===kind);
+  const want=(opts.title||'').trim().toLowerCase();
+  const existing=harnessClient.state.artifacts.find(a=>a.kind===kind&&(!want||String(a.title||'').trim().toLowerCase()===want));
   if(existing&&!opts.forceNew)return openArtifact(existing.id,opts);
   return createAndOpen(kind,opts);
  }
@@ -299,9 +291,17 @@ const harnessArtifacts=(()=>{
   if(fullBtn)fullBtn.onclick=toggleFull;
   if(divider){
    let drag=null;
+   const splitRect=()=>{
+    const host=$('artifactHost');
+    const primary=host&&!host.hidden?host:$('workspace');
+    const sec=$('artifactSecondary');
+    const a=primary.getBoundingClientRect();
+    const b=sec&&!sec.hidden?sec.getBoundingClientRect():a;
+    const left=Math.min(a.left,b.left);
+    return {left,width:Math.max(1,Math.max(a.right,b.right)-left)};
+   };
    divider.onpointerdown=e=>{
-    const rect=$('titlebar').getBoundingClientRect();
-    drag={left:rect.left,width:Math.max(1,rect.width)};
+    drag=splitRect();
     divider.setPointerCapture(e.pointerId);
    };
    divider.onpointermove=e=>{

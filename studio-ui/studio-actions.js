@@ -679,12 +679,15 @@ const studioActions=(()=>{
   }
   if(op==='set_type'){
    const id=a.id||harnessClient.state.activeProductionId;
-   if(id&&typeof projectDesk!=='undefined'&&projectDesk.available?.()){
+   if(!id)throw Error('Open a production first.');
+   if(typeof projectDesk!=='undefined'&&projectDesk.available?.()){
     await projectDesk.updateMeta(id,{kind:a.kind||'documentary'});
     await harnessClient.refreshProductions();
-   }else if(id&&typeof native==='function'){
+   }else if(typeof native==='function'){
     await native('studio_production',{action:'update_meta',args:{id,kind:a.kind||'documentary'}});
     await harnessClient.refreshProductions();
+   }else{
+    throw Error('I couldn’t update the production type right now.');
    }
    step(run,'Set production type',harnessClient.productionLabel(a.kind));
    return 'Updated production type to '+harnessClient.productionLabel(a.kind)+'.';
