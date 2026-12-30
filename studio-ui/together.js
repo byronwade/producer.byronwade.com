@@ -607,9 +607,19 @@ const togetherDesk=(()=>{
   if(!link.versions.length)list.append(ui.el('p','muted','Save a version to return to it later. Everybody in this project sees it.'));
   wrap.append(list);
  }
+ function ownAsset(a,x){
+  if(!x)return {...a,offline:true,away:true};
+  const own={};
+  for(const k in x)if(!E.FILE.includes(k)&&k!=='away')own[k]=x[k];
+  if(x.path&&x.size!=null)own.size=x.size;
+  if(x.small?.of)for(const k of E.COPY)if(x[k]!==undefined)own[k]=x[k];
+  if(own.offline&&!own.path)delete own.offline;
+  return own.path?{...a,...own}:{...a,...own,offline:true,away:true};
+ }
  function openVersion(m){
   const id=movieModel.uid(),title=movieModel.clean(m.data.title+' · '+m.name,160);
-  const p=ui.add(id,{...m.data,title,assets:m.data.assets.map(a=>({...link.client.data(m.movie)?.assets.find(x=>x.id===a.id)||{offline:true,away:true},...a}))},link.client.link(id,changed));
+  const list=link.client.has(m.movie)?link.client.data(m.movie).assets:[];
+  const p=ui.add(id,{...m.data,title,assets:m.data.assets.map(a=>ownAsset(a,list.find(x=>x.id===a.id)))},link.client.link(id,changed));
   if(link.wanted&&!link.wanted.shown){link.wanted.shown=true;ui.show(p,0);}
  }
  // "Save version" anywhere in Studio saves one for everybody too.

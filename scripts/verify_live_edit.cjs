@@ -304,6 +304,24 @@ const cases={
   a.seq.history(false);assert.equal(a.seq.mine,t1);
   a.seq.history(false);assert.equal(a.seq.mine,t0);
  },
+ 'shared no-op edit keeps own-history token and redo stack'(){
+  const {a,sync,done}=pair(),id=a.seq.data.clips[0].id,t0=a.seq.mine;
+  a.seq.mutate('Volume',d=>M.patchClip(d,id,{gain:-6}));
+  const t1=a.seq.mine;assert.notEqual(t1,t0);
+  a.seq.mutate('Volume',d=>M.patchClip(d,id,{gain:-6}));
+  assert.equal(a.seq.mine,t1);assert.equal(a.seq.undoLabel,'Volume');
+  a.seq.begin('Move');a.seq.drag(d=>M.move(d,id,M.get(d.clips,id).at));assert.equal(a.seq.finish(true),false);
+  assert.equal(a.seq.mine,t1);
+  a.seq.history(false);
+  assert.equal(M.get(a.seq.data.clips,id).gain,undefined);
+  assert.equal(a.seq.mine,t0);assert.equal(a.seq.redoLabel,'Volume');
+  a.seq.mutate('Volume',d=>M.patchClip(d,id,{}));
+  assert.equal(a.seq.mine,t0);assert.equal(a.seq.redoLabel,'Volume');
+  a.seq.history(true);
+  assert.equal(M.get(a.seq.data.clips,id).gain,-6);
+  assert.equal(a.seq.mine,t1);
+  sync(a);assert.equal(M.get(done().clips,id).gain,-6);
+ },
  'two people cut cameras at the same time'(){
   const d=movie(4),lane=M.addTrack(d,'picture','Camera 2'),one=d.clips.find(c=>c.kind==='video').track;
   d.clips.push({...M.assetClip(d,d.assets[1],lane,0,0,6)});M.cameras(d,[one,lane]);

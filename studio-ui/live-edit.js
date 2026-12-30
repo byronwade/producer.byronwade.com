@@ -508,7 +508,7 @@ const liveEdit=(M=>{
    const m=get(key);
    keep(m,after.assets);
    const a=m.view,b=shared(after),ops=difference(a,b,hints);
-   if(!ops.length)return dress(m);
+   if(!ops.length)return {data:dress(m),changed:false};
    const item={id:id(),movie:key,name,key:coalesce,...describe(a,ops)};
    const undo=part(item,a,b,ops.filter(whole));
    if(joins(m,item,coalesce)){
@@ -523,7 +523,7 @@ const liveEdit=(M=>{
     step(m,item,name,coalesce,at).parts.push(undo);
    }
    m.redo=[];m.view=b;
-   return dress(m);
+   return {data:dress(m),changed:true};
   }
   function history(key,forward,at={}){
    const m=get(key),from=forward?m.redo:m.undo,to=forward?m.undo:m.redo,entry=from.pop();
@@ -691,7 +691,7 @@ const liveEdit=(M=>{
      queue.push({id:id(),movie:key,name:'New movie',ops:[{o:'open',r:m.view}]});changed();
      return dress(m);
     },
-    commit(...rest){const next=commit(key,...rest);changed();return next;},
+    commit(...rest){const r=commit(key,...rest);if(r.changed)changed();return r;},
     history(forward,at){
      const done=history(key,forward,at);
      if(done&&!done.why)changed();

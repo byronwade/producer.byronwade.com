@@ -1477,7 +1477,10 @@ const movieModel=(()=>{
    return next;
   }
   const send=(name,before,after,coalesce='')=>{
-   data=link.commit(name,before.data,after,{coalesce,hints:whole.get(after)||[],at:{selected:before.selected,at:before.at,own:before.own}});
+   const r=link.commit(name,before.data,after,{coalesce,hints:whole.get(after)||[],at:{selected:before.selected,at:before.at,own:before.own}});
+   const did=typeof r?.changed==='boolean'?r.changed:true;
+   data=typeof r?.changed==='boolean'?r.data:r;
+   return did;
   };
   function mutate(name,fn,coalesce=''){
    require(isoMeta(data)?.role!=='program','This is the original program. Switch to the layers or duplicate the edit.');
@@ -1487,7 +1490,10 @@ const movieModel=(()=>{
    data=after;
    if(typeof next==='string'&&get(data.clips,next))selected=next;
    if(!get(data.clips,selected))selected=null;
-   if(link)send(name,before,after,coalesce);
+   if(link){
+    if(send(name,before,after,coalesce)){moved();redo=[];dirty=name;}
+    return next;
+   }
    else if(!coalesce||undo.at(-1)?.coalesce!==coalesce||performance.now()-undo.at(-1).stamp>600){
     undo.push({...before,name,coalesce,stamp:performance.now()});
     if(undo.length>80)undo.shift();
@@ -1510,7 +1516,11 @@ const movieModel=(()=>{
    const orig=gesture;gesture=null;again=null;
    if(!commit||orig.data===data){apply(orig);return false;}
    try{validate(data);}catch(e){apply(orig);throw e;}
-   if(link)send(orig.name,orig,data);
+   if(link){
+    if(!send(orig.name,orig,data))return false;
+    moved();redo=[];dirty=orig.name;
+    return true;
+   }
    else{undo.push({...orig,stamp:performance.now()});if(undo.length>80)undo.shift();}
    moved();redo=[];dirty=orig.name;
    return true;
