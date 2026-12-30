@@ -1108,7 +1108,14 @@ impl<B: StudioBackend, R: ProducerRunner> McpServer<B, R> {
             if v.len() > 240 || v.chars().any(char::is_control) {
                 return Err((-32602, format!("Prompt argument '{k}' must be 1-240 non-control characters.")));
             }
-            workflows::reject_secrets(v).map_err(|e| (-32602, e))?;
+            let is_ref_arg = matches!(
+                (name, k.as_str()),
+                ("workflow_stage_executor", "workflow_id" | "stage_id")
+                    | ("workflow_visual_critique", "workflow_id" | "run_id")
+            );
+            if !is_ref_arg {
+                workflows::reject_secrets(v).map_err(|e| (-32602, e))?;
+            }
         }
         let (description, text) = match name {
             "cinematic_3d_character_director" => {
@@ -1173,10 +1180,29 @@ impl<B: StudioBackend, R: ProducerRunner> McpServer<B, R> {
                     .get("workflow_id")
                     .ok_or_else(|| (-32602, "Missing required argument: workflow_id".into()))?;
                 let wf = self.workflows.get(wf_id).map_err(|e| (-32602, e))?;
-                let run_line = args
+                let run_line = match args
                     .get("run_id")
-                    .map(|r| format!("Run ID: `{r}`\n"))
-                    .unwrap_or_default();
+                    .map(|s| s.trim())
+                    .filter(|s| !s.is_empty())
+                {
+                    Some(raw_run_id) => {
+                        let rid = workflows::validate_slug_id(raw_run_id, "run id")
+                            .map_err(|e| (-32602, e))?;
+                        let run = wf
+                            .runs
+                            .iter()
+                            .find(|r| r.run_id == rid)
+                            .ok_or_else(|| {
+                                (
+                                    -32602,
+                                    "Unknown run_id for this workflow. List runs to find its id."
+                                        .into(),
+                                )
+                            })?;
+                        format!("Run ID: `{}` (target: {})\n", run.run_id, run.target_name)
+                    }
+                    None => String::new(),
+                };
                 let rubric_lines = wf
                     .rubric
                     .iter()

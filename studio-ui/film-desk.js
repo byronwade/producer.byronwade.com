@@ -138,7 +138,7 @@ const filmDesk=(()=>{
   if(JSON.stringify(state)===JSON.stringify(doc.state))throw Error('This change is already in the script.');
   return {op,doc,title:doc.title,state,index:op==='append_scene'?rows.length-1:index,project:project(),workspace:workspace()};
  }
- async function apply(edit,check=()=>{}){
+ async function apply(edit,check=()=>{},tracker=null){
   check();
   if(edit.project!==project()||edit.workspace!==workspace())throw Error('The production changed.');
   let doc;
@@ -156,12 +156,13 @@ const filmDesk=(()=>{
   }
   if(!eligible(doc))throw Error('The production changed. Check its saved script.');
   attached=doc.id;focusNew=false;
-  let version=doc.version;
+  const shared=tracker&&(!tracker.id||tracker.id===doc.id)?tracker:{id:doc.id,version:doc.version};
+  shared.id=doc.id;shared.version=doc.version;
   const undo=edit.doc?async(back,verify=()=>{})=>{
-   verify();assertCurrent(doc.id,version);
-   const restored=await harnessClient.call('artifacts','update',{id:doc.id,expected_version:version,
+   verify();assertCurrent(doc.id,shared.version);
+   const restored=await harnessClient.call('artifacts','update',{id:doc.id,expected_version:shared.version,
     state:back?edit.doc.state:edit.state,summary:back?'Undo AI film edit':'Restore AI film edit'});
-   version=restored.artifact.version;
+   shared.version=restored.artifact.version;
    await harnessClient.refreshArtifacts();
    if(eligible(restored.artifact))await harnessArtifacts.openArtifact(doc.id);
   }:null;
@@ -173,10 +174,18 @@ const filmDesk=(()=>{
    run.steps.push({label:'Open film',detail:a.view||'script'});
    return recent()?'Opened the film.':'Ready for your film direction.';
   }
-  const expected=a.expected_version??run.ctx?.harness?.film?.version;
-  const target=a.film_id??run.ctx?.harness?.film?.id;
+  const tracked=run.film;
+  const target=a.film_id??tracked?.id??run.ctx?.harness?.film?.id;
+  const sameTracked=tracked&&(!target||tracked.id===target);
+  const expected=sameTracked&&(a.expected_version==null||a.expected_version===tracked.baseVersion||a.expected_version===tracked.version)
+   ?tracked.version
+   :(a.expected_version??run.ctx?.harness?.film?.version);
   const planned=await prepare({...a,film_id:target,expected_version:expected});
-  const {doc,undo}=await apply(planned);
+  const tracker=sameTracked?tracked:{id:planned.doc?.id||target||null,version:expected,baseVersion:a.op==='create'?1:planned.doc?.version};
+  const {doc,undo}=await apply(planned,()=>{},tracker);
+  tracker.id=doc.id;tracker.version=doc.version;
+  if(tracker.baseVersion==null)tracker.baseVersion=doc.version;
+  run.film=tracker;
   const n=scenes(doc).length;
   run.steps.push({label:a.op==='create'?'Wrote the screenplay':'Updated the film',detail:doc.title+' · '+n+' scenes',undo});
   return '“'+doc.title+'” has '+n+' scene'+(n===1?'':'s')+'. Its storyboard and shot list use the same script.';

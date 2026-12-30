@@ -605,6 +605,39 @@ fn resources_prompts_stage_lifecycle_and_actionable_errors() {
     );
     assert_eq!(got_secret["error"]["code"], -32602);
 
+    // Real timestamped run IDs work with workflow_visual_critique; unknown/secret values are rejected cleanly
+    let started_run = call(
+        &mut server,
+        "producer_workflow_run",
+        json!({"action":"start","workflow_id":"cinematic-3d-studio","target_name":"Critique Bot"}),
+    );
+    let real_run_id = started_run["run"]["run_id"].as_str().unwrap().to_string();
+    let got_critique = request(
+        &mut server,
+        "prompts/get",
+        json!({"name":"workflow_visual_critique","arguments":{"workflow_id":"cinematic-3d-studio","run_id":real_run_id}}),
+    );
+    let critique_text = got_critique["result"]["messages"][0]["content"]["text"]
+        .as_str()
+        .unwrap();
+    assert!(critique_text.contains(&real_run_id) && critique_text.contains("Critique Bot"));
+    let got_missing_run = request(
+        &mut server,
+        "prompts/get",
+        json!({"name":"workflow_visual_critique","arguments":{"workflow_id":"cinematic-3d-studio","run_id":"run-missing"}}),
+    );
+    assert_eq!(got_missing_run["error"]["code"], -32602);
+    let got_secret_run = request(
+        &mut server,
+        "prompts/get",
+        json!({"name":"workflow_visual_critique","arguments":{"workflow_id":"cinematic-3d-studio","run_id":"sk-1234567890abcdef"}}),
+    );
+    assert_eq!(got_secret_run["error"]["code"], -32602);
+    assert!(!got_secret_run["error"]["message"]
+        .as_str()
+        .unwrap()
+        .contains("sk-1234567890abcdef"));
+
     // AddStage & RemoveStage via producer_workflow_run
     let added = call(
         &mut server,

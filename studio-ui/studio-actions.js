@@ -778,8 +778,27 @@ const studioActions=(()=>{
    step(run,'Export workflow prompt',res.workflow_id||'workflow');
    return 'Prepared orchestrator prompt for “'+(res.workflow_id||'workflow')+'” (v'+res.version+'). Open the workflow studio to copy or download the full Markdown brief.';
   }
+  const VERSIONED_OPS=['update','update_stage','add_stage','remove_stage','undo','reset_builtin','delete','mark_e2e_verified'];
   const rest={...a};delete rest.tool;delete rest.op;
+  if(VERSIONED_OPS.includes(op)){
+   const id=rest.workflow_id||rest.id||'';
+   const prior=run.workflowVersions?.get(id);
+   const ctxVersion=(run.ctx?.harness?.workflows||[]).find(w=>w.id===id)?.version;
+   let expected;
+   if(rest.expected_version!=null){
+    if(!Number.isInteger(rest.expected_version)||rest.expected_version<1)throw Error('Inspect the latest workflow version before editing.');
+    expected=prior!=null&&ctxVersion!=null&&rest.expected_version===ctxVersion?prior:rest.expected_version;
+   }else{
+    expected=prior??ctxVersion;
+   }
+   if(!Number.isInteger(expected)||expected<1)throw Error('Inspect the latest workflow version before editing.');
+   rest.expected_version=expected;
+  }
   const res=await harnessClient.call('workflows',op,rest);
+  if(res.workflow?.id&&Number.isInteger(res.workflow.version)){
+   if(!run.workflowVersions)run.workflowVersions=new Map();
+   run.workflowVersions.set(res.workflow.id,res.workflow.version);
+  }
   await harnessClient.refreshWorkflows();
   if(typeof workflowStudio!=='undefined')workflowStudio.notifyChanged(res.workflow?.id||a.workflow_id);
   step(run,'AI workflow · '+op,res.workflow?.name||a.workflow_id||'workflow');

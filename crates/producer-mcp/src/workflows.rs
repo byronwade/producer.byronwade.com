@@ -2040,9 +2040,14 @@ impl WorkflowStore {
         self.persist_with_limit(wf, MAX_WORKFLOW_BYTES)
     }
 
-    fn remove_file(&self, id: &str) {
-        if let Some(dir) = &self.dir {
-            let _ = fs::remove_file(dir.join(format!("{id}.json")));
+    fn remove_file(&self, id: &str) -> Result<(), String> {
+        let Some(dir) = &self.dir else {
+            return Ok(());
+        };
+        match fs::remove_file(dir.join(format!("{id}.json"))) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(format!("Could not delete workflow file '{id}.json': {e}")),
         }
     }
 
@@ -2355,8 +2360,8 @@ impl WorkflowStore {
         if wf.builtin {
             return Err("Built-in workflows cannot be deleted. Use reset_builtin instead.".into());
         }
+        self.remove_file(&valid)?;
         self.workflows.remove(&valid);
-        self.remove_file(&valid);
         Ok(valid)
     }
 
@@ -3022,5 +3027,64 @@ mod tests {
         assert!(store.persist_with_limit(&wf, 1024).is_err());
         let after = fs::read(&path).unwrap();
         assert_eq!(before, after, "failed oversize persist must preserve prior file");
+    }
+
+    #[test]
+    fn delete_propagates_disk_removal_failure_and_keeps_workflow() {
+        struct TempDirGuard(PathBuf);
+        impl Drop for TempDirGuard {
+            fn drop(&mut self) {
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o755));
+                }
+                let _ = fs::remove_dir_all(&self.0);
+            }
+        }
+        let dir = TempDirGuard(
+            std::env::temp_dir().join(format!(
+                "producer-wf-del-test-{}-{}",
+                std::process::id(),
+                now_ms()
+            )),
+        );
+        let mut store = WorkflowStore::with_dir(dir.0.clone()).unwrap();
+        let wf = new_workflow("custom-delete-test", "Custom Delete Test");
+        store.save_workflow(wf, None, "Created for delete test").unwrap();
+        let file_path = dir.0.join("custom-delete-test.json");
+        assert!(file_path.exists());
+
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            let lock = fs::OpenOptions::new()
+                .read(true)
+                .share_mode(0)
+                .open(&file_path)
+                .unwrap();
+            assert!(store.delete("custom-delete-test").is_err());
+            assert!(store.get("custom-delete-test").is_ok());
+            assert!(file_path.exists());
+            drop(lock);
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&dir.0, fs::Permissions::from_mode(0o555)).unwrap();
+            let err = store.delete("custom-delete-test");
+            fs::set_permissions(&dir.0, fs::Permissions::from_mode(0o755)).unwrap();
+            if err.is_err() {
+                assert!(store.get("custom-delete-test").is_ok());
+                assert!(file_path.exists());
+            }
+        }
+
+        if store.get("custom-delete-test").is_ok() {
+            assert_eq!(store.delete("custom-delete-test").unwrap(), "custom-delete-test");
+        }
+        assert!(!file_path.exists());
+        let reloaded = WorkflowStore::with_dir(dir.0.clone()).unwrap();
+        assert!(reloaded.get("custom-delete-test").is_err());
     }
 }

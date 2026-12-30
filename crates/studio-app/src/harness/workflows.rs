@@ -589,6 +589,10 @@ pub(crate) fn handle(base: &Path, action: &str, args: &Value) -> StudioResult<Va
                     .as_str()
                     .or_else(|| args["workflow_id"].as_str())
                     .unwrap_or("");
+                let expected = args["expected_version"]
+                    .as_u64()
+                    .and_then(|v| u32::try_from(v).ok());
+                WorkflowStore::check_version(&store.get(id)?, expected)?;
                 let saved = store.reset_builtin(id)?;
                 save_wf(base, &saved)?;
                 log_event(
@@ -606,6 +610,10 @@ pub(crate) fn handle(base: &Path, action: &str, args: &Value) -> StudioResult<Va
                     .as_str()
                     .or_else(|| args["workflow_id"].as_str())
                     .unwrap_or("");
+                let expected = args["expected_version"]
+                    .as_u64()
+                    .and_then(|v| u32::try_from(v).ok());
+                WorkflowStore::check_version(&store.get(id)?, expected)?;
                 let deleted = store.delete(id)?;
                 delete_wf_file(base, &deleted)?;
                 log_event(
@@ -712,6 +720,10 @@ pub(crate) fn handle(base: &Path, action: &str, args: &Value) -> StudioResult<Va
                     .as_str()
                     .or_else(|| args["id"].as_str())
                     .unwrap_or("");
+                let expected = args["expected_version"]
+                    .as_u64()
+                    .and_then(|v| u32::try_from(v).ok());
+                WorkflowStore::check_version(&store.get(wf_id)?, expected)?;
                 let sw_id = args["software_id"].as_str().unwrap_or("");
                 let verified = args["verified"].as_bool().unwrap_or(false);
                 let saved = store.mark_e2e_verified(wf_id, sw_id, verified)?;
@@ -841,5 +853,55 @@ mod tests {
             .unwrap()
             .unwrap()
             .contains("forbid_paid_apis=true"));
+
+        // Stale expected_version is rejected for mark_e2e_verified, reset_builtin, and delete.
+        assert!(handle(
+            dir.path(),
+            "mark_e2e_verified",
+            &json!({
+                "workflow_id": "cinematic-3d-studio",
+                "software_id": "blender",
+                "verified": true,
+                "expected_version": 1
+            })
+        )
+        .is_err());
+        assert!(handle(
+            dir.path(),
+            "reset_builtin",
+            &json!({
+                "workflow_id": "cinematic-3d-studio",
+                "expected_version": 1
+            })
+        )
+        .is_err());
+        let custom = handle(
+            dir.path(),
+            "create",
+            &json!({
+                "workflow_id": "version-guard-custom",
+                "name": "Version Guard Custom"
+            }),
+        )
+        .unwrap();
+        let custom_v = custom["workflow"]["version"].as_u64().unwrap();
+        assert!(handle(
+            dir.path(),
+            "delete",
+            &json!({
+                "workflow_id": "version-guard-custom",
+                "expected_version": custom_v + 5
+            })
+        )
+        .is_err());
+        assert!(handle(
+            dir.path(),
+            "delete",
+            &json!({
+                "workflow_id": "version-guard-custom",
+                "expected_version": custom_v
+            })
+        )
+        .is_ok());
     }
 }
