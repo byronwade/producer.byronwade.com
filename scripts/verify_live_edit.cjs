@@ -283,6 +283,27 @@ const cases={
   a.seq.history();sync(a);assert.equal(M.get(done().clips,id).opacity,.8);
   a.seq.history();sync(a);assert.equal(M.get(done().clips,id).opacity,undefined);
  },
+ 'shared undo and redo restore own-history tokens across steps'(){
+  const {a,b,sync,done}=pair(),[x,,y]=a.seq.data.clips.map(c=>c.id);
+  const t0=a.seq.mine;
+  a.seq.mutate('Volume',d=>M.patchClip(d,x,{gain:-3}));
+  const t1=a.seq.mine;assert.notEqual(t1,t0);
+  a.seq.mutate('Opacity',d=>M.patchClip(d,x,{opacity:.5}));
+  const t2=a.seq.mine;assert.notEqual(t2,t1);
+  b.seq.mutate('Volume',d=>M.patchClip(d,y,{gain:-9}));
+  sync(a,b);
+  assert.equal(a.seq.mine,t2);
+  a.seq.history(false);assert.equal(a.seq.mine,t1);
+  a.seq.history(false);assert.equal(a.seq.mine,t0);
+  a.seq.history(true);assert.equal(a.seq.mine,t1);
+  a.seq.history(true);assert.equal(a.seq.mine,t2);
+  sync(a);
+  const c=M.get(done().clips,x);assert.equal(c.gain,-3);assert.equal(c.opacity,.5);
+  assert.equal(M.get(done().clips,y).gain,-9);
+  a.seq.unshare();
+  a.seq.history(false);assert.equal(a.seq.mine,t1);
+  a.seq.history(false);assert.equal(a.seq.mine,t0);
+ },
  'two people cut cameras at the same time'(){
   const d=movie(4),lane=M.addTrack(d,'picture','Camera 2'),one=d.clips.find(c=>c.kind==='video').track;
   d.clips.push({...M.assetClip(d,d.assets[1],lane,0,0,6)});M.cameras(d,[one,lane]);

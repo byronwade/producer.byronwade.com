@@ -1467,7 +1467,7 @@ const movieModel=(()=>{
   const moved=()=>{own=current=uid();};
   // Edits copy only changed rows. Unchanged clips, frame metadata and file grants
   // are shared across snapshots. Waveforms and media objects are outside history.
-  function capture(){return {data,selected,at,revision:current};}
+  function capture(){return {data,selected,at,revision:current,own};}
   function apply(s){
    data=s.data;selected=s.selected;at=s.at;own=current=s.revision;
   }
@@ -1477,7 +1477,7 @@ const movieModel=(()=>{
    return next;
   }
   const send=(name,before,after,coalesce='')=>{
-   data=link.commit(name,before.data,after,{coalesce,hints:whole.get(after)||[],at:{selected:before.selected,at:before.at}});
+   data=link.commit(name,before.data,after,{coalesce,hints:whole.get(after)||[],at:{selected:before.selected,at:before.at,own:before.own}});
   };
   function mutate(name,fn,coalesce=''){
    require(isoMeta(data)?.role!=='program','This is the original program. Switch to the layers or duplicate the edit.');
@@ -1526,11 +1526,11 @@ const movieModel=(()=>{
    return item.name;
   }
   function linked(forward){
-   const done=link.history(forward,{selected,at});
+   const done=link.history(forward,{selected,at,own});
    if(!done)return '';
    if(done.why)throw Error(done.why);
    data=done.data;at=done.at.at??at;selected=get(data.clips,done.at.selected)?.id||null;
-   moved();dirty=done.name;
+   current=uid();own=done.at.own||current;dirty=done.name;
    return done.name;
   }
   // Somebody else changed the movie. A drag that is under way goes on, on the new state.
@@ -1555,7 +1555,7 @@ const movieModel=(()=>{
    unshare(){
     if(!link)return;
     if(gesture)finish(false);
-    undo=link.stop().map(s=>({...s,revision:uid(),coalesce:'',stamp:0}));redo=[];link=null;
+    undo=link.stop().map(s=>({...s,revision:s.own||uid(),coalesce:'',stamp:0}));redo=[];link=null;
    },
    get data(){return data;},get fps(){return rate(data.rate);},get duration(){if(measured!==data){measured=data;total=duration(data);}return total;},
    get at(){return at;},set at(value){at=clamp(Math.round(value),0,Math.floor(rate(data.rate)*LIMIT));},

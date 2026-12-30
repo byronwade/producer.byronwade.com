@@ -223,9 +223,15 @@ const sharedFiles=(()=>{
   if(mark){inherited.set(toId,mark);soon();}
   else{const pending=waitingAlias.get(fromId)||[];if(!pending.includes(toId))pending.push(toId);waitingAlias.set(fromId,pending);}
  }
- function open(h,old=[]){
+ function open(h,saved){
   close();host=h;held=null;known=false;closed=true;off=typeof native!=='function';
+  const old=Array.isArray(saved)?saved:saved?.seen;
   for(const r of Array.isArray(old)?old.slice(0,8192):[])if(Array.isArray(r)&&typeof r[0]==='string'&&/^[0-9a-f]{64}$/.test(r[1]))seen.set(r[0],r[1]);
+  for(const r of Array.isArray(saved?.inherited)?saved.inherited.slice(0,8192):[])if(Array.isArray(r)&&movieModel.safe(r[0])&&/^[0-9a-f]{64}$/.test(r[1]))inherited.set(r[0],r[1]);
+  for(const r of Array.isArray(saved?.aliases)?saved.aliases.slice(0,8192):[])if(Array.isArray(r)&&movieModel.safe(r[0])&&Array.isArray(r[1])){
+   const tos=[...new Set(r[1].filter(id=>movieModel.safe(id)&&id!==r[0]))].slice(0,256);
+   if(tos.length)waitingAlias.set(r[0],tos);
+  }
   timer=setInterval(tick,1000);
  }
  function close(){
@@ -235,7 +241,17 @@ const sharedFiles=(()=>{
   for(const m of [marks,rows,names,inherited,waitingAlias,seen,bad,jobs,claims,later,told,other])m.clear();
  }
  // The files looked at already are not read again next time.
- const save=()=>host&&seen.size?{seen:list().filter(a=>whole(a)&&seen.has(stamp(a))).map(a=>[stamp(a),seen.get(stamp(a))])}:{};
+ function save(){
+  if(!host)return {};
+  const all=list(),ids=new Set(all.map(a=>a.id)),out={};
+  const knownSeen=all.filter(a=>whole(a)&&seen.has(stamp(a))).map(a=>[stamp(a),seen.get(stamp(a))]);
+  if(knownSeen.length)out.seen=knownSeen;
+  const keptInherited=[...inherited].filter(([id,m])=>ids.has(id)&&!marks.has(id)&&/^[0-9a-f]{64}$/.test(m)).slice(0,8192);
+  if(keptInherited.length)out.inherited=keptInherited;
+  const keptAliases=[...waitingAlias].map(([from,tos])=>[from,tos.filter(id=>ids.has(id)&&!marks.has(id))]).filter(([,tos])=>tos.length).slice(0,8192);
+  if(keptAliases.length)out.aliases=keptAliases;
+  return out;
+ }
 
  // ── Asking for originals
  const wantable=a=>{const row=working()&&!host.view()&&rows.get(content(a));return !!row&&!whole(a)&&(row.at.some(id=>id!==host.me)||!!row.original?.done);};

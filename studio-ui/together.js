@@ -184,11 +184,11 @@ const togetherDesk=(()=>{
  }
 
  // ── Starting, joining, leaving
- const fresh=(more,seen)=>{
+ const fresh=(more,saved)=>{
   const me={me:movieModel.uid(),client:E.client(),people:[],versions:[],near:new Map(),last:new Map(),tries:0,fell:0,since:performance.now(),ready:false,over:0,placed:false,came:[],...more};
   sharedFiles.open({me:me.me,on:()=>link===me&&on(),placed:()=>me.placed,view:()=>me.role==='view',busy:()=>ui.busy(),pages:()=>ui.pages(),page:()=>ui.page(),send,say,
    here:id=>me.people.some(p=>p.id===id),where:()=>({server:server(),project:me.project,key:me.key}),inspect:paths=>ui.inspect(paths),changed:filesMoved,
-   put(id,own){for(const key of me.client.put(id,own)){const p=ui.find(key);if(p?.seq.shared)ui.received(p,me.client.data(key));}}},seen);
+   put(id,own){for(const key of me.client.put(id,own)){const p=ui.find(key);if(p?.seq.shared)ui.received(p,me.client.data(key));}}},saved);
   return me;
  };
  // Resolves once the project is here, or says why not.
@@ -250,7 +250,8 @@ const togetherDesk=(()=>{
  }
  // The project stays here as it is now. It only stops following the others.
  function leave(text=''){
-  if(!link)return;
+  if(!link){if(asleep){asleep=null;paint();}return;}
+  asleep=null;
   if(link.placed)for(const p of ui.pages())if(p.seq.shared)ui.apart(p);
   cut();
   if(ui.active())ui.refresh();
@@ -298,7 +299,7 @@ const togetherDesk=(()=>{
   const was=live.was||null,own=!!was&&(pages.some(p=>was[p.id]!==E.stamp(p.seq.data))||Object.keys(was).some(id=>!ui.find(id)));
   if(own&&live.role==='view'){ui.remember();ui.offer('You changed this project while it was not connected, so it is yours alone now. Open the link again to see what the others did.','Work together',()=>open());return;}
   try{
-   link=fresh({project:live.project,key:live.key,keys:live.keys,role:live.role,name:live.name,me:live.me,owner:live.owner,placed:true,since:-1e9},live.seen);
+   link=fresh({project:live.project,key:live.key,keys:live.keys,role:live.role,name:live.name,me:live.me,owner:live.owner,placed:true,since:-1e9},live);
    const c=link.client;
    if(own)link.apart={movies:pages.map(p=>({id:p.id,data:E.shared(p.seq.data)})),ids:new Set(live.queue.map(i=>i.id)),lost:1,own};
    for(const p of pages)if(!was||was[p.id])c.resume(p.id,p.seq.data);

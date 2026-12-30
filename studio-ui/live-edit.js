@@ -587,7 +587,7 @@ const liveEdit=(M=>{
    let after=m.view;
    m.undo=entries.slice().reverse().map(e=>{
     const before=shared(e.data),ops=difference(after,before,[],true);
-    const entry={name:e.name,key:'',stamp:0,selected:e.selected,at:e.at,parts:ops.length?[{id:'',...describe(after,ops)}]:[]};
+    const entry={name:e.name,key:'',stamp:0,selected:e.selected,at:e.at,own:e.own||e.revision,parts:ops.length?[{id:'',...describe(after,ops)}]:[]};
     after=before;return entry;
    }).reverse().filter(e=>e.parts.length);
   }
@@ -596,7 +596,7 @@ const liveEdit=(M=>{
    let d=m.view;
    for(const e of [...m.undo].reverse()){
     try{for(const p of [...e.parts].reverse())d=apply(d,p.ops).data;M.validate(d);}catch{break;}
-    out.unshift({name:e.name,selected:e.selected,at:e.at,data:dress({...m,view:d,worn:new WeakMap()})});
+    out.unshift({name:e.name,selected:e.selected,at:e.at,own:e.own,data:dress({...m,view:d,worn:new WeakMap()})});
    }
    return out;
   }
