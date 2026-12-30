@@ -77,7 +77,7 @@ const projectDesk=(()=>{
   if(!panels.mode)studioHeader.project(title,status(),error);
   const b=$('projectStatus');if(!b)return;
   b.classList.toggle('save-error',!!error);
-  b.title=error?error+(dirty&&!recovery?' Studio keeps trying to save.':''):title+' · '+status()+(doc?' '+time(doc.updated):'')+' · Manage projects';
+  b.title=error?error+(dirty&&!recovery?' Studio keeps trying to save.':''):[title,status()+(doc?' '+time(doc.updated):''),pace.words(),'Manage projects'].filter(Boolean).join(' · ');
   b.setAttribute('aria-label',b.title);
   b.querySelector('span').textContent=title;
   b.querySelector('small').textContent=status();
@@ -88,9 +88,35 @@ const projectDesk=(()=>{
   if(!native)return;
   if(panels.mode){panels.post('project-dirty');return;}
   if(!ready||loading||recovery)return;
-  if(!dirty){dirty=true;paint();}
-  autosave(720);
+  if(!dirty){dirty=true;pace.begin();paint();}
+  autosave(pace.soon());
  }
+ // The window stands still while a project is put together for saving, and a film of many reels takes a while.
+ // The next save then waits until all of it is a twentieth of the time again, a minute at most. An ordinary
+ // project is saved as soon as the changes pause, and within five seconds when they don't.
+ // Saving a version, closing and opening never wait.
+ const pace=(()=>{
+  const SOON=720,STEADY=5000,LATEST=60000,now=()=>performance.now();
+  let of=null,gap=0,next=0,first=0;
+  const slow=()=>gap>SOON&&of===doc?.id;
+  return {
+   begin(){first=now();},
+   soon:()=>Math.max(0,failures?SOON:Math.min(SOON,first+STEADY-now()),slow()?next-now():0),
+   saved(stood,took){of=doc?.id;gap=Math.min(LATEST,Math.max(stood*20,took*4));next=now()+gap;},
+   words:()=>slow()&&gap>=5000?'Large project, saved about every '+Math.round(gap/5000)*5+' seconds':''
+  };
+ })();
+ // The most Studio can save is far away for nearly everyone. A film that comes close hears of it in time.
+ const room=(()=>{
+  let told='';
+  const part=()=>doc?.most?doc.bytes/doc.most:0;
+  const words=()=>part()<.5?'':'This project is at '+Math.floor(part()*100)+'% of the largest size Studio can save. Put the next reels in a new project.';
+  return {words,tell(){
+   const mark=doc?.id+(part()<.8?'':' nearly full');
+   if(!words()||told===mark)return;
+   told=mark;toast(words());
+  }};
+ })();
  // A failed save tries again by itself, less often each time. Only the first
  // failure interrupts. The status bar shows the rest until one succeeds.
  function autosave(delay){
@@ -98,6 +124,8 @@ const projectDesk=(()=>{
   timer=setTimeout(async()=>{
    if(!dirty||loading||recovery||finalizing)return;
    if(preparing||closing||dialog||sceneDesk.busy())return autosave(720);
+   // Changes made during a long save start the next wait when it ends.
+   if(request)return request.then(()=>autosave(pace.soon()),()=>{});
    const first=!failures;
    try{await save();}catch(e){if(first)toast(e.message||e);}
   },delay);
@@ -160,10 +188,12 @@ const projectDesk=(()=>{
    }
   }
  }
- function snapshot(){
+ // Works on this project with other people. A copy or an older version of it is one person's own again.
+ const alone=(movie,yes=true)=>{if(yes&&movie?.live){movie={...movie};delete movie.live;}return movie;};
+ function snapshot(copy=false){
   const {aliases,groups,expanded}=sceneDesk.meta(),layers={};
   placements((id,key)=>{if(aliases[id]||groups[id])layers[key]=[aliases[id],groups[id]];});
-  return {layers,expanded,pins:sourceLibrary.serialize(),scene:sceneDesk.scene()?.name,clipEdits:timeline.serialize(),movie:typeof editorDesk==='undefined'?null:editorDesk.serialize(),
+  return {layers,expanded,pins:sourceLibrary.serialize(),scene:sceneDesk.scene()?.name,clipEdits:timeline.serialize(),movie:alone(typeof editorDesk==='undefined'?null:editorDesk.serialize(),copy),
    lighting:typeof lightsDesk==='undefined'?null:lightsDesk.serialize(),
    editableSet:recallSet(),
    performances:motionSequence.serialize(),motion:layerMotion.serialize(),
@@ -175,9 +205,10 @@ const projectDesk=(()=>{
   const old=doc,rev=copy?{}:{id:old?.id,revision:old?.revision};
   dirty=false;
   try{
-   const result=await call('save',{...rev,open:ticket,copy,title:name||title,edit:snapshot(),checkpoint,...(meta?{meta}:{})});
+   const result=await call('save',{...rev,open:ticket,copy,title:name||title,edit:snapshot(copy),checkpoint,...(meta?{meta}:{})});
    if(doc!==old)throw Error('Project changed while saving.');
    doc=result;error='';failures=0;title=result.title;
+   if(copy)togetherDesk.copied();
    if(last().lastProduction!==doc.id){last().lastProduction=doc.id;saveSettings();}
   }catch(e){
    dirty=true;error=String(e.message||e);
@@ -193,8 +224,10 @@ const projectDesk=(()=>{
   if(recovery||loading||previous!==ticket||previousId&&doc?.id!==previousId)
    throw Error('Project changed before this save. Check the active project.');
   if(!dirty&&!checkpoint&&!copy&&!name&&!meta)return doc;
-  request=write(checkpoint,copy,name,meta);paint();
-  try{await request;}
+  const began=performance.now();
+  request=write(checkpoint,copy,name,meta);
+  const stood=performance.now()-began;paint();
+  try{await request;pace.saved(stood,performance.now()-began);room.tell();}
   finally{request=null;paint();}
   return doc;
  }
@@ -238,7 +271,7 @@ const projectDesk=(()=>{
  async function checkpoint(silent=false){
   if(!available())return;
   if(loading||recovery||preparing)throw Error('Wait for the project to open.');
-  await flush();await save(true);if(silent!==true)toast('Saved a version of '+title);
+  await flush();await save(true);togetherDesk.checkpoint();if(silent!==true)toast('Saved a version of '+title);
  }
  function showError(e){error=String(e.message||e);paint();toast(error);}
  async function display(data){
@@ -326,6 +359,7 @@ const projectDesk=(()=>{
   preparing=true;
   try{
    if(!startup&&!recovery){
+    togetherDesk.hold(true);
     if(!$('countdown').hidden)throw Error('Finish or cancel the countdown first.');
     if(typeof crewDesk!=='undefined'&&crewDesk.connected())throw Error('End the shared session before changing projects.');
     await holdWindows();
@@ -336,6 +370,7 @@ const projectDesk=(()=>{
    if(live())throw Error('Stop active outputs before opening another project.');
    loading=true;clearTimeout(timer);paint();
   }catch(e){
+   togetherDesk.hold(false);
    await resumeWindows();if(e.unsaved){unsavedEdits.review();return;}throw e;
   }finally{preparing=false;}
   let success=false;
@@ -348,6 +383,7 @@ const projectDesk=(()=>{
    if(!data.open||id&&data.summary?.id!==id)throw Error('Project information was incomplete.');
    animationDesk.dispose();sceneDesk.clear();chatOverlay.reset();studioCopilot.projectChanged();
    await fullRefresh();
+   if(version&&data.edit)data.edit.movie=alone(data.edit.movie);
    await display(data.edit||{});
    await call('activate',{open:data.open,id:next?.id||null});
    // These assignments form a single commit. Never yield between the
@@ -424,6 +460,15 @@ const projectDesk=(()=>{
   row.append(input,ok);form.append(row,node('p','muted',mode==='new'?'Start with one empty scene. Your current project stays in this library.':'Studio keeps the original media in place.'));
   modal(label,form,{width:360,home:'#projectButton'});input.focus();input.select();
  }
+ // Works when the library itself can't be written, for example because the disk is full.
+ async function copyElsewhere(){
+  await finishEdits();
+  return native('studio_save_project_copy',{args:{title,edit:snapshot(true),open:ticket,id:doc?.id}});
+ }
+ const failed=()=>!!error&&dirty&&!recovery;
+ async function rescue(){
+  if(await copyElsewhere())toast('A copy is saved. To use it later, choose Open file in Projects.');
+ }
  async function openFile(){
   const added=await native('studio_open_project_file');
   if(added)await open(added.id);
@@ -435,7 +480,7 @@ const projectDesk=(()=>{
   const {action,field,flag}=roomTools;
   const wrap=node('div','projects'),top=node('div','project-line'),rows=node('div','project-cards');
   const heading=node('div','project-label');
-  heading.append(node('strong','',title),node('small','muted',error||status()+(doc?' · '+time(doc.updated):'')));
+  heading.append(node('strong','',title),node('small','muted',!failed()&&error||status()+(doc?' · '+time(doc.updated):'')));
   top.append(heading);
   if(versions){
    top.append(action('All projects','All projects','layers',()=>library()));
@@ -448,7 +493,14 @@ const projectDesk=(()=>{
    line.append(action('Save version','Save version','M4 3h13l3 3v15H4zM8 3v6h8V3M8 20v-6h8v6',async()=>{await checkpoint();await library(true);}),
     versionsButton,action('Save a copy','Save a copy','M8 8h12v12H8zM4 16V4h12',()=>namePrompt('copy')),
     action('Open file','Open a project file saved elsewhere',mediaFolder,openFile));
-   wrap.append(top,line);
+   wrap.append(top);
+   if(failed()){
+    const trouble=node('div','project-line project-trouble');
+    trouble.append(node('p','source-error',error),action('Save a copy elsewhere','Save a copy elsewhere',null,rescue));
+    wrap.append(trouble);
+   }
+   for(const words of [pace.words(),room.words()])if(words)wrap.append(node('p','muted',words));
+   wrap.append(line);
   }
   const find=node('input','project-find');find.type='search';find.placeholder='Search projects';find.setAttribute('aria-label','Search projects');
   if(!versions)wrap.append(find);
@@ -511,7 +563,7 @@ const projectDesk=(()=>{
    note.append(node('p','','Keep Studio open to continue the current output.'),roomTools.action('Stop outputs and quit','Stop outputs and quit',null,()=>close(true),'commit'));
    modal('Outputs are active',note);return;
   }
-  closing=true;
+  closing=true;togetherDesk.hold(true);
   // Until every pending edit has landed, nobody can say the project is saved.
   let outputs=[],settled=!!recovery;
   const focused=document.activeElement,wasInert=document.body.inert;
@@ -538,7 +590,7 @@ const projectDesk=(()=>{
    clearTimeout(timer);finalizing=true;
    await native('studio_window_close');
   }catch(e){
-   closing=finalizing=false;document.body.inert=wasInert;
+   closing=finalizing=false;document.body.inert=wasInert;togetherDesk.hold(false);
    if(!recovery)await resumeWindows();
    await prompterDesk.resume();
    if(focused?.isConnected)focused.focus({preventScroll:true});
@@ -580,8 +632,7 @@ const projectDesk=(()=>{
   add('Retry',()=>{dismissRecovery();return close(live());},true);
   let quit;
   if(dirty||!settled)add('Save a copy elsewhere',async()=>{
-   await finishEdits();
-   const path=await native('studio_save_project_copy',{args:{title,edit:snapshot(),open:ticket,id:doc?.id}});
+   const path=await copyElsewhere();
    if(!path)return;
    copied=true;h.textContent='A copy is saved';info.textContent='You can quit now. To use this copy later, choose Open file in Projects.'+(settled?'':' It doesn’t include the unfinished change.');why.textContent=path;
    quit.textContent='Quit';quit.setAttribute('aria-label','Quit');quit.focus();
@@ -628,5 +679,5 @@ const projectDesk=(()=>{
   return call(action,{...args,id:doc?.id,open:ticket});
  }
  const leaving=()=>closing||dialog?.id==='closeFailed';
- return {editableSetAccess,leaving,available,install,invoke,stay,windowEdits,changesProject,windowTicket:()=>ticket,bindWindow,drainWindow,sceneChange,previewState,commands,library,touch,observe,boot,reconnectCamera,close,flush,save,updateMeta,checkpoint,open,namePrompt,summary:()=>doc,title:()=>title,loading:()=>loading||!!recovery,switching:()=>loading||preparing||!!recovery,paused:()=>!!recovery,dirty:()=>dirty};
+ return {editableSetAccess,leaving,available,install,invoke,stay,windowEdits,changesProject,windowTicket:()=>ticket,bindWindow,drainWindow,sceneChange,previewState,commands,library,touch,observe,boot,reconnectCamera,close,flush,save,updateMeta,checkpoint,open,namePrompt,summary:()=>doc,title:()=>title,loading:()=>loading||!!recovery,switching:()=>loading||preparing||!!recovery,paused:()=>!!recovery,dirty:()=>dirty,failed,rescue};
 })();

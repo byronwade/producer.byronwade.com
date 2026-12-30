@@ -4,18 +4,19 @@
 use super::*;
 use std::{
     collections::HashMap,
-    fs::{self, File, OpenOptions},
-    io::{Read, Write},
+    fs::{self, OpenOptions},
+    io::Write,
     path::Path,
     sync::{LazyLock, Mutex},
     time::UNIX_EPOCH,
 };
 use uuid::Uuid;
+#[path = "project_file.rs"]
+mod project_file;
 #[path = "window_edits.rs"]
 mod window_edits;
+use project_file::{read as read_project, FORMAT};
 
-const LIMIT: usize = 48 * 1024 * 1024;
-const FORMAT: &str = "producer-production/1";
 const SUMMARY_FORMAT: &str = "producer-production-summary/1";
 type SummaryStamp = (u64, u128);
 static SUMMARY_CACHE: LazyLock<Mutex<HashMap<PathBuf, (SummaryStamp, Value)>>> =
@@ -79,32 +80,6 @@ fn library(root: &Path) -> StudioResult<PathBuf> {
     let p = secure_child(&base, "productions")?;
     fs::create_dir_all(&p).map_err(|e| e.to_string())?;
     Ok(p)
-}
-fn read_project(p: &Path) -> StudioResult<Value> {
-    let f = File::open(p).map_err(|e| {
-        if e.kind() == std::io::ErrorKind::NotFound {
-            "This project is no longer here."
-        } else {
-            "Another program is using this project file, or Windows denied access. The file is still there."
-        }
-    })?;
-    let mut enc = String::new();
-    f.take((LIMIT * 2 + 1) as u64)
-        .read_to_string(&mut enc)
-        .map_err(|_| "Studio could not read the saved project.")?;
-    if enc.len() > LIMIT * 2 {
-        return Err("This project exceeds the local size limit.".into());
-    }
-    let plain = crate::phase6::unprotect(&enc)
-        .map_err(|_| "Open this project in the Windows account that saved it.")?;
-    let project: Value = serde_json::from_str(&plain).map_err(|_| "Invalid saved production.")?;
-    if project["format"] != FORMAT
-        || !project["sceneCollection"]["sources"].is_array()
-        || !project["edit"].is_object()
-    {
-        return Err("Unsupported project format.".into());
-    }
-    Ok(project)
 }
 pub(crate) fn atomic(path: &Path, bytes: &[u8]) -> StudioResult<()> {
     replace(path, bytes).map_err(|e| format!("Studio could not save the project. {e}"))
@@ -234,8 +209,7 @@ fn read_project_summary(lcs: &Path, expected_id: &str) -> StudioResult<Value> {
                         }
                     }
                 }
-                let project = read_project(lcs)?;
-                let summary = project["summary"].clone();
+                let summary = project_file::summary(lcs)?;
                 if !valid_summary(&summary, expected_id) {
                     return Err("The saved project ID does not match this folder.".into());
                 }
@@ -244,8 +218,7 @@ fn read_project_summary(lcs: &Path, expected_id: &str) -> StudioResult<Value> {
             }
         }
     }
-    let project = read_project(lcs)?;
-    let summary = project["summary"].clone();
+    let summary = project_file::summary(lcs)?;
     if !valid_summary(&summary, expected_id) {
         return Err("The saved project ID does not match this folder.".into());
     }
@@ -353,14 +326,9 @@ fn package(id: &str, args: &Value, graph: Value) -> StudioResult<(Value, String)
         payload["summary"] = summary.clone();
         payload["meta"] = meta.clone();
     }
-    let text = serde_json::to_string(&payload).map_err(|e| e.to_string())?;
-    if text.len() > LIMIT {
-        return Err(
-            "This production is larger than 48 MB. Split it into smaller sequences.".into(),
-        );
-    }
-    let encrypted =
-        crate::phase6::protect(&text).map_err(|_| "The Windows project vault is unavailable.")?;
+    let (encrypted, size) = project_file::pack(&payload)?;
+    summary["bytes"] = json!(size);
+    summary["most"] = json!(project_file::MOST);
     Ok((summary, encrypted))
 }
 fn title(args: &Value) -> StudioResult<&str> {
@@ -1067,7 +1035,7 @@ mod tests {
         let open = request("new", json!({})).unwrap();
         request("activate", open.clone()).unwrap();
         // The document is refused after its folder was made.
-        let huge = "x".repeat(LIMIT + 1);
+        let huge = "x".repeat(project_file::MOST);
         let args = json!({"title":"Show","edit":{"movie":huge},"open":open["open"]});
         for _ in 0..3 {
             assert!(request("save", args.clone()).is_err());
@@ -1375,6 +1343,69 @@ mod tests {
         .unwrap();
         assert_eq!(fourth["kind"], "commercial");
         assert_eq!(read_project(&file).unwrap()["meta"]["description"], "Field notes");
+        host.shutdown().unwrap();
+    }
+
+    #[test]
+    fn a_very_large_film_saves_copies_and_opens_again() {
+        let home = tempfile::tempdir().unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let host = StudioState::mock().unwrap();
+        let api = Phase6::new(host.clone(), home.path().into());
+        let request = |op: &str, args: Value| api.production_request(op, args);
+        let base = library(home.path()).unwrap();
+        let open = request("new", json!({})).unwrap();
+        request("activate", open.clone()).unwrap();
+        // More than 48 MB, in letters that take three bytes each.
+        let film = "\u{20ac}".repeat(18 * 1024 * 1024);
+        let film = film.as_str();
+        let args = |last: &Value| json!({"title":"Film","edit":{"movie":film,"cues":["Ä"]},"open":open["open"],"id":last["id"],"revision":last["revision"],"checkpoint":true});
+        let first = request("save", args(&Value::Null)).unwrap();
+        assert!(first["bytes"].as_u64().unwrap() > film.len() as u64 && first["most"].as_u64() > first["bytes"].as_u64());
+        let second = request("save", args(&first)).unwrap();
+        assert!(request("save", args(&first)).unwrap_err().contains("newer version"));
+        let dir = base.join(second["id"].as_str().unwrap());
+        let bytes = fs::read(dir.join("working.lcs")).unwrap();
+        // Whatever its size, everything in the file is protected.
+        use base64::Engine;
+        let (letters, label) = ("\u{20ac}".repeat(4), b"\"revision\":\"");
+        for line in bytes.split(|b| *b == b'\n').skip(1).filter(|l| !l.is_empty()) {
+            let sealed = base64::engine::general_purpose::STANDARD.decode(line).unwrap();
+            assert!(!sealed[..sealed.len().min(1 << 16)].windows(12).any(|w| w == letters.as_bytes() || w == label));
+        }
+        let file = elsewhere.path().join("Film.lcs");
+        api.save_project_copy(json!({"title":"Film","edit":{"movie":film},"open":open["open"],"id":first["id"]}), &file).unwrap();
+        let added = api.import_project(&file).unwrap();
+        for id in [&second["id"], &added["id"]] {
+            let loaded = request("open", json!({"id":id})).unwrap();
+            assert!(loaded["edit"]["movie"] == film);
+            assert_eq!(loaded["summary"]["bytes"].as_u64().unwrap() / film.len() as u64, 1);
+        }
+        assert!(request("open", json!({"id":second["id"],"version":first["revision"]})).unwrap()["edit"]["movie"] == film);
+        // The library doesn't need the whole film to name it. A cut-off file still never opens as a smaller film.
+        let cut = bytes.iter().rposition(|b| *b == b'\n').and_then(|end| bytes[..end].iter().rposition(|b| *b == b'\n')).unwrap();
+        fs::write(dir.join("working.lcs"), &bytes[..=cut]).unwrap();
+        let listed = request("list", json!({})).unwrap();
+        assert_eq!((listed["projects"].as_array().unwrap().len(), listed["unreadable"].as_u64()), (2, Some(0)));
+        assert!(request("open", json!({"id":second["id"]})).unwrap_err().contains("Invalid saved production"));
+        host.shutdown().unwrap();
+    }
+
+    #[test]
+    fn an_ordinary_project_keeps_the_form_that_older_versions_open() {
+        let home = tempfile::tempdir().unwrap();
+        let host = StudioState::mock().unwrap();
+        let api = Phase6::new(host.clone(), home.path().into());
+        let saved = api.production_request("save", json!({"title":"Show","edit":{"movie":1}})).unwrap();
+        let file = library(home.path()).unwrap().join(saved["id"].as_str().unwrap()).join("working.lcs");
+        let old: Value = serde_json::from_str(&crate::phase6::unprotect(&fs::read_to_string(&file).unwrap()).unwrap()).unwrap();
+        assert_eq!((old["format"].as_str(), old["edit"]["movie"].as_u64()), (Some("producer-production/1"), Some(1)));
+        assert_eq!(old["summary"]["revision"], saved["revision"]);
+        assert!(old["sceneCollection"]["sources"].is_array());
+        // And a file that is something else is still counted, not listed.
+        fs::write(&file, crate::phase6::protect("{\"format\":\"producer-production/1\",\"summary\":{},\"edit\":{}}").unwrap()).unwrap();
+        let listed = api.production_request("list", json!({})).unwrap();
+        assert_eq!((listed["projects"].as_array().unwrap().len(), listed["unreadable"].as_u64()), (0, Some(1)));
         host.shutdown().unwrap();
     }
 }

@@ -292,6 +292,7 @@ pub mod linked_media;
 mod take_time;
 mod movie;
 pub use movie::{studio_movie,claim_write,WriteLease};
+pub mod file_share;
 mod tool_jobs;
 pub use tool_jobs::{studio_tool,Desk as ToolDesk};
 pub mod resources;
