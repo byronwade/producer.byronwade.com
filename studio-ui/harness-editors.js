@@ -90,6 +90,12 @@ const harnessEditors=(()=>{
   }
  }
 
+ function noteEdit(id){
+  const seq=(editSeqs.get(id)||0)+1;
+  editSeqs.set(id,seq);
+  return seq;
+ }
+
  function loadSerialized(id,getExisting,setDoc,fetcher){
   const seqAtEnqueue=editSeqs.get(id)||0;
   return enqueueArtifactOp(id,async()=>{
@@ -794,7 +800,7 @@ const harnessEditors=(()=>{
  return {
   mount,
   saveArtifact,undoArtifact,
-  loadSerialized,
+  loadSerialized,noteEdit,
   getLive:id=>live.get(id),
   activeIllustration:()=>[...live.values()].find(v=>v.doc.kind==='vector_illustration'||v.doc.kind==='image_canvas')||null,
   allLive:()=>[...live.values()].map(v=>v.getSummary()),

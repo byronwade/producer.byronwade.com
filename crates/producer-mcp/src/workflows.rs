@@ -11,6 +11,7 @@ use serde_json::{json, Value};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
+    io::Read,
     path::PathBuf,
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -24,6 +25,7 @@ pub const MAX_HISTORY: usize = 20;
 pub const MAX_RUNS: usize = 24;
 pub const MAX_SCORES: usize = 64;
 pub const MAX_TEMPLATES: usize = 24;
+pub const MAX_WORKFLOW_BYTES: usize = 16 * 1024 * 1024;
 const NO_SECRETS: &str = "Do not store keys, tokens, or passwords in AI workflows.";
 
 pub fn now_ms() -> u64 {
@@ -114,8 +116,29 @@ pub fn validate_safe_rel_ref(raw: &str) -> Result<String, String> {
     Ok(cleaned.replace('\\', "/"))
 }
 
+fn is_safe_take_ref(raw: &str) -> bool {
+    let Some(uuid) = raw
+        .strip_prefix("takes/")
+        .and_then(|rest| rest.strip_suffix(".png"))
+    else {
+        return false;
+    };
+    let bytes = uuid.as_bytes();
+    bytes.len() == 36
+        && bytes.iter().enumerate().all(|(i, b)| {
+            if matches!(i, 8 | 13 | 18 | 23) {
+                *b == b'-'
+            } else {
+                b.is_ascii_hexdigit()
+            }
+        })
+}
+
 /// Matches the credential/token heuristic used by Producer's workspace guards.
 pub fn looks_like_secret(text: &str) -> bool {
+    if is_safe_take_ref(text.trim()) {
+        return false;
+    }
     let words: Vec<&str> = text
         .split(|c: char| c.is_whitespace() || "\"'`<>()[]{},;".contains(c))
         .filter(|w| !w.is_empty())
@@ -357,6 +380,8 @@ pub struct WorkflowSnapshot {
     pub summary: String,
     pub updated_at_ms: u64,
     pub name: String,
+    #[serde(default)]
+    pub category: String,
     pub tagline: String,
     pub description: String,
     pub orchestrator_role: String,
@@ -443,7 +468,7 @@ pub struct ToolCompatibility {
     pub enabled: bool,
     pub detected: bool,
     pub e2e_verified: bool,
-    /// "compatible" | "partial_wsl2" | "insufficient_vram" | "license_warning" | "unknown_hardware" | "disabled"
+    /// "compatible" | "partial_wsl2" | "unsupported_platform" | "insufficient_vram" | "license_warning" | "unknown_hardware" | "disabled"
     pub status: String,
     pub commercial_status: String,
     pub min_vram_gb: f32,
@@ -564,6 +589,7 @@ impl AiWorkflow {
             summary: clean_single_line(&summary.into(), 120),
             updated_at_ms: self.updated_at_ms,
             name: self.name.clone(),
+            category: self.category.clone(),
             tagline: self.tagline.clone(),
             description: self.description.clone(),
             orchestrator_role: self.orchestrator_role.clone(),
@@ -588,6 +614,9 @@ impl AiWorkflow {
 
     pub fn restore_snapshot(&mut self, snap: WorkflowSnapshot) {
         self.name = snap.name;
+        if !snap.category.is_empty() {
+            self.category = snap.category;
+        }
         self.tagline = snap.tagline;
         self.description = snap.description;
         self.orchestrator_role = snap.orchestrator_role;
@@ -1376,7 +1405,7 @@ pub fn evaluate_compatibility(wf: &AiWorkflow, hw: &HardwareSnapshot) -> Compati
             notes.push("Run hardware check to verify GPU VRAM.".into());
         }
 
-        if !platform_native && platform_wsl2 {
+        if !platform_native && os_lower == "windows" && platform_wsl2 {
             if status == "compatible" {
                 status = "partial_wsl2";
             }
@@ -1390,6 +1419,25 @@ pub fn evaluate_compatibility(wf: &AiWorkflow, hw: &HardwareSnapshot) -> Compati
                 ));
                 notes.push("Install/enable WSL2 for full support.".into());
             }
+        } else if !platform_native {
+            status = "unsupported_platform";
+            any_partial = true;
+            if req.required {
+                any_missing_required = true;
+            }
+            let supported = if req.platforms.is_empty() {
+                "none specified".to_string()
+            } else {
+                req.platforms.join(", ")
+            };
+            warnings.push(format!(
+                "{} does not support {} (supported: {}).",
+                req.name, hw.os, supported
+            ));
+            notes.push(format!(
+                "Unsupported on {} (supports {}).",
+                hw.os, supported
+            ));
         } else if req.id == "trellis_studio" && os_lower == "windows" {
             notes.push("Windows geometry supported (12 GB tested); WSL2 needed for select rigging features.".into());
         }
@@ -1939,32 +1987,57 @@ impl WorkflowStore {
             let Ok(meta) = fs::symlink_metadata(&path) else {
                 continue;
             };
-            if !meta.is_file() || meta.is_symlink() || meta.len() > 2 * 1024 * 1024 {
+            if !meta.is_file() || meta.is_symlink() || meta.len() > MAX_WORKFLOW_BYTES as u64 {
                 continue;
             }
-            if let Ok(bytes) = fs::read(&path) {
-                if let Ok(wf) = serde_json::from_slice::<AiWorkflow>(&bytes) {
-                    if wf.format == WORKFLOW_FORMAT {
-                        self.workflows.insert(wf.id.clone(), wf);
-                    }
+            let Ok(file) = fs::File::open(&path) else {
+                continue;
+            };
+            let mut bytes = Vec::new();
+            if file
+                .take((MAX_WORKFLOW_BYTES + 1) as u64)
+                .read_to_end(&mut bytes)
+                .is_err()
+                || bytes.len() > MAX_WORKFLOW_BYTES
+            {
+                continue;
+            }
+            if let Ok(wf) = serde_json::from_slice::<AiWorkflow>(&bytes) {
+                if wf.format == WORKFLOW_FORMAT {
+                    self.workflows.insert(wf.id.clone(), wf);
                 }
             }
         }
         Ok(())
     }
 
-    fn persist(&self, wf: &AiWorkflow) -> Result<(), String> {
+    fn persist_with_limit(&self, wf: &AiWorkflow, max_bytes: usize) -> Result<(), String> {
         let Some(dir) = &self.dir else {
             return Ok(());
         };
+        let bytes = serde_json::to_vec_pretty(wf).map_err(|e| format!("Serialize error: {e}"))?;
+        if bytes.len() > max_bytes {
+            return Err(format!(
+                "Workflow '{}' exceeds the {} MiB storage limit ({} bytes). Remove old runs or revision history and retry.",
+                wf.id,
+                max_bytes / (1024 * 1024),
+                bytes.len()
+            ));
+        }
         let path = dir.join(format!("{}.json", wf.id));
         let tmp = dir.join(format!("{}.{}.tmp", wf.id, now_ms()));
-        let bytes = serde_json::to_vec_pretty(wf).map_err(|e| format!("Serialize error: {e}"))?;
-        fs::write(&tmp, bytes).map_err(|e| format!("Write error: {e}"))?;
+        if let Err(e) = fs::write(&tmp, bytes) {
+            let _ = fs::remove_file(&tmp);
+            return Err(format!("Write error: {e}"));
+        }
         fs::rename(&tmp, &path).map_err(|e| {
             let _ = fs::remove_file(&tmp);
             format!("Rename error: {e}")
         })
+    }
+
+    fn persist(&self, wf: &AiWorkflow) -> Result<(), String> {
+        self.persist_with_limit(wf, MAX_WORKFLOW_BYTES)
     }
 
     fn remove_file(&self, id: &str) {
@@ -2773,5 +2846,181 @@ mod tests {
         assert!(validate_safe_rel_ref("C:\\Users\\me\\file.png").is_err());
         assert!(validate_safe_rel_ref("https://example.com/a.png").is_err());
         assert!(validate_safe_rel_ref("renders/front.png").is_ok());
+    }
+
+    #[test]
+    fn undo_restores_workflow_category() {
+        let mut store = WorkflowStore::default();
+        let mut wf = store.get("cinematic-3d-studio").unwrap();
+        assert_eq!(wf.category, "cinematic_3d");
+        wf.category = "animation".into();
+        let updated = store
+            .save_workflow(wf, Some(1), "Changed category")
+            .unwrap();
+        assert_eq!(updated.category, "animation");
+        assert!(store
+            .list(Some("animation"))
+            .iter()
+            .any(|row| row["id"] == "cinematic-3d-studio"));
+        assert!(!store
+            .list(Some("cinematic_3d"))
+            .iter()
+            .any(|row| row["id"] == "cinematic-3d-studio"));
+        let undone = store.undo("cinematic-3d-studio", Some(updated.version)).unwrap();
+        assert_eq!(undone.category, "cinematic_3d");
+        assert!(store
+            .list(Some("cinematic_3d"))
+            .iter()
+            .any(|row| row["id"] == "cinematic-3d-studio"));
+        assert!(!store
+            .list(Some("animation"))
+            .iter()
+            .any(|row| row["id"] == "cinematic-3d-studio"));
+    }
+
+    #[test]
+    fn compatibility_flags_unsupported_native_platforms() {
+        let mut wf = new_workflow("linux-only-check", "Linux Only Check");
+        wf.software_stack = vec![SoftwareRequirement {
+            id: "linux_tool".into(),
+            name: "Linux Tool".into(),
+            responsibility: "Test tool".into(),
+            required: false,
+            enabled: true,
+            min_vram_gb: 4.0,
+            recommended_vram_gb: 8.0,
+            platforms: sv(&["linux"]),
+            isolation: "venv".into(),
+            license_spdx: "MIT".into(),
+            commercial_status: "allowed".into(),
+            license_note: String::new(),
+            local_only: true,
+            e2e_verified: false,
+        }];
+        let hw_win = HardwareSnapshot {
+            probe_mode: "live_probe".into(),
+            os: "windows".into(),
+            gpu_name: Some("RTX 4090".into()),
+            vram_gb: Some(24.0),
+            cuda_available: true,
+            wsl2_available: false,
+            blender_detected: true,
+            ..HardwareSnapshot::default()
+        };
+        let rep = evaluate_compatibility(&wf, &hw_win);
+        let tool = rep.tools.iter().find(|t| t.id == "linux_tool").unwrap();
+        assert_eq!(tool.status, "unsupported_platform");
+        assert_eq!(rep.overall_readiness, "partial");
+        assert!(rep.warnings.iter().any(|w| w.contains("Linux Tool")));
+
+        wf.software_stack[0].required = true;
+        let rep_req = evaluate_compatibility(&wf, &hw_win);
+        assert_eq!(rep_req.overall_readiness, "needs_hardware_or_setup");
+
+        wf.software_stack[0].required = false;
+        wf.software_stack[0].platforms = sv(&["linux", "wsl2"]);
+        let hw_mac = HardwareSnapshot {
+            os: "macos".into(),
+            ..hw_win
+        };
+        let rep_mac = evaluate_compatibility(&wf, &hw_mac);
+        assert_eq!(rep_mac.tools[0].status, "unsupported_platform");
+    }
+
+    #[test]
+    fn validate_safe_rel_ref_allows_canonical_uuid_takes_only() {
+        let mut store = WorkflowStore::default();
+        let (_, run) = store.start_run("cinematic-3d-studio", "Hero").unwrap();
+        let wf = store.get("cinematic-3d-studio").unwrap();
+        let dims: BTreeMap<String, f32> = wf.rubric.iter().map(|d| (d.id.clone(), 8.5)).collect();
+        let good_hex = "takes/550e8400-e29b-41d4-a716-446655440000.png";
+        let good_digits = "takes/12345678-1234-4123-8123-123456789012.png";
+        assert!(validate_safe_rel_ref(good_hex).is_ok());
+        assert!(validate_safe_rel_ref(good_digits).is_ok());
+        assert!(store
+            .record_score(
+                "cinematic-3d-studio",
+                &run.run_id,
+                "visual_critique",
+                dims,
+                "Compared actual rendered scene takes.",
+                vec!["front".into()],
+                Some(good_hex.into()),
+                Some(good_digits.into()),
+                None,
+            )
+            .is_ok());
+        assert!(validate_safe_rel_ref("takes/550e8400-e29b-41d4-a716-446655440000.png sk-1234567890abcdef").is_err());
+        assert!(validate_safe_rel_ref("takes/not-a-uuid-1234567890abcdef.png").is_err());
+        assert!(validate_safe_rel_ref("../takes/550e8400-e29b-41d4-a716-446655440000.png").is_err());
+    }
+
+    #[test]
+    fn persisted_workflows_enforce_and_reload_within_size_limit() {
+        struct TempDirGuard(PathBuf);
+        impl Drop for TempDirGuard {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.0);
+            }
+        }
+        let dir = TempDirGuard(
+            std::env::temp_dir().join(format!(
+                "producer-wf-size-test-{}-{}",
+                std::process::id(),
+                now_ms()
+            )),
+        );
+        let store = WorkflowStore::with_dir(dir.0.clone()).unwrap();
+        let mut wf = store.get("cinematic-3d-studio").unwrap();
+        let big_note = "x".repeat(1_200);
+        let score_scores: BTreeMap<String, f32> =
+            wf.rubric.iter().map(|d| (d.id.clone(), 8.5)).collect();
+        let mut runs = Vec::new();
+        for r in 0..24 {
+            let mut scores = Vec::new();
+            for s in 0..64 {
+                scores.push(QualityScoreEntry {
+                    id: format!("score-{r}-{s}"),
+                    run_id: format!("run-{r}"),
+                    stage_id: "visual_critique".into(),
+                    iteration: s + 1,
+                    recorded_at_ms: now_ms(),
+                    scores: score_scores.clone(),
+                    overall_score: 8.5,
+                    verdict: "pass".into(),
+                    critique_notes: big_note.clone(),
+                    camera_angles: sv(&["front", "3/4", "side", "back"]),
+                    before_ref: Some("takes/550e8400-e29b-41d4-a716-446655440000.png".into()),
+                    after_ref: Some("takes/660e8400-e29b-41d4-a716-446655440000.png".into()),
+                });
+            }
+            runs.push(WorkflowRun {
+                run_id: format!("run-{r}"),
+                workflow_id: wf.id.clone(),
+                workflow_version: wf.version,
+                target_name: format!("Character {r}"),
+                status: "running".into(),
+                current_stage_id: Some("visual_critique".into()),
+                resume_count: 0,
+                started_at_ms: now_ms(),
+                updated_at_ms: now_ms(),
+                stages: vec![],
+                scores,
+            });
+        }
+        wf.runs = runs;
+        let path = dir.0.join(format!("{}.json", wf.id));
+        store.persist(&wf).unwrap();
+        let saved_len = fs::metadata(&path).unwrap().len();
+        assert!(saved_len > 2 * 1024 * 1024, "expected > 2 MiB, got {saved_len}");
+        let reloaded = WorkflowStore::with_dir(dir.0.clone()).unwrap();
+        let loaded_wf = reloaded.get("cinematic-3d-studio").unwrap();
+        assert_eq!(loaded_wf.runs.len(), 24);
+        assert_eq!(loaded_wf.runs[0].scores.len(), 64);
+
+        let before = fs::read(&path).unwrap();
+        assert!(store.persist_with_limit(&wf, 1024).is_err());
+        let after = fs::read(&path).unwrap();
+        assert_eq!(before, after, "failed oversize persist must preserve prior file");
     }
 }

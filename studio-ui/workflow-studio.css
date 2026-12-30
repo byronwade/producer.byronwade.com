@@ -119,7 +119,7 @@
 .ws-pill { display: inline-flex; align-items: center; min-height: 22px; color: var(--muted); font-size: var(--meta-text); }
 .ws-pill:is(.ok,.compatible,.pass,.completed) { color: var(--ok); }
 .ws-pill:is(.license_warning,.partial_wsl2,.refine,.warn,.paused) { color: var(--warning); }
-.ws-pill:is(.insufficient_vram,.reject,.failed) { color: var(--danger); }
+.ws-pill:is(.insufficient_vram,.unsupported_platform,.reject,.failed) { color: var(--danger); }
 .ws-hw-grid { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 16px; }
 .ws-stat { display: flex; flex-direction: column; gap: 3px; min-width: 0; overflow-wrap: anywhere; }
 .ws-stat strong { font: 500 var(--ui-text)/1.5 var(--font-sans); }

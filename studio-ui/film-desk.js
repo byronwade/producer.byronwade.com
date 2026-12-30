@@ -246,6 +246,12 @@ const filmDesk=(()=>{
   const target=rows[selection.get(doc.id)||0];
   const refs=takes(doc).filter(r=>r.label===target?.id).slice(-2);
   if(!refs.length)return box;
+  if(refs.length===2){
+   box.dataset.beforeTake=refs[0].id;
+   box.dataset.afterTake=refs[1].id;
+  }else{
+   box.dataset.afterTake=refs[0].id;
+  }
   box.append(node('h3','',target.heading||'Scene renders'));
   const images=node('div','film-pair');
   box.append(images);
@@ -272,7 +278,7 @@ const filmDesk=(()=>{
   views.add(viewHandle);
   const touch=()=>{
    if(conflict)return;
-   dirty=true;generation++;status.textContent='Editing';
+   dirty=true;generation++;if(typeof harnessEditors!=='undefined')harnessEditors.noteEdit?.(doc.id);status.textContent='Editing';
    clearTimeout(timer);
    timer=setTimeout(()=>{void flush().catch(()=>{});},850);
   };
@@ -285,7 +291,10 @@ const filmDesk=(()=>{
      const copy=structuredClone(doc.state);
      const title=doc.title.slice(0,91)+' · Copy';
      await harnessArtifacts.createAndOpen('script_document',{title,state:copy,createdBy:'user'});
-    }),button('Reload','Discard unsaved changes and reload',()=>harnessArtifacts.openArtifact(doc.id)));
+    }),button('Reload','Discard unsaved changes and reload',()=>{
+     clearTimeout(timer);dirty=false;conflict=false;
+     return harnessArtifacts.openArtifact(doc.id);
+    }));
   }
   async function flush(){
    clearTimeout(timer);
@@ -562,8 +571,8 @@ const filmDesk=(()=>{
   switchView(view);
   return ()=>{disposed=true;views.delete(viewHandle);void flush().catch(()=>{});};
  }
- async function flush(){
-  for(const view of views)if(eligible(view.doc))await view.flush();
+ async function flush(id=null){
+  for(const view of [...views])if(id?view.doc.id===id:eligible(view.doc))await view.flush();
  }
  return {mount,open,direct,current,recent,context,prepare,apply,inspect,signature,action,renderTarget,linkTake,completed,comparison,flush};
 })();

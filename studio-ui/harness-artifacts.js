@@ -116,6 +116,7 @@ const harnessArtifacts=(()=>{
  }
 
  async function openArtifact(id,{split=false}={}){
+  if(typeof filmDesk!=='undefined'&&filmDesk.flush)await filmDesk.flush(id);
   const fetcher=()=>harnessClient.call('artifacts','get',{id});
   const doc=typeof harnessEditors!=='undefined'&&harnessEditors.loadSerialized
    ?await harnessEditors.loadSerialized(id,()=>openDocs.get(id)||null,d=>openDocs.set(d.id,d),fetcher)

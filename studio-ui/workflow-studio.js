@@ -13,6 +13,7 @@ const workflowStudio=(()=>{
  const STATUS_LABELS={
   compatible:'Compatible',
   partial_wsl2:'Partial / WSL2',
+  unsupported_platform:'Unsupported OS',
   insufficient_vram:'Needs more VRAM',
   license_warning:'License warning',
   unknown_hardware:'Check hardware',
@@ -1136,15 +1137,22 @@ const workflowStudio=(()=>{
     const nativeComp=typeof filmDesk!=='undefined'?filmDesk.comparison():null;
     const autoBox=nativeComp?.childElementCount?el('div','ws-native-takes'):null;
     if(autoBox){
-     const useRefs=btn('Use scene take refs','Use native Producer take references',()=>{
-      before.ref.value='takes/previous.png';
-      after.ref.value='takes/latest.png';
-      before.ref.dispatchEvent(new Event('input',{bubbles:true}));
-      after.ref.dispatchEvent(new Event('input',{bubbles:true}));
-      preview();
-     });
+     const beforeTake=nativeComp.dataset.beforeTake||'';
+     const afterTake=nativeComp.dataset.afterTake||'';
      const autoHead=el('div','ws-section-head');
-     autoHead.append(el('h3','','Latest Producer renders (no upload needed)'),useRefs);
+     autoHead.append(el('h3','','Latest Producer renders (no upload needed)'));
+     if(beforeTake&&afterTake&&beforeTake!==afterTake){
+      const useRefs=btn('Use scene take refs','Use native Producer take references',()=>{
+       before.ref.value='takes/'+beforeTake+'.png';
+       after.ref.value='takes/'+afterTake+'.png';
+       before.ref.dispatchEvent(new Event('input',{bubbles:true}));
+       after.ref.dispatchEvent(new Event('input',{bubbles:true}));
+       preview();
+      });
+      autoHead.append(useRefs);
+     }else{
+      autoHead.append(el('span','ws-hint','Render a second take to compare before and after.'));
+     }
      autoBox.append(autoHead,nativeComp);
     }
     recCard.append(g1,el('p','ws-hint',rules.join(', ')+'.'));
