@@ -168,15 +168,20 @@ fn mtime_ms(meta: &fs::Metadata) -> u64 {
         .unwrap_or(0)
 }
 
-fn walk_dir(root: &Path, dir: &Path, out: &mut Vec<(String, std::path::PathBuf, fs::Metadata)>) {
-    if out.len() >= MAX_ASSETS {
+fn walk_dir(
+    root: &Path,
+    dir: &Path,
+    max_assets: usize,
+    out: &mut Vec<(String, std::path::PathBuf, fs::Metadata)>,
+) {
+    if out.len() >= max_assets {
         return;
     }
     let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
     for entry in entries.filter_map(Result::ok) {
-        if out.len() >= MAX_ASSETS {
+        if out.len() >= max_assets {
             return;
         }
         let path = entry.path();
@@ -187,7 +192,7 @@ fn walk_dir(root: &Path, dir: &Path, out: &mut Vec<(String, std::path::PathBuf, 
             continue;
         };
         if meta.is_dir() {
-            walk_dir(root, &path, out);
+            walk_dir(root, &path, max_assets, out);
         } else if meta.is_file() {
             let Ok(rel) = path.strip_prefix(root) else {
                 continue;
@@ -264,12 +269,12 @@ fn walk_dir(root: &Path, dir: &Path, out: &mut Vec<(String, std::path::PathBuf, 
     }
 }
 
-fn walk_library(base: &Path) -> Vec<(String, std::path::PathBuf, fs::Metadata)> {
+fn walk_library(base: &Path, max_assets: usize) -> Vec<(String, std::path::PathBuf, fs::Metadata)> {
     let mut found = Vec::new();
     for sub in SCAN_DIRS {
         let p = base.join(sub);
         if p.is_dir() && !is_reparse_or_symlink(&p) {
-            walk_dir(base, &p, &mut found);
+            walk_dir(base, &p, max_assets, &mut found);
         }
     }
     found
@@ -282,10 +287,31 @@ fn is_scanned_rel(rel: &str) -> bool {
     })
 }
 
+fn is_confirmed_absent(base: &Path, rel: &str) -> bool {
+    let rel_path = Path::new(rel);
+    if rel.is_empty()
+        || !rel_path
+            .components()
+            .all(|c| matches!(c, std::path::Component::Normal(_)))
+    {
+        return false;
+    }
+    let full = base.join(rel_path);
+    match fs::symlink_metadata(&full) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => true,
+        Ok(meta) => !(meta.is_file() && !is_reparse_or_symlink(&full)),
+        Err(_) => false,
+    }
+}
+
 /// Walks folders and hashes changed files without holding the harness I/O lock,
 /// then reconciles the catalog under the lock.
 fn scan_library(base: &Path) -> StudioResult<Value> {
-    let found = walk_library(base);
+    scan_library_with_cap(base, MAX_ASSETS)
+}
+
+fn scan_library_with_cap(base: &Path, max_assets: usize) -> StudioResult<Value> {
+    let found = walk_library(base, max_assets);
     let snapshot = with_io_lock(|| load_catalog(base))?;
     let by_rel: HashMap<String, String> = snapshot
         .assets
@@ -306,6 +332,16 @@ fn scan_library(base: &Path) -> StudioResult<Value> {
         hashes.insert(rel.clone(), bounded_sha256(path, size));
     }
     let found_rels: HashSet<String> = found.iter().map(|(rel, _, _)| rel.clone()).collect();
+    let absent_ids: HashMap<String, (u32, String)> = snapshot
+        .assets
+        .iter()
+        .filter(|(_, a)| {
+            is_scanned_rel(&a.rel_ref)
+                && !found_rels.contains(&a.rel_ref)
+                && is_confirmed_absent(base, &a.rel_ref)
+        })
+        .map(|(id, a)| (id.clone(), (a.version, a.indexed_at.clone())))
+        .collect();
 
     with_io_lock(|| {
         let mut cat = load_catalog(base)?;
@@ -386,7 +422,13 @@ fn scan_library(base: &Path) -> StudioResult<Value> {
         let stale: Vec<String> = cat
             .assets
             .iter()
-            .filter(|(_, a)| is_scanned_rel(&a.rel_ref) && !found_rels.contains(&a.rel_ref))
+            .filter(|(id, a)| {
+                is_scanned_rel(&a.rel_ref)
+                    && !found_rels.contains(&a.rel_ref)
+                    && absent_ids
+                        .get(*id)
+                        .is_some_and(|(ver, ts)| *ver == a.version && *ts == a.indexed_at)
+            })
             .map(|(id, _)| id.clone())
             .collect();
         for id in stale {
@@ -669,5 +711,45 @@ mod tests {
         assert_eq!(gone["total"], 0);
         let leftover_dupes = handle(dir.path(), "duplicates", &json!({})).unwrap();
         assert!(leftover_dupes["groups"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn partial_scan_preserves_existing_files_and_prunes_confirmed_deletions() {
+        let dir = tempfile::tempdir().unwrap();
+        let rec = dir.path().join("recordings");
+        let movies = dir.path().join("movies");
+        fs::create_dir_all(&rec).unwrap();
+        fs::create_dir_all(&movies).unwrap();
+        fs::write(rec.join("clip.mp4"), b"clip-bytes").unwrap();
+        fs::write(movies.join("hero.mp4"), b"hero-bytes").unwrap();
+
+        let full = scan_library(dir.path()).unwrap();
+        assert_eq!(full["added"], 2);
+        let hero_search = handle(dir.path(), "search", &json!({"query": "hero"})).unwrap();
+        let hero_id = hero_search["assets"][0]["id"].as_str().unwrap().to_owned();
+        handle(dir.path(), "tag", &json!({"id": hero_id, "tags": ["keep"]})).unwrap();
+        handle(
+            dir.path(),
+            "set_rights",
+            &json!({"id": hero_id, "rights": "owned"}),
+        )
+        .unwrap();
+
+        let capped = scan_library_with_cap(dir.path(), 1).unwrap();
+        assert_eq!(capped["removed"], 0);
+        assert_eq!(capped["total"], 2);
+        let hero_kept = handle(dir.path(), "search", &json!({"query": "hero"})).unwrap();
+        assert_eq!(hero_kept["total"], 1);
+        assert_eq!(hero_kept["assets"][0]["tags"], json!(["keep"]));
+        assert_eq!(hero_kept["assets"][0]["rights"], "owned");
+
+        fs::remove_file(movies.join("hero.mp4")).unwrap();
+        let after_delete = scan_library_with_cap(dir.path(), 1).unwrap();
+        assert_eq!(after_delete["removed"], 1);
+        assert_eq!(after_delete["total"], 1);
+        let hero_gone = handle(dir.path(), "search", &json!({"query": "hero"})).unwrap();
+        assert_eq!(hero_gone["total"], 0);
+        let clip_kept = handle(dir.path(), "search", &json!({"query": "clip"})).unwrap();
+        assert_eq!(clip_kept["total"], 1);
     }
 }
