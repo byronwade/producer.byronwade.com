@@ -384,6 +384,7 @@ static_assets! {
     "/lighting.js" => ("lighting.js", "text/javascript; charset=utf-8"),
     "/animation-workspace.js" => ("animation-workspace.js", "text/javascript; charset=utf-8"),
     "/rig-setup.js" => ("rig-setup.js", "text/javascript; charset=utf-8"),
+    "/clip-crowd.js" => ("clip-crowd.js", "text/javascript; charset=utf-8"),
     "/movie-model.js" => ("movie-model.js", "text/javascript; charset=utf-8"),
     "/movie.js" => ("movie.js", "text/javascript; charset=utf-8"),
     "/tool-jobs.js" => ("tool-jobs.js", "text/javascript; charset=utf-8"),
@@ -1488,6 +1489,10 @@ mod tests {
             (
                 "/rig-setup.js",
                 include_bytes!("../../../studio-ui/rig-setup.js"),
+            ),
+            (
+                "/clip-crowd.js",
+                include_bytes!("../../../studio-ui/clip-crowd.js"),
             ),
             (
                 "/movie-model.js",
