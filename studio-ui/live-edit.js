@@ -491,10 +491,11 @@ const liveEdit=(M=>{
    m.view=d;
   }
   const part=(item,before,after,hints)=>({id:item.id,...describe(after,difference(after,before,back(before,hints),true))});
-  // The newest change that has not been sent yet can still grow.
-  function joins(item,key){
-   const last=queue.at(-1);
-   return !!key&&queue.length>flying&&last.movie===item.movie&&last.key===key&&!last.undo&&simple(last.ops)&&simple(item.ops)&&last.g===item.g;
+  // The newest change that has not been sent yet can still grow while it is in the same undo step.
+  function joins(m,item,key){
+   const last=queue.at(-1),u=m.undo.at(-1);
+   return !!key&&queue.length>flying&&last.movie===item.movie&&last.key===key&&!last.undo&&simple(last.ops)&&simple(item.ops)&&last.g===item.g
+    &&u?.key===key&&now()-u.stamp<=600&&u.parts.some(p=>p.id===last.id);
   }
   function step(m,entry,name,key,at){
    const last=m.undo.at(-1);
@@ -510,7 +511,7 @@ const liveEdit=(M=>{
    if(!ops.length)return dress(m);
    const item={id:id(),movie:key,name,key:coalesce,...describe(a,ops)};
    const undo=part(item,a,b,ops.filter(whole));
-   if(joins(item,coalesce)){
+   if(joins(m,item,coalesce)){
     const last=queue.at(-1);
     last.ops=squash([...last.ops,...item.ops]);
     if(item.need)last.need=item.need;

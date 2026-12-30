@@ -4075,6 +4075,7 @@ const editorDesk=(()=>{
   },true);
   root.oncontextmenu=e=>{if(!e.target.closest('input,textarea,select,[contenteditable]')){e.preventDefault();e.stopPropagation();generalMenu(e);}};
   root.addEventListener('pointerdown',e=>{if(!e.target.closest('button,textarea,input,select,[contenteditable="plaintext-only"]'))rail.focus({preventScroll:true});});
+  team?.built?.();
  }
  let here=false;
  function room(){

@@ -154,8 +154,8 @@ function run(seed,{people=3,rounds=60,clips=24,cut=.02,watch=()=>{}}={}){
 }
 
 // Two people, and a server that gets their changes in the order the case asks for.
-function pair(data=movie(6)){
- const hub=L.hub(),people=['Ana','Ben'].map(name=>({name,client:L.client(),box:[],told:[],sent:0}));
+function pair(data=movie(6),now){
+ const hub=L.hub(),people=['Ana','Ben'].map(name=>({name,client:L.client(now?{now}:{}),box:[],told:[],sent:0}));
  const [a,b]=people;
  function send(p){
   for(let s=p.client.next();s;s=null){
@@ -263,6 +263,25 @@ const cases={
   for(let i=1;i<90;i++)a.seq.mutate('Exposure',d=>M.patchClip(d,id,{grade:{...M.get(d.clips,id).grade,exposure:i/90}}),'exposure');
   sync(a);assert(a.sent<9000,'a slider sends little: '+a.sent);
   a.seq.history();sync(a);assert.equal(M.get(done().clips,id).grade,undefined);
+ },
+ 'queued edits after a pause stay separate undo steps'(){
+  let t=0;
+  const {a,sync,done}=pair(movie(6),()=>t),id=a.seq.data.clips[0].id;
+  a.seq.mutate('Opacity',d=>M.patchClip(d,id,{opacity:.8}),'opacity');
+  t=200;
+  a.seq.mutate('Opacity',d=>M.patchClip(d,id,{opacity:.7}),'opacity');
+  t=3200;
+  a.seq.mutate('Opacity',d=>M.patchClip(d,id,{opacity:.5}),'opacity');
+  a.seq.history();assert.equal(M.get(a.seq.data.clips,id).opacity,.7);
+  a.seq.history();assert.equal(M.get(a.seq.data.clips,id).opacity,undefined);
+  sync(a);assert.equal(M.get(done().clips,id).opacity,undefined);
+  t=4000;
+  a.seq.mutate('Opacity',d=>M.patchClip(d,id,{opacity:.8}),'opacity');
+  t=7000;
+  a.seq.mutate('Opacity',d=>M.patchClip(d,id,{opacity:.5}),'opacity');
+  sync(a);assert.equal(M.get(done().clips,id).opacity,.5);
+  a.seq.history();sync(a);assert.equal(M.get(done().clips,id).opacity,.8);
+  a.seq.history();sync(a);assert.equal(M.get(done().clips,id).opacity,undefined);
  },
  'two people cut cameras at the same time'(){
   const d=movie(4),lane=M.addTrack(d,'picture','Camera 2'),one=d.clips.find(c=>c.kind==='video').track;

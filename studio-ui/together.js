@@ -331,9 +331,11 @@ const togetherDesk=(()=>{
  }
  function pointed(e){
   if(!on()||!others().length)return;
-  const plane=ui.plane(),content=ui.content(),r=plane.getBoundingClientRect();
+  const plane=ui.plane(),content=ui.content(),rail=ui.rail();
+  if(!plane||!content||!rail)return;
+  const r=plane.getBoundingClientRect();
   if(e.type==='pointerleave')spot=undefined;
-  else if(ui.rail().contains(e.target)){
+  else if(rail.contains(e.target)){
    const lane=e.target.closest('.movie-lane[data-track]'),b=(lane||content).getBoundingClientRect();
    spot=['time',Math.round((e.clientX-content.getBoundingClientRect().left-ui.pad())/Math.max(1e-6,ui.x(1)-ui.x(0))),lane?Math.round((e.clientY-b.top)/b.height*100)/100:Math.round(e.clientY-b.top),lane?.dataset.track];
    if(spot[1]<0)spot=undefined;
@@ -612,15 +614,22 @@ const togetherDesk=(()=>{
  // "Save version" anywhere in Studio saves one for everybody too.
  function checkpoint(){if(on()&&link.role!=='view')send({m:'save',name:'Version'});}
 
+ let bound=null;
+ function bindRoot(){
+  const root=ui?.root();
+  if(!root||root===bound)return;
+  bound=root;
+  root.addEventListener('pointermove',pointed);
+  root.addEventListener('pointerleave',pointed);
+ }
  function install(){
   if(panels.mode||ui)return;
   editorDesk.shareBridge(bridge=>{
    ui=bridge;
-   return {save,restore,reset,pages,moved,drawn,pictured,typist,looking:()=>link?.role==='view',
+   return {save,restore,reset,pages,moved,drawn,pictured,typist,built:bindRoot,looking:()=>link?.role==='view',
     file:sharedFiles.about,want:sharedFiles.want,wanted:sharedFiles.wanted,wantable:sharedFiles.wantable};
   });
-  const root=ui.root();
-  root.addEventListener('pointermove',pointed);root.addEventListener('pointerleave',pointed);
+  bindRoot();
  }
  return {install,available,open,paint,checkpoint,hold,copied:()=>leave(),
   commands(add){if(available())add('Work together over the internet','Crew',()=>{showRoom('edit');open();},'share|collaborate|team|join|link|live');}};
