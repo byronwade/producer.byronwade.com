@@ -78,6 +78,7 @@ const harnessShell=(()=>{
  // Pictures here are interface art only. Never resolve or decode user media
  // for the start page, the project list, or the library index.
  const marks={
+  close:'M6 6l12 12M18 6 6 18',
   prompter:'M4 4h16v12H4zM9 20h6M12 16v4M7 7.5h6M7 10h10M7 12.5h8',
   home:'M3 10l9-7 9 7v10h-6v-6H9v6H3z',
   grid:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
@@ -151,17 +152,21 @@ const harnessShell=(()=>{
   draw:['Illustrate','edit',()=>harnessArtifacts.openKind('vector_illustration')],
   board:['Storyboard','image',()=>harnessArtifacts.openKind('storyboard')],
   space:['3D scene','model',()=>harnessArtifacts.openKind('scene_3d')],
-  script:['Write a script','script',()=>harnessArtifacts.openKind('script_document')],
+  script:['Screenplay','script',()=>filmDesk.open()],
   shots:['Shot list','image',()=>harnessArtifacts.openKind('shot_list')],
-  film:['Film','film',()=>studioSidebar.film(),'Open timeline'],
+  film:['Film','film',()=>filmDesk.open(),'Direct a film'],
+  timeline:['Timeline','film',()=>studioSidebar.film()],
   clip:['Edit a clip','cut',()=>studioSidebar.edit()],
+  studio3d:['3D Studio','model',()=>workflowStudio.open('cinematic-3d-studio'),'Open 3D Studio'],
+  aiworkflows:['AI workflows','sliders',()=>setView('automations'),'Edit AI pipelines & guardrails'],
   color:['Color','color',()=>showRoom('color')],
   deliver:['Deliver','render',()=>showRoom('deliver')],
  };
  const workflows={
   stream:{label:'Stream',main:'live',short:['show','audio'],tools:['show','scenes','devices','audio','channels','prompter'],kind:'livestream'},
   animate:{label:'Animate',main:'motion',short:['draw','board'],tools:['draw','board','script','space','scenes','deliver'],kind:'animated_film'},
-  film:{label:'Film',main:'film',short:['script','clip'],tools:['script','board','shots','clip','color','deliver'],kind:'feature_film'},
+  film:{label:'Film',main:'film',short:['board','timeline'],tools:['script','board','shots','timeline','color','deliver'],kind:'feature_film'},
+  studio3d:{label:'3D Studio',main:'studio3d',short:['space','aiworkflows'],tools:['space','motion','board','aiworkflows','deliver'],kind:'game_cinematic'},
  };
  function hideSide(){
   if(document.documentElement.dataset.side==='over')studioSidebar.toggleSide();
@@ -196,7 +201,7 @@ const harnessShell=(()=>{
    }
   }
   const custom=harnessClient.state.artifacts.find(a=>a.id===harnessClient.state.activeArtifactId)?.kind;
-  const documentTool={storyboard:'board',vector_illustration:'draw',image_canvas:'draw',script_document:'script',shot_list:'shots'};
+  const documentTool={storyboard:'board',vector_illustration:'draw',image_canvas:'draw',script_document:'script',shot_list:'shots',ai_workflow:'studio3d'};
   const edit=animationDesk.active()?'motion':editorDesk.active()?'film':'clip';
   const roomTool={edit,live:'live',design:'scenes',audio:'audio',inputs:'devices',deliver:'deliver',color:'color'};
   const current=custom?documentTool[custom]:roomTool[state.room];
@@ -228,19 +233,23 @@ const harnessShell=(()=>{
     harnessClient.state.homeMode=mode;
     harnessClient.savePrefs();
     renderChatHome();
-    $('chatHomeHeader').scrollTop=0;
+    modes.parentElement.scrollTop=0;
    });
    b.dataset.mode=mode;
    if(mode!=='all')b.prepend(mark(launches[workflows[mode].main][1]));
    modes.append(b);
   }
-  document.querySelector('#aiPanel .chat-bar').prepend(modes);
+  const browse=node('section','ch-browse');
+  browse.setAttribute('aria-label','Studios');
+  const strip=node('div','ch-strip');
+  browse.append(modes,strip);
+  $('chatForm').after(browse);
  }
  function workflowPanel(key,overview){
   const {main,short,tools}=workflows[key];
   const panel=node('section','ch-workflow');
   panel.dataset.workflow=key;
-  const [name,,run,primary]=launches[main];
+  const [name,symbol,run,primary]=launches[main];
   panel.setAttribute('aria-label',name);
   const lead=button('',name+' · '+primary,run);
   lead.dataset.launch=main;
@@ -248,7 +257,8 @@ const harnessShell=(()=>{
   const art=node('span','ch-landscape');
   art.setAttribute('aria-hidden','true');
   const title=node('span','ch-lead-name',name);
-  const link=node('span','ch-enter',primary);
+  title.prepend(mark(symbol));
+  const link=node('span','ch-enter',overview?'':primary);
   link.append(mark('right'));
   lead.append(art,title,link);
   const items=node('div','ch-actions');
@@ -260,7 +270,8 @@ const harnessShell=(()=>{
    const text=node('span','ch-copy');
    text.append(node('span','ch-label',label));
    if(!overview&&hint)text.append(node('span','ch-hint',hint));
-   b.append(mark(symbol),text,mark('right'));
+   b.append(mark(symbol),text);
+   if(!overview)b.append(mark('right'));
    items.append(b);
   }
   panel.append(lead,items);
@@ -285,6 +296,20 @@ const harnessShell=(()=>{
    top.append(b);
   }
 
+  const film=typeof filmDesk!=='undefined'?filmDesk.current():null;
+  if(film){
+   const open=button('','Open screenplay '+film.title,()=>filmDesk.open());
+   open.className='ch-pill ch-attached';
+   open.append(mark('script'),node('span','',film.title));
+   top.append(open);
+  }
+  const attached=harnessClient.state.workflows.find(w=>w.id===harnessClient.state.activeWorkflowId);
+  if(attached){
+   const remove=button('','Remove '+attached.name+' from chat',()=>harnessClient.setActiveWorkflow(null));
+   remove.className='ch-pill ch-attached';
+   remove.append(mark('model'),node('span','',attached.name),mark('close'));
+   top.append(remove);
+  }
   const mode=harnessClient.state.homeMode;
   const all=mode==='all';
   $('studioTools').title=all?'Studio tools':workflows[mode].label+' tools and other studios';
@@ -292,8 +317,14 @@ const harnessShell=(()=>{
   for(const b of document.querySelectorAll('.ch-modes button')){
    b.setAttribute('aria-pressed',String(b.dataset.mode===mode));
   }
-  const layout=node('div','ch-layout');
-  for(const key of all?Object.keys(workflows):[mode])layout.append(workflowPanel(key,all));
+  // Leave the controls (and keyboard focus) intact on unrelated refreshes.
+  const browse=document.querySelector('#aiPanel .ch-browse');
+  if(browse&&browse.dataset.mode!==mode){
+   const layout=node('div','ch-layout');
+   for(const key of all?Object.keys(workflows):[mode])layout.append(workflowPanel(key,all));
+   browse.dataset.mode=mode;
+   browse.querySelector('.ch-strip').replaceChildren(layout);
+  }
   const content=node('div','ch-body');
   content.append(top);
   const recent=harnessClient.state.artifacts.slice(0,4);
@@ -312,7 +343,8 @@ const harnessShell=(()=>{
   }
   const focused=host.contains(document.activeElement)?document.activeElement:null;
   const index=focused?[...host.querySelectorAll('button')].indexOf(focused):-1;
-  host.replaceChildren(layout,content);
+  const headline=node('h1','ch-title','What are we making?');
+  host.replaceChildren(headline,content);
   if(index>=0)host.querySelectorAll('button')[index]?.focus({preventScroll:true});
  }
 
@@ -328,7 +360,7 @@ const harnessShell=(()=>{
    productions:[renderProductions,harnessClient.refreshProductions],
    library:[renderLibrary,()=>harnessClient.refreshLibrary(libFilter)],
    team:[renderTeam],
-   automations:[renderAutomations],
+   automations:[renderAutomations,harnessClient.refreshWorkflows],
    workspaces:[renderWorkspaces,harnessClient.refreshWorkspaces],
    connections:[renderConnections,harnessClient.refreshCapabilities],
   };
@@ -720,11 +752,16 @@ const harnessShell=(()=>{
  // Links take the operator to the relevant tool. Nothing runs on navigation.
  function renderAutomations(hub){
   const wrap=node('div','hh-page hh-automations');
-  const create=withMark(button('New workflow','Create workflow',()=>{showRoom('plugins');$('createPlugin')?.click();}),'plus');
-  create.className='commit';
-  wrap.append(hubHeader('Automations','Choose a tool, then select media and review its settings.',[
-   button('Workflow library','Open plugins view',()=>showRoom('plugins')),create,
-  ]));
+  const newAi=withMark(button('New AI workflow','Create new AI workflow',()=>workflowStudio.openNewWorkflowModal()),'plus');
+  newAi.className='commit';
+  const create=withMark(button('New macro','Create legacy workflow macro',()=>{showRoom('plugins');$('createPlugin')?.click();}),'plus');
+  wrap.append(hubHeader('Automations','Choose a workflow to edit its stages, tools and review steps.',[newAi]));
+  const wfHost=node('div','ws-hub-host');
+  if(typeof workflowStudio!=='undefined')workflowStudio.mountHubSection(wfHost);
+  wrap.append(wfHost);
+  const legacy=node('div','hh-actions');
+  legacy.append(button('Workflow library','Open plugins view',()=>showRoom('plugins')),create);
+  wrap.append(legacy);
   const tools=[
    ['Editing','cut','Find cuts','Locate hard cuts, dissolves and fades.'],
    ['Editing','mic','Transcribe words','Turn speech into a timecoded transcript.'],
@@ -1237,7 +1274,7 @@ const harnessShell=(()=>{
   bindNav('navPrompter','prompter');
   harnessArtifacts.install();
   harnessClient.on(ev=>{
-   if(harnessClient.state.activeView==='chat'&&(ev==='workspaces'||ev==='artifacts'||ev==='workspace'||ev==='ready'))renderChatHome();
+   if(harnessClient.state.activeView==='chat'&&(ev==='workspaces'||ev==='artifacts'||ev==='workspace'||ev==='workflow'||ev==='workflows'||ev==='ready'))renderChatHome();
    if(ev==='ready'||ev==='conversations')hydrateConversations();
   });
   // Keep global search shortcuts clean on non-hub views.

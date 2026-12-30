@@ -16,8 +16,8 @@ const studioMcp=(()=>{
  };
  const kinds={plain:'Text',shape:'Shape',lower:'Name tag',badge:'Badge',meter:'Goal',timer:'Timer',score:'Scoreboard',clock:'Clock',break:'Be right back',end:'Ending screen',title:'Big title',countdown:'Starting soon',chat:'Live chat'};
  const graphics=new Set(Object.keys(kinds)),visual=new Set(['camera','display_capture','window_capture','media','image','scene','color','game_capture','browser']);
- const verbs={studio_scene:'Scene',studio_layer:'Edit layer',studio_compose:'Add graphics',studio_movie:'Edit timeline',studio_grade:'Adjust color',studio_shot:'Blender',studio_undo:'Undo change',studio_inspect:'Read layout'};
- const toolIcons={studio_scene:'scene',studio_layer:'props',studio_motion:'clock',studio_direct:'cube',studio_performance:'eye',studio_compose:'layers',studio_movie:'cut',studio_grade:'color',studio_shot:'cube',studio_model:'cube',studio_undo:'undo',studio_inspect:'eye'};
+ const verbs={studio_scene:'Scene',studio_layer:'Edit layer',studio_compose:'Add graphics',studio_movie:'Edit timeline',studio_grade:'Adjust color',studio_shot:'Blender',studio_undo:'Undo change',studio_inspect:'Read layout',studio_workflows:'Read AI workflows',studio_workflow:'Edit AI workflow',studio_script:'Read film script',studio_film:'Edit film script'};
+ const toolIcons={studio_scene:'scene',studio_layer:'props',studio_motion:'clock',studio_direct:'cube',studio_performance:'eye',studio_compose:'layers',studio_movie:'cut',studio_grade:'color',studio_shot:'cube',studio_model:'cube',studio_undo:'undo',studio_inspect:'eye',studio_workflows:'clock',studio_workflow:'cube',studio_script:'eye',studio_film:'type'};
  const conn=()=>session?.session;
  const call=(action,args={})=>native('studio_mcp',{action,args:{session:conn(),...args}});
  const fail=reason=>{const e=Error(reason);e.reason=reason;throw e;};
@@ -29,7 +29,7 @@ const studioMcp=(()=>{
  const act=(text,label,key,fn,klass='')=>roomTools.action(text,label,glyphs[key]||key,fn,klass);
  const mapped=new Map(),next=new Map();
  let session=null,pending=null,busy=false,editing=null,started=false,epoch=0,clock=0,until=0;
- let mode='review',minutes=15,labels=false,config=null,setupOpen=false,preview=null;
+ let mode='review',minutes=15,labels=false,workflows=false,film=false,config=null,setupOpen=false,preview=null;
  let body,marker,watch,manual=false,history=[],undoStack=[],revision='',signature='';
  const active=()=>session&&session.status==='connected';
  const owns=t=>!!session&&epoch===t.epoch&&conn()===t.session&&pending===t&&Date.now()<t.until;
@@ -402,7 +402,9 @@ const studioMcp=(()=>{
   // Keep the signature local. It includes edits that the operator chose
   // not to share, preventing an old proposal overwriting those changes.
   const m=movie(),g=shots();
-  const snapshot=JSON.stringify([projectDesk.summary()?.id,current()?.id,output(),roomTools.frame(),m?.revision,m?.assets?.map(a=>a.id),motion()?.stamp?.(),draftStamp(),modelStamp(draft),
+  const wfStamp=session?.workflowsShared&&typeof harnessClient!=='undefined'?(harnessClient.state.workflows||[]).map(w=>[w.id,w.version,w.updated_at_ms]):[];
+  const filmStamp=typeof filmDesk!=='undefined'?filmDesk.signature():[];
+  const snapshot=JSON.stringify([projectDesk.summary()?.id,current()?.id,output(),roomTools.frame(),m?.revision,m?.assets?.map(a=>a.id),motion()?.stamp?.(),draftStamp(),modelStamp(draft),wfStamp,filmStamp,
     g&&validShots().map(v=>[v.id,v.state]),scenes().map(s=>[s.id,s.name,s.items.map(i=>[
        i.id,i.source.id,i.source.name,fileOf(i),studioActions.locked(i),i.transform,
        webGraphics.is(i.source)?i.source.settings:null,i.source.filters
@@ -468,7 +470,7 @@ const studioMcp=(()=>{
    }))};
  }
  function statusFor(revision){
-   return {revision,canUndo:canUndo(),outputActive:output(),motionBusy:!!motion()?.occupied?.(),mode:session.mode,labels:session.labels};
+   return {revision,canUndo:canUndo(),outputActive:output(),motionBusy:!!motion()?.occupied?.(),mode:session.mode,labels:session.labels,workflowsShared:session.workflowsShared,filmShared:session.filmShared};
  }
  function basic(){
    return statusFor(refreshRevision());
@@ -521,6 +523,16 @@ const studioMcp=(()=>{
   const {name,args}=t,q={...args};
   if(q.revision!==refreshRevision())fail('stale');
   delete q.revision;
+  if(name==='studio_workflow'){
+   if(typeof harnessClient==='undefined')fail('unavailable');
+   t.review=true;
+   return [];
+  }
+  if(name==='studio_film'){
+   if(typeof filmDesk==='undefined')fail('unavailable');
+   t.review=true;
+   return [];
+  }
   const s=args.scene?scene(args.scene):current(),i=args.layer&&item(s,args.layer);
   if(!s||args.layer&&(!editable(i)||publicKind(i)==='source'))fail('invalid');
   t.target=s;t.item=i;
@@ -639,8 +651,80 @@ const studioMcp=(()=>{
       }}];
     }
  }
+ // Capture the operator's exact review target. The harness repeats these
+ // checks under its I/O lock so an intervening save cannot be overwritten.
+ async function prepareWorkflow(t){
+  if(!session.workflowsShared)fail('unavailable');
+  const a=t.args,id=a.op==='create'?a.clone_from:a.workflow_id;
+  if(!id)return;
+  const {workflow:w}=await harnessClient.call('workflows','get',{workflow_id:id});
+  assertReady(t);
+  if(!w||a.expected_version!==undefined&&a.expected_version!==w.version)fail('stale');
+  if(t.before&&(t.before.version!==w.version||t.before.updated_at_ms!==w.updated_at_ms))fail('stale');
+  const stage=w.stages.find(st=>st.id===a.stage_id);
+  const run=w.runs.find(r=>r.run_id===a.run_id);
+  const checkpoint=run?.stages.find(cp=>cp.stage_id===a.stage_id);
+  if((a.run_id&&!run)||(a.stage_id&&a.op!=='add_stage'&&!(run?checkpoint:stage)))fail('workflow');
+  if(a.op==='add_stage'&&stage)fail('workflow');
+  if(a.op==='remove_stage'&&(!stage||w.stages.length<=1))fail('workflow');
+  if(a.op==='mark_e2e_verified'&&!w.software_stack.some(sw=>sw.id===a.software_id))fail('workflow');
+  if(a.op==='delete'&&w.builtin||a.op==='reset_builtin'&&!w.builtin)fail('workflow');
+  t.before=w;t.stage=stage;t.run=run;t.checkpoint=checkpoint;
+ }
+ async function prepareFilm(t){
+  if(!session.filmShared)fail('unavailable');
+  if(typeof filmDesk==='undefined')fail('unavailable');
+  const {revision:requestRevision,...a}=t.args;
+  let planned;
+  try{planned=await filmDesk.prepare(a);}catch(e){
+   if(/changed|latest/i.test(String(e)))fail('stale');
+   fail('film');
+  }
+  assertReady(t);
+  t.filmEdit=planned;
+ }
+ async function applyFilm(t){
+  const {doc,undo:revertFilm}=await filmDesk.apply(t.filmEdit,()=>assertReady(t));
+  refreshRevision();
+  if(revertFilm){
+   undoStack=[{title:describe(t),steps:[{undo:revertFilm,checked:true}],after:signature}];
+  }else undoStack=[];
+  return {...basic(),changed:true,op:t.args.op,film_id:doc.id,version:doc.version,scene_count:(doc.state?.scenes||[]).length};
+ }
+ async function applyWorkflow(t){
+  const {revision:requestRevision,op,...a}=t.args;
+  const wfId=a.workflow_id;
+  if(t.before){
+   a.expected_version=t.before.version;
+   a.expected_updated_at_ms=t.before.updated_at_ms;
+  }
+  const res=await harnessClient.call('workflows',op,a);
+  await harnessClient.refreshWorkflows();
+  if(typeof workflowStudio!=='undefined')workflowStudio.notifyChanged(res.workflow?.id||wfId);
+  refreshRevision();
+  if(['update','update_stage','add_stage','remove_stage','mark_e2e_verified','reset_builtin'].includes(op)&&res.workflow?.id){
+   const savedId=res.workflow.id,savedVer=res.workflow.version,updated=res.workflow.updated_at_ms;
+   undoStack=[{title:describe(t),steps:[{undo:async(back,check)=>{
+    check();
+    if(!back)fail('stale');
+    await harnessClient.call('workflows','undo',{workflow_id:savedId,expected_version:savedVer,expected_updated_at_ms:updated});
+    await harnessClient.refreshWorkflows();
+    if(typeof workflowStudio!=='undefined')workflowStudio.notifyChanged(savedId);
+   },checked:true}],after:signature}];
+  }else{
+   undoStack=[];
+  }
+  // A successful edit should fit in one reply even after years of history.
+  const w=res.workflow,run=res.run,score=res.score;
+  return {...basic(),changed:true,op,workflow_id:w?.id||wfId,version:w?.version,deleted:res.deleted,
+   stage_id:a.stage_id,run:run&&{run_id:run.run_id,status:run.status,current_stage_id:run.current_stage_id,resume_count:run.resume_count},
+   score:score&&{id:score.id,overall_score:score.overall_score,verdict:score.verdict,iteration:score.iteration}};
+
+ }
  async function apply(t,actions){
   assertReady(t);
+  if(t.name==='studio_workflow')return applyWorkflow(t);
+  if(t.name==='studio_film')return applyFilm(t);
   if(t.name==='studio_direct')return applyDirection(t);
    if(t.name==='studio_model')return applyModelEdit(t);
    if(t.name==='studio_shot'&&t.args.op==='open')return openTake(t);
@@ -741,6 +825,8 @@ const studioMcp=(()=>{
       await webGraphics.drain();await studioActions.refresh();
       await syncLinks(t);
       assertReady(t);actions=plan(t);
+      if(t.name==='studio_workflow')await prepareWorkflow(t);
+      if(t.name==='studio_film')await prepareFilm(t);
       if(t.name==='studio_direct')await prepareDirection(t);
       if(t.name==='studio_model')await prepareModelEdit(t);
       if(t.name==='studio_shot')await prepareTake(t,actions[0]);
@@ -762,7 +848,18 @@ const studioMcp=(()=>{
     if(t.write&&t.grants)await checkSeals(t);
     let data;
     if(t.write)data=await apply(t,actions);
-    else if(t.name==='studio_performance'){
+    else if(t.name==='studio_workflows'){
+      if(typeof harnessClient==='undefined')fail('unavailable');
+      const op=t.args.op,rest={...t.args};delete rest.op;
+      const result=await harnessClient.call('workflows',op,{...rest,mcp_view:true});
+      if(!sameProject(t))fail('stale');
+      data={...basic(),...result};
+    }else if(t.name==='studio_script'){
+      if(!session.filmShared||typeof filmDesk==='undefined')fail('unavailable');
+      const result=await filmDesk.inspect(t.args);
+      if(!sameProject(t))fail('stale');
+      data={...basic(),...result};
+    }else if(t.name==='studio_performance'){
       const result=await findPerformance(t);
       if(!sameProject(t))fail('stale');
       data={...basic(),performance:safePerformance(result)};
@@ -773,7 +870,11 @@ const studioMcp=(()=>{
     clearPending(t);
     await call('complete',{request:t.request,data});
    }catch(e){
-    if(pending===t)await reject(t,e.reason||(/output is active/i.test(String(e))?'output':'failed'));
+    const workflow=t.name==='studio_workflow'||t.name==='studio_workflows';
+    const filmOp=t.name==='studio_film'||t.name==='studio_script';
+    if(pending===t)await reject(t,e.reason||(/output is active/i.test(String(e))?'output':
+     workflow?(/changed|expected v/i.test(String(e))?'stale':'workflow'):
+     filmOp?(/changed|latest/i.test(String(e))?'stale':'film'):'failed'));
    }
  }
  function localUndo(){
@@ -797,7 +898,7 @@ const studioMcp=(()=>{
    modelGrants.clear();recentDraft=null;modelsOpen=granting=historyOpen=false;
    clearInterval(clock);clock=0;
    marker?.remove();marker=null;
-   setupOpen=false;preview=null;
+   setupOpen=false;preview=null;workflows=false;
    if(hadSession&&reason)toast(reason);
    render();
  }
@@ -859,7 +960,7 @@ const studioMcp=(()=>{
    render();
    try{
     await listen();
-    const data=await call('start',{minutes,mode,labels});
+    const data=await call('start',{minutes,mode,labels,workflows,film});
     if(epoch!==before){await call('stop',{session:data.session});return;}
     setupOpen=false;preview=null;update(data);
     const status=await call('status');
@@ -902,6 +1003,10 @@ const studioMcp=(()=>{
     mute:a.enabled?'Mute clip':'Unmute clip',hide:a.enabled?'Hide clip':'Show clip',remove:'Remove clip',
     caption:'Add caption',title:'Add title',fade:'Fade clip',duck:'Duck audio',grade:'Grade clip',select:'Select clip'};
    if(t.name==='studio_model')return 'Adjust 3D model';
+   if(t.name==='studio_workflows')return 'Read AI workflows';
+   if(t.name==='studio_workflow')return ({create:'Create AI workflow',update:'Update AI workflow',update_stage:'Edit workflow stage',add_stage:'Add workflow stage',remove_stage:'Remove workflow stage',mark_e2e_verified:'Update tool verification',start_run:'Start workflow run',resume_run:'Resume workflow run',update_stage_run:'Update checkpoint',record_score:'Record quality score',reset_builtin:'Reset AI workflow',delete:'Delete AI workflow'})[a.op]||'Edit AI workflow';
+   if(t.name==='studio_script')return 'Read film script';
+   if(t.name==='studio_film')return ({create:'Create film script',direction:'Update film direction',edit_scene:'Edit screenplay scene',append_scene:'Add screenplay scene',remove_scene:'Remove screenplay scene'})[a.op]||'Edit film script';
    if(t.name==='studio_shot'&&a.op==='open')return 'Open animation draft';
    if(t.name==='studio_motion')return a.op==='remove'?'Remove motion track':'Set layer motion';
    if(t.name==='studio_direct')return ({insert:'Add a movement',update:'Adjust a movement',remove:'Remove a movement'})[a.op];
@@ -1071,13 +1176,107 @@ const studioMcp=(()=>{
      }
    }
  }
+ function workflowDiff(t,box){
+   const {args:a,before:w,stage,run,checkpoint}=t;
+   box.classList.add('mcp-workflow');
+   box.tabIndex=0;
+   box.setAttribute('aria-label','Proposed workflow changes');
+   if(w)box.append(line(a.op==='create'?'Copy from':'Workflow',w.name+' · v'+w.version));
+   if(run)box.append(line('Run',run.target_name+' · '+run.status));
+   if(a.stage_id)box.append(line('Stage',stage?.title||a.stage_id));
+   if(a.op==='create'&&a.workflow_id)box.append(line('New ID',a.workflow_id));
+   if(a.op==='reset_builtin')box.append(line('Replace','Brief, policy, tools, stages and scoring criteria. Saved runs stay in place.'));
+   if(a.op==='remove_stage')box.append(line('Remove stage',stage?.title||a.stage_id));
+   if(a.op==='delete')box.append(line('Remove',w.stages.length+' stages · '+w.runs.length+' saved runs'));
+   const names={new_order:'Stage position',prompt_template:'Stage prompt',vram_budget_gb:'VRAM budget (GB)',
+    system_instructions:'System instructions',before_ref:'Before render',after_ref:'After render',
+    min_quality_score:'Minimum quality score',tools:'Assigned tools',critique_notes:'Review notes',target_name:'Run name'};
+   const show=(key,v)=>{
+    if(Array.isArray(v))return v.map(val=>key==='tools'?w?.software_stack.find(sw=>sw.id===val)?.name||val:val).join(', ')||'None';
+    if(typeof v==='boolean')return v?'On':'Off';
+    return String(v??'')||'Empty';
+   };
+   function add(key,value,old,label){
+    const title=label||names[key]||key[0].toUpperCase()+key.slice(1).replaceAll('_',' ');
+    if(old!==undefined&&JSON.stringify(old)===JSON.stringify(value))return;
+    const from=show(key,old),to=show(key,value);
+    if(from.length+to.length>70||from.includes('\n')||to.includes('\n')||['system_instructions','prompt_template'].includes(key)){
+     const item=node('div','mcp-text-change');
+     item.append(node('strong','',title));
+     if(old!==undefined)item.append(node('small','','Current'),node('p','mcp-old',from));
+     item.append(node('small','','Proposed'),node('p','mcp-new',to));
+     box.append(item);
+    }else box.append(line(title,old===undefined?to:from+' → '+to));
+   }
+   for(const [key,value] of Object.entries(a)){
+    if(['revision','op','stage_id','run_id','expected_version','workflow_id','clone_from'].includes(key))continue;
+    if(['stage','policy','scores'].includes(key)){
+     for(const [field,v] of Object.entries(value)){
+      const old=key==='stage'?stage?.[field==='new_order'?'order':field]:key==='policy'?w?.policy[field]:undefined;
+      const title=key==='scores'?w.rubric.find(d=>d.id===field)?.label:undefined;
+      add(field,v,old,title);
+     }
+    }else add(key,value,a.op==='update'?w?.[key]:checkpoint?.[key]);
+   }
+ }
+ function filmDiff(t,box){
+   const a=t.args,prev=t.filmEdit?.doc;
+   box.classList.add('mcp-workflow');
+   box.tabIndex=0;
+   box.setAttribute('aria-label','Proposed film changes');
+   if(prev)box.append(line('Film',prev.title+' · v'+prev.version));
+   const addText=(title,oldVal,newVal)=>{
+    const from=String(oldVal??''),to=String(newVal??'');
+    if(oldVal!==undefined&&from===to)return;
+    if(from.length+to.length>70||from.includes('\n')||to.includes('\n')||['Direction','Action','Dialogue'].includes(title)){
+     const item=node('div','mcp-text-change');
+     item.append(node('strong','',title));
+     if(oldVal!==undefined&&from)item.append(node('small','','Current'),node('p','mcp-old',from));
+     item.append(node('small','','Proposed'),node('p','mcp-new',to||'Empty'));
+     box.append(item);
+    }else box.append(line(title,oldVal===undefined?to:(from||'Empty')+' → '+to));
+   };
+   if(a.op==='create'){
+    box.append(line('New film',a.title));
+    if(a.direction)addText('Direction',undefined,a.direction);
+    box.append(line('Scenes',String(a.scenes.length)));
+    for(const [i,s] of a.scenes.slice(0,4).entries()){
+     addText('Scene '+(i+1)+(s.heading?' · '+s.heading:''),undefined,s.action||s.dialogue||'');
+    }
+    if(a.scenes.length>4)box.append(node('p','mcp-note','+ '+(a.scenes.length-4)+' more scenes'));
+   }else if(a.op==='direction'){
+    addText('Direction',prev?.state?.direction,a.direction);
+   }else if(a.op==='remove_scene'){
+    const old=prev?.state?.scenes?.[a.number-1];
+    box.append(line('Remove scene',String(a.number)+(old?.heading?' · '+old.heading:'')));
+   }else if(a.scene){
+    const idx=a.op==='edit_scene'?a.number-1:null;
+    const old=idx!=null?prev?.state?.scenes?.[idx]:null;
+    if(idx!=null)box.append(line('Scene',String(a.number)+(old?.heading?' · '+old.heading:'')));
+    else box.append(line('New scene',String((prev?.state?.scenes?.length||0)+1)));
+    for(const [k,v] of Object.entries(a.scene)){
+     const oldKey=k==='camera'?'framing':k;
+     const label=k[0].toUpperCase()+k.slice(1).replace('_s',' (s)');
+     addText(label,old?old[oldKey]??old[k]:undefined,v);
+    }
+   }
+ }
  function proposal(t){
    const block=node('section','mcp-proposal');
    block.setAttribute('aria-label','Review connected edit');
    const title=ribbon(describe(t),toolIcons[t.name]);title.append(node('small','mcp-ttl'));block.append(title);
    const note=msg=>block.append(node('p','mcp-note',msg));
    if(t.name==='studio_undo')note(undoStack.at(-1)?.title||'Most recent connected edit');
-   if(t.target&&!['studio_movie','studio_undo','studio_model'].includes(t.name)&&t.args.op!=='create'){
+   if(t.name==='studio_film'){
+    note(t.args.op==='remove_scene'?'Removes this scene from the unified script, storyboard, and shot list. You can undo right after.':
+     'Updates the unified film screenplay. Its storyboard and shots update automatically.');
+   }
+   if(t.name==='studio_workflow'){
+    if(t.args.op==='delete')note('Permanently delete this workflow and all of its runs. This cannot be undone.');
+    else if(['start_run','resume_run','update_stage_run','record_score'].includes(t.args.op))note('Updates the local production record. No software starts and no media is generated.');
+    else note('Review the saved instructions. This change applies to future workflow use.');
+   }
+   if(t.target&&!['studio_movie','studio_undo','studio_model','studio_workflow','studio_film'].includes(t.name)&&t.args.op!=='create'){
      const target=t.item?trim(studioActions.alias(t.item),80)+'  ·  '+t.target.name:t.target.name;
      note(target);
      if(t.item&&shares(t.item)>1)note('This source has '+shares(t.item)+' placements. A style change can affect all of them.');
@@ -1126,7 +1325,11 @@ const studioMcp=(()=>{
      }
    };
    const changes=node('div','mcp-diff');
-   if(t.modelEdit){
+   if(t.name==='studio_workflow'){
+     workflowDiff(t,changes);
+   }else if(t.name==='studio_film'){
+     filmDiff(t,changes);
+   }else if(t.modelEdit){
      modelSummary(t,changes);
    }else if(t.camera){
      changes.append(line('Timeline','Camera '+t.camera.index),line('Cut at',safeNumber(t.args.at)+' s'));
@@ -1245,8 +1448,12 @@ const studioMcp=(()=>{
     access.setAttribute('aria-describedby',help.id);
     const time=roomTools.select('Session length',[['5','5 minutes'],['15','15 minutes'],['30','30 minutes'],['60','1 hour']],minutes,key=>{minutes=Number(key);});
     const share=roomTools.flag(labels,v=>{labels=v;});
+    const workflowShare=roomTools.flag(workflows,v=>{workflows=v;});
+    const filmShare=roomTools.flag(film,v=>{film=v;});
     controls.append(roomTools.field('Access',access),help,roomTools.field('Session length',time),
-      roomTools.field('Share scene names and titles',share,'Your client may send shared text to its AI provider.'));
+      roomTools.field('Share scene names and titles',share,'Your client may send shared text to its AI provider.'),
+      roomTools.field('Share AI workflows',workflowShare,'Share saved prompts, tool requirements, hardware summaries, checkpoints and review notes. Approve each edit.'),
+      roomTools.field('Share film script',filmShare,'Share the active screenplay, direction and scene metadata. Storyboard and shots update together. Approve each edit.'));
     const startButton=act(started?'Starting…':'Start session','Start local session','bridge',start,'commit mcp-start');
     startButton.disabled=started;
     body.append(controls,startButton);
@@ -1280,7 +1487,9 @@ const studioMcp=(()=>{
    }else if(pending?.review)body.append(proposal(pending));
    if(status==='connected'&&pending?.review)return;
    const perms=node('div','mcp-grant');
-   perms.append(line('Access',modeNames[session.mode]),line('Scene names and titles',session.labels?'Shared':'Private'));
+   perms.append(line('Access',modeNames[session.mode]),line('Scene names and titles',session.labels?'Shared':'Private'),
+    line('AI workflows',session.workflowsShared?'Shared':'Private'),
+    line('Film script',session.filmShared?'Shared':'Private'));
    body.append(perms);
    if(status!=='connected'){
      note(modeHelp[session.mode]);

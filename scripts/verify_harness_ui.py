@@ -74,7 +74,12 @@ NEW_ASSETS = [
     'illustrations/coast.webp',
     'illustrations/tools.webp',
     'illustrations/studio.webp',
+    'illustrations/skipper.webp',
     'harness-client.js',
+    'film-desk.js',
+    'film-desk.css',
+    'workflow-studio.css',
+    'workflow-studio.js',
     'harness-editors.js',
     'harness-artifacts.js',
     'harness-shell.js',
@@ -441,6 +446,77 @@ def main():
                 page.locator(nav_id).click()
                 wait_for(page, f'document.documentElement.dataset.harnessView === "{view_name}" && document.getElementById("harnessHub").classList.contains("active")')
                 check(True, f'{view_name} hub opens cleanly')
+
+            # 8a. Editable AI Workflows & Local Cinematic 3D Studio main workflow
+            page.locator('#navAutomations').click()
+            wait_for(page, 'document.documentElement.dataset.harnessView === "automations" && document.querySelectorAll("#harnessHub .ws-hub-card").length >= 4')
+            check('Local Cinematic 3D Studio' in page.locator('#harnessHub').inner_text(), 'Automations hub lists Local Cinematic 3D Studio')
+            page.locator('#harnessHub button[aria-label="Edit Local Cinematic 3D Studio"]').click()
+            wait_for(page, 'document.documentElement.dataset.harnessView === "artifact" && !!document.querySelector("#artifactHost .ws-studio") && document.querySelectorAll("#artifactHost .ws-stage-row").length === 8')
+            check(True, 'Local Cinematic 3D Studio opens with 8 editable stages')
+
+            # Edit first stage prompt and persist, then undo
+            prompt_area = page.locator('#artifactHost .ws-prompt-area')
+            orig_prompt = prompt_area.input_value()
+            prompt_area.fill('Custom turnaround prompt for {target} verifying persistence.')
+            page.locator('#artifactHost button[aria-label="Save stage edits"]').click()
+            wait_for(page, 'document.querySelector("#artifactHost .he-version")?.textContent === "v2"')
+            wf_check = page.evaluate('harnessClient.call("workflows","get",{workflow_id:"cinematic-3d-studio"})')
+            check('Custom turnaround prompt' in wf_check['workflow']['stages'][0]['prompt_template'], 'Stage prompt edit persisted in backend')
+            page.locator('#artifactHost button[aria-label="Undo last workflow change"]').click()
+            wait_for(page, 'document.querySelector("#artifactHost .he-version")?.textContent === "v3"')
+            check(page.locator('#artifactHost .ws-prompt-area').input_value() == orig_prompt, 'Workflow undo restored prior stage prompt')
+
+            # Software, Hardware & Licenses tab: verify 11 tools and Hunyuan3D 2.1 warning
+            page.locator('#artifactHost button[data-tab="stack"]').click()
+            wait_for(page, 'document.querySelectorAll("#artifactHost .ws-sw-row").length === 11')
+            stack_text = page.locator('#artifactHost .ws-stack').inner_text()
+            check('Hunyuan3D 2.1' in stack_text and 'Territorial' in stack_text, 'Software tab surfaces Hunyuan3D 2.1 territorial commercial warning')
+            audit_wf = page.evaluate(AUDIT)
+            report['layouts'].append({'view': 'workflow-studio-1440-dark', **audit_wf})
+            check(not audit_wf['overlaps'], f'No overlaps in workflow studio: {audit_wf["overlaps"]}')
+            check(not audit_wf['docOverflow'], f'No overflow in workflow studio: {audit_wf}')
+            check(not audit_wf['small'], f'No tiny text in workflow studio: {audit_wf["small"]}')
+
+            # Runs & Checkpoints tab: start run, save failed checkpoint, resume
+            page.locator('#artifactHost button[data-tab="runs"]').click()
+            wait_for(page, '!!document.querySelector("#artifactHost button[aria-label=\\"Start workflow run\\"]")')
+            page.locator('#artifactHost .ws-inline-form input').fill('Hero Scout')
+            page.locator('#artifactHost button[aria-label="Start workflow run"]').click()
+            wait_for(page, 'document.querySelectorAll("#artifactHost .ws-cp-row").length === 8')
+            page.locator('#artifactHost .ws-cp-row').first.locator('select').select_option('failed')
+            page.locator('#artifactHost .ws-cp-row').first.get_by_role('button', name='Save checkpoint', exact=False).click()
+            wait_for(page, 'document.querySelector("#artifactHost .ws-runs")?.innerText.includes("failed")')
+            page.locator('#artifactHost button[aria-label="Resume workflow run"]').click()
+            wait_for(page, 'document.querySelector("#artifactHost .ws-runs")?.innerText.includes("Resumes: 1")')
+            check(True, 'Workflow run checkpoint failure and resume persisted')
+
+            # Quality Rubric & Critique tab: record score
+            page.locator('#artifactHost button[data-tab="rubric"]').click()
+            wait_for(page, '!!document.querySelector("#artifactHost button[aria-label=\\"Record visual critique score\\"]")')
+            review = page.locator('#artifactHost .ws-review')
+            submit = review.locator('button[aria-label="Record visual critique score"]')
+            check(submit.is_disabled(), 'Empty visual review cannot record a default pass')
+            for rating in review.locator('.ws-rating').all():
+                rating.fill('8.5')
+            review.locator('textarea').fill('Synthetic fixture for the review form.')
+            review.locator('[aria-label="Angle front"]').click()
+            review.locator('.ws-frame input:not([type=file])').first.fill('renders/test_v1.png')
+            review.locator('.ws-frame input:not([type=file])').last.fill('renders/test_v2.png')
+            submit.click()
+            wait_for(page, 'document.querySelectorAll("#artifactHost .ws-score-row").length === 1')
+            check('pass' in page.locator('#artifactHost .ws-score-row').first.inner_text().lower(), 'Visual critique score recorded and displayed')
+
+            # Clone workflow via Duplicate button
+            page.locator('#artifactHost button[aria-label="Duplicate workflow"]').click()
+            wait_for(page, 'harnessClient.state.workflows.length >= 5')
+            check(True, 'Duplicate created editable custom AI workflow')
+
+            # Verify 3D Studio workflow appears on blank chat home, then return to prior active conversation
+            page.evaluate('window.__prevChatBefore3d = studioChats.active(); studioChats.create(); harnessShell.setView("chat")')
+            wait_for(page, 'document.documentElement.dataset.harnessView === "chat" && document.querySelectorAll(".ch-lead").length === 4')
+            check(page.locator('.ch-workflow[data-workflow="studio3d"]').is_visible(), '3D Studio main workflow card visible on chat home')
+            page.evaluate('if (window.__prevChatBefore3d) { const cur = studioChats.active(); studioChats.open(window.__prevChatBefore3d); if (cur !== window.__prevChatBefore3d) studioChats.remove(cur); delete window.__prevChatBefore3d; }')
 
             # 8b. Live WebGL2/CPU Video Scopes dynamic artifact check
             page.evaluate('harnessArtifacts.openKind("video_scopes")')

@@ -605,6 +605,8 @@ const studioActions=(()=>{
   }
   if(op==='create'){
    const kind=a.kind||'vector_illustration';
+   if(kind==='script_document')return filmDesk.action({tool:'film',op:'create',title:a.title||'Untitled film',
+    direction:a.doc?.direction,scenes:a.doc?.scenes},run);
    const doc=await harnessArtifacts.createAndOpen(kind,{title:text(a.title,100)||undefined,state:a.doc,split:!!a.split,createdBy:'assistant'});
    step(run,'Create artifact',doc.title||kind);
    return 'Created and opened “'+(doc.title||kind)+'”.';
@@ -628,6 +630,8 @@ const studioActions=(()=>{
   if(op==='update_doc'&&a.doc&&typeof a.doc==='object'){
    const active=harnessArtifacts.activeDoc();
    if(!active)throw Error('Open an editable artifact first.');
+   if(active.kind==='script_document')throw Error('Use a versioned film edit for this screenplay.');
+   if(a.id&&a.id!==active.id)throw Error('The active document changed.');
    if(a.title)active.title=a.title;
    active.state=a.doc;
    const saved=await harnessEditors.saveArtifact(active,'AI document update','assistant');
@@ -747,9 +751,64 @@ const studioActions=(()=>{
   step(run,'Search library',res.total+' matching assets');
   return res.assets?.length?'Found '+res.total+' asset'+(res.total===1?'':'s')+':\n'+res.assets.slice(0,8).map(x=>'- '+x.name+' ('+x.kind+', '+x.provenance+')').join('\n'):'No matching assets in the library yet. Open Library and choose Scan library.';
  }
+ async function harnessWorkflow(a,run){
+  if(typeof harnessClient==='undefined')throw Error('AI workflows are unavailable.');
+  const op=a.op||'list';
+  if(op==='list'){
+   await harnessClient.refreshWorkflows();
+   const rows=harnessClient.state.workflows||[];
+   step(run,'List AI workflows',rows.length+' found');
+   return rows.length?rows.map(w=>'- '+w.name+' (`'+w.id+'`, v'+w.version+', '+w.enabled_stage_count+' stages)').join('\n'):'No AI workflows found.';
+  }
+  if(op==='open'){
+   const id=a.workflow_id||'cinematic-3d-studio';
+   if(typeof workflowStudio!=='undefined')await workflowStudio.open(id);
+   else await harnessArtifacts.openKind('ai_workflow');
+   step(run,'Open AI workflow',id);
+   return 'Opened editable AI workflow “'+id+'”.';
+  }
+  if(op==='environment'){
+   const res=await harnessClient.call('workflows','environment',{workflow_id:a.workflow_id||'cinematic-3d-studio',refresh:true});
+   const hw=res.hardware||{},rep=res.compatibility||{};
+   step(run,'Check 3D hardware',hw.gpu_name||hw.probe_mode||'Checked');
+   return `Hardware (${hw.probe_mode}): GPU=${hw.gpu_name||'not detected'}, VRAM=${hw.vram_gb??'unknown'} GB, WSL2=${hw.wsl2_available}, Blender=${hw.blender_detected}. Readiness: ${rep.overall_readiness||'unknown'}.`+(rep.warnings?.length?'\nWarnings:\n'+rep.warnings.map(w=>'- '+w).join('\n'):'');
+  }
+  if(op==='export_prompt'){
+   const res=await harnessClient.call('workflows','export_prompt',{workflow_id:a.workflow_id||'cinematic-3d-studio'});
+   step(run,'Export workflow prompt',res.workflow_id||'workflow');
+   return 'Prepared orchestrator prompt for “'+(res.workflow_id||'workflow')+'” (v'+res.version+'). Open the workflow studio to copy or download the full Markdown brief.';
+  }
+  const VERSIONED_OPS=['update','update_stage','add_stage','remove_stage','undo','reset_builtin','delete','mark_e2e_verified'];
+  const rest={...a};delete rest.tool;delete rest.op;
+  if(VERSIONED_OPS.includes(op)){
+   const id=rest.workflow_id||rest.id||'';
+   const prior=run.workflowVersions?.get(id);
+   const ctxVersion=(run.ctx?.harness?.workflows||[]).find(w=>w.id===id)?.version;
+   let expected;
+   if(rest.expected_version!=null){
+    if(!Number.isInteger(rest.expected_version)||rest.expected_version<1)throw Error('Inspect the latest workflow version before editing.');
+    expected=prior!=null&&ctxVersion!=null&&rest.expected_version===ctxVersion?prior:rest.expected_version;
+   }else{
+    expected=prior??ctxVersion;
+   }
+   if(!Number.isInteger(expected)||expected<1)throw Error('Inspect the latest workflow version before editing.');
+   rest.expected_version=expected;
+  }
+  const res=await harnessClient.call('workflows',op,rest);
+  if(res.workflow?.id&&Number.isInteger(res.workflow.version)){
+   if(!run.workflowVersions)run.workflowVersions=new Map();
+   run.workflowVersions.set(res.workflow.id,res.workflow.version);
+  }
+  await harnessClient.refreshWorkflows();
+  if(typeof workflowStudio!=='undefined')workflowStudio.notifyChanged(res.workflow?.id||a.workflow_id);
+  step(run,'AI workflow · '+op,res.workflow?.name||a.workflow_id||'workflow');
+  return 'Updated AI workflow “'+(res.workflow?.name||a.workflow_id||'workflow')+'”.';
+ }
  async function dispatch(a,run){
   if(!a||typeof a!=='object'||Array.isArray(a))throw Error('Choose a Studio action.');
+  if(a.tool==='film')return filmDesk.action(a,run);
   if(a.tool==='artifact')return harnessArtifact(a,run);
+  if(a.tool==='workflow')return harnessWorkflow(a,run);
   if(a.tool==='production')return harnessProduction(a,run);
   if(a.tool==='workspace')return harnessWorkspace(a,run);
   if(a.tool==='library')return harnessLibrary(a,run);

@@ -55,7 +55,7 @@
  grid-area: 2 / 3 / 4 / 4 !important;
  width: auto !important;
  margin-inline: var(--space-1);
- border: 1px solid var(--border) !important;
+ border: 0 !important;
  border-radius: var(--radius-lg);
  background: var(--sheet) !important;
  overflow: hidden;

@@ -241,13 +241,16 @@ const studioSidebar=(()=>{
   if(paged&&innerWidth-240-now.chat<520)now.chat=0;
   if(paged&&!wasPaged)chatOver=sideOver=false;
   wasPaged=paged;
-  if(now.chat||!want.chat)chatOver=false;
+  // Home owns the entire sheet. Keeping the dock overlay active while its
+  // prompt has focus collapses that sheet when resizing to the bottom nav.
+  const chatHome=root.classList.contains('harness-chat-home');
+  if(chatHome||now.chat||!want.chat)chatOver=false;
   // It does not go away under somebody who is typing in it.
   else if(!paged&&$('aiPanel').contains(document.activeElement))chatOver=true;
-  const shown=chatOpen&&(full||!!now.chat||chatOver||!!panels.mode);
+  const shown=chatHome||chatOpen&&(full||!!now.chat||chatOver||!!panels.mode);
   root.style.setProperty('--side',now.side+'px');
   root.dataset.side=sideOver?'over':now.side===240?'open':'mini';
-  root.classList.toggle('chat-full',full&&chatOpen);
+  root.classList.toggle('chat-full',!chatHome&&full&&chatOpen);
   root.classList.toggle('room-over',roomOver);root.classList.toggle('chat-over',chatOver);
   const captionWidth=innerWidth-now.side-now.chat;
   root.classList.toggle('narrow-bar',captionWidth<960);

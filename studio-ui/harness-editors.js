@@ -90,6 +90,12 @@ const harnessEditors=(()=>{
   }
  }
 
+ function noteEdit(id){
+  const seq=(editSeqs.get(id)||0)+1;
+  editSeqs.set(id,seq);
+  return seq;
+ }
+
  function loadSerialized(id,getExisting,setDoc,fetcher){
   const seqAtEnqueue=editSeqs.get(id)||0;
   return enqueueArtifactOp(id,async()=>{
@@ -424,60 +430,6 @@ const harnessEditors=(()=>{
   host.replaceChildren(wrap);
   paint();
   return ()=>{if(live.get(doc.id)===entry)live.delete(doc.id);};
- }
-
- // ── Script Document Editor ───────────────────────────────────────────────
- function mountScript(host,doc){
-  if(!Array.isArray(doc.state?.scenes))doc.state={scenes:[]};
-  const wrap=node('div','he-shell');
-  wrap.dataset.kind=doc.kind;
-  const toBoard=button('Create storyboard','Create storyboard from script',guarded(async()=>{
-   const frames=doc.state.scenes.map((s,i)=>({
-    id:uid(),number:i+1,title:s.heading||'Scene '+(i+1),description:s.action||s.dialogue||'',
-    camera:'35mm · Medium',duration_s:Number(s.duration_s)||4,color:['#2b3648','#3d2f28','#273a32','#3b3042'][i%4]
-   }));
-   await harnessArtifacts.createAndOpen('storyboard',{title:doc.title+' · Storyboard',state:{frames},split:true});
-  }));
-  const addScene=button('+ Scene','Add script scene',guarded(async()=>{
-   doc.state.scenes.push({id:uid(),heading:'INT. LOCATION — DAY',action:'',dialogue:'',duration_s:6});
-   await saveArtifact(doc,'Added scene');ver.textContent='v'+doc.version;paint();
-  }));
-  const {head,ver}=makeHeader(doc,[addScene,toBoard]);
-  const list=node('div','he-script-list');
-  function paint(){
-   list.replaceChildren();
-   for(const [i,s] of doc.state.scenes.entries()){
-    const card=node('article','he-script-scene');
-    const heading=node('input','he-script-heading');heading.value=s.heading||'';heading.placeholder='INT. STUDIO — DAY';
-    heading.onchange=guarded(async()=>{s.heading=heading.value;await saveArtifact(doc,'Updated scene heading');ver.textContent='v'+doc.version;});
-    const action=node('textarea','he-script-body');action.rows=2;action.value=s.action||'';action.placeholder='Visual action and camera framing…';
-    action.onchange=guarded(async()=>{s.action=action.value;await saveArtifact(doc,'Updated scene action');ver.textContent='v'+doc.version;});
-    const dialogue=node('textarea','he-script-body');dialogue.rows=2;dialogue.value=s.dialogue||'';dialogue.placeholder='Spoken dialogue or narration…';
-    dialogue.onchange=guarded(async()=>{s.dialogue=dialogue.value;await saveArtifact(doc,'Updated scene dialogue');ver.textContent='v'+doc.version;});
-    const foot=node('div','he-script-foot');
-    const dur=node('input');dur.type='number';dur.min='1';dur.max='3600';dur.value=String(s.duration_s||6);
-    dur.onchange=guarded(async()=>{s.duration_s=Number(dur.value)||6;await saveArtifact(doc,'Updated duration');ver.textContent='v'+doc.version;});
-    const del=button('Remove','Remove scene '+(i+1),async()=>{doc.state.scenes.splice(i,1);await saveArtifact(doc,'Removed scene');ver.textContent='v'+doc.version;paint();});
-    del.className='he-mini-btn danger';
-    const name='Scene '+(i+1);
-    heading.setAttribute('aria-label',name+' heading');
-    dur.setAttribute('aria-label',name+' duration in seconds');
-    const duration=node('label','he-duration');
-    duration.append('Duration',dur,'sec');
-    foot.append(duration,del);
-    const lines=node('div','he-script-lines');
-    for(const [label,field] of [['Action',action],['Dialogue',dialogue]]){
-     const block=node('label','he-script-block');
-     field.setAttribute('aria-label',name+' '+label.toLowerCase());
-     block.append(node('span','muted',label),field);
-     lines.append(block);
-    }
-    card.append(node('span','mono he-scene-num',name),heading,lines,foot);
-    list.append(card);
-   }
-   if(!doc.state.scenes.length)list.append(node('p','muted','No scenes yet. Add a scene to begin structuring your script.'));
-  }
-  wrap.append(head,list);host.replaceChildren(wrap);paint();
  }
 
  // ── Storyboard Grid Editor ───────────────────────────────────────────────
@@ -830,7 +782,7 @@ const harnessEditors=(()=>{
   switch(doc.kind){
    case 'image_canvas':
    case 'vector_illustration': return mountIllustration(host,doc);
-   case 'script_document': return mountScript(host,doc);
+   case 'script_document': return filmDesk.mount(host,doc,framingGuide);
    case 'storyboard': return mountStoryboard(host,doc);
    case 'shot_list': return mountTable(host,doc,'shots',[['code','Code'],['description','Description'],['lens','Lens'],['camera','Camera'],['lighting','Lighting'],['status','Status']],{code:'02A',description:'',lens:'35mm',camera:'Cam A',lighting:'',status:'Planned'});
    case 'production_schedule': return mountTable(host,doc,'items',[['day','Day'],['time','Time'],['title','Task'],['owner','Owner'],['status','Status']],{day:'Day 1',time:'12:00',title:'',owner:'',status:'Scheduled'});
@@ -839,6 +791,7 @@ const harnessEditors=(()=>{
    case 'review_interface': return mountReview(host,doc);
    case 'browser_session': return mountBrowser(host,doc);
    case 'video_scopes': return mountScopes(host,doc);
+   case 'ai_workflow': return workflowStudio.mountArtifact(host,doc);
    case 'performance_dashboard': return mountPerf(host,doc);
    default: return mountPerf(host,doc);
   }
@@ -846,8 +799,8 @@ const harnessEditors=(()=>{
 
  return {
   mount,
-  saveArtifact,
-  loadSerialized,
+  saveArtifact,undoArtifact,
+  loadSerialized,noteEdit,
   getLive:id=>live.get(id),
   activeIllustration:()=>[...live.values()].find(v=>v.doc.kind==='vector_illustration'||v.doc.kind==='image_canvas')||null,
   allLive:()=>[...live.values()].map(v=>v.getSummary()),

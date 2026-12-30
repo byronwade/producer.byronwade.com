@@ -504,8 +504,13 @@ static_assets! {
     "/illustrations/animate.webp" => ("illustrations/animate.webp", "image/webp"),
     "/illustrations/stream.webp" => ("illustrations/stream.webp", "image/webp"),
     "/illustrations/tools.webp" => ("illustrations/tools.webp", "image/webp"),
+    "/illustrations/skipper.webp" => ("illustrations/skipper.webp", "image/webp"),
     "/illustrations/studio.webp" => ("illustrations/studio.webp", "image/webp"),
     "/harness-client.js" => ("harness-client.js", "text/javascript; charset=utf-8"),
+    "/film-desk.js" => ("film-desk.js", "text/javascript; charset=utf-8"),
+    "/film-desk.css" => ("film-desk.css", "text/css; charset=utf-8"),
+    "/workflow-studio.js" => ("workflow-studio.js", "text/javascript; charset=utf-8"),
+    "/workflow-studio.css" => ("workflow-studio.css", "text/css; charset=utf-8"),
     "/harness-editors.js" => ("harness-editors.js", "text/javascript; charset=utf-8"),
     "/harness-artifacts.js" => ("harness-artifacts.js", "text/javascript; charset=utf-8"),
     "/harness-shell.js" => ("harness-shell.js", "text/javascript; charset=utf-8"),
@@ -1966,12 +1971,32 @@ mod tests {
                 include_bytes!("../../../studio-ui/illustrations/tools.webp"),
             ),
             (
+                "/illustrations/skipper.webp",
+                include_bytes!("../../../studio-ui/illustrations/skipper.webp"),
+            ),
+            (
                 "/illustrations/studio.webp",
                 include_bytes!("../../../studio-ui/illustrations/studio.webp"),
             ),
             (
                 "/harness-client.js",
                 include_bytes!("../../../studio-ui/harness-client.js"),
+            ),
+            (
+                "/film-desk.js",
+                include_bytes!("../../../studio-ui/film-desk.js"),
+            ),
+            (
+                "/film-desk.css",
+                include_bytes!("../../../studio-ui/film-desk.css"),
+            ),
+            (
+                "/workflow-studio.js",
+                include_bytes!("../../../studio-ui/workflow-studio.js"),
+            ),
+            (
+                "/workflow-studio.css",
+                include_bytes!("../../../studio-ui/workflow-studio.css"),
             ),
             (
                 "/harness-editors.js",

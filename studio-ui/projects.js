@@ -47,6 +47,7 @@ const projectDesk=(()=>{
  }
  async function drainWindow(){
   if(!panels.mode)return;
+  if(typeof filmDesk!=='undefined')await filmDesk.flush();
   await roomTools.drain();await webGraphics.drain();await grading.drain();
   if(edits.size)await Promise.all([...edits]);
   if(edits.size)throw Error('Finish the edit in the other window and try again.');
@@ -248,12 +249,14 @@ const projectDesk=(()=>{
   return call('update_meta',{id,...patch});
  }
  async function finishDrafts(){
+  if(typeof filmDesk!=='undefined')await filmDesk.flush();
   await roomTools.drain();await webGraphics.drain();await grading.drain();
   await unsavedEdits.check();
  }
  async function finishEdits(){
   if(loading||recovery)throw Error('Saving is paused until the project opens.');
   // These keep a change that fails, so let them settle before the others.
+  if(typeof filmDesk!=='undefined')await filmDesk.flush();
   await roomTools.drain();await webGraphics.drain();await grading.drain();
   if(typeof shotDesk!=='undefined')await shotDesk.flushSet?.();
   if(edits.size)await Promise.all([...edits]);

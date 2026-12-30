@@ -537,6 +537,7 @@ const shotDesk=(()=>{
    }catch(e){note+=' '+friendly(e);}
   }else note=job.issue||'The animation stopped. Check the shot before retrying.';
   active=job;
+  if(typeof filmDesk!=='undefined'&&job.type==='render')filmDesk.completed(job.id);
   if(remember?.submitted===job.id&&job.state==='ready'&&job.type==='render')remember={id:job.id,sid:dst?.sid,item:placed?.id};
   try{await sync();}catch{}
   if(desk)desk.complete(job,placed,note);
@@ -563,7 +564,9 @@ const shotDesk=(()=>{
   if(startLock||running)throw Error('Finish or cancel the current animation first.');
   startLock=true;
   try{
+   const binding=op==='render'&&typeof filmDesk!=='undefined'?filmDesk.renderTarget():null;
    const ack=await call(op,args);
+   if(binding)void filmDesk.linkTake(binding,ack.id);
    remember={submitted:ack.id};
    follow(ack,dst);
    return ack;
@@ -1871,5 +1874,13 @@ const shotDesk=(()=>{
    }catch(e){synced=true;info(friendly(e),true);footer();if(options.prompt||options.check)throw e;}
   })();
  }
- return {open,action,prompt,summary,flushSet:async()=>{const s=desk?.sets;if(s?.busy()){await s.flush();if(s.busy())throw Error('Finish your 3D change before switching projects.');}},stage:()=>animationDesk.active()?desk?.set:null};
+ async function filmTake(id){
+  const row=await call('status',{id});
+  if(row.type!=='render'||row.artist)throw Error('Only Studio renders have film previews.');
+  if(row.state!=='ready')return {state:row.state==='running'?'Rendering':'Check render in Animation'};
+  const poster=await call('poster',{id});
+  if(typeof poster!=='string'||!poster.startsWith('data:image/png;base64,'))throw Error('Invalid render preview.');
+  return {name:row.recipe?.name,poster};
+ }
+ return {open,action,prompt,summary,filmTake,flushSet:async()=>{const s=desk?.sets;if(s?.busy()){await s.flush();if(s.busy())throw Error('Finish your 3D change before switching projects.');}},stage:()=>animationDesk.active()?desk?.set:null};
 })();

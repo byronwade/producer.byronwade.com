@@ -51,6 +51,14 @@
 .mcp-app .mcp-ribbon>span:first-child{font-size:var(--body-text,14px);letter-spacing:-.25px}
 .mcp-app .mcp-ribbon>span .glyph,.mcp-app .mcp-ttl{color:var(--accent);font-variant-numeric:tabular-nums}
 .mcp-app .mcp-ttl{font-size:var(--ui-text,13px)}
+.mcp-app .mcp-workflow .mcp-line { align-items:flex-start; gap:16px; }
+.mcp-app .mcp-text-change { display:grid; gap:6px; padding:8px 0; overflow-wrap:anywhere; }
+.mcp-app .mcp-text-change strong { font-size:var(--ui-text); font-weight:580; }
+.mcp-app .mcp-text-change small { margin-top:5px; font-size:var(--meta-text); color:var(--muted); }
+.mcp-app .mcp-text-change p { white-space:pre-wrap; font-size:var(--ui-text); line-height:1.5; user-select:text; }
+.mcp-app .mcp-text-change .mcp-old { color:var(--muted); }
+.mcp-app .mcp-text-change .mcp-new { border-left:2px solid var(--accent-text); padding-left:10px; }
+.mcp-app .mcp-workflow:focus-visible { outline:2px solid var(--accent-text); outline-offset:2px; }
 .mcp-app .mcp-diff{max-height:min(37dvh,305px);overflow:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:5px;padding:12px;border-radius:10px;background:var(--mcp-soft)}
 .mcp-app .mcp-group+.mcp-group,.mcp-app .mcp-object+.mcp-object{padding-top:8px;margin-top:7px;border-top:1px solid var(--mcp-edge)}
 .mcp-app .mcp-group h4{margin-bottom:5px;font-size:inherit;font-weight:560}

@@ -125,6 +125,7 @@ pub(crate) fn catalog_entries() -> Vec<Value> {
         json!({"kind":"performance_dashboard","label":"Performance dashboard","category":"Diagnostics","engine":"harness-telemetry","studio_room":null,"editor":"harness","supports_split":true,"supports_detach":false,"accepts":[]}),
         json!({"kind":"browser_session","label":"Reference browser","category":"Research","engine":"harness-browser","studio_room":null,"editor":"harness","supports_split":true,"supports_detach":false,"accepts":[]}),
         json!({"kind":"video_scopes","label":"Video scopes","category":"Color","engine":"harness-scopes","studio_room":null,"editor":"harness","supports_split":true,"supports_detach":false,"accepts":["footage","render"]}),
+        json!({"kind":"ai_workflow","label":"AI workflow","category":"Workflows","engine":"harness-workflow","studio_room":null,"editor":"harness","supports_split":true,"supports_detach":false,"accepts":["model_3d","script","storyboard","image"]}),
     ]
 }
 
@@ -146,11 +147,7 @@ pub(crate) fn default_state(kind: &str, title: &str) -> Value {
                 {"id": new_id(), "name": "Title", "type": "text", "x": 140, "y": 330, "w": 720, "h": 96, "text": title, "fill": "#f7f4ee", "fontSize": 56, "fontWeight": 600, "opacity": 1.0, "visible": true, "locked": false}
             ]
         }),
-        "script_document" => json!({
-            "scenes": [
-                {"id": new_id(), "heading": "INT. STUDIO — DAY", "action": "Open on the main subject framed cleanly against a dark neutral backdrop.", "dialogue": "", "duration_s": 8}
-            ]
-        }),
+        "script_document" => json!({"direction": "", "scenes": []}),
         "storyboard" => json!({
             "frames": [
                 {"id": new_id(), "number": 1, "title": "Establishing wide", "description": "Set the space and key light before moving closer.", "camera": "24mm · Wide", "duration_s": 4, "color": "#2b3648"},
@@ -187,6 +184,9 @@ pub(crate) fn default_state(kind: &str, title: &str) -> Value {
         "browser_session" => json!({
             "note": "External pages are kept out of the sandboxed desktop WebView by default CSP. Use this board to store approved local reference links and creative notes.",
             "bookmarks": []
+        }),
+        "ai_workflow" => json!({
+            "workflow_id": "cinematic-3d-studio"
         }),
         _ => json!({}),
     }
@@ -414,6 +414,36 @@ pub(crate) fn handle(base: &Path, action: &str, args: &Value) -> StudioResult<Va
             );
             Ok(json!({ "artifact": doc }))
         }
+        // Render receipts belong to a stable scene, independent of the script's
+        // undo stack. Re-read under the same IO lock as edits to avoid losing
+        // either side of a concurrent render and edit.
+        "link_take" => {
+            let id = validate_uuid(args["id"].as_str().unwrap_or(""), "artifact")?;
+            let scene = validate_uuid(args["scene_id"].as_str().unwrap_or(""), "scene")?;
+            let take = validate_uuid(args["take_id"].as_str().unwrap_or(""), "take")?;
+            let mut doc = load_one(base, &id)?;
+            if doc.kind != "script_document"
+                || doc.production_id != optional_uuid(&args["production_id"], "production")?
+                || doc.workspace_id != optional_uuid(&args["workspace_id"], "workspace")?
+                || !doc.state["scenes"].as_array().is_some_and(|rows| {
+                    rows.iter().any(|s| s["id"].as_str() == Some(scene.as_str()))
+                })
+            {
+                return Err("The original film or scene is no longer available.".into());
+            }
+            if let Some(existing) = doc.source_refs.iter().find(|r| r.kind == "film_take" && r.id == take) {
+                if existing.label != scene {
+                    return Err("This take already belongs to another scene.".into());
+                }
+            } else {
+                if doc.source_refs.len() >= 1200 {
+                    return Err("This film has reached its take limit.".into());
+                }
+                doc.source_refs.push(SourceRef { id: take, kind: "film_take".into(), label: scene });
+                save_one(base, &doc)?;
+            }
+            Ok(json!({ "source_refs": doc.source_refs }))
+        }
         "update" => {
             let id = validate_uuid(args["id"].as_str().unwrap_or(""), "artifact")?;
             let mut doc = load_one(base, &id)?;
@@ -625,9 +655,42 @@ mod tests {
             "performance_dashboard",
             "browser_session",
             "video_scopes",
+            "ai_workflow",
         ] {
             assert!(kinds.contains(&required.to_string()), "missing {required}");
         }
+    }
+
+    #[test]
+    fn film_takes_are_idempotent_scoped_and_independent_of_undo() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = new_id();
+        let workspace = new_id();
+        let scene = new_id();
+        let other = new_id();
+        let created = handle(dir.path(), "create", &json!({
+            "kind":"script_document","production_id":project,"workspace_id":workspace,
+            "state":{"scenes":[{"id":scene,"action":"A light flickers."},{"id":other}]}
+        })).unwrap();
+        let id = &created["artifact"]["id"];
+        let link = json!({"id":id, "take_id":new_id(), "scene_id":scene,
+                         "production_id":project, "workspace_id":workspace});
+        for key in ["scene_id", "production_id", "workspace_id", "take_id"] {
+            let mut wrong = link.clone();
+            wrong[key] = if key == "take_id" { json!("../file") } else { json!(new_id()) };
+            assert!(handle(dir.path(), "link_take", &wrong).is_err());
+        }
+        handle(dir.path(), "update", &json!({"id":id,"title":"Edit","expected_version":1})).unwrap();
+        for _ in 0..2 {
+            let result = handle(dir.path(), "link_take", &link).unwrap();
+            assert_eq!(result["source_refs"].as_array().unwrap().len(), 1);
+        }
+        let mut reassigned = link.clone();
+        reassigned["scene_id"] = json!(other);
+        assert!(handle(dir.path(), "link_take", &reassigned).is_err());
+        let undo = handle(dir.path(),"undo",&json!({"id":id,"expected_version":2})).unwrap();
+        assert_eq!(undo["artifact"]["source_refs"][0]["id"],link["take_id"]);
+        assert_eq!(undo["artifact"]["state"]["scenes"][0]["action"],"A light flickers.");
     }
 
     #[test]

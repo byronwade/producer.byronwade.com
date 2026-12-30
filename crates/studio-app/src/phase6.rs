@@ -662,9 +662,14 @@ impl Phase6 {
                 let catalog=if placement {a::placement_catalog()} else if set {a::set_catalog()} else if direction {a::direction_catalog()} else {a::catalog()};
                 let (prompt,missing)=self.with_notes(&args,prompt,placement||set||direction);
                 let prompt = if !(placement||set||direction) {
+                    let mut out = prompt;
+                    if let Some(wf) = crate::harness::active_workflow_prompt_context(&self.root, args["workflow_id"].as_str()) {
+                        out = format!("[Active AI workflow context]\n{wf}\n\n{out}");
+                    }
                     if let Some(ws) = crate::harness::active_workspace_prompt_context(&self.root, args["workspace_id"].as_str()) {
-                        format!("[Active workspace context]\n{ws}\n\n{prompt}")
-                    } else { prompt }
+                        out = format!("[Active workspace context]\n{ws}\n\n{out}");
+                    }
+                    out
                 } else { prompt };
                 let turn=ai_chat::own::turn(&args,&prompt,catalog,progress.clone(),cancel.clone());
                 // Stop and the notice are not errors. The rest are Studio's own sentences.
@@ -685,9 +690,14 @@ impl Phase6 {
             if !told&&ai_chat::connected(){return Err(Problem::pause(ASSISTANT_NOTICE));}
             let (prompt,missing)=self.with_notes(&args,prompt,placement||set||direction);
             let prompt = if !(placement||set||direction) {
+                let mut out = prompt;
+                if let Some(wf) = crate::harness::active_workflow_prompt_context(&self.root, args["workflow_id"].as_str()) {
+                    out = format!("[Active AI workflow context]\n{wf}\n\n{out}");
+                }
                 if let Some(ws) = crate::harness::active_workspace_prompt_context(&self.root, args["workspace_id"].as_str()) {
-                    format!("[Active workspace context]\n{ws}\n\n{prompt}")
-                } else { prompt }
+                    out = format!("[Active workspace context]\n{ws}\n\n{out}");
+                }
+                out
             } else { prompt };
             let (plan,used)=ai_chat::plan_turn_stream_cancellable(
                 ai_chat::Ask{model:args["model"].as_str(),effort:args["effort"].as_str()},&prompt,

@@ -134,9 +134,18 @@ class Mcp:
             "studio_movie",
             "studio_grade",
             "studio_undo",
+            "studio_workflows",
+            "studio_workflow",
+            "studio_script",
+            "studio_film",
             "studio_disconnect",
         } <= {t["name"] for t in tools}
         assert all(t["inputSchema"]["additionalProperties"] is False for t in tools)
+        assert all(bool(t.get("title")) and isinstance(t.get("annotations", {}).get("idempotentHint"), bool) for t in tools)
+        prompts = self.rpc("prompts/list")["prompts"]
+        assert len(prompts) == 3
+        got_prompt = self.rpc("prompts/get", {"name": "direct_film_from_brief", "arguments": {"brief": "Ocean tower"}})
+        assert "Ocean tower" in got_prompt["messages"][0]["content"]["text"]
         seq = self.send("tools/call", {"name": "obs_start_streaming", "arguments": {}})
         assert self.read_id(seq)["error"]["code"] == -32602
 
@@ -197,6 +206,9 @@ def desktop(exe, out, scene="Stage"):
             raise RuntimeError("WebView did not start")
         with sync_playwright() as pw:
             browser = pw.chromium.connect_over_cdp(info["webSocketDebuggerUrl"])
+            # Driver startup can consume the entire WebView startup budget.
+            # Allow a separate, bounded wait for the actual Tauri document.
+            deadline = time.monotonic() + 40
             while time.monotonic() < deadline:
                 pages = [
                     p
@@ -206,11 +218,12 @@ def desktop(exe, out, scene="Stage"):
                 ]
                 if pages:
                     break
-                if browser.contexts[0].pages:
+                if browser.contexts and browser.contexts[0].pages:
                     browser.contexts[0].pages[0].wait_for_timeout(150)
                 else:
                     time.sleep(0.2)
-            assert pages
+            else:
+                raise RuntimeError("WebView started but no Producer document appeared")
             p = pages[0]
             p.set_default_timeout(8000)
             errors = []
@@ -1003,6 +1016,7 @@ def run(
     models=False,
     poses=False,
     model_take=False,
+    workflows=False,
 ):
     out.mkdir(parents=True)
     print("Connected apps", out, flush=True)
@@ -1026,17 +1040,24 @@ def run(
             print(name, overflow, flush=True)
             assert not overflow["outside"] and not overflow["overflow"], overflow
 
-        def approval(mode="review", labels=False):
+        def approval(mode="review", labels=False, *, share_workflows=False, share_film=False):
             p.evaluate("studioMcp.open()")
             ready("off")
             p.get_by_label("Access", exact=True).select_option(mode)
             p.get_by_label("Share scene names and titles", exact=True).set_checked(
                 labels
             )
+            sharing = p.get_by_label("Share AI workflows", exact=True)
+            assert not sharing.is_checked(), "Sharing must be off on each new session"
+            sharing.set_checked(share_workflows)
+            film_share = p.get_by_label("Share film script", exact=True)
+            film_share.set_checked(share_film)
             click("Start local session")
             ready("waiting")
             pair = m.call("studio_connect")
             assert pair["status"] == "approval", pair
+            assert pair["workflowsShared"] == share_workflows
+            assert pair["filmShared"] == share_film
             ready("approval")
             assert pair["pairingCode"] == p.locator(".mcp-code").text_content()
             assert "approval" in m.call("studio_inspect", error=True)
@@ -1059,11 +1080,97 @@ def run(
                 assert time.monotonic() < deadline
                 p.wait_for_timeout(80)
 
+        def verify_workflows():
+            # Even edit-mode clients need one explicit human approval per edit.
+            wid = "cinematic-3d-studio"
+            sid = "character_concept"
+            read = dict(op="get", workflow_id=wid, stage_id=sid)
+            catalog = m.call("studio_workflows", op="list")
+            assert catalog["workflowsShared"] and catalog["workflows"][0]["id"] == wid
+            base = m.call("studio_workflows", **read)
+            assert "revision_history" not in json.dumps(base) and "runs" not in base["workflow"]
+            assert "stages" not in base["workflow"] and base["stage"]["id"] == sid
+            version = base["workflow"]["version"]
+            original = base["stage"]["prompt_template"]
+            revised = "Compare the side profiles.\nKeep <b>literal</b> annotations for {target}."
+            edit = dict(op="update_stage", workflow_id=wid, stage_id=sid, revision=base["revision"],
+                        expected_version=version, stage={"prompt_template": revised})
+            m.begin("studio_workflow", **edit)
+            proposal = p.locator(".mcp-proposal")
+            try:
+                proposal.wait_for()
+            except Exception:
+                print("Workflow proposal failure", p.locator('#mcpApp').inner_text(), flush=True)
+                if not m.replies.empty():
+                    print("Client reply", m.read_id(m.pending), flush=True)
+                raise
+            assert proposal.locator(".mcp-old").text_content() == original
+            assert proposal.locator(".mcp-new").text_content() == revised
+            assert not proposal.locator(".mcp-new b").count()
+            for width, height in [(1440, 900), (910, 560)]:
+                p.set_viewport_size({"width": width, "height": height})
+                shot("workflow-review-" + str(width))
+            p.set_viewport_size({"width": 1440, "height": 900})
+            click("Decline edit")
+            assert "declined" in m.finish(error=True)
+            assert m.call("studio_workflows", **read)["stage"]["prompt_template"] == original
+            edited = allow("studio_workflow", **edit)
+            assert edited["changed"] and edited["canUndo"] and edited["version"] == version + 1
+            assert "workflow" not in edited and original not in json.dumps(edited)
+            assert m.call("studio_workflows", **read)["stage"]["prompt_template"] == revised
+            undo = allow("studio_undo", revision=edited["revision"])
+            assert undo["changed"] and not undo["canUndo"]
+            restored = m.call("studio_workflows", **read)
+            assert restored["stage"]["prompt_template"] == original
+            edit.update(revision=restored["revision"], expected_version=restored["workflow"]["version"])
+            m.begin("studio_workflow", **edit)
+            proposal.wait_for()
+            # A checkpoint changes while the operator is reading the request.
+            # The workflow definition is still at the same version.
+            p.evaluate("""async wid=>{await harnessClient.call('workflows','start_run',
+                {workflow_id:wid,target_name:'Operator test'})}""", wid)
+            click("Allow this edit once")
+            assert "newer" in m.finish(error=True)
+            assert m.call("studio_workflows", **read)["stage"]["prompt_template"] == original
+            runs = m.call("studio_workflows", op="runs", workflow_id=wid)
+            run_id = runs["runs"][0]["run_id"]
+            assert "stages" not in runs["runs"][0]
+            run = m.call("studio_workflows", op="runs", workflow_id=wid, run_id=run_id)["run"]
+            assert run["current_checkpoint"]["stage_id"] == sid
+            assert "scores" not in run
+            print("Reviewed workflow read, decline, approval, undo and concurrent checkpoint checks passed", flush=True)
+
+        def verify_film_mcp():
+            assert m.call("studio_script")["film"] is None
+            rev = m.call("studio_inspect")["revision"]
+            created = allow("studio_film", op="create", revision=rev, title="Harbor Signal",
+                            direction="Quiet morning fog.",
+                            scenes=[{"heading": "EXT. PIER — DAWN", "action": "The lantern blinks.", "camera": "Wide", "lens": "24mm", "duration_s": 5}])
+            assert created["changed"] and created["scene_count"] == 1
+            read = m.call("studio_script")
+            assert read["film"]["title"] == "Harbor Signal" and read["film"]["scenes"][0]["camera"] == "Wide"
+            m.begin("studio_film", op="edit_scene", revision=read["revision"], expected_version=read["film"]["version"],
+                    number=1, scene={"action": "A boat slides out of the fog."})
+            p.locator(".mcp-proposal").wait_for()
+            click("Decline edit")
+            assert "declined" in m.finish(error=True)
+            assert m.call("studio_script")["film"]["scenes"][0]["action"] == "The lantern blinks."
+            edited = allow("studio_film", op="edit_scene", revision=read["revision"], expected_version=read["film"]["version"],
+                           number=1, scene={"action": "A boat slides out of the fog."})
+            assert edited["changed"] and edited["canUndo"]
+            assert m.call("studio_script")["film"]["scenes"][0]["action"] == "A boat slides out of the fog."
+            undone = allow("studio_undo", revision=edited["revision"])
+            assert undone["changed"] and m.call("studio_script")["film"]["scenes"][0]["action"] == "The lantern blinks."
+            print("Reviewed film script read, create, decline, approve and undo passed", flush=True)
+
         if focused:
             m = Mcp(cli or exe, env, forward=bool(cli))
             try:
                 m.hello(modern=True)
-                approval("edit")
+                approval("edit", share_workflows=workflows, share_film=workflows)
+                if workflows:
+                    verify_workflows()
+                    verify_film_mcp()
                 if cast:
                     verify_cast(p, m, allow, out, poses)
                 if actor:
@@ -1102,6 +1209,8 @@ def run(
             assert "session" in m.call("studio_connect", error=True)
             approval()
             graph = m.call("studio_inspect")
+            assert not graph["workflowsShared"]
+            assert "sharing is off" in m.call("studio_workflows", op="list", error=True)
             stage = graph["program"]
             assert graph["scenes"] == [{"id": stage, "layers": 2}], graph
             stack = m.call("studio_inspect", scene=stage, limit=2)
@@ -1222,7 +1331,8 @@ def run(
             click("Disconnect connected app")
             wait_closed()
             assert m.call("studio_inspect", error=True)
-            approval("edit", True)
+            approval("edit", True, share_workflows=True)
+            verify_workflows()
             stack = m.call("studio_inspect", scene=m.call("studio_inspect")["program"])
             assert "Private stage marker" in json.dumps(stack)
             rev = stack["revision"]
@@ -1505,9 +1615,13 @@ if __name__ == "__main__":
         help="Exercise reviewed pose tracks for actors, nested objects and explicitly shared models",
     )
     parser.add_argument(
+        "--workflows", action="store_true",
+        help="Run the editable AI workflow and operator review checks with --focused.",
+    )
+    parser.add_argument(
         "--focused",
         action="store_true",
-        help="Only exercise selected actor, cast, model, camera or library scenarios.",
+        help="Only exercise selected workflow, actor, cast, model, camera or library scenarios.",
     )
     args = parser.parse_args()
     if args.model_take:
@@ -1517,10 +1631,10 @@ if __name__ == "__main__":
     if args.camera:
         args.library = True
     if args.focused and (
-        args.render or not (args.actor or args.library or args.cast or args.models)
+        args.render or not (args.actor or args.library or args.cast or args.models or args.workflows)
     ):
         parser.error(
-            "--focused needs an actor, cast, model, camera or library scenario and excludes --render"
+            "--focused needs a workflow, actor, cast, model, camera or library scenario and excludes --render"
         )
     if os.name != "nt" or not __debug__ or not args.exe.is_file():
         raise RuntimeError(
@@ -1543,4 +1657,5 @@ if __name__ == "__main__":
         args.models,
         args.poses,
         args.model_take,
+        args.workflows,
     )
