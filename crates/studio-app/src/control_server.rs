@@ -386,6 +386,7 @@ static_assets! {
     "/rig-setup.js" => ("rig-setup.js", "text/javascript; charset=utf-8"),
     "/clip-crowd.js" => ("clip-crowd.js", "text/javascript; charset=utf-8"),
     "/movie-model.js" => ("movie-model.js", "text/javascript; charset=utf-8"),
+    "/live-edit.js" => ("live-edit.js", "text/javascript; charset=utf-8"),
     "/movie.js" => ("movie.js", "text/javascript; charset=utf-8"),
     "/tool-jobs.js" => ("tool-jobs.js", "text/javascript; charset=utf-8"),
     "/color-assist.js" => ("color-assist.js", "text/javascript; charset=utf-8"),
@@ -445,6 +446,8 @@ static_assets! {
     "/streamer.js" => ("streamer.js", "text/javascript; charset=utf-8"),
     "/app-audio.js" => ("app-audio.js", "text/javascript; charset=utf-8"),
     "/crew.js" => ("crew.js", "text/javascript; charset=utf-8"),
+    "/shared-files.js" => ("shared-files.js", "text/javascript; charset=utf-8"),
+    "/together.js" => ("together.js", "text/javascript; charset=utf-8"),
     "/director.js" => ("director.js", "text/javascript; charset=utf-8"),
     "/projects.js" => ("projects.js", "text/javascript; charset=utf-8"),
     "/overlays.js" => ("overlays.js", "text/javascript; charset=utf-8"),
@@ -485,6 +488,7 @@ static_assets! {
     "/streamer.css" => ("streamer.css", "text/css; charset=utf-8"),
     "/app-audio.css" => ("app-audio.css", "text/css; charset=utf-8"),
     "/crew.css" => ("crew.css", "text/css; charset=utf-8"),
+    "/together.css" => ("together.css", "text/css; charset=utf-8"),
     "/director.css" => ("director.css", "text/css; charset=utf-8"),
     "/projects.css" => ("projects.css", "text/css; charset=utf-8"),
     "/designer.css" => ("designer.css", "text/css; charset=utf-8"),
@@ -1499,6 +1503,10 @@ mod tests {
                 include_bytes!("../../../studio-ui/movie-model.js"),
             ),
             (
+                "/live-edit.js",
+                include_bytes!("../../../studio-ui/live-edit.js"),
+            ),
+            (
                 "/movie.js",
                 include_bytes!("../../../studio-ui/movie.js"),
             ),
@@ -1729,6 +1737,14 @@ mod tests {
                 include_bytes!("../../../studio-ui/crew.js"),
             ),
             (
+                "/shared-files.js",
+                include_bytes!("../../../studio-ui/shared-files.js"),
+            ),
+            (
+                "/together.js",
+                include_bytes!("../../../studio-ui/together.js"),
+            ),
+            (
                 "/director.js",
                 include_bytes!("../../../studio-ui/director.js"),
             ),
@@ -1884,6 +1900,10 @@ mod tests {
             (
                 "/crew.css",
                 include_bytes!("../../../studio-ui/crew.css"),
+            ),
+            (
+                "/together.css",
+                include_bytes!("../../../studio-ui/together.css"),
             ),
             (
                 "/director.css",

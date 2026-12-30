@@ -48,6 +48,7 @@ const DIRECTORIES: &[&str] = &[
     "generated",
     "post",
     "isolated",
+    "shared",
     "assistant",
     "workspaces",
     "conversations",
