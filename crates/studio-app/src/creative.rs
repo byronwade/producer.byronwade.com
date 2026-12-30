@@ -14,6 +14,13 @@ mod rig;
 mod stems;
 pub use recipe::CATALOG;
 
+pub(crate) fn locate_blender(storage: &Path) -> Option<PathBuf> {
+    companion::locate(storage)
+}
+pub(crate) fn blender_capabilities(storage: &Path) -> Value {
+    companion::capabilities(storage)
+}
+
 use crate::{process_job::ProcessJob, Phase6, StudioResult as Result};
 use serde_json::{json, Value};
 use std::{

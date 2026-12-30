@@ -53,9 +53,12 @@ const studioCopilot=(()=>{
   if(typeof editorDesk!=='undefined')info.movie=editorDesk.context?.();
   if(typeof harnessClient!=='undefined'){
    info.harness={
+    film:typeof filmDesk!=='undefined'?filmDesk.context():null,
     view:harnessClient.state.activeView,
     active_workspace_id:harnessClient.state.activeWorkspaceId,
+    active_workflow_id:harnessClient.state.activeWorkflowId,
     active_production_id:harnessClient.state.activeProductionId,
+    workflows:(harnessClient.state.workflows||[]).slice(0,12).map(w=>({id:w.id,name:w.name,version:w.version})),
     open_artifacts:(typeof harnessEditors!=='undefined'?harnessEditors.allLive():[]).slice(0,8),
    };
   }
@@ -335,12 +338,31 @@ const studioCopilot=(()=>{
    const rawKind=(m[1]||'documentary').toLowerCase().replace('live stream','livestream').replace(/\s+/g,'_');
    return [{tool:'production',op:'create',kind:rawKind,title:m[2].trim()}];
   }
+  // AI workflows & Local Cinematic 3D Studio
+  if(/^(?:open|show|go to|launch)(?: the| my)? (?:local )?(?:cinematic )?3d studio(?: workflow)?$/i.test(l)){
+   return [{tool:'workflow',op:'open',workflow_id:'cinematic-3d-studio'}];
+  }
+  if(/^(?:open|show|list)(?: the| my)? ai workflows$/i.test(l)){
+   return [{tool:'open',name:'__hub_automations'}];
+  }
+  if((m=a.match(/^(?:create|make|new)(?: an?)? ai workflow(?: (?:called|named))?\s+["“]?([^"”]{1,80})["”]?$/i))){
+   return [{tool:'workflow',op:'create',name:m[1].trim(),clone_from:'cinematic-3d-studio'}];
+  }
+  if(/^check (?:3d|gpu|studio) hardware$/i.test(l)){
+   return [{tool:'workflow',op:'environment',workflow_id:'cinematic-3d-studio'}];
+  }
   // Open hubs
   const hubs={activity:'activity',productions:'productions',library:'library','asset library':'library',team:'team',crew:'team',automations:'automations',workflows:'automations',workspaces:'workspaces',connections:'connections',teleprompter:'prompter',prompter:'prompter'};
   if((m=l.match(/^(?:open|show|go to|view)(?: the| my)? (activity|productions|library|asset library|team|crew|automations|workflows|workspaces|connections|teleprompter|prompter)(?: hub| page| view)?$/))){
    const view=hubs[m[1]];
    return [{tool:'open',name:'__hub_'+view}];
   }
+  if((m=l.match(/^(?:open|show|go to|view|switch to)(?: the| my)? (film|screenplay|script|script document|storyboard|shots|shot list)(?: view| editor)?$/))){
+   const view=({storyboard:'board',shots:'shots','shot list':'shots'})[m[1]]||'script';
+   if(view==='script'||filmDesk.recent())return [{tool:'film',op:'open',view}];
+  }
+  // Let the assistant write the actual screenplay, including named projects.
+  if(/^(?:create|make|new|start)(?: a| an| new)? (script|screenplay|storyboard|shot list)\b/.test(l))return null;
   // Create structured artifact with optional title
   if((m=a.match(/^(?:create|make|new|start)(?: a| an| new)? (layered illustration|vector illustration|image canvas|script(?: document)?|storyboard|shot list|production schedule|schedule|node graph|compositing(?: environment)?|review(?: notes| interface)?|video scopes|performance dashboard)(?: (?:called|named|titled)\s+["“]?([^"”]{1,100})["”]?)?$/i))){
    const map={'layered illustration':'vector_illustration','vector illustration':'vector_illustration','image canvas':'image_canvas',script:'script_document','script document':'script_document',storyboard:'storyboard','shot list':'shot_list','production schedule':'production_schedule',schedule:'production_schedule','node graph':'node_graph',compositing:'compositing_env','compositing environment':'compositing_env',review:'review_interface','review notes':'review_interface','review interface':'review_interface','video scopes':'video_scopes','performance dashboard':'performance_dashboard'};

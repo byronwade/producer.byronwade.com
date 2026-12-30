@@ -44,6 +44,8 @@ impl Fixture {
         assert_eq!(listing["status"], "approval");
         assert_eq!(listing["mode"], mode);
         assert_eq!(listing["labels"], false);
+        assert_eq!(listing["workflowsShared"], false);
+        assert_eq!(listing["filmShared"], false);
         assert_eq!(listing["pairingCode"].as_str().unwrap().len(), 6);
         assert!(listing.get("session").is_none());
         assert!(listing.get("client").is_none());
@@ -347,9 +349,19 @@ fn schema_covers_each_action_and_rejects_unlisted_arguments() {
             json!({"op":"speed","revision":revision(),"clip":"c1","value":1.5}),
         ),
         ("studio_undo", json!({"revision":revision()})),
+        ("studio_workflows", json!({"op":"get","workflow_id":"cinematic-3d-studio","include_hardware":true})),
+        ("studio_workflow", json!({"op":"update_stage","revision":revision(),"workflow_id":"cinematic-3d-studio","stage_id":"character_concept","stage":{"prompt_template":"Turnaround reference for {target}"}})),
+        ("studio_script", json!({"offset":0,"limit":5})),
+        ("studio_film", json!({"op":"create","revision":revision(),"title":"The Last Light","scenes":[{"heading":"EXT. PIER — DAWN","action":"Waves strike the stone."}]})),
         ("studio_disconnect", json!({})),
     ];
     assert_eq!(entries.len(), good.len());
+    for t in entries {
+        assert!(!t["title"].as_str().unwrap().is_empty(), "missing title on {}", t["name"]);
+        for k in ["readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"] {
+            assert!(t["annotations"][k].is_boolean(), "missing {k} on {}", t["name"]);
+        }
+    }
     for (name, mut args) in good {
         assert!(
             catalog::validate(name, &args).is_ok(),
@@ -607,4 +619,152 @@ fn motion_sequence_enforces_unique_ids_sorted_inclusive_frames_and_rig_only() {
     }
     v["subject"] = json!("orbit");
     assert!(catalog::validate("studio_shot", &v).is_err());
+}
+
+#[test]
+fn workflow_tools_enforce_read_vs_review_and_reject_secrets_and_paths() {
+    assert_eq!(
+        catalog::validate("studio_workflows", &json!({"op":"list"})),
+        Ok(Access::Read)
+    );
+    assert_eq!(
+        catalog::validate(
+            "studio_workflows",
+            &json!({"op":"get","workflow_id":"cinematic-3d-studio"})
+        ),
+        Ok(Access::Read)
+    );
+    assert!(catalog::validate("studio_workflows", &json!({"op":"get"})).is_err());
+    assert!(catalog::validate(
+        "studio_workflows",
+        &json!({"op":"list","workflow_id":"cinematic-3d-studio"})
+    )
+    .is_err());
+
+    let edit = json!({
+        "op":"update",
+        "revision":revision(),
+        "workflow_id":"cinematic-3d-studio",
+        "policy":{"forbid_paid_apis":true,"min_quality_score":8.5}
+    });
+    assert_eq!(catalog::validate("studio_workflow", &edit), Ok(Access::Review));
+
+    for wrong in [
+        json!({"op":"get","workflow_id":"film-rough-cut","run_id":"run-2"}),
+        json!({"op":"list","include_hardware":true}),
+        json!({"op":"environment","stage_id":"beat_board"}),
+        json!({"op":"runs","workflow_id":"film-rough-cut","stage_id":"beat_board"}),
+    ] {
+        assert!(catalog::validate("studio_workflows",&wrong).is_err(),"{wrong}");
+    }
+    for mut wrong in [
+        json!({"op":"update","expected_version":3}),
+        json!({"op":"update","policy":{}}),
+        json!({"op":"update","policy":{"local_only":false}}),
+        json!({"op":"update","policy":{"forbid_paid_apis":false}}),
+        json!({"op":"update","name":"Test","run_id":"run-1"}),
+        json!({"op":"start_run","target_name":"Scout","stage_id":"one"}),
+        json!({"op":"delete","name":"Unrelated edit"}),
+        json!({"op":"update_stage","stage_id":"character_concept","stage":{}}),
+        json!({"op":"update_stage","stage_id":"character_concept","stage":{"tools":["invalid","invalid"]}}),
+    ] {
+        wrong["revision"]=revision();
+        wrong["workflow_id"]=json!("cinematic-3d-studio");
+        assert!(catalog::validate("studio_workflow",&wrong).is_err(),"{wrong}");
+    }
+    assert_eq!(
+        catalog::validate("studio_workflow",&json!({
+            "op":"update_stage","workflow_id":"cinematic-3d-studio","revision":revision(),
+            "stage_id":"character_concept","stage":{"prompt_template":"First view.\nSecond view."}
+        })),Ok(Access::Review)
+    );
+
+    assert_eq!(catalog::validate("studio_workflow",&json!({
+        "op":"resume_run","revision":"rf3b4f6e5c2ad4570efde","workflow_id":"cinematic-3d-studio",
+        "run_id":"run-1885555666777-1"
+    })),Ok(Access::Review));
+
+    let secret = json!({
+        "op":"update",
+        "revision":revision(),
+        "workflow_id":"cinematic-3d-studio",
+        "system_instructions":"api key: sk-1234567890abcdef"
+    });
+    assert!(catalog::validate("studio_workflow", &secret).is_err());
+
+    let bad_ref = json!({
+        "op":"record_score",
+        "revision":revision(),
+        "workflow_id":"cinematic-3d-studio",
+        "run_id":"run-1",
+        "stage_id":"visual_critique",
+        "scores":{"anatomy_proportions":8.5},
+        "critique_notes":"Irregular silhouette in side view.",
+        "before_ref":"C:\\Users\\secret\\front.png"
+    });
+    assert!(catalog::validate("studio_workflow", &bad_ref).is_err());
+
+    let good_score = json!({
+        "op":"record_score",
+        "revision":revision(),
+        "workflow_id":"cinematic-3d-studio",
+        "run_id":"run-1",
+        "stage_id":"visual_critique",
+        "scores":{"anatomy_proportions":8.5},
+        "critique_notes":"Irregular silhouette in side view.",
+        "before_ref":"renders/v1_front.png",
+        "after_ref":"renders/v2_front.png"
+    });
+    assert_eq!(catalog::validate("studio_workflow", &good_score), Ok(Access::Review));
+
+    // add_stage, remove_stage, mark_e2e_verified
+    assert_eq!(catalog::validate("studio_workflow", &json!({
+        "op":"add_stage","revision":revision(),"workflow_id":"cinematic-3d-studio",
+        "stage_id":"groom_pass","stage":{"title":"Groom Pass","prompt_template":"Refine hair cards for {target}."}
+    })), Ok(Access::Review));
+    assert!(catalog::validate("studio_workflow", &json!({
+        "op":"add_stage","revision":revision(),"workflow_id":"cinematic-3d-studio",
+        "stage_id":"groom_pass","stage":{"title":"Groom Pass"}
+    })).is_err());
+    assert_eq!(catalog::validate("studio_workflow", &json!({
+        "op":"remove_stage","revision":revision(),"workflow_id":"cinematic-3d-studio","stage_id":"groom_pass"
+    })), Ok(Access::Review));
+    assert_eq!(catalog::validate("studio_workflow", &json!({
+        "op":"mark_e2e_verified","revision":revision(),"workflow_id":"cinematic-3d-studio","software_id":"blender","verified":true
+    })), Ok(Access::Review));
+}
+
+#[test]
+fn film_tools_enforce_read_vs_review_and_reject_secrets_and_invalid_ops() {
+    assert_eq!(catalog::validate("studio_script", &json!({})), Ok(Access::Read));
+    assert_eq!(catalog::validate("studio_script", &json!({"offset":0,"limit":6})), Ok(Access::Read));
+    assert!(catalog::validate("studio_script", &json!({"limit":25})).is_err());
+
+    let create = json!({
+        "op":"create","revision":revision(),"title":"Breakwater",
+        "direction":"Cold morning light.",
+        "scenes":[{"heading":"EXT. PIER — DAWN","action":"Fog rolls in.\nA bell rings.","camera":"Wide","lens":"24mm","duration_s":6}]
+    });
+    assert_eq!(catalog::validate("studio_film", &create), Ok(Access::Review));
+
+    let edit = json!({
+        "op":"edit_scene","revision":revision(),"expected_version":2,"number":1,
+        "scene":{"dialogue":"KEEPER\nHold the line."}
+    });
+    assert_eq!(catalog::validate("studio_film", &edit), Ok(Access::Review));
+    assert!(catalog::validate("studio_film", &json!({
+        "op":"edit_scene","revision":revision(),"number":1,"scene":{"action":"Missing version"}
+    })).is_err());
+
+    let secret_err = catalog::validate("studio_film", &json!({
+        "op":"direction","revision":revision(),"expected_version":1,"direction":"sk-SUPERSECRET1234567890"
+    })).unwrap_err();
+    assert!(secret_err.contains("secret") || secret_err.contains("token"));
+    assert!(!secret_err.contains("SUPERSECRET"));
+
+    let extra_err = catalog::validate("studio_film", &json!({
+        "op":"remove_scene","revision":revision(),"expected_version":1,"number":1,"extra_field":"NOECHO"
+    })).unwrap_err();
+    assert!(extra_err.contains("extra_field"));
+    assert!(!extra_err.contains("NOECHO"));
 }

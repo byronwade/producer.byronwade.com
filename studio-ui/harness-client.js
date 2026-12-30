@@ -9,8 +9,10 @@ const harnessClient=(()=>{
   homeMode:'all',
   activeView:'chat', // chat | activity | productions | library | team | automations | workspaces | connections | artifact
   activeWorkspaceId:null,
+  activeWorkflowId:null,
   activeProductionId:null,
   workspaces:[],
+  workflows:[],
   productions:[],
   conversations:[],
   artifacts:[],
@@ -57,8 +59,9 @@ const harnessClient=(()=>{
  function loadPrefs(){
   try{
    const saved=JSON.parse(localStorage.getItem('producer.harness.v1')||'{}');
-   if(['all','stream','animate','film'].includes(saved.homeMode))state.homeMode=saved.homeMode;
+   if(['all','stream','animate','film','studio3d'].includes(saved.homeMode))state.homeMode=saved.homeMode;
    if(saved.activeWorkspaceId)state.activeWorkspaceId=saved.activeWorkspaceId;
+   if(saved.activeWorkflowId)state.activeWorkflowId=saved.activeWorkflowId;
    if(typeof saved.splitRatio==='number'&&saved.splitRatio>=0.25&&saved.splitRatio<=0.75)state.splitRatio=saved.splitRatio;
   }catch{/* ignore malformed local prefs */}
  }
@@ -66,6 +69,7 @@ const harnessClient=(()=>{
   try{
    localStorage.setItem('producer.harness.v1',JSON.stringify({
     activeWorkspaceId:state.activeWorkspaceId,
+    activeWorkflowId:state.activeWorkflowId,
     homeMode:state.homeMode,
     splitRatio:state.splitRatio,
    }));
@@ -86,6 +90,16 @@ const harnessClient=(()=>{
   }
   emit('workspaces',state.workspaces);
   return state.workspaces;
+ }
+ async function refreshWorkflows(){
+  const res=await call('workflows','list',{});
+  state.workflows=res.workflows||[];
+  if(state.activeWorkflowId&&!state.workflows.some(w=>w.id===state.activeWorkflowId)){
+   state.activeWorkflowId=null;
+   savePrefs();
+  }
+  emit('workflows',state.workflows);
+  return state.workflows;
  }
  async function refreshProductions(){
   if(typeof projectDesk==='undefined'||!projectDesk.available?.()){
@@ -150,6 +164,7 @@ const harnessClient=(()=>{
   await Promise.allSettled([
    refreshCatalog(),
    refreshWorkspaces(),
+   refreshWorkflows(),
    refreshProductions(),
    refreshConversations(),
    refreshArtifacts(),
@@ -165,6 +180,11 @@ const harnessClient=(()=>{
   state.activeWorkspaceId=id||null;
   savePrefs();
   emit('workspace',state.activeWorkspaceId);
+ }
+ function setActiveWorkflow(id){
+  state.activeWorkflowId=id||null;
+  savePrefs();
+  emit('workflow',state.activeWorkflowId);
  }
  function productionLabel(kind){
   return PRODUCTION_KINDS.find(([k])=>k===kind)?.[1]||'Production';
@@ -190,8 +210,8 @@ const harnessClient=(()=>{
  return {
   state,on,call,boot,savePrefs,
   PRODUCTION_KINDS,ASSET_KINDS,productionLabel,kindMeta,relativeTime,formatBytes,
-  setActiveWorkspace,
-  refreshCatalog,refreshWorkspaces,refreshProductions,refreshConversations,
+  setActiveWorkspace,setActiveWorkflow,
+  refreshCatalog,refreshWorkspaces,refreshWorkflows,refreshProductions,refreshConversations,
   refreshArtifacts,refreshArrangements,refreshLibrary,refreshActivity,refreshCapabilities,
  };
 })();

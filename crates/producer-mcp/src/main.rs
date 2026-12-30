@@ -15,13 +15,25 @@ fn serve<B: StudioBackend, R: ProducerRunner>(mut server: McpServer<B, R>) -> io
 }
 fn run<B: StudioBackend>(backend: B, process: bool) -> Result<(), Box<dyn std::error::Error>> {
     let controller = ObsController::new(backend);
+    let workflow_dir = std::env::var_os("PRODUCER_WORKFLOW_DIR")
+        .map(std::path::PathBuf::from)
+        .filter(|p| p.is_absolute());
     if process {
-        serve(McpServer::new(
-            controller,
-            ProcessProducerRunner::from_env().map_err(io::Error::other)?,
-        ))?;
+        let runner = ProcessProducerRunner::from_env().map_err(io::Error::other)?;
+        let server = if let Some(dir) = workflow_dir {
+            McpServer::with_workflow_dir(controller, runner, dir).map_err(io::Error::other)?
+        } else {
+            McpServer::new(controller, runner)
+        };
+        serve(server)?;
     } else {
-        serve(McpServer::new(controller, MockProducerRunner::default()))?;
+        let server = if let Some(dir) = workflow_dir {
+            McpServer::with_workflow_dir(controller, MockProducerRunner::default(), dir)
+                .map_err(io::Error::other)?
+        } else {
+            McpServer::new(controller, MockProducerRunner::default())
+        };
+        serve(server)?;
     }
     Ok(())
 }

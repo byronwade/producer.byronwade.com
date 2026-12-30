@@ -15,6 +15,7 @@ pub mod conversations;
 pub mod library_index;
 pub mod orchestrator;
 pub mod scene_graph;
+pub mod workflows;
 pub mod workspaces;
 
 use crate::{artifact_dir, Phase6, StudioResult};
@@ -303,6 +304,10 @@ fn is_read_only(domain: &str, action: &str) -> bool {
         "scene_graph" => matches!(action, "get" | "provenance" | "validate"),
         "activity" => matches!(action, "list"),
         "capabilities" => matches!(action, "summary"),
+        "workflows" => matches!(
+            action,
+            "list" | "get" | "environment" | "export_prompt" | "prompt_context" | "runs"
+        ),
         _ => false,
     }
 }
@@ -328,6 +333,7 @@ pub fn dispatch(
         "scene_graph" => scene_graph::handle(&base, action, &args),
         "activity" => activity::handle(&base, action, &args),
         "capabilities" => orchestrator::handle(action),
+        "workflows" => workflows::handle(&base, action, &args),
         _ => Err("Unknown harness domain.".into()),
     }
 }
@@ -341,6 +347,16 @@ pub fn active_workspace_prompt_context(root: &Path, workspace_id: Option<&str>) 
     }
     let base = artifact_dir(root);
     workspaces::prompt_context_text(&base, id).ok().flatten()
+}
+
+/// Returns bounded context text for the active editable AI workflow.
+pub fn active_workflow_prompt_context(root: &Path, workflow_id: Option<&str>) -> Option<String> {
+    let id = workflow_id?.trim();
+    if id.is_empty() || id.len() > 64 {
+        return None;
+    }
+    let base = artifact_dir(root);
+    workflows::prompt_context_text(&base, id).ok().flatten()
 }
 
 /// Helper to log an event cleanly without failing the primary operation.
@@ -406,6 +422,15 @@ mod tests {
         assert!(dispatch(&phase6, "workspaces", "list", json!({}), true).is_ok());
         assert!(dispatch(&phase6, "artifacts", "catalog", json!({}), true).is_ok());
         assert!(dispatch(&phase6, "capabilities", "summary", json!({}), true).is_ok());
+        assert!(dispatch(&phase6, "workflows", "list", json!({}), true).is_ok());
+        assert!(dispatch(
+            &phase6,
+            "workflows",
+            "update",
+            json!({"workflow_id":"cinematic-3d-studio","tagline":"Blocked"}),
+            true
+        )
+        .is_err());
         assert!(dispatch(
             &phase6,
             "workspaces",

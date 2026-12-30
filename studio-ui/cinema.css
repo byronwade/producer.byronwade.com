@@ -40,7 +40,7 @@
    flexible, scrollable part even with a long draft or a small native window. */
 :root.harness-chat-home #aiPanel {
  --page-gutter: clamp(16px,2vw,32px);
- --start-width: min(1440px,100% - var(--page-gutter) * 2);
+ --start-width: min(844px,100% - var(--page-gutter) * 2);
 }
 :root.harness-chat-home #aiPanel:has(#chatThread:empty) { --chat-column: var(--start-width); }
 :root.harness-chat-home #aiPanel #chatThread:empty { display: none !important; }
@@ -108,155 +108,128 @@
  #side #studioNav button { min-height: 28px; height: 30px; }
 }
 
-/* Keep the conversation header and draft. Layout choices are available only
-   on an empty thread, never in a docked or detached conversation. */
-.ch-modes { display: none; }
-:root.harness-chat-home #aiPanel:has(#chatThread:empty):has(#chatList[hidden]) .ch-modes {
- display: flex; gap: 2px; align-items: center; margin-right: 14px;
- padding: 3px; border-radius: 10px; background: var(--field);
+/* Keep the same composer and draft for a new project and an ongoing thread.
+   Only the launcher scrolls on short windows or with a multi-line prompt. */
+.ch-browse, .ch-title, #chatHomeHeader[hidden],
+#aiPanel:has(#chatList:not([hidden])) #chatHomeHeader { display: none; }
+:root.harness-chat-home #aiPanel:has(#chatThread:empty):has(#chatList[hidden]) .ch-browse {
+ display: block; flex: 0 1 auto; align-self: center; min-height: 0; width: var(--start-width);
+ margin-bottom: auto; overflow: auto; overscroll-behavior: contain;
+ padding-block: clamp(14px, 3.8vh, 40px) 12px; container: start / inline-size;
 }
-#aiPanel .chat-bar .ch-modes button {
- display: inline-flex; align-items: center; gap: 6px; width: auto; flex: none;
- padding-inline: clamp(10px,1.1vw,16px); min-width: 0; min-height: 30px; height: 30px;
- border: 1px solid transparent; border-radius: 8px; background: transparent;
- color: var(--muted); font-size: var(--ui-text); font-weight: 550; box-shadow: none;
-}
-#aiPanel .ch-modes button .glyph { width: 16px; height: 16px; }
-#aiPanel .chat-bar .ch-modes button[aria-pressed=true] {
- background: var(--selected); color: var(--fg); border-color: var(--rim); box-shadow: var(--shadow-short);
-}
-:root.harness-chat-home #aiPanel:has(#chatThread:empty) .chat-bar h2 { display: flex; justify-content: end; }
-#chatHomeHeader[hidden],
-#aiPanel:has(#chatList:not([hidden])) #chatHomeHeader { display: none !important; }
 #chatHomeHeader {
- --slot: clamp(14px,2.1cqi,32px);
- display: grid;
- grid-template-columns: minmax(0,1fr);
- grid-template-rows: minmax(172px,1fr) auto;
- flex: 1 1 0;
- min-width: 0;
- min-height: 0;
- overflow: auto;
- overscroll-behavior: contain;
- container: start / inline-size;
+ display: flex; flex: none; flex-direction: column; min-width: 0; width: var(--chat-column);
+ margin-inline: auto; align-items: center;
 }
-#aiPanel:has(#chatThread:empty):has(#chatSays:not([hidden])) #chatHomeHeader { margin-bottom: var(--say-room); }
-#aiPanel:has(#chatThread:not(:empty)) #chatHomeHeader { display: block; flex: none; width: var(--chat-column,min(760px,100% - 48px)); margin-inline: auto; }
-#aiPanel:has(#chatThread:not(:empty)) #chatHomeHeader :is(.ch-layout,.ch-recent) { display: none; }
-#aiPanel:has(#chatThread:not(:empty)) #chatHomeHeader .ch-body { width: 100%; padding: 8px 0; border: 0; }
-:root.harness-chat-home #aiPanel:has(.chat-message.notice) #chatHomeHeader { display: none !important; }
-@media (max-height: 640px) {
- :root.harness-chat-home #aiPanel:has(#chatThread:not(:empty)) #chatHomeHeader { display: none !important; }
+#aiPanel:has(#chatThread:empty) #chatHomeHeader { margin-top: auto; }
+#aiPanel:has(#chatThread:empty) .ch-title {
+ display: block; margin: 8px 0 clamp(10px,1.8vh,20px);
+ color: var(--fg); font: 580 clamp(26px,3vw,38px)/1.16 var(--font-sans);
+ letter-spacing: -.048em; text-align: center; text-wrap: balance;
 }
-@media (min-width: 880px) {
- /* Keep account help adjacent to the composer, with the active target at left.
-    Both can wrap inside the form without covering the launcher or a notice. */
- #aiPanel:has(#chatThread:empty):has(#chatSays:not([hidden])) #chatHomeHeader { margin-bottom: 0; }
- :root.harness-chat-home #aiPanel:has(#chatThread:empty) #chatForm #chatSays {
-  position: static; grid-column: 3 / -1; grid-row: 1; justify-self: end;
-  gap: 10px; min-height: 28px; padding: 0; color: var(--muted); background: transparent; font-size: var(--meta-text);
- }
- :root.harness-chat-home #aiPanel:has(#chatThread:empty) #chatForm #chatContext { grid-column: 1 / 3; grid-row: 1; }
- :root.harness-chat-home #aiPanel:has(#chatThread:empty) #chatForm .say-do { background: transparent; text-decoration: underline; text-underline-offset: 3px; }
-}
-@media (min-width: 880px) {
- :root.harness-chat-home #aiPanel:has(#chatThread:empty) #chatForm {
-  grid-template-columns: auto minmax(0,1fr) auto auto; align-items: center; gap: 6px 10px;
- }
- :root.harness-chat-home #aiPanel:has(#chatThread:empty) #chatForm #chatPrompt { grid-column: 2; grid-row: 2; }
- :root.harness-chat-home #aiPanel:has(#chatThread:empty) #chatForm .model-row { grid-column: 1; grid-row: 2; }
- :root.harness-chat-home #aiPanel:has(#chatThread:empty) #chatForm #modelHost { grid-column: 3; grid-row: 2; width: clamp(170px,17vw,230px); }
- :root.harness-chat-home #aiPanel:has(#chatThread:empty) #chatForm :is(#stopChat,#sendChat) { grid-column: 4; grid-row: 2; }
-}
-.ch-layout { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0,1fr); gap: 1px; }
-.ch-workflow {
- display: grid; grid-template: minmax(84px,1fr) auto / minmax(0,1fr);
- min-width: 0; min-height: 0; background: var(--sheet);
-}
-.ch-workflow[data-workflow=stream] { --image: url("illustrations/stream.webp"); --position: 76% 48%; }
-.ch-workflow[data-workflow=animate] { --image: url("illustrations/animate.webp"); --position: 32% 34%; }
-.ch-workflow[data-workflow=film] { --image: url("illustrations/coast.webp"); --position: 91% 54%; }
-#chatHomeHeader .ch-lead {
- position: relative; isolation: isolate; align-self: stretch; min-width: 0; width: 100%; height: auto;
- display: flex; flex-direction: column; justify-content: end; align-items: start; gap: 9px;
- padding: var(--slot); border: 0; border-radius: 0; box-shadow: none; overflow: clip;
- color: #fffdf9; background: #101b28; text-align: left;
-}
-.ch-landscape, .ch-lead::after {
- position: absolute; inset: 0; z-index: -1; pointer-events: none;
-}
-.ch-landscape { background: var(--image) var(--position) / cover no-repeat; }
-.ch-lead::after {
- content: "";
- background: linear-gradient(0deg, rgb(5 8 14 / 94%), rgb(8 12 20 / 60%) min(40%,120px), transparent min(90%,260px));
-}
-.ch-lead-name { font: 400 clamp(26px,3.55cqi,62px)/1.08 var(--font-display); letter-spacing: -.04em; text-wrap: balance; }
-.ch-enter { display: inline-flex; gap: 8px; align-items: center; font-size: max(14px,var(--ui-text)); font-weight: 550; }
-.ch-enter .glyph { width: 17px; height: 17px; }
-.ch-actions { display: grid; min-width: 0; padding: 8px max(6px,var(--slot) - 10px); }
-.ch-workflow + .ch-workflow .ch-actions { border-left: var(--line); }
-#chatHomeHeader .ch-starter {
- display: flex; justify-content: start; align-items: center; gap: 12px; text-align: left;
- padding: 6px 10px; min-width: 0; width: 100%; height: auto; min-height: clamp(34px,4.9vh,54px);
- border-radius: var(--radius); background: transparent; color: var(--body); border: 0; box-shadow: none;
-}
-.ch-starter > .glyph { width: 18px; height: 18px; flex: none; color: var(--muted); }
-.ch-starter > .glyph:last-child { width: 16px; height: 16px; margin-left: auto; }
-.ch-copy { display: grid; gap: 4px; white-space: normal; }
-.ch-label { font-size: max(14px,var(--ui-text)); font-weight: 550; line-height: 1.35; letter-spacing: -.015em; }
-.ch-hint { color: var(--muted); font-size: var(--ui-text); line-height: 1.4; font-weight: 400; }
+#aiPanel:has(#chatThread:not(:empty)) #chatHomeHeader { width: var(--chat-column,min(760px,100% - 48px)); }
+#aiPanel:has(#chatThread:not(:empty)) .ch-recent,
+:root.harness-chat-home #aiPanel:has(.chat-message.notice) #chatHomeHeader { display: none; }
+
 .ch-body {
- display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; min-width: 0;
- width: var(--start-width); justify-self: center; padding: 10px 0; border-top: var(--line);
+ display: flex; justify-content: space-between; align-items: center; gap: 10px;
+ width: 100%; min-width: 0; padding-bottom: 8px;
 }
-.ch-context-row { display: flex; gap: 8px; align-items: center; min-width: 0; max-width: 100%; }
+.ch-context-row { display: flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; }
 #chatHomeHeader .ch-pill {
- display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: min(27cqi,310px);
- padding-inline: 10px; min-height: 32px; height: 32px; border-radius: 8px;
- border: 1px solid transparent; background: transparent; color: var(--body);
- font-size: var(--ui-text); font-weight: 500; box-shadow: none;
+ display: inline-flex; align-items: center; gap: 7px; min-width: 0; max-width: 270px;
+ padding: 0 8px; height: 32px; border: 1px solid transparent; border-radius: var(--radius-sm);
+ background: transparent; box-shadow: none; color: var(--muted); font: 500 var(--ui-text) var(--font-sans);
 }
 .ch-pill > span, .ch-recent-chip > span, .hh-file-info strong, .hh-tool strong {
  min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.ch-pill .glyph { width: 16px; height: 16px; flex: none; color: var(--muted); }
-.ch-pill .glyph:last-child { width: 14px; height: 14px; }
-.ch-recent { display: flex; gap: 6px; align-items: center; overflow-x: auto; min-width: 0; flex: 1 1 220px; }
+.ch-pill .glyph { width: 16px; height: 16px; flex: none; }
+.ch-pill .glyph:last-child { width: 13px; height: 13px; }
+#chatHomeHeader .ch-attached { color: var(--accent-text); background: var(--tint); }
+.ch-recent { display: flex; justify-content: end; gap: 4px; align-items: center; min-width: 0; }
 .ch-recent-label, .ch-recent-chip small { color: var(--muted); font-size: var(--meta-text); }
-.ch-recent-label { padding-right: 6px; }
 #chatHomeHeader .ch-recent-chip {
- display: flex; align-items: center; gap: 6px; min-width: 120px; max-width: 240px;
- white-space: nowrap; border-radius: var(--radius-sm); padding: 0 10px; font-size: var(--ui-text);
+ display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 198px;
+ white-space: nowrap; border-radius: var(--radius-sm); padding: 0 8px; font-size: var(--ui-text);
+}
+#chatHomeHeader .ch-recent-chip:nth-child(n+3) { display: none; }
+
+/* New chats have room for a full-width writing line and a separate tool row.
+   The subscription notice and the real context controls stay inside the form. */
+:root:root:root:root.harness-chat-home #aiPanel:has(#chatThread:empty) > #chatForm {
+ grid-template-columns: auto minmax(0,1fr) auto auto; align-items: center; gap: 8px;
+ margin-bottom: 0 !important; padding: 14px 16px; border-radius: 20px;
+ border-color: var(--rim-strong); background: var(--panel-raised); box-shadow: var(--shadow-short);
+}
+:root:root:root:root.harness-chat-home #aiPanel > #chatForm:focus-within {
+ border-color: color-mix(in oklab, var(--fg) 32%, transparent);
+}
+:root.harness-chat-home #aiPanel:has(#chatThread:empty) #chatForm #chatPrompt {
+ grid-column: 1/-1; grid-row: 1; min-height: 42px; max-height: min(20vh,170px);
+ font-size: max(16px,var(--body-text)); padding: 4px 2px; line-height: 1.55;
+}
+:root.harness-chat-home #aiPanel:has(#chatThread:empty) #chatForm .model-row { grid-column: 1; grid-row: 2; }
+:root.harness-chat-home #aiPanel:has(#chatThread:empty) #chatForm #chatContext { grid-column: 2; grid-row: 2; justify-self: start; }
+:root.harness-chat-home #aiPanel:has(#chatThread:empty) #chatForm #modelHost { grid-column: 3; grid-row: 2; width: min(23vw,220px); }
+:root.harness-chat-home #aiPanel:has(#chatThread:empty) #chatForm :is(#stopChat,#sendChat) { grid-column: 4; grid-row: 2; }
+:root.harness-chat-home #aiPanel:has(#chatThread:empty) #chatForm #chatSays {
+ position: static; grid-column: 1/-1; grid-row: 3; justify-content: start;
+ gap: 8px; min-height: 24px; padding: 0; color: var(--muted); background: transparent; font-size: var(--meta-text);
+}
+:root.harness-chat-home #aiPanel:has(#chatThread:empty) #chatForm .say-do {
+ background: transparent; text-decoration: underline; text-underline-offset: 3px;
 }
 
-/* Stream keeps setup and monitoring in reach beside the switcher.
-   Animate uses a sequence of illustrated entry points, Film a horizontal toolbar. */
-#chatHomeHeader[data-mode=stream] .ch-workflow { grid-template: minmax(0,1fr) / minmax(0,1.7fr) minmax(285px,1fr); }
-#chatHomeHeader[data-mode=stream] .ch-actions { align-content: center; gap: clamp(2px,1vh,14px); }
-#chatHomeHeader[data-mode=stream] .ch-lead-name { font: 640 clamp(36px,5cqi,76px)/1 var(--font-sans); letter-spacing: -.055em; }
-#chatHomeHeader[data-mode=animate] .ch-lead-name { font-style: italic; font-size: clamp(34px,5.2cqi,78px); }
-#chatHomeHeader:not([data-mode=all]) .ch-lead { gap: 14px; padding: clamp(18px,3.5cqi,64px); }
-#chatHomeHeader:not([data-mode=all]) .ch-enter {
- min-height: 38px; padding-inline: 14px; background: #fff8ec; color: #101622; border-radius: 9px;
+/* A shared contact sheet for all four studios. Artwork is a navigation cue. */
+.ch-modes { display: flex; gap: 4px; align-items: center; margin: 0 0 14px; }
+#aiPanel .ch-modes button {
+ display: inline-flex; justify-content: center; align-items: center; gap: 6px;
+ padding-inline: 12px; min-width: 0; height: 32px; border: 1px solid transparent;
+ border-radius: var(--radius-sm); background: transparent; box-shadow: none;
+ color: var(--muted); font: 500 var(--ui-text) var(--font-sans); white-space: nowrap;
 }
-#chatHomeHeader:is([data-mode=animate],[data-mode=film]) .ch-actions {
- grid-auto-flow: column; grid-auto-columns: minmax(0,1fr); gap: 4px; padding: 12px var(--slot);
+#aiPanel .ch-modes button[aria-pressed=true] { background: var(--selected); color: var(--fg); }
+.ch-modes .glyph { width: 16px; height: 16px; }
+.ch-layout { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: clamp(12px,2cqi,20px); }
+.ch-workflow { display: grid; min-width: 0; align-content: start; gap: 8px; }
+.ch-workflow[data-workflow=stream] { --image: url("illustrations/stream.webp"); --position: 72% 48%; }
+.ch-workflow[data-workflow=animate] { --image: url("illustrations/animate.webp"); --position: 36% 35%; }
+.ch-workflow[data-workflow=film] { --image: url("illustrations/coast.webp"); --position: 83% 54%; }
+.ch-workflow[data-workflow=studio3d] { --image: url("illustrations/skipper.webp"); --position: 50% 34%; }
+.ch-browse .ch-lead {
+ display: grid; position: relative; grid-template-columns: minmax(0,1fr) auto; align-items: center;
+ gap: 10px 4px; width: 100%; height: auto; text-align: left; padding: 0 0 4px; min-width: 0;
+ border: none; border-radius: var(--radius-md) var(--radius-md) var(--radius-xs) var(--radius-xs);
+ background: transparent; color: var(--fg); box-shadow: none; overflow: clip;
 }
-#chatHomeHeader:is([data-mode=animate],[data-mode=film]) .ch-starter { justify-content: center; gap: 8px; }
-#chatHomeHeader:is([data-mode=animate],[data-mode=film]) .ch-starter > .glyph:last-child { display: none; }
-#chatHomeHeader[data-mode=animate] .ch-starter { display: grid; grid-template-columns: minmax(0,1fr); text-align: left; padding: 4px; }
-#chatHomeHeader[data-mode=animate] .ch-starter > .glyph:first-child { display: none; }
-#chatHomeHeader[data-mode=animate] .ch-starter::before {
- content: ""; height: clamp(45px,9.4vh,120px); border-radius: 7px;
- background: url("illustrations/tools.webp") var(--shot-x,0%) var(--shot-y,0%) / 300% 200%;
+.ch-landscape {
+ display: block; width: 100%; height: clamp(78px,min(15.6cqi,16vh),138px);
+ grid-column: 1/-1; aspect-ratio: 1.5; border-radius: var(--radius-md);
+ background: var(--image) var(--position) / cover no-repeat; box-shadow: inset 0 0 0 1px var(--rim);
 }
-#chatHomeHeader[data-mode=animate] .ch-landscape { background-position: 52% 9%; }
-.ch-starter[data-launch=script] { --shot-x: 100%; }
-.ch-starter[data-launch=draw] { --shot-x: 50%; }
-.ch-starter[data-launch=board] { --shot-y: 100%; }
-.ch-starter[data-launch=space] { --shot-x: 50%; --shot-y: 100%; }
-.ch-starter[data-launch=scenes] { --shot-x: 100%; --shot-y: 100%; }
-#chatHomeHeader[data-mode=animate] .ch-hint { display: none; }
+.ch-lead-name, .ch-enter { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ch-lead-name { padding-left: 6px; font: 600 15px/1.4 var(--font-sans); letter-spacing: -.025em; }
+.ch-lead-name .glyph { width: 17px; height: 17px; }
+.ch-enter { color: var(--muted); font-size: var(--ui-text); padding-right: 6px; }
+.ch-enter .glyph { width: 16px; height: 16px; }
+.ch-actions { display: grid; min-width: 0; }
+.ch-browse .ch-starter {
+ display: flex; align-items: center; justify-content: start; gap: 9px; min-width: 0;
+ border: 0; box-shadow: none; background: transparent; color: var(--muted);
+ padding: 4px 6px; border-radius: var(--radius-sm); min-height: 32px; height: auto; text-align: left;
+}
+.ch-starter > .glyph { width: 16px; height: 16px; flex: none; }
+.ch-starter > .glyph:last-child { margin-left: auto; }
+.ch-copy { display: grid; gap: 2px; white-space: normal; }
+.ch-label { font: 500 var(--ui-text)/1.4 var(--font-sans); }
+.ch-hint { color: var(--muted); font: 400 var(--meta-text)/1.35 var(--font-sans); }
+.ch-browse:not([data-mode=all]) .ch-layout { grid-template-columns: minmax(0,1fr); }
+.ch-browse:not([data-mode=all]) .ch-workflow {
+ grid-template-columns: minmax(0,1fr) minmax(0,1.1fr); gap: 24px; align-items: center;
+}
+.ch-browse:not([data-mode=all]) .ch-landscape { height: clamp(140px,min(28cqi,24vh),245px); }
+.ch-browse:not([data-mode=all]) .ch-starter { min-height: 40px; padding: 5px 12px; color: var(--body); }
 
 /* The content area is narrower with a docked sidebar. Size the interior to
    its actual space, independently of the window's stored layout. */
@@ -330,11 +303,11 @@
  gap: clamp(24px,5cqi,76px);
  grid-column: 1 / -1;
  padding-block: clamp(24px,5vh,64px);
- border-block: var(--line);
+
 }
 .hh-begin-copy { display: flex; flex-direction: column; align-items: flex-start; gap: 16px; }
 .hh-begin-copy h2, .hh-crew-intro h2 {
- font: 400 clamp(24px,3cqi,38px)/1.14 var(--font-display);
+ font: 580 clamp(23px,2.65cqi,34px)/1.18 var(--font-sans);
  letter-spacing: -.035em;
  text-wrap: balance;
 }
@@ -384,7 +357,7 @@
 .hh-production:first-child .hh-still { grid-row: 1 / 3; }
 .hh-production:first-child .hh-project-info { align-self: end; }
 .hh-production:first-child h2 {
- font: 400 clamp(28px,3.4cqi,46px)/1.14 var(--font-display);
+ font: 580 clamp(26px,3cqi,40px)/1.18 var(--font-sans);
  letter-spacing: -.04em;
 }
 .hh-production:first-child .hh-card-actions { align-self: start; }
@@ -562,6 +535,7 @@
  font-weight: 550;
 }
 .hh-workspaces .hh-inspector textarea {
+ width: 100%;
  box-sizing: border-box;
  min-height: 112px;
  padding: 14px;
@@ -580,7 +554,7 @@
  gap: clamp(32px,6cqi,92px);
  align-items: center;
  padding-block: clamp(24px,5vh,56px);
- border-block: var(--line);
+
 }
 .hh-crew-intro h2 { margin: 24px 0 12px; }
 .hh-crew-intro p { max-width: 46ch; }
@@ -595,7 +569,6 @@
 .hh-tools h2, .hh-service-group h2 {
  margin: 18px 0 0;
  padding-bottom: 12px;
- border-bottom: var(--line);
  font: 570 var(--ui-text)/1.4 var(--font-sans);
  letter-spacing: -.01em;
  color: var(--muted);
@@ -638,66 +611,69 @@
 .hh-runtime p { padding: 6px 16px; line-height: 1.7; overflow-wrap: anywhere; }
 
 /* Collapse decoration before the working controls. */
-@container start (max-width: 840px) {
- #chatHomeHeader .ch-starter { gap: 8px; padding-inline: 7px; }
- #chatHomeHeader[data-mode=film] .ch-starter { flex-direction: column; }
- #chatHomeHeader .ch-lead { padding: 16px; }
- .ch-label, .ch-enter { font-size: var(--ui-text); }
- .ch-hint { font-size: var(--meta-text); }
+@container start (max-width: 680px) {
+ .ch-layout { gap: 10px; }
+ .ch-lead-name { font-size: var(--body-text); }
+ .ch-lead-name .glyph, .ch-hint { display: none; }
+ .ch-browse .ch-starter { gap: 6px; }
+ .ch-browse:not([data-mode=all]) .ch-workflow { gap: 12px; }
+ .ch-browse:not([data-mode=all]) .ch-enter { font-size: 0; gap: 0; }
 }
-@container start (max-width: 620px) {
- #chatHomeHeader[data-mode=all] .ch-layout { grid-auto-flow: row; grid-auto-rows: minmax(100px,1fr); }
- #chatHomeHeader[data-mode=all] .ch-workflow { grid-template: minmax(0,1fr) / minmax(0,1.18fr) minmax(150px,1fr); }
- #chatHomeHeader[data-mode=all] .ch-workflow + .ch-workflow .ch-actions { border-left: 0; border-top: var(--line); }
- #chatHomeHeader[data-mode=all] .ch-enter { gap: 4px; }
- #chatHomeHeader .ch-lead { gap: 4px; padding: 12px; }
- #chatHomeHeader .ch-starter > .glyph:last-child { display: none; }
- #chatHomeHeader .ch-actions { padding: 5px; }
- #chatHomeHeader[data-mode=stream] .ch-workflow { grid-template: minmax(144px,1fr) auto / minmax(0,1fr); }
- #chatHomeHeader[data-mode=stream] .ch-actions { gap: 0; padding-inline: 12px; }
- #chatHomeHeader[data-mode=stream] .ch-starter { min-height: 40px; padding-block: 4px; }
- #chatHomeHeader[data-mode=stream] .ch-starter > .glyph:last-child { display: block; }
- #chatHomeHeader[data-mode=stream] .ch-hint { display: none; }
- #chatHomeHeader:is([data-mode=animate],[data-mode=film]) .ch-actions {
-  grid-auto-flow: row; grid-template-columns: repeat(3,minmax(0,1fr)); padding: 8px; gap: 4px;
+@container start (max-width: 550px) {
+ .ch-modes { justify-content: space-between; gap: 0; margin-bottom: 10px; }
+ #aiPanel .ch-modes button { padding-inline: clamp(4px,2cqi,10px); font-size: max(12px,var(--meta-text)); }
+ .ch-modes .glyph { display: none; }
+ .ch-layout { grid-template-columns: 1fr; gap: 8px; }
+ .ch-workflow {
+  grid-template-columns: minmax(0,1.15fr) minmax(0,1fr); align-items: center; gap: 12px;
  }
- #chatHomeHeader[data-mode=animate] .ch-starter::before { height: 48px; }
- #chatHomeHeader[data-mode=film] .ch-starter { min-height: 56px; padding: 5px; }
- .ch-context-row { width: 100%; gap: 6px; }
- #chatHomeHeader .ch-pill { max-width: calc(50% - 3px); gap: 5px; font-size: var(--meta-text); padding-inline: 7px; }
- .ch-pill .glyph:last-child { display: none; }
- .ch-label { font-size: max(13px,var(--meta-text)); }
+ .ch-browse[data-mode=all] .ch-lead {
+  grid-template: 1fr / minmax(0,1fr); padding: 0; isolation: isolate;
+  min-height: clamp(66px,9.8vh,91px); border-radius: var(--radius);
+ }
+ .ch-browse[data-mode=all] .ch-landscape { position: absolute; inset: 0; height: 100%; z-index: -2; }
+ .ch-browse[data-mode=all] .ch-lead::after {
+  content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(transparent 12%,rgb(0 0 0 / 85%));
+ }
+ .ch-browse[data-mode=all] .ch-lead-name { align-self: end; padding: 8px 10px; color: #fff; }
+ .ch-browse[data-mode=all] .ch-enter { display: none; }
+ .ch-browse .ch-starter { min-height: 34px; padding-block: 4px; }
+ .ch-browse:not([data-mode=all]) .ch-workflow { grid-template-columns: 1fr; }
+ .ch-browse:not([data-mode=all]) .ch-landscape { height: clamp(90px,15vh,154px); }
+ .ch-browse:not([data-mode=all]) .ch-actions { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 4px; }
+ .ch-browse:not([data-mode=all]) .ch-starter { padding-inline: 6px; }
+ .ch-browse:not([data-mode=all]) .ch-enter { font-size: var(--meta-text); gap: 6px; }
+ .ch-browse .ch-starter > .glyph:last-child { display: none; }
 }
-@media (max-width: 740px) {
- #aiPanel .chat-bar .ch-modes button { padding-inline: 8px; font-size: max(13px,var(--meta-text)); }
- #aiPanel .chat-bar .ch-modes button .glyph { display: none; }
- :root.harness-chat-home #aiPanel:has(#chatThread:empty):has(#chatList[hidden]) .ch-modes { margin-right: 0; }
- :root.harness-chat-home #aiPanel:has(#chatThread:empty):has(#chatList[hidden]) #sessionName { display: none; }
+@media (max-width: 760px) {
+ #chatHomeHeader .ch-recent { display: none; }
+ #chatHomeHeader .ch-pill { font-size: var(--meta-text); gap: 5px; padding-inline: 5px; }
+ #chatHomeHeader .ch-pill:not(.ch-attached) .glyph:last-child { display: none; }
+ :root:root:root:root.harness-chat-home #aiPanel:has(#chatThread:empty) > #chatForm {
+  padding: 10px 12px; gap: 5px; border-radius: var(--radius-lg);
+ }
+ :root.harness-chat-home #aiPanel:has(#chatThread:empty) #chatForm #modelHost { width: min(40vw,168px); }
+ :root.harness-chat-home #aiPanel:has(#chatThread:empty) #chatForm #chatContext { gap: 3px; }
+ :root.harness-chat-home #aiPanel:has(#chatThread:empty) .ch-browse { padding-top: 12px; }
 }
 @media (max-height: 730px) {
- .ch-actions { padding-block: 4px; }
- .ch-body { padding-block: 6px; }
+ #aiPanel:has(#chatThread:empty) .ch-title { font-size: 26px; margin-bottom: 6px; }
+ .ch-body { padding-bottom: 4px; }
+ .ch-modes { margin-bottom: 8px; }
  .ch-hint { display: none; }
- #chatHomeHeader .ch-lead, #chatHomeHeader:not([data-mode=all]) .ch-lead { padding: 16px; gap: 7px; }
- #chatHomeHeader[data-mode=stream] .ch-actions { gap: 0; }
- #chatHomeHeader[data-mode=animate] .ch-starter::before { height: 54px; }
- :root.harness-chat-home #aiPanel > #chatForm #chatPrompt { max-height: 19vh; }
+ .ch-browse:not([data-mode=all]) .ch-starter { min-height: 34px; }
+ :root.harness-chat-home #aiPanel:has(#chatThread:empty) .ch-browse { padding-block: 10px; }
 }
-@media (max-height: 590px) and (min-width: 661px) {
- #chatHomeHeader { grid-template-rows: minmax(166px,1fr) auto; }
- #chatHomeHeader .ch-lead, #chatHomeHeader:not([data-mode=all]) .ch-lead { padding: 10px 14px; gap: 4px; }
- #chatHomeHeader .ch-lead-name, #chatHomeHeader[data-mode=stream] .ch-lead-name { font-size: 26px; }
- #chatHomeHeader .ch-enter { font-size: var(--ui-text); }
- #chatHomeHeader .ch-starter { min-height: 30px; padding-block: 3px; }
- #chatHomeHeader[data-mode=animate] .ch-starter::before { display: none; }
- #chatHomeHeader[data-mode=animate] .ch-starter { display: flex; }
- #chatHomeHeader[data-mode=animate] .ch-starter[data-launch=script] .ch-label { font-size: var(--meta-text); }
- #chatHomeHeader[data-mode=animate] .ch-starter > .glyph:first-child { display: block; }
- #chatHomeHeader:is([data-mode=animate],[data-mode=film]) .ch-actions { padding: 5px; }
- #chatHomeHeader[data-mode=film] .ch-starter { flex-direction: row; }
- #chatHomeHeader[data-mode=film] .ch-starter > .glyph:first-child { display: none; }
- .ch-body { padding-block: 4px; }
- :root:root:root:root.harness-chat-home #aiPanel > #chatForm { padding-block: 8px !important; }
+@media (max-height: 600px) {
+ #aiPanel:has(#chatThread:empty) .ch-title,
+ :root.harness-chat-home #aiPanel:has(#chatThread:not(:empty)) #chatHomeHeader { display: none; }
+ .ch-landscape { height: 65px; }
+ .ch-workflow { gap: 2px; }
+ .ch-browse .ch-lead { row-gap: 6px; }
+ .ch-browse .ch-starter, .ch-browse:not([data-mode=all]) .ch-starter { min-height: 28px; padding-block: 2px; }
+ .ch-browse:not([data-mode=all]) .ch-landscape { height: 114px; }
+ :root:root:root:root.harness-chat-home #aiPanel:has(#chatThread:empty) > #chatForm { padding: 8px 10px; gap: 2px 8px; }
+ :root.harness-chat-home #aiPanel:has(#chatThread:empty) #chatForm #chatPrompt { min-height: 32px; }
 }
 @container hub (max-width: 835px) {
  .hh-patchbay { grid-template-columns: 1fr; gap: 28px; }
@@ -747,7 +723,7 @@
 }
 @media (hover: hover) and (pointer: fine) {
  #side #studioNav button:hover, #side #studioShortcuts button:hover, #aiPanel .chat-bar .ch-modes button:hover,
- #chatHomeHeader .ch-starter:hover, #chatHomeHeader .ch-pill:hover { background: var(--hover); color: var(--fg); }
+ .ch-browse .ch-starter:hover, #chatHomeHeader .ch-pill:hover { background: var(--hover); color: var(--fg); }
  #chatHomeHeader :is(.ch-recent-chip):hover,
  .hh-page :is(.hh-asset-card,.hh-tool,.hh-chip,.hh-service,.hh-ws-item):hover {
   background: var(--hover);
@@ -756,24 +732,24 @@
  .hh-page :is(.hh-tool,.hh-service):hover > .glyph:last-child { color: var(--fg); }
  .hh-page button:not(.commit,.hh-tool,.hh-service,.hh-chip,.hh-ws-item,.hh-asset-card):hover { background: var(--selected); }
  .hh-production:first-child .hh-card-actions button:first-child:hover { background: var(--commit-hover); }
- #chatHomeHeader .ch-lead:hover .ch-enter { text-decoration: underline; text-underline-offset: 3px; }
+ .ch-browse .ch-lead:hover .ch-enter { color: var(--fg); }
 }
 @media (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) {
  :root:not([data-motion=less]) .ch-landscape { transition: transform 220ms var(--ease-out); }
- :root:not([data-motion=less]) .ch-lead:hover .ch-landscape { transform: scale(1.025); }
+ :root:not([data-motion=less]) .ch-lead:hover .ch-landscape { transform: scale(1.018); }
  :root:not([data-motion=less]) :is(.hh-tool,.hh-service) > .glyph:last-child { transition: transform 150ms var(--ease-out); }
  :root:not([data-motion=less]) :is(.hh-tool,.hh-service):hover > .glyph:last-child { transform: translateX(3px); }
 }
-:root #app :is(#harnessHub,#chatHomeHeader,#primaryNav,#studioNav,#studioShortcuts,.ch-modes) button:focus-visible,
+:root #app :is(#harnessHub,#chatHomeHeader,.ch-browse,#primaryNav,#studioNav,#studioShortcuts,.ch-modes) button:focus-visible,
 .hh-runtime summary:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2px; }
 :root #app #chatHomeHeader .ch-pill:focus-visible { outline-color: currentColor; }
-#app :is(#harnessHub,#chatHomeHeader,#primaryNav,#studioNav,#studioShortcuts,.ch-modes) button:active:not(:disabled) { background: var(--selected); }
+#app :is(#harnessHub,#chatHomeHeader,.ch-browse,#primaryNav,#studioNav,#studioShortcuts,.ch-modes) button:active:not(:disabled) { background: var(--selected); }
 @media (prefers-reduced-motion: no-preference) {
- :root:not([data-motion=less]) :is(#harnessHub,#chatHomeHeader) button:not(.ch-lead,:focus-visible) { transition: transform 130ms var(--ease-out); }
- :root:not([data-motion=less]) #app :is(#harnessHub,#chatHomeHeader) button:not(.ch-lead,:focus-visible,:disabled):active { transform: scale(.98); transition-duration: 0s; }
+ :root:not([data-motion=less]) :is(#harnessHub,#chatHomeHeader,.ch-browse) button:not(.ch-lead,:focus-visible) { transition: transform 130ms var(--ease-out); }
+ :root:not([data-motion=less]) #app :is(#harnessHub,#chatHomeHeader,.ch-browse) button:not(.ch-lead,:focus-visible,:disabled):active { transform: scale(.98); transition-duration: 0s; }
 }
 @media (prefers-reduced-motion: reduce) {
- #app :is(#harnessHub,#chatHomeHeader,#primaryNav,#studioNav,#studioShortcuts,.ch-modes) button:active { transform: none; }
+ #app :is(#harnessHub,#chatHomeHeader,.ch-browse,#primaryNav,#studioNav,#studioShortcuts,.ch-modes) button:active { transform: none; }
 }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
  #chatHomeHeader .ch-pill { border-color: currentColor; }
@@ -781,14 +757,14 @@
 }
 @media (forced-colors: active) {
  .ch-landscape, .ch-lead::after { display: none; }
- #app :is(#harnessHub,#chatHomeHeader,#primaryNav,#studioNav,#studioShortcuts,.ch-modes) button { border: 1px solid ButtonText; }
- #app :is(#harnessHub,#chatHomeHeader,#primaryNav,#studioNav,#studioShortcuts,.ch-modes) button:is([aria-pressed=true],[aria-current=page]) { border: 2px solid Highlight; }
+ #app :is(#harnessHub,#chatHomeHeader,.ch-browse,#primaryNav,#studioNav,#studioShortcuts,.ch-modes) button { border: 1px solid ButtonText; }
+ #app :is(#harnessHub,#chatHomeHeader,.ch-browse,#primaryNav,#studioNav,#studioShortcuts,.ch-modes) button:is([aria-pressed=true],[aria-current=page]) { border: 2px solid Highlight; }
 }
 
 /* Motion. Preserve the preview's transparency grid and all timing coordinates. */
 :root #motionDesk .shot-top {
  background: var(--sheet);
- border-block: var(--line);
+
 }
 :root #motionDesk .shot-top .shot-title { font-weight: 600; color: var(--fg); }
 :root #motionDesk .shot-controls-side { background: var(--sheet); border-color: var(--rim); }

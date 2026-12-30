@@ -91,6 +91,8 @@ struct Session {
     id: String,
     mode: Mode,
     labels: bool,
+    workflows: bool,
+    film: bool,
     until: Instant,
     stopped: AtomicBool,
     peer: Mutex<Peer>,
@@ -116,6 +118,8 @@ impl Session {
             notify,
             until: Instant::now() + Duration::from_secs(60 * minutes),
             labels: args["labels"] == true,
+            workflows: args["workflows"] == true,
+            film: args["film"] == true,
             stopped: AtomicBool::default(),
             peer: Mutex::new(Peer::default()),
         }))
@@ -151,7 +155,7 @@ impl Session {
             "waiting"
         };
         let mut out = json!({
-         "status":mode,"mode":self.mode.name(),"labels":self.labels,
+         "status":mode,"mode":self.mode.name(),"labels":self.labels,"workflowsShared":self.workflows,"filmShared":self.film,
          "expiresIn":self.until.saturating_duration_since(Instant::now()).as_secs()
         });
         if mode == "approval" {
@@ -221,6 +225,12 @@ impl Session {
                 Ok(_) if tool == "studio_connect" => success(self.summary(true)?),
                 Ok(_) if !self.peer()?.approved => {
                     invalid("Waiting for operator approval. Check studio_connect.")
+                }
+                Ok(_) if matches!(tool,"studio_workflow" | "studio_workflows") && !self.workflows => {
+                    invalid("Workflow sharing is off. The operator can enable Share AI workflows when starting a new Connected Apps session.")
+                }
+                Ok(_) if matches!(tool,"studio_script" | "studio_film") && !self.film => {
+                    invalid("Film script sharing is off. The operator can enable Share film script when starting a new Connected Apps session.")
                 }
                 Ok(access) => match self.mode.review(access) {
                     Err(e) => invalid(e),
@@ -333,6 +343,8 @@ impl Session {
              Some("busy")=>"Finish the current edit before retrying.",
              Some("output")=>LOCKED,
              Some("invalid")=>"The requested layer, clip, scene or shot is unavailable or locked. Inspect first.",
+             Some("workflow")=>"Check the workflow, stage or run id and allowed values with studio_workflows. Verify the current version and required review fields before retrying.",
+             Some("film")=>"Check the active film version and scene number with studio_script before retrying.",
              Some("unavailable")=>"This tool is unavailable in the open project.",
              Some("partial")=>"Studio could only apply part of the change. Inspect and check project versions.",
              Some("failed")=>"Studio could not confirm that change. Inspect the project before retrying.",

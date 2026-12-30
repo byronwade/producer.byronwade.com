@@ -11,7 +11,7 @@ from verify_harness_ui import AUDIT
 from verify_review_ui import ARTIFACTS, ROOT, server, studio
 
 
-MODES = ('all', 'stream', 'animate', 'film')
+MODES = ('all', 'stream', 'animate', 'film', 'studio3d')
 VIEWS = ('chat', 'productions', 'library', 'workspaces', 'activity',
          'team', 'automations', 'connections', 'prompter')
 SIZES = ((1440, 900), (1024, 680), (940, 500), (390, 844))
@@ -74,9 +74,9 @@ def main():
         page.wait_for_function('window.studio?.state?.settings && harnessClient.state.ready')
         assert page.evaluate('document.documentElement.dataset.harnessView') == 'chat'
         assert page.locator('#chatHomeHeader').is_visible()
-        assert page.locator('.ch-modes button').count() == 4, 'Offer all three workflows with equal prominence'
-        assert page.locator('.ch-lead').count() == 3, 'Each studio needs a one-click start'
-        assert page.locator('.ch-starter').count() == 6
+        assert page.locator('.ch-modes button').count() == 5, 'Offer all four workflows with equal prominence'
+        assert page.locator('.ch-lead').count() == 4, 'Each studio needs a one-click start'
+        assert page.locator('.ch-starter').count() == 8
         before = page.evaluate("[state.streaming, !!state.studio.recording?.active, studioChats.list().length]")
         page.locator('#chatPrompt').fill('Keep my unsent draft')
         for width, height in SIZES:

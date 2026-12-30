@@ -186,8 +186,14 @@ const commandDesk = (() => {
     add(label,'Workspace',()=>harnessShell.setView(view),tags);
    }
   }
+  if(typeof workflowStudio!=='undefined'){
+   add('3D Studio','Room',()=>workflowStudio.open('cinematic-3d-studio'),'local cinematic 3d studio|blender|trellis|hunyuan|comfyui|unirig|rigify|cycles');
+   add('Local Cinematic 3D Studio','Tool',()=>workflowStudio.open('cinematic-3d-studio'),'3d studio|character pipeline|ai workflow');
+   add('AI workflows','Workspace',()=>harnessShell.setView('automations'),'edit ai workflows|pipeline|checkpoints|quality score');
+  }
   if(typeof harnessArtifacts!=='undefined'){
    for(const [k,label] of [
+    ['ai_workflow','AI workflow'],
     ['vector_illustration','Vector illustration'],
     ['image_canvas','Image canvas'],
     ['script_document','Script document'],

@@ -90,6 +90,7 @@ const studioTabs=(()=>{
   if(!editorDesk.active())items.push({text:'Film',run:studioSidebar.film});
   if(typeof harnessArtifacts!=='undefined'){
    const structured=[
+    ['ai_workflow','AI workflow'],
     ['vector_illustration','Vector illustration'],
     ['image_canvas','Image canvas'],
     ['script_document','Script document'],

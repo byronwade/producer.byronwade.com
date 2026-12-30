@@ -56,18 +56,24 @@ fn all_tools_have_valid_complete_json_schemas() {
     let mut server = McpServer::default();
     let response = request(&mut server, "tools/list", json!({}));
     let tools = response["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 43);
+    assert_eq!(tools.len(), 49);
     let names = tools
         .iter()
         .map(|t| t["name"].as_str().unwrap())
         .collect::<std::collections::BTreeSet<_>>();
-    assert_eq!(names.len(), 43);
+    assert_eq!(names.len(), 49);
     for tool in tools {
         let schema = &tool["inputSchema"];
         assert_eq!(schema["type"], "object");
         assert_eq!(schema["additionalProperties"], false);
         assert!(schema["properties"].is_object());
         assert!(!tool["description"].as_str().unwrap().is_empty());
+        assert!(!tool["title"].as_str().unwrap().is_empty(), "missing title on {}", tool["name"]);
+        let ann = &tool["annotations"];
+        for key in ["readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"] {
+            assert!(ann[key].is_boolean(), "missing annotation {key} on {}", tool["name"]);
+        }
+        assert_eq!(ann["openWorldHint"], false, "{}", tool["name"]);
         jsonschema::validator_for(schema).unwrap();
     }
     let transform = tools
@@ -365,7 +371,309 @@ fn stdio_binary_emits_only_responses_and_handles_multiple_lines() {
     assert_eq!(lines.len(), 3);
     assert_eq!(lines[0]["id"], 1);
     assert_eq!(lines[1]["error"]["code"], -32700);
-    assert_eq!(lines[2]["result"]["tools"].as_array().unwrap().len(), 43);
+    assert_eq!(lines[2]["result"]["tools"].as_array().unwrap().len(), 49);
+}
+
+#[test]
+fn ai_workflow_tools_support_3d_studio_editing_advisor_checkpoints_and_scoring() {
+    let mut server = McpServer::default();
+    let list = call(&mut server, "producer_list_workflows", json!({}));
+    let rows = list["workflows"].as_array().unwrap();
+    assert!(rows.iter().any(|w| w["id"] == "cinematic-3d-studio"));
+
+    let got = call(
+        &mut server,
+        "producer_get_workflow",
+        json!({"workflow_id": "cinematic-3d-studio", "include_hardware": true}),
+    );
+    assert_eq!(got["workflow"]["software_stack"].as_array().unwrap().len(), 11);
+    assert_eq!(got["workflow"]["stages"].as_array().unwrap().len(), 8);
+
+    // 12 GB vs 24 GB advisor + Hunyuan3D commercial warning
+    let adv12 = call(
+        &mut server,
+        "producer_workflow_advisor",
+        json!({
+            "action": "compatibility",
+            "workflow_id": "cinematic-3d-studio",
+            "hardware": {
+                "probe_mode": "live_probe",
+                "os": "windows",
+                "gpu_name": "RTX 4070",
+                "vram_gb": 12.0,
+                "cuda_available": true,
+                "wsl2_available": true,
+                "blender_detected": true
+            }
+        }),
+    );
+    let t2_12 = adv12["compatibility"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == "trellis_2")
+        .unwrap();
+    assert_eq!(t2_12["status"], "insufficient_vram");
+    let hy_12 = adv12["compatibility"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == "hunyuan3d_21")
+        .unwrap();
+    assert_eq!(hy_12["status"], "license_warning");
+
+    // Stage edit + undo + reset_builtin
+    let edited = call(
+        &mut server,
+        "producer_edit_workflow_stage",
+        json!({
+            "workflow_id": "cinematic-3d-studio",
+            "stage_id": "character_concept",
+            "expected_version": 1,
+            "prompt_template": "Custom turnaround prompt for {target}"
+        }),
+    );
+    assert_eq!(edited["workflow"]["version"], 2);
+    let undone = call(
+        &mut server,
+        "producer_workflow_run",
+        json!({"action": "undo", "workflow_id": "cinematic-3d-studio", "expected_version": 2}),
+    );
+    assert_eq!(undone["workflow"]["version"], 3);
+
+    // Start run, fail checkpoint, resume, record score
+    let started = call(
+        &mut server,
+        "producer_workflow_run",
+        json!({"action": "start", "workflow_id": "cinematic-3d-studio", "target_name": "Elena"}),
+    );
+    let run_id = started["run"]["run_id"].as_str().unwrap().to_string();
+    call(
+        &mut server,
+        "producer_workflow_run",
+        json!({
+            "action": "update_stage",
+            "workflow_id": "cinematic-3d-studio",
+            "run_id": run_id,
+            "stage_id": "character_concept",
+            "status": "failed",
+            "checkpoint_note": "Out of VRAM during batch"
+        }),
+    );
+    let resumed = call(
+        &mut server,
+        "producer_workflow_run",
+        json!({"action": "resume", "workflow_id": "cinematic-3d-studio", "run_id": run_id}),
+    );
+    assert_eq!(resumed["run"]["status"], "running");
+    assert_eq!(resumed["run"]["resume_count"], 1);
+    let scored = call(
+        &mut server,
+        "producer_workflow_run",
+        json!({
+            "action": "record_score",
+            "workflow_id": "cinematic-3d-studio",
+            "run_id": run_id,
+            "stage_id": "visual_critique",
+            "scores": {"anatomy_proportions": 8.5, "materials_grooming": 8.2, "rig_deformation": 8.1,
+                       "topology_uvs": 8.3, "lighting_cinematic": 8.5, "silhouette_readability": 9.0},
+            "critique_notes": "Balanced proportions, refine hair silhouette.",
+            "camera_angles": ["front", "3/4", "side"],
+            "before_ref": "renders/v1.png",
+            "after_ref": "renders/v2.png"
+        }),
+    );
+    assert_eq!(scored["score"]["verdict"], "pass");
+
+    // Clone custom workflow and reject secret or unknown fields
+    let cloned = call(
+        &mut server,
+        "producer_save_workflow",
+        json!({"id": "my-stylized-3d", "clone_from": "cinematic-3d-studio", "name": "My Stylized 3D"}),
+    );
+    assert_eq!(cloned["workflow"]["builtin"], false);
+    let bad_secret = request(
+        &mut server,
+        "tools/call",
+        json!({
+            "name": "producer_save_workflow",
+            "arguments": {"id": "bad-wf", "name": "Bad", "system_instructions": "token: sk-1234567890abcdef"}
+        }),
+    );
+    assert_eq!(bad_secret["result"]["isError"], true);
+    let bad_field = request(
+        &mut server,
+        "tools/call",
+        json!({"name": "producer_list_workflows", "arguments": {"unexpected": true}}),
+    );
+    assert_eq!(bad_field["error"]["code"], -32602);
+
+    // Export prompt includes policy & warning
+    let exported = call(
+        &mut server,
+        "producer_workflow_advisor",
+        json!({"action": "export_prompt", "workflow_id": "cinematic-3d-studio"}),
+    );
+    assert!(exported["markdown"].as_str().unwrap().contains("Forbid paid generation APIs"));
+}
+
+#[test]
+fn workflow_agents_can_focus_a_stage_without_receiving_private_history() {
+    let mut server = McpServer::default();
+    let id = "cinematic-3d-studio";
+    let args = json!({"workflow_id":id,"stage_id":"character_concept"});
+    let focused = call(&mut server,"producer_get_workflow",args.clone());
+    assert_eq!(focused["stage"]["id"],"character_concept");
+    assert_eq!(focused["workflow"]["version"],1);
+    assert!(focused["workflow"].get("stages").is_none());
+    let edited = call(&mut server, "producer_edit_workflow_stage",
+        json!({"workflow_id":id,"expected_version":1,"stage_id":"character_concept","prompt_template":"Inspect the first angle.\nCompare the next."}));
+    assert_eq!(edited["workflow"]["version"],2);
+    assert!(edited["workflow"].get("revision_history").is_none());
+    let read = call(&mut server, "producer_get_workflow", json!({"workflow_id":id}));
+    assert!(read["workflow"].get("revision_history").is_none());
+    assert!(read["workflow"].get("runs").is_none());
+    for (tool, input) in [
+        ("producer_save_workflow",json!({"id":id,"clone_from":"film-rough-cut","expected_version":2})),
+        ("producer_save_workflow",json!({"id":id,"tagline":"Blind overwrite"})),
+        ("producer_save_workflow",json!({"id":"missing","expected_version":4,"name":"Unexpected create"})),
+        ("producer_edit_workflow_stage",json!({"workflow_id":id,"stage_id":"character_concept","expected_version":2})),
+        ("producer_edit_workflow_stage",json!({"workflow_id":id,"stage_id":"character_concept","expected_version":2,"new_order":0})),
+        ("producer_edit_workflow_stage",json!({"workflow_id":id,"stage_id":"character_concept","expected_version":2,"tools":["not_declared"]})),
+        ("producer_workflow_run",json!({"workflow_id":id,"action":"start","target_name":"Scout","status":"completed"})),
+        ("producer_workflow_run",json!({"workflow_id":id,"action":"reset_builtin","expected_version":1})),
+    ] {
+        let rejected = request(&mut server,"tools/call",json!({"name":tool,"arguments":input}));
+        assert!(rejected["result"]["isError"]==true || rejected["error"]["code"]==-32602, "{tool} accepted {input}");
+    }
+    let final_view = call(&mut server,"producer_get_workflow",args);
+    assert_eq!(final_view["workflow"]["version"],2);
+    assert_eq!(final_view["workflow"]["run_count"],0);
+}
+
+#[test]
+fn resources_prompts_stage_lifecycle_and_actionable_errors() {
+    let mut server = McpServer::default();
+    let init = request(
+        &mut server,
+        "initialize",
+        json!({"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"ai","version":"1"}}),
+    );
+    assert_eq!(init["result"]["protocolVersion"], "2025-11-25");
+    assert!(init["result"]["capabilities"]["resources"].is_object());
+    assert!(init["result"]["capabilities"]["prompts"].is_object());
+
+    // Resources list / templates / read / traversal block
+    let res_list = request(&mut server, "resources/list", json!({}))["result"]["resources"]
+        .as_array()
+        .unwrap()
+        .clone();
+    assert!(res_list.iter().any(|r| r["uri"] == "producer://workflows/cinematic-3d-studio/prompt"));
+    let templates = request(&mut server, "resources/templates/list", json!({}))["result"]["resourceTemplates"]
+        .as_array()
+        .unwrap()
+        .clone();
+    assert!(templates.iter().any(|t| t["uriTemplate"] == "producer://workflows/{workflow_id}/stage/{stage_id}"));
+    let read_wf = request(&mut server, "resources/read", json!({"uri":"producer://workflows/cinematic-3d-studio"}));
+    assert!(read_wf["result"]["contents"][0]["text"].as_str().unwrap().contains("cinematic-3d-studio"));
+    let read_stage = request(&mut server, "resources/read", json!({"uri":"producer://workflows/cinematic-3d-studio/stage/character_concept"}));
+    assert!(read_stage["result"]["contents"][0]["text"].as_str().unwrap().contains("prompt_template"));
+    let read_bad = request(&mut server, "resources/read", json!({"uri":"producer://workflows/../secret"}));
+    assert_eq!(read_bad["error"]["code"], -32602);
+    let read_caps = request(&mut server, "resources/read", json!({"uri":"producer://studio/capabilities"}));
+    assert_eq!(read_caps["result"]["contents"][0]["mimeType"], "application/json");
+
+    // Prompts list / get / missing arg / secret rejection
+    let prompts = request(&mut server, "prompts/list", json!({}))["result"]["prompts"]
+        .as_array()
+        .unwrap()
+        .clone();
+    assert_eq!(prompts.len(), 4);
+    let got_dir = request(
+        &mut server,
+        "prompts/get",
+        json!({"name":"cinematic_3d_character_director","arguments":{"target_name":"Nova","vram_gb":"12"}}),
+    );
+    let dir_text = got_dir["result"]["messages"][0]["content"]["text"].as_str().unwrap();
+    assert!(dir_text.contains("Nova") && dir_text.contains("12.0 GB"));
+    let got_missing = request(&mut server, "prompts/get", json!({"name":"workflow_stage_executor","arguments":{}}));
+    assert_eq!(got_missing["error"]["code"], -32602);
+    let got_secret = request(
+        &mut server,
+        "prompts/get",
+        json!({"name":"studio_scene_builder","arguments":{"goal":"sk-1234567890abcdef"}}),
+    );
+    assert_eq!(got_secret["error"]["code"], -32602);
+
+    // AddStage & RemoveStage via producer_workflow_run
+    let added = call(
+        &mut server,
+        "producer_workflow_run",
+        json!({
+            "action": "add_stage",
+            "workflow_id": "cinematic-3d-studio",
+            "expected_version": 1,
+            "stage": {
+                "id": "groom_polish",
+                "order": 6,
+                "title": "Groom Polish",
+                "role": "Groom TD",
+                "tools": ["blender", "blender_cycles"],
+                "description": "Refine hair cards and fur flyaways.",
+                "prompt_template": "Polish hair and fur silhouette for {target}.",
+                "acceptance_criteria": ["Clean rim highlights"],
+                "deliverables": ["groom_check.png"],
+                "enabled": true,
+                "requires_approval": false,
+                "supports_checkpoint": true,
+                "vram_budget_gb": 6.0,
+                "blender_template": "lookdev_groom_cycles"
+            }
+        }),
+    );
+    assert_eq!(added["workflow"]["version"], 2);
+    assert_eq!(added["workflow"]["stage_count"], 9);
+    let removed = call(
+        &mut server,
+        "producer_workflow_run",
+        json!({
+            "action": "remove_stage",
+            "workflow_id": "cinematic-3d-studio",
+            "expected_version": 2,
+            "stage_id": "groom_polish"
+        }),
+    );
+    assert_eq!(removed["workflow"]["version"], 3);
+    assert_eq!(removed["workflow"]["stage_count"], 8);
+
+    // Structured workflow error code & next hint
+    let conflict = request(
+        &mut server,
+        "tools/call",
+        json!({"name":"producer_workflow_run","arguments":{"action":"remove_stage","workflow_id":"cinematic-3d-studio","expected_version":1,"stage_id":"character_concept"}}),
+    );
+    assert_eq!(conflict["result"]["structuredContent"]["data"]["code"], "version_conflict");
+
+    // Actionable leak-free feature schema error (must NOT echo secret value)
+    let bad_enum = request(
+        &mut server,
+        "tools/call",
+        json!({"name":"obs_set_transition","arguments":{"kind":"BAD_ENUM_VAL","duration_ms":300}}),
+    );
+    let enum_msg = bad_enum["error"]["message"].as_str().unwrap();
+    assert_eq!(bad_enum["error"]["code"], -32602);
+    assert!(enum_msg.contains("enum options"), "{enum_msg}");
+    assert!(!enum_msg.contains("BAD_ENUM_VAL"));
+
+    let bad_feat = request(
+        &mut server,
+        "tools/call",
+        json!({"name":"obs_set_transition","arguments":{"kind":"fade_transition","duration_ms":300,"secret_leak":"DO-NOT-ECHO-123"}}),
+    );
+    let msg = bad_feat["error"]["message"].as_str().unwrap();
+    assert_eq!(bad_feat["error"]["code"], -32602);
+    assert!(msg.contains("unexpected field") && msg.contains("secret_leak"), "{msg}");
+    assert!(!msg.contains("DO-NOT-ECHO-123"));
 }
 
 #[test]

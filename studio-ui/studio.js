@@ -577,7 +577,8 @@ async function sendChat(prompt,acknowledged=false,again=''){
    ||(!editorDesk.active()&&await editorDesk.prompt(prompt))
    ||(typeof lightsDesk!=='undefined'&&await lightsDesk.prompt(prompt));
   const activeWsId=typeof harnessClient!=='undefined'?harnessClient.state.activeWorkspaceId:null;
-  let v=local||await chatStream({prompt,...chosen,context:studioCopilot.outgoing(context,prompt),...(activeWsId?{workspace_id:activeWsId}:{}),...(acknowledged?{acknowledged:true}:{})},event=>{
+  const activeWfId=typeof harnessClient!=='undefined'?harnessClient.state.activeWorkflowId:null;
+  let v=local||await chatStream({prompt,...chosen,context:studioCopilot.outgoing(context,prompt),...(activeWsId?{workspace_id:activeWsId}:{}),...(activeWfId?{workflow_id:activeWfId}:{}),...(acknowledged?{acknowledged:true}:{})},event=>{
    state.aiProgress.push({type:event.type,stage:event.stage,ms:performance.now()-started});
    if(state.aiProgress.length>200)state.aiProgress.shift();
    if(event.type==='tool_progress')renderCards([event.card]);

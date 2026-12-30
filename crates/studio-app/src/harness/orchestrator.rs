@@ -18,7 +18,7 @@ pub(crate) fn handle(action: &str) -> StudioResult<Value> {
             {"id":"studio-app","status":"production_ready","notes":"Tauri v2 desktop host, Phase 6 gateway, Phase 1 harness"},
             {"id":"obs-bridge","status":"production_ready","notes":"libobs 33.0.3 controller, mock + native backends, isolated feeds"},
             {"id":"libobs-sys","status":"production_ready","notes":"Dynamic runtime loader and WIC JPEG encoder"},
-            {"id":"producer-mcp","status":"production_ready","notes":"Stdio MCP server (43 OBS/dispatch tools + --studio relay)"}
+            {"id":"producer-mcp","status":"production_ready","notes":"Stdio MCP server (49 OBS/dispatch/AI-workflow tools + --studio relay)"}
         ],
         "connected_media_tools": [
             {"id":"shots","crate":"media-tools","preset":"shots","status":"production_ready"},

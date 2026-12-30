@@ -191,7 +191,11 @@ const harnessArtifacts=(()=>{
    return revealNative(kind,meta,opts);
   }
   const want=(opts.title||'').trim().toLowerCase();
-  const existing=harnessClient.state.artifacts.find(a=>a.kind===kind&&(!want||String(a.title||'').trim().toLowerCase()===want));
+  const filmView={script_document:'script',storyboard:'board',shot_list:'shots'}[kind];
+  if(filmView&&!opts.forceNew&&!opts.split&&!want&&(kind==='script_document'||filmDesk.recent()))return filmDesk.open(filmView);
+  const existing=harnessClient.state.artifacts.find(a=>a.kind===kind&&(!want||String(a.title||'').trim().toLowerCase()===want)&&(!filmView||
+   ((a.workspace_id||null)===(harnessClient.state.activeWorkspaceId||null)&&
+    (a.production_id||null)===(typeof projectDesk!=='undefined'?projectDesk.summary?.()?.id||null:null))));
   if(existing&&!opts.forceNew)return openArtifact(existing.id,opts);
   return createAndOpen(kind,opts);
  }
