@@ -1,0 +1,62 @@
+namespace producerprobe
+
+// Isolated, pure timeline model: constant-rate source, no effects or linked tracks.
+// Record positions are integer frames. Source times are seconds.
+@derive(Copy)
+struct Clip {
+    at: u64
+    n: u64
+    src: f64
+    speed: f64
+    reverse: bool
+}
+
+struct Cut {
+    left: Clip
+    right: Clip
+}
+
+fn source_at(c: Clip, frame: u64, fps: f64) -> f64 {
+    let offset = if c.reverse { c.at + c.n - 1 - frame } else { frame - c.at }
+    c.src + offset.to_f64() * c.speed / fps
+}
+
+fn split(c: Clip, frame: u64, fps: f64) -> Option<Cut> {
+    if fps <= 0.0 || c.n == 0 || frame <= c.at || frame - c.at >= c.n { return .None }
+    let l = frame - c.at
+    let r = c.n - l
+    let left_src = c.src + (if c.reverse { r.to_f64() * c.speed / fps } else { 0.0 })
+    let right_src = c.src + (if c.reverse { 0.0 } else { l.to_f64() * c.speed / fps })
+    .Some(Cut {
+        left: Clip { at: c.at, n: l, src: left_src, speed: c.speed, reverse: c.reverse }
+        right: Clip { at: frame, n: r, src: right_src, speed: c.speed, reverse: c.reverse }
+    })
+}
+
+// Proposed boundary guard only: does not implement studio-actions/v1 or mutate Producer.
+fn eligible(expected: u64, current: u64, locked: bool, c: Clip, frame: u64, fps: f64) -> bool {
+    expected == current && !locked && split(c, frame, fps).is_some()
+}
+
+fn near(a: f64, b: f64) -> bool {
+    a - b < 0.000000001 && b - a < 0.000000001
+}
+
+pub fn main() -> u8 {
+    let c = Clip { at: 10, n: 30, src: 2.0, speed: 1.0, reverse: false }
+    if !eligible(3, 3, false, c, 20, 30.0) { return 1 }
+    let .Some(parts) = split(c, 20, 30.0) else { return 2 }
+    if parts.left.n + parts.right.n != c.n { return 3 }
+    if !near(source_at(parts.right, 20, 30.0), 2.3333333333333335) { return 4 }
+    0
+}
+
+test "boundary rejects stale revision, locked track and edge cuts" {
+    let c = Clip { at: 10, n: 30, src: 2.0, speed: 1.0, reverse: false }
+    assert eligible(3, 3, false, c, 20, 30.0)
+    assert !eligible(2, 3, false, c, 20, 30.0)
+    assert !eligible(3, 3, true, c, 20, 30.0)
+    assert !eligible(3, 3, false, c, 10, 30.0)
+    assert !eligible(3, 3, false, c, 40, 30.0)
+    assert !eligible(3, 3, false, c, 20, 0.0)
+}

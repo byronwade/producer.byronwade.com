@@ -1,0 +1,5 @@
+Package {
+    name: "producerprobe"
+    version: "0.1.0"
+    entry: "producerprobe.main"
+}
