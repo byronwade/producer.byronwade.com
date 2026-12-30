@@ -4109,9 +4109,9 @@ const editorDesk=(()=>{
   const c=[seq.clip,...seq.data.clips].find(c=>c&&media(c)?.audio?.length&&validPath(media(c))&&!c.mute&&
    !getTrack(c.track).mute&&!c.reverse&&c.speed!==0&&getTrack(c.track).role!=='music');
   M.require(c,'Select a forward-playing dialogue clip with sound.');
-  const a=media(c),reference=seq.revision,speed=c.speed??1;
-  // While others edit too, the pauses stay right as long as this clip is as it was.
-  const still=()=>seq.shared?liveEdit.same(getClip(c.id),c):reference===seq.revision;
+  const a=media(c),reference=seq.revision,speed=c.speed??1,rate=seq.data.rate,gain0=(getTrack(c.track)?.gain||0)+(seq.data.master||0);
+  // While others edit too, the pauses stay right as long as this clip, its rate and its level are as they were.
+  const still=()=>seq.shared?liveEdit.same(getClip(c.id),c)&&seq.data.rate===rate&&!!getTrack(c.track)&&!getTrack(c.track).mute&&((getTrack(c.track).gain||0)+(seq.data.master||0))===gain0:reference===seq.revision;
   const lo=hasRange()?Math.max(c.at,doc.first):c.at,hi=hasRange()?Math.min(M.end(c),doc.last):M.end(c);
   const startAt=(c.src||0)+(lo-c.at)*speed/seq.fps;
   const span=Math.min(a.duration-startAt,(hi-lo)*speed/seq.fps);
@@ -4127,10 +4127,11 @@ const editorDesk=(()=>{
   startBox.append(field('Quiet below',threshold,'dBFS'),field('Minimum pause',minimum,'Seconds'),
    field('Keep each edge',hold,'Seconds'));
   start.replaceWith(startBox);
+  const overlaps=p=>seq.data.clips.some(v=>v.id!==c.id&&v.at<p.hi&&M.end(v)>p.lo&&!getTrack(v.track)?.mute&&!v.mute&&
+   ['dialogue','picture'].includes(getTrack(v.track)?.role)&&media(v)?.audio?.length);
   function draw(){
    const list=M.pauseRegions(c,scan,seq.fps,threshold.valueAsNumber,minimum.valueAsNumber,hold.valueAsNumber,(getTrack(c.track).gain||0)+(seq.data.master||0));
-   for(const p of list)p.overlap=seq.data.clips.some(v=>v.id!==c.id&&v.at<p.hi&&M.end(v)>p.lo&&!getTrack(v.track).mute&&!v.mute&&
-     ['dialogue','picture'].includes(getTrack(v.track).role)&&media(v)?.audio?.length);
+   for(const p of list)p.overlap=overlaps(p);
    choices.clear();result.replaceChildren();
    if(!list.length){result.append(el('p','muted','No internal pauses match these settings.'));return;}
    const lines=el('div','movie-pause-list');
@@ -4138,6 +4139,7 @@ const editorDesk=(()=>{
     M.require(still(),'The movie changed. Review the current pauses first.');
     const selected=list.filter(p=>choices.has(p)&&!p.overlap);
     M.require(selected.length,'Select a pause first.');
+    if(selected.some(overlaps)){draw();throw Error('Another voice now overlaps a selected pause. Review the updated pauses first.');}
     closeTool();
     edit('Remove reviewed pauses',d=>{for(const p of selected.reverse())M.splice(d,p.lo,p.hi,p.lo-p.hi);});
     showAt(selected.at(-1).lo,true);
