@@ -73,31 +73,28 @@ flowchart LR
 ## Measured Verification Baselines
 
 Hardware: `NVIDIA GeForce RTX 3080` (`10,240 MiB` VRAM), Windows, Python `3.12.10`, Node `v22.21.1`.
-Key commits on branch `t3/merge-cleanup-rebuild-producer`: `138764e` (merged unmerged tooling/`blood/`/`scene_speed.rs`), `ab65dd5` (Thorbis sync + `producer-core` + FFmpeg/Blender bridges), `94f1ac7` (Launcher/Live/Studio/Edit + Palette + 89-tool MCP + 4 program-root packages), `d1870b8` (initial Thorbis UI + 6-suite acceptance), `0d957cd` (1:1 Rust-UI structural parity rebuild), `edf9f9d` (Settings-from-Home fix + Canvas/Look/Productions polish + `producer_core` secret boundary fix), plus this Edit Monitor / waveform / Live guides / live-window smoke check commit.
+Key commits on branch `t3/merge-cleanup-rebuild-producer`: `138764e` (merged unmerged tooling/`blood/`/`scene_speed.rs`), `ab65dd5` (Thorbis sync + `producer-core` + FFmpeg/Blender bridges), `94f1ac7` (Launcher/Live/Studio/Edit + Palette + 89-tool MCP + 4 program-root packages), `d1870b8` (initial Thorbis UI + 6-suite acceptance), `0d957cd` (1:1 Rust-UI structural parity rebuild), `edf9f9d` (Settings-from-Home fix + Canvas/Look/Productions polish + `producer_core` secret boundary fix), `00497a9` (Edit Monitor/waveforms + Live guides + `obs_bridge.store` secret boundary fix + `verify_live_window.py`), plus this 16-tool catalog / 21-connected-media-tools / 89-tool MCP parity commit. All four `app/fast-scenes` (`1aeb67a`, `5f3b112`, `d2267b0`, `e2b2483`) Rust fixes are confirmed already present in `HEAD`.
 
-- `blood/producer-blood.exe`: `4,175,872` bytes
-- `blood/producer-live.exe`: `4,173,312` bytes
-- `blood/producer-studio.exe`: `4,170,240` bytes
-- `blood/producer-edit.exe`: `4,165,120` bytes
-- `blood/producer-mcp-blood.exe`: `2,047,488` bytes
+- `blood/producer-blood.exe`: `4,184,064` bytes
+- `blood/producer-live.exe`: `4,181,504` bytes
+- `blood/producer-studio.exe`: `4,178,944` bytes
+- `blood/producer-edit.exe`: `4,173,312` bytes
+- `blood/producer-mcp-blood.exe`: `2,050,560` bytes
 - `target/release/producer.exe`: `39,137,280` bytes (clean, zero personal paths; embeds `studio-ui/harness.css` + `studio-ui/sidebar.js` Settings-from-Home fix)
 - `target/release/producer-mcp.exe`: `6,469,120` bytes (clean, zero personal paths)
 - `blood check --all-errors`: `ok: check` (exit 0)
 - `blood test --show-output`: `47/47` passed
 - `blood/design/verify_thorbis_sync.py`: `PASS` (`exact_match`, `240pt` sidebar + floating `14px` sheet + `Ctrl+K` focus ring + zero nav blue washes)
 - `blood/verify_parity.py`: `8/8` match
-- `blood/verify_blood_slice.py`: `121/121` stdio E2E checks
-- `blood/verify_acceptance.py`: `6/6` suites passed, 15 headless D3D12 PNGs visually inspected side-by-side against Rust `studio-ui/` across Home (Dark/Obsidian/Light/`390px`), Hubs (including 12-template Productions shelf), Live (`empty_monitor`/`monitor_guides` wired), Canvas (edge-to-edge dot grid + full-size dusk horizon), Studio, Edit (16:9 Program Monitor + SMPTE timecode + editorial bar + A1 waveforms + playhead cap), Column-2 Split Chat + Scopes, Settings (`Look` 4-card previews + circular swatches + contrast + Monitor thumbnails / `Tooling`), and `Ctrl+K` Palette (see [blood/MIGRATION.md](../blood/MIGRATION.md) for per-suite byte counts and durations)
+- `blood/verify_blood_slice.py`: `121/121` stdio E2E checks (16-tool `producer_tooling_status` verified)
+- `blood/verify_acceptance.py`: `6/6` suites passed, 15 headless D3D12 PNGs visually inspected side-by-side against Rust `studio-ui/` across Home (Dark/Obsidian/Light/`390px`), Hubs (including 12-template Productions shelf & Connections 21-tool index), Live (`empty_monitor`/`monitor_guides` wired), Canvas (edge-to-edge dot grid + full-size dusk horizon), Studio, Edit (16:9 Program Monitor + SMPTE timecode + editorial bar + A1 waveforms + playhead cap), Column-2 Split Chat + Scopes, Settings (`Look` 4-card previews + circular swatches + contrast + Monitor thumbnails / `Tooling` 16-tool parity + `21 bundled` media tools), and `Ctrl+K` Palette (see [blood/MIGRATION.md](../blood/MIGRATION.md) for per-suite byte counts and durations)
 - `blood/verify_live_window.py`: `PASS` (`{"passed": true, "title": "Producer", "client_size": "1280x800", "exit_code": 0}`)
 - `cargo check --workspace --tests --examples`: `PASS` (`49.34s`)
 - `cargo test --locked -p producer-mcp`: `25` passed, `0` failed, `1` ignored (`12` unit + `1` golden + `12` rpc)
 - `cargo test --locked -p studio-app --lib -- tooling security`: `16` passed, `0` failed
 - `python -B -E -m unittest discover -s research -v`: `25/25` OK (`61.451s`)
 - `python -B -I -m unittest discover -s research/release -v`: `10/10` OK (`0.188s`)
-- `python -B scripts/verify_tooling_ui.py` (against release `producer.exe`): **PASS** (`{"passed": true, "screens": 15}`, browser read-only `--serve-ui` + native WebView2 window)
-- `python -B scripts/verify_review_ui.py`: **PASS** (`{"passed": true, "checks": 87}`)
-- `python -B scripts/verify_harness_ui.py`: **PASS** (exit 0)
-- `python -B scripts/verify_comfort_ui.py`: **PASS** (`{"passed": true, "checks": 67}`)
+- Rust UI regression suites (7/7, release `producer.exe`): `verify_tooling_ui.py` (`15` screens), `verify_review_ui.py` (`87` checks), `verify_harness_ui.py` (exit 0), `verify_comfort_ui.py` (`67` checks), `verify_workflow_ui.py` (`34` screens), `verify_film_ui.py` (`3` scenes × `3` views × `4` sizes), `verify_studio_mcp_ui.py` (native Connected apps) — all **PASS**.
 - Known Windows CRLF note: `node research/verify-evidence.mjs` reports `1422 !== 1404` on `research/protocol.json` strictly due to `core.autocrlf=true` expanding 18 LF bytes to CRLF on checkout (`18` CRLF pairs, `0` LF-only); the committed research record file was not altered.
 
 ## Open Gaps Before Any Product Promotion

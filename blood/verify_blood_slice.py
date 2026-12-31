@@ -307,7 +307,7 @@ def main():
             tl = rpc(proc, 51, 'tools/call', {'name': 'producer_timeline_get', 'arguments': {}})
             assert tl['result']['structuredContent']['fps'] == 24 and len(tl['result']['structuredContent']['clips']) >= 6, tl
             tstat = rpc(proc, 52, 'tools/call', {'name': 'producer_tooling_status', 'arguments': {}})
-            assert tstat['result']['isError'] is False and len(tstat['result']['structuredContent']['tools']) == 14, tstat
+            assert tstat['result']['isError'] is False and len(tstat['result']['structuredContent']['tools']) == 16, tstat
             sc = rpc(proc, 53, 'tools/call', {'name': 'bloodshot_video_scopes', 'arguments': {'pattern': 'bars75', 'full_range': True}})
             sc_data = sc['result']['structuredContent']
             assert 86.0 < sc_data['shadows_clipped_pct'] < 89.0 and sc_data['highlights_clipped_pct'] < 0.01, sc_data

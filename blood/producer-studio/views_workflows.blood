@@ -268,7 +268,7 @@ pub fn draw_workflows(
                     v.row("wt_lh", ui.Box { w: .Fill, align: .Center }) { mut v =>
                         v.col("wt_lht", ui.Box { gap: 2.0 }) { mut v =>
                             v.text("wt_lt", "3D Studio & Core Tool Stack", h1)
-                            v.text("wt_ls", "14 tools probed locally with commercial-use license verification.", quiet)
+                            v.text("wt_ls", "16 tools probed locally with commercial-use license verification.", quiet)
                         }
                         v.spacer("wt_lsp", .Fill, .Fixed { pt: 1.0 })
                         v.button_box("wt_jump", "Tooling & updates", .Hug, .Hug, pri, .RunQuickAction { action: "open_tooling" })

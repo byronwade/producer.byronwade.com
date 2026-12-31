@@ -177,7 +177,7 @@ priv fn catalog_index() -> Vec<(str, str, str)> {
         ("producer_illustration_list", "studio", "List vector illustrations"),
         ("producer_illustration_add_layer", "studio", "Add vector art layer"),
         ("producer_illustration_export_svg", "studio", "Export illustration SVG"),
-        ("producer_tooling_status", "studio", "Read-only 14-tool status"),
+        ("producer_tooling_status", "studio", "Read-only 16-tool status"),
         ("studio_connect", "studio", "Check privacy gates & revision"),
         ("studio_inspect", "studio", "Inspect open Studio state"),
         ("studio_workflows", "studio", "Read shared workflows"),

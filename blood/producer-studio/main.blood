@@ -701,7 +701,7 @@ test "framer_layout_dropdown_tabs_scene_editor_and_agent" {
         assert s.wf_validation_err.len() > 0
         producer_studio.state.update_state(mut s, .MarkRubricPass)
         assert s.toast_is_err
-        assert s.tooling.tools.len() == 14
+        assert s.tooling.tools.len() == 16
         producer_studio.state.update_state(mut s, .ToolInstallOrUpdate { tool_id: "ffmpeg", is_update: false })
         assert s.toast.contains("FFmpeg")
         assert !s.store.prefs.workflows_shared && !s.store.prefs.film_shared

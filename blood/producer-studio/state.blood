@@ -1458,7 +1458,7 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
         .ReprobeHardware => {
             s.hw = obs_bridge.hardware.probe_hardware(.None)
             s.tooling = obs_bridge.tooling.probe_tooling(s.state_dir, s.hw.clone(), s.mock_tooling)
-            set_toast(mut s, "Refreshed GPU, OBS 33, and 14-tool status.", false)
+            set_toast(mut s, "Refreshed GPU, OBS 33, and 16-tool status.", false)
         }
         .ToggleRecord => {
             s.store.recording = !s.store.recording
@@ -2127,7 +2127,7 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
         }
         .RefreshTooling => {
             s.tooling = obs_bridge.tooling.probe_tooling(s.state_dir, s.hw.clone(), s.mock_tooling)
-            set_toast(mut s, "Checked 14 Core & 3D Studio tools (${s.tooling.updates_available} updates available).", false)
+            set_toast(mut s, "Checked 16 Core & 3D Studio tools (${s.tooling.updates_available} updates available).", false)
         }
         .ToolInstallOrUpdate { tool_id, is_update } => {
             match obs_bridge.tooling.run_tool_action(s.state_dir, tool_id, is_update, s.mock_tooling) {

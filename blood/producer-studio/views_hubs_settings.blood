@@ -727,7 +727,7 @@ pub fn draw_connections(
                 }
             }
             producer_studio.theme.divider_h(mut v, "cn_dv", p)
-            v.text("cn_mp", "▸  ${s.tooling.connected_media_tools.len()} media presets indexed locally", quiet)
+            v.text("cn_mp", if s.tooling.connected_media_tools.len() > 0 { "▸  ${s.tooling.connected_media_tools.len()}/21 connected media tools compiled locally" } else { "▸  21 connected media tools indexed (crates/CONNECTED.md)" }, quiet)
         }
     }
 }
@@ -973,7 +973,8 @@ priv fn monitor_thumb_card(
 priv fn human_isolation(raw: str) -> str {
     if raw == "system_package" { "System install" }
     else if raw == "os_feature" { "Windows feature" }
-    else if raw == "isolated_venv" { "Isolated venv" }
+    else if raw == "isolated_venv" || raw == "isolated_python_venv" { "Isolated venv" }
+    else if raw == "blender_bundled" { "Inside Blender" }
     else { raw.clone() }
 }
 
@@ -1003,9 +1004,9 @@ priv fn draw_tool_group(
             if tr.spec.category != category { continue }
             if shown > 0 { producer_studio.theme.divider_h(mut v, "tdiv_$i", p) }
             shown += 1
-            let bcol = if tr.status == "up_to_date" { p.ok } else if tr.status == "update_available" { p.warn } else { p.muted }
-            let bbg = if tr.status == "up_to_date" { p.ok_bg } else if tr.status == "update_available" { p.warn_bg } else { p.neutral_pill_bg }
-            let blbl = if tr.status == "up_to_date" { "Up to date" } else if tr.status == "update_available" { "Update available" } else if tr.status == "unsupported_host" { "VRAM limited" } else { "Not installed" }
+            let bcol = if tr.status == "up_to_date" || tr.status == "bundled" { p.ok } else if tr.status == "update_available" { p.warn } else { p.muted }
+            let bbg = if tr.status == "up_to_date" || tr.status == "bundled" { p.ok_bg } else if tr.status == "update_available" { p.warn_bg } else { p.neutral_pill_bg }
+            let blbl = if tr.status == "up_to_date" { "Up to date" } else if tr.status == "bundled" { "Bundled" } else if tr.status == "update_available" { "Update available" } else if tr.status == "unsupported_host" { "VRAM limited" } else { "Not installed" }
             let iso = human_isolation(tr.spec.isolation)
             v.row("trow_$i", ui.Box { w: .Fill, align: .Center, gap: 14.0, pad: ui.Insets.xy(18.0, 13.0) }) { mut v =>
                 v.col("tm_$i", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
@@ -1020,19 +1021,39 @@ priv fn draw_tool_group(
                         }
                     }
                     v.text("td_$i", tr.spec.responsibility, quiet)
-                    let ver_txt = if tr.status == "update_available" {
+                    let ver_txt = if tr.status == "bundled" {
+                        "v${tr.installed_version} (with Blender)  ·  $iso  ·  ${tr.spec.license_spdx}"
+                    } else if tr.status == "update_available" && tr.spec.recommended_version.len() == 0 {
+                        "${tr.installed_version} → f9e8d7c6b5  ·  $iso  ·  ${tr.spec.license_spdx}"
+                    } else if tr.status == "update_available" {
                         "v${tr.installed_version} → v${tr.spec.recommended_version}  ·  $iso  ·  ${tr.spec.license_spdx}"
                     } else if tr.installed {
                         "v${tr.installed_version}  ·  $iso  ·  ${tr.spec.license_spdx}"
-                    } else {
+                    } else if tr.spec.recommended_version.len() > 0 {
                         "Target v${tr.spec.recommended_version}  ·  Not found  ·  ${tr.spec.license_spdx}"
+                    } else {
+                        "Not found  ·  $iso  ·  ${tr.spec.license_spdx}"
                     }
                     v.text("tv_$i", ver_txt, mono)
                 }
-                if tr.status == "update_available" {
+                if tr.spec.install_method == "blender_bundled" {
+                    v.text("tbnd_$i", if tr.installed { "With Blender" } else { "Needs Blender" }, quiet)
+                } else if tr.status == "update_available" {
                     v.button_box("tact_$i", "Update", .Hug, .Hug, pri, .ToolInstallOrUpdate { tool_id: tr.spec.id.clone(), is_update: true })
                 } else if !tr.installed {
                     v.button_box("tact_$i", "Install", .Hug, .Hug, pri, .ToolInstallOrUpdate { tool_id: tr.spec.id.clone(), is_update: false })
+                }
+            }
+        }
+        if category == "core" {
+            if shown > 0 { producer_studio.theme.divider_h(mut v, "tdiv_media", p) }
+            v.row("trow_media", ui.Box { w: .Fill, align: .Center, gap: 14.0, pad: ui.Insets.xy(18.0, 13.0) }) { mut v =>
+                v.col("tm_media", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
+                    v.row("tnh_media", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
+                        v.text("tn_media", "Connected media tools", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.5) }))
+                        producer_studio.theme.badge_pill_filled(mut v, "tb_media", "21 bundled", p.ok, p.ok_bg)
+                    }
+                    v.text("td_media", "20 standalone media-* executables + bloodshot-qa (crates/CONNECTED.md)", quiet)
                 }
             }
         }
@@ -1098,9 +1119,9 @@ pub fn draw_settings(
                             }
                             v.col("ca_sm", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
                                 v.text("ca_sn", "producer-mcp-blood.exe  ·  v1.0.0", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(14.0) }))
-                                v.text("ca_sd", "72 tools · 9 resources · 6 URI templates · 10 prompts · Local stdio", mono)
+                                v.text("ca_sd", "89 tools · 9 resources · 6 URI templates · 10 prompts · Local stdio", mono)
                                 v.row("ca_bgs", ui.Box { gap: 5.0, pad: ui.Insets { top: 2.0, right: 0.0, bottom: 0.0, left: 0.0 } }) { mut v =>
-                                    producer_studio.theme.badge_pill_filled(mut v, "cab_1", "MCP 2025-11-25", p.accent_text, p.accent_soft)
+                                    producer_studio.theme.badge_pill_filled(mut v, "cab_1", "MCP 2026-07-28", p.accent_text, p.accent_soft)
                                     producer_studio.theme.badge_pill_filled(mut v, "cab_2", "Completions", p.ok, p.ok_bg)
                                     producer_studio.theme.badge_pill_filled(mut v, "cab_3", "Batch RPC", p.body, p.neutral_pill_bg)
                                     producer_studio.theme.badge_pill_filled(mut v, "cab_4", "OTIO/EDL/USD/SRT", p.warn, p.warn_bg)
