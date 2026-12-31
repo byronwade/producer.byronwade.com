@@ -255,28 +255,35 @@ pub fn density_from_str(s: str) -> DensityKind {
 pub fn is_narrow(w: f32) -> bool { w < 760.0 }
 pub fn is_compact(w: f32) -> bool { w < 1080.0 }
 
-pub fn font_body(pt: f32) -> ui.Font { ui.Font.sized(pt, 0u8) }
-pub fn font_strong(pt: f32) -> ui.Font { ui.Font.sized(pt, ui.FACE_SEMIBOLD) }
+pub fn font_body(pt: f32) -> ui.Font { ui.Font.sized(pt, ui.FACE_REGULAR) }
+pub fn font_strong(pt: f32) -> ui.Font { ui.Font.sized(pt, ui.FACE_MEDIUM) }
 pub fn font_center(pt: f32, strong: bool) -> ui.Font {
-    ui.Font.aligned(pt, if strong { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }, .Center)
+    ui.Font.aligned(pt, if strong { ui.FACE_MEDIUM } else { ui.FACE_REGULAR }, .Center)
 }
 pub fn font_mono(pt: f32) -> ui.Font {
-    let f = ui.Font.sized(pt, ui.FACE_MONO)
+    let f = ui.Font.sized(pt, ui.FACE_TABULAR_MONO)
     ui.Font { tabular_digits: true, ..f }
 }
 pub fn font_num(pt: f32, strong: bool) -> ui.Font {
-    let f = ui.Font.sized(pt, if strong { ui.FACE_SEMIBOLD } else { 0u8 })
+    let f = ui.Font.sized(pt, if strong { ui.FACE_MEDIUM } else { ui.FACE_REGULAR })
     ui.Font { tabular_digits: true, ..f }
 }
 
-pub fn sheet_style(p: Palette) -> ui.Style {
+pub fn floating_sheet_style(p: Palette) -> ui.Style {
     ui.Style {
         bg: .Some(p.sheet)
         border: .Some(p.sheet_border)
         border_w: 1.0
         radius: 14.0
         clip_children: true
+        shadow_blur: if p.light { 8.0 } else { 4.0 }
+        shadow_dy: 1.0
+        shadow_alpha: if p.light { 0.06 } else { 0.28 }
     }
+}
+
+pub fn sheet_style(p: Palette) -> ui.Style {
+    floating_sheet_style(p)
 }
 
 pub fn group_card_style(p: Palette) -> ui.Style {
@@ -317,9 +324,14 @@ pub fn commit_btn_style(p: Palette) -> ui.Style {
         hover_bg: .Some(ui.Color.mix_srgb(p.cta_bg, p.sheet, 0.10))
         pressed_bg: .Some(ui.Color.mix_srgb(p.cta_bg, p.sheet, 0.18))
         color: .Some(p.cta_fg)
+        border: .Some(if p.light { p.rim_strong } else { ui.Color.from_rgb(0xE2DFD9u32, 1.0) })
+        border_w: 1.0
         radius: 10.0
         pad: ui.Insets.xy(14.0, 7.0)
-        font: font_center(12.5, true)
+        font: font_center(13.0, true)
+        shadow_blur: 3.0
+        shadow_dy: 1.0
+        shadow_alpha: if p.light { 0.14 } else { 0.24 }
     }
 }
 
@@ -333,7 +345,7 @@ pub fn subtle_btn_style(p: Palette) -> ui.Style {
         border_w: 1.0
         radius: 8.0
         pad: ui.Insets.xy(12.0, 6.5)
-        font: font_center(12.0, true)
+        font: font_center(12.5, true)
     }
 }
 
@@ -345,7 +357,16 @@ pub fn quiet_btn_style(p: Palette) -> ui.Style {
         color: .Some(p.muted)
         radius: 8.0
         pad: ui.Insets.xy(10.0, 6.0)
-        font: font_center(12.0, true)
+        font: font_center(12.5, false)
+    }
+}
+
+pub fn circle_icon_btn_style(p: Palette) -> ui.Style {
+    ui.Style {
+        bg: .Some(ui.Color.clear())
+        hover_bg: .Some(p.hover)
+        pressed_bg: .Some(p.selected)
+        radius: 999.0
     }
 }
 
@@ -386,11 +407,9 @@ pub fn nav_item_style(p: Palette, active: bool) -> ui.Style {
 
 pub fn settings_nav_item_style(p: Palette, active: bool) -> ui.Style {
     ui.Style {
-        bg: .Some(if active { p.accent_soft } else { ui.Color.clear() })
-        hover_bg: .Some(if active { p.accent_soft } else { p.hover })
-        pressed_bg: .Some(p.accent_soft)
-        border: .Some(if active { p.accent_border } else { ui.Color.clear() })
-        border_w: if active { 1.0 } else { 0.0 }
+        bg: .Some(if active { p.selected } else { ui.Color.clear() })
+        hover_bg: .Some(if active { p.selected } else { p.hover })
+        pressed_bg: .Some(p.selected)
         color: .Some(if active { p.fg } else { p.body })
         radius: 8.0
         pad: ui.Insets.xy(10.0, 6.5 * p.pad_scale)
@@ -470,6 +489,13 @@ pub fn borderless_text_field<Msg>(
     )
 }
 
+pub fn status_word<Msg>(mut v: ui.View<Msg>, key: str, label: str, dot_color: ui.Color, text_color: ui.Color) {
+    v.row(key, ui.Box { w: .Hug, align: .Center, gap: 6.0 }) { mut v =>
+        producer_studio.icons.draw_dot(mut v, "${key}_d", 6.0, dot_color)
+        v.text("${key}_t", label, v.style(ui.Style { color: .Some(text_color), font: font_strong(12.0) }))
+    }
+}
+
 pub fn inset_text_field<Msg>(
     mut v: ui.View<Msg>,
     key: str,
@@ -487,7 +513,28 @@ pub fn inset_text_field<Msg>(
         pad: ui.Insets.xy(12.0, 4.0)
     })
     v.row("${key}_well", ui.Box { w: .Fill, align: .Center, style: well_st }) { mut v =>
-        borderless_text_field(mut v, key, placeholder, f, h_pt, 13.0, p, send)
+        borderless_text_field(mut v, key, placeholder, f, h_pt, 13.5, p, send)
+    }
+}
+
+pub fn inset_text_field_focused<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    placeholder: str,
+    f: ui.TextField,
+    h_pt: f32,
+    p: Palette,
+    send: |move ui.FieldChange| -> Msg
+) {
+    let well_st = v.style(ui.Style {
+        bg: .Some(p.field)
+        border: .Some(p.accent)
+        border_w: 2.0
+        radius: 10.0
+        pad: ui.Insets.xy(12.0, 4.0)
+    })
+    v.row("${key}_well", ui.Box { w: .Fill, align: .Center, style: well_st }) { mut v =>
+        borderless_text_field(mut v, key, placeholder, f, h_pt, 14.0, p, send)
     }
 }
 
@@ -498,8 +545,8 @@ pub fn toggle_pill<Msg>(
     move msg: Msg,
     p: Palette
 ) {
-    let track_bg = if checked { p.fg } else { if p.light { ui.Color.from_rgb(0xC9C4BAu32, 1.0) } else { ui.Color.from_rgb(0x36373Eu32, 1.0) } }
-    let thumb_bg = if checked { p.sheet } else { ui.Color.from_rgb(0xFFFFFFu32, 1.0) }
+    let track_bg = if checked { p.accent } else { if p.light { ui.Color.from_rgb(0xC9C4BAu32, 1.0) } else { ui.Color.from_rgb(0x36373Eu32, 1.0) } }
+    let thumb_bg = ui.Color.from_rgb(0xFFFFFFu32, 1.0)
     let track_st = v.style(ui.Style {
         bg: .Some(track_bg)
         radius: 999.0

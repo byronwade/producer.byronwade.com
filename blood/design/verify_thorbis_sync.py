@@ -139,6 +139,25 @@ def main() -> int:
         report["copy_mismatches"].append(msg)
         errors.append(msg)
 
+    # Check Thorbis floating 14px sheet, Ctrl+K blue focus ring, and zero blue row washes in nav rails
+    if "pub fn floating_sheet_style" not in theme_text or "radius: 14.0" not in theme_text:
+        msg = "theme.blood missing floating_sheet_style with 14.0pt radius"
+        report["layout_mismatches"].append(msg)
+        errors.append(msg)
+    if "pub fn inset_text_field_focused" not in theme_text or "border: .Some(p.accent)" not in theme_text:
+        msg = "theme.blood missing inset_text_field_focused electric-blue focus ring"
+        report["layout_mismatches"].append(msg)
+        errors.append(msg)
+    if "p.accent_soft" in main_text:
+        msg = "main.blood nav rails must not use blue accent_soft row washes (D-020)"
+        report["theme_mismatches"].append(msg)
+        errors.append(msg)
+    snav_idx = theme_text.find("pub fn settings_nav_item_style")
+    if snav_idx >= 0 and "p.accent_soft" in theme_text[snav_idx:snav_idx + 400]:
+        msg = "theme.blood settings_nav_item_style must not use blue accent_soft row wash (D-020)"
+        report["theme_mismatches"].append(msg)
+        errors.append(msg)
+
     print(json.dumps(report, indent=2))
     if errors:
         print(f"FAIL: {len(errors)} Thorbis sync issue(s).", file=sys.stderr)

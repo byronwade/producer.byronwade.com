@@ -389,9 +389,9 @@ pub fn draw_live(
     mut v: ui.View<producer_studio.state.Msg>
 ) {
     let narrow = producer_studio.theme.is_narrow(vw)
-    let h1 = v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(19.0) })
-    let quiet = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.0) })
-    let lbl = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_strong(11.5) })
+    let h1 = v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(22.0) })
+    let quiet = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.5) })
+    let lbl = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_strong(12.0) })
     let mono = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_num(11.5, false) })
     let meter_bg = v.style(ui.Style { bg: .Some(p.field), radius: 999.0 })
     let subtle = v.style(producer_studio.theme.subtle_btn_style(p))
@@ -403,27 +403,26 @@ pub fn draw_live(
     let active_sc = s.store.scenes[if s.obs_scene_idx < s.store.scenes.len() { s.obs_scene_idx } else { 0 }]
 
     v.scroll("lv_sc", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-        v.col("lv_wrap", ui.Box { w: .Fill, pad: ui.Insets.xy(20.0, 12.0), gap: 12.0 }) { mut v =>
-            v.row("lv_top", ui.Box { w: .Fill, align: .Center, gap: 10.0 }) { mut v =>
+        v.col("lv_wrap", ui.Box { w: .Fill, pad: ui.Insets.xy(if narrow { 14.0 } else { 24.0 }, 18.0), gap: 20.0 }) { mut v =>
+            v.row("lv_top", ui.Box { w: .Fill, align: .Center, gap: 12.0 }) { mut v =>
                 v.text("lv_h", "Live Control Room", h1)
-                producer_studio.theme.badge_pill_filled(
+                producer_studio.theme.status_word(
                     mut v,
                     "lv_mode",
                     if s.obs_live_active { "Live OBS ${s.hw.obs.version_string}" } else { "Safe synthetic" },
                     if s.obs_live_active { p.ok } else { p.warn },
-                    if s.obs_live_active { p.ok_bg } else { p.warn_bg }
+                    p.muted
                 )
                 v.spacer("lv_tsp", .Fill, .Fixed { pt: 1.0 })
                 v.button_box("lv_tr", "Transition: ${s.store.transition_name}", .Hug, .Hug, subtle, .CycleTransition)
                 v.button_box("lv_obs", if s.obs_live_active { "Stop Live OBS" } else { "Connect Live OBS" }, .Hug, .Hug, pri, .TryStartLiveObs)
             }
-            producer_studio.theme.divider_h(mut v, "lv_d1", p)
 
-            v.row("lv_body", ui.Box { w: .Fill, gap: 22.0 }) { mut v =>
+            v.row("lv_body", ui.Box { w: .Fill, gap: 24.0 }) { mut v =>
                 v.col("lv_mon", ui.Box { w: .Fixed { pt: mon_w }, gap: 10.0 }) { mut v =>
                     v.text("lm_lbl", "Program monitor · ${active_sc.name}", lbl)
                     if !s.tex.monitor.is_none() {
-                        v.image_styled("lm_img", ui.Size { w: mon_w, h: mon_h }, s.tex.monitor, v.style(ui.Style { radius: 10.0 }))
+                        v.image_styled("lm_img", ui.Size { w: mon_w, h: mon_h }, s.tex.monitor, v.style(ui.Style { radius: 10.0, border: .Some(p.rim), border_w: 1.0 }))
                     }
                     v.row("lv_pads", ui.Box { gap: 6.0 }) { mut v =>
                         v.button_box("pad1", "Intro sting", .Hug, .Hug, subtle, .TriggerSoundPad { pad: "Intro Sting" })
@@ -433,7 +432,6 @@ pub fn draw_live(
                     }
                 }
                 if !narrow {
-                    producer_studio.theme.divider_v(mut v, "lv_dv", p)
                     v.col("lv_sc_col", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
                         v.row("lsc_h", ui.Box { w: .Fill, align: .Center }) { mut v =>
                             v.text("lsc_t", "Scenes", lbl)
@@ -460,8 +458,7 @@ pub fn draw_live(
                 }
             }
 
-            producer_studio.theme.divider_h(mut v, "lv_d2", p)
-            v.col("lv_mix", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+            v.col("lv_mix", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
                 v.text("mix_h", "Audio mixer · 6 tracks (1s peak hold · 12 dB/s decay)", lbl)
                 for i in 0..s.store.audio_channels.len() {
                     let ch = s.store.audio_channels[i]

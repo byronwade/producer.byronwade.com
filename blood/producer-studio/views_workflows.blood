@@ -215,12 +215,12 @@ pub fn draw_workflows(
                                 v.row("we_ch", ui.Box { w: .Fill, align: .Center }) { mut v =>
                                     v.text("we_cl", "Host compatibility · ${s.hw.gpu.name} (${std.f32.round(s.hw.gpu.vram_gb * 10.0) / 10.0} GB VRAM)", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.0) }))
                                     v.spacer("we_csp", .Fill, .Fixed { pt: 1.0 })
-                                    producer_studio.theme.badge_pill_filled(
+                                    producer_studio.theme.status_word(
                                         mut v,
                                         "we_cb",
                                         wf_human_status(compat.overall_readiness),
                                         if compat.overall_readiness == "ready" { p.ok } else { p.warn },
-                                        if compat.overall_readiness == "ready" { p.ok_bg } else { p.warn_bg }
+                                        p.muted
                                     )
                                 }
                                 v.text("we_rm", "VRAM budget: ${st_item.vram_budget_gb} GB  ·  Zero paid APIs  ·  Isolated Python/CUDA", mono)

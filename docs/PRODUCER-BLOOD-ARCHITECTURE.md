@@ -1,0 +1,105 @@
+# Producer & Experimental Blood Architecture
+
+**Status:**
+- **Current (shipped/active desktop product):** Rust + Tauri/WebView2 workspace (`Cargo.toml`, `crates/bloodshot-core`, `crates/libobs-sys`, `crates/obs-bridge`, `crates/producer-mcp`, `crates/studio-app`, `studio-ui/`).
+- **Experimental (self-contained under `blood/`):** Blood `v0.0.28` native suite (`producer-blood.exe`, `producer-live.exe`, `producer-studio.exe`, `producer-edit.exe`, `producer-mcp-blood.exe`) built with Direct3D 12 + DirectWrite + DirectComposition + zero WebView2 dependency.
+
+Neither path replaces the other without a separate engineering proposal, full live-capture parity, and explicit release approval.
+
+## System Topology
+
+```mermaid
+flowchart LR
+    U["Creator (Create / Direct / Pro)"] --> LCH["Producer Launcher (producer-blood.exe)"]
+    LCH --> LIVE["Producer Live (producer-live.exe)"]
+    LCH --> STU["Producer Studio (producer-studio.exe)"]
+    LCH --> EDT["Producer Edit (producer-edit.exe)"]
+    LIVE --> CORE["Producer Core (.producer package)"]
+    STU --> CORE
+    EDT --> CORE
+    AI["Producer Intelligence (16 roles, 10 steps)"] --> CORE
+    MCP["producer-mcp-blood.exe (89 tools)"] --> CORE
+    STU --> BL["Blender 5.2.1 LTS Bridge (.blend / .usda / PNG)"]
+    STU --> FF["FFmpeg 9.1 / FFprobe 9.1 Bridge"]
+    EDT --> FF
+    LIVE --> OBS["OBS 33.0.3 Read-Only Probe (initialized=false)"]
+```
+
+## Product Boundaries
+
+1. **Portable `.producer` Core (`blood/producer-core/`):**
+   - Stores `project.json`, `graph.json`, `assets.json`, `timeline.json`, `continuity.json`, `render_queue.json`, and immutable revision snapshots under `history/rev-N.json`.
+   - Content-addresses media with pure SHA-256 (`sha256.blood`), keeping original camera/Live recordings immutable.
+   - Propagates `stale_render` downstream from Studio scene mutations to `render_output` / `timeline_instance` nodes without altering editorial clip timings (`start_s`, `duration_s`) or clean unaffected shots.
+2. **Launcher & 3 Standalone Apps:**
+   - Blood `v0.0.28` requires `std.sys.Host` to be granted only inside a `pub fn main()` belonging to a package with zero workspace dependents.
+   - `producer-studio` is therefore a shared library (no `entry`), wrapped by four thin program-root packages (`producer-app`, `producer-live-app`, `producer-studio-app`, `producer-edit-app`).
+   - All four apps share the same `Producer Core`, `Ctrl+K` command palette, `Create | Direct | Pro` progressive-disclosure modes, and Thorbis Design tokens.
+3. **Producer Intelligence & 89-Tool MCP:**
+   - Exposes 89 strict-schema stdio JSON-RPC 2.0 tools (including 17 new `.producer`, screenplay/continuity, FFmpeg/Blender, render-queue, and 10-step planner tools).
+   - Zero live paid API calls, zero unauthorized uploads, and explicit limitation reporting on every dry-run/executed plan.
+4. **Rust Desktop App Preservation:**
+   - Existing `crates/` and `studio-ui/` remain intact, including PR #24–#26 features and the merged Local Tooling Manager (`crates/studio-app/src/tooling.rs`, `studio-ui/tooling-manager.{js,css}`).
+   - Connected standalone media tools (`crates/CONNECTED.md`, 20 `media-*` tools + `bloodshot-qa`) are never edited directly.
+
+## Blood `v0.0.28` Capabilities & Pre-Alpha Limits
+
+- **Verified working:** Native Windows x86_64 builds (`clang 22.1.8` + `lld-link`), D3D12 + DirectWrite headless PNG rendering (`~724–2,176 us` GPU submit on host RTX 3080), Win32 `LoadLibraryExW` OBS probing, Win32 JobObject-contained subprocess bridges for FFmpeg 9.1 and Blender 5.2, strict JSON codecs, and workspace-scoped native unit tests.
+- **Deliberately avoided / limits:**
+  - Pre-alpha language; no backward-compatibility guarantees prior to `1.0`.
+  - Unaudited built-in networking/crypto (`http`, `tls`, `tls.io`, `crypto.awslc`, `tls.awslc`) are never imported.
+  - `std.sys.Host` restricted to dependency-free program-root packages.
+  - `std.parse.f32` unavailable (uses `std.json.decode<f32>`), bitwise NOT on `u32` uses `^ 0xffffffffu32`, `catch` applies to typed error enums/structs rather than `Result<T, str>`.
+
+## `blooplabs-ai/rea-bloodshot` External Audit
+
+- Inspected via `gh` metadata: Linux-targeted (Ubuntu 24.04) Blood + Bloodshot video rebuild / cel-redraw / frame-verifier prototype.
+- **Licensing status:** `licenseInfo: null` (no explicit open-source license detected).
+- **Decision:** Zero code copied from `rea-bloodshot`; only publicly documented concepts/design parity with this repo's own `crates/bloodshot-core/` were used.
+
+## External Dependency & Licensing SBOM
+
+| Component | Version / Source | License / Risk Notes |
+|---|---|---|
+| Producer desktop & workspace | This repository | GPL-2.0 (`CONTRIBUTING.md`) |
+| Blood toolchain | `v0.0.28` (`096ab950...6aa0b`) | Pre-alpha; unaudited TLS/crypto excluded |
+| Thorbis Design tokens | Local `C:/Dev/thorbis-design/src/styles/tokens.generated.css` (`5C30FC40...76A66`) | Local token sync verified by `blood/design/verify_thorbis_sync.py` (`exact_match`) |
+| OBS Studio runtime | `33.0.3` (`obs.dll`, probe-only in Blood) | GPL-2.0; read-only symbol probe (`initialized=false`) |
+| Blender | `5.2.1 LTS` (external subprocess) | GPL-3.0+; invoked out-of-process with parameterized scripts |
+| FFmpeg / FFprobe | `9.1` (external subprocess) | LGPL/GPL build-dependent; invoked out-of-process |
+| Optional Hunyuan3D 2.1 (probe warning only) | External model (not bundled) | **Territorial commercial-use restrictions** — verify distribution region before enabling |
+| `blooplabs-ai/rea-bloodshot` | Inspected externally only | `licenseInfo: null` — **no code copied** |
+
+## Measured Verification Baselines
+
+Hardware: `NVIDIA GeForce RTX 3080` (`10,240 MiB` VRAM), Windows, Python `3.12.10`, Node `v22.21.1`.
+Key commits on branch `t3/merge-cleanup-rebuild-producer`: `138764e` (merged unmerged tooling/`blood/`/`scene_speed.rs`), `ab65dd5` (Thorbis sync + `producer-core` + FFmpeg/Blender bridges), `94f1ac7` (Launcher/Live/Studio/Edit + Palette + 89-tool MCP + 4 program-root packages).
+
+- `blood/producer-blood.exe`: `3,984,896` bytes
+- `blood/producer-live.exe`: `3,980,800` bytes
+- `blood/producer-studio.exe`: `3,972,096` bytes
+- `blood/producer-edit.exe`: `3,992,576` bytes
+- `blood/producer-mcp-blood.exe`: `2,046,976` bytes
+- `target/release/producer.exe`: `39,137,280` bytes (clean, zero personal paths)
+- `target/release/producer-mcp.exe`: `6,469,120` bytes (clean, zero personal paths)
+- `blood check --all-errors`: `ok: check` (exit 0)
+- `blood test --show-output`: `46/46` passed
+- `blood/design/verify_thorbis_sync.py`: `PASS` (`exact_match`, floating `14px` sheet + `Ctrl+K` focus ring + zero nav blue washes)
+- `blood/verify_parity.py`: `8/8` match
+- `blood/verify_blood_slice.py`: `121/121` stdio E2E checks
+- `blood/verify_acceptance.py`: `6/6` suites passed, 12 headless D3D12 PNGs visually inspected across Dark, Obsidian, Light, and `390px` mobile (see [blood/MIGRATION.md](../blood/MIGRATION.md) for per-suite byte counts and durations)
+- `cargo check --workspace --tests --examples`: `PASS` (`17.83s`)
+- `cargo test --locked -p producer-mcp`: `25` passed, `0` failed, `1` ignored (`12` unit + `1` golden + `12` rpc)
+- `cargo test --locked -p studio-app --lib -- tooling security`: `16` passed, `0` failed
+- `python -B -E -m unittest discover -s research -v`: `25/25` OK
+- `python -B -I -m unittest discover -s research/release -v`: `10/10` OK
+- `python -B scripts/verify_tooling_ui.py` (against release `producer.exe`): timed out (`20s`) waiting for `.tm-panel` to become visible after clicking `#toolingMarker` in `--serve-ui` browser read-only preview (open item in merged `studio-ui/` harness).
+- Known Windows CRLF note: `node research/verify-evidence.mjs` reports `1422 !== 1404` on `research/protocol.json` strictly due to `core.autocrlf=true` expanding 18 LF bytes to CRLF on checkout (`18` CRLF pairs, `0` LF-only); the committed research record file was not altered.
+
+## Open Gaps Before Any Product Promotion
+
+1. Live OBS capture/mixing/encoding inside Blood (currently read-only probe + `"session_mode": "mock"` tools).
+2. Interactive visible-window IME/pointer/UIA/accessibility soak testing (current UI verification is headless D3D12 + `ui.Scene`).
+3. Substring-based `looks_like_secret` false positive on benign identifiers like `"dusk_fill"` (`"sk_"`).
+4. Merged `studio-ui/` browser read-only preview timeout in `scripts/verify_tooling_ui.py` (`.tm-panel` stayed hidden after clicking `#toolingMarker`).
+5. Rust-hosted tooling/model manager parity and explicit engineering/release approval before promoting any Blood component out of **Experimental**.

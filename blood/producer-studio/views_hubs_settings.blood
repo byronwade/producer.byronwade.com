@@ -37,13 +37,24 @@ pub fn draw_settings_sidebar(
     let grp_st = v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_body(11.5) })
     let srch_st = v.style(ui.Style {
         bg: .Some(p.field)
-        border: .Some(p.accent_border)
+        border: .Some(p.rim)
         border_w: 1.0
         radius: 9.0
         pad: ui.Insets.xy(10.0, 2.0)
     })
 
     v.col("set_nav", ui.Box { w: .Fixed { pt: 232.0 }, h: .Fill, gap: 2.0, style: side_st }) { mut v =>
+        v.row("st_back", ui.Box {
+            w: .Fill
+            h: .Fixed { pt: 30.0 }
+            align: .Center
+            gap: 8.0
+            style: v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(p.hover), radius: 8.0, pad: ui.Insets.xy(10.0, 4.0) })
+        }) { mut v =>
+            v.on_click(.SetActiveApp { app: .Launcher })
+            producer_studio.icons.draw_icon(mut v, "stb_ic", .ChevronLeft, 13.0, p.muted)
+            v.text("stb_tx", "Back to studio", v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.5) }))
+        }
         v.col("st_hdr", ui.Box { w: .Fill, pad: ui.Insets.xy(10.0, 6.0) }) { mut v =>
             v.text("st_ht", "Settings", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(14.5) }))
         }
@@ -153,7 +164,7 @@ pub fn draw_framer_projects_grid(
     let narrow = producer_studio.theme.is_narrow(vw)
     let h1 = v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(24.0) })
     let quiet = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.0) })
-    let blue_btn = v.style(producer_studio.theme.accent_btn_style(p))
+    let blue_btn = v.style(producer_studio.theme.commit_btn_style(p))
     let subtle = v.style(producer_studio.theme.subtle_btn_style(p))
     let avail = if narrow { vw - 36.0 } else { vw - 64.0 }
     let card_w = if narrow { avail } else { std.num.clamp<f32>((avail - 20.0) * 0.5, 280.0, 480.0) }
@@ -180,7 +191,7 @@ pub fn draw_framer_projects_grid(
                         let card_st = v.style(ui.Style {
                             bg: .Some(p.panel_raised)
                             hover_bg: .Some(p.hover)
-                            border: .Some(if is_act { p.accent_border } else { p.border })
+                            border: .Some(if is_act { p.rim_strong } else { p.border })
                             border_w: 1.0
                             radius: 12.0
                             clip_children: true

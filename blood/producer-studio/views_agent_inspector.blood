@@ -126,8 +126,8 @@ priv fn draw_agent_pane(
     })
     let has_text = s.cmd_field.value.trim().len() > 0
     let send_st = v.style(ui.Style {
-        bg: .Some(if has_text { p.accent } else { p.selected })
-        hover_bg: .Some(if has_text { ui.Color.mix_srgb(p.accent, ui.Color.from_rgb(0xFFFFFFu32, 1.0), 0.14) } else { p.hover })
+        bg: .Some(if has_text { p.cta_bg } else { p.selected })
+        hover_bg: .Some(if has_text { ui.Color.mix_srgb(p.cta_bg, p.sheet, 0.12) } else { p.hover })
         radius: 999.0
     })
     let undo_count = s.scene_undo.len() + s.film_undo.len() + s.workflow_undo.len()
@@ -149,28 +149,28 @@ priv fn draw_agent_pane(
             v.col("ag_feed", ui.Box { w: .Fill, pad: ui.Insets.all(10.0), gap: 9.0 }) { mut v =>
                 if s.store.threads.len() == 0 {
                     v.col("ag_empty", ui.Box { w: .Fill, gap: 6.0, style: card_st }) { mut v =>
-                        v.text("age_t", "Producer Agent", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.5) }))
-                        v.text("age_d", "Direct edits across Scene Editor, Film, Timeline, Scopes, and 3D Studio locally ($0 APIs).", v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(11.5) }))
+                        v.text("age_t", "Producer Agent", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.0) }))
+                        v.text("age_d", "Direct edits across Scene Editor, Film, Timeline, Scopes, and 3D Studio locally ($0 APIs).", v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.0) }))
                     }
                 } else {
                     let th = s.store.threads[s.store.threads.len() - 1]
                     for i in 0..th.messages.len() {
                         let m = th.messages[i]
                         if m.role == "user" {
-                            v.col("agm_$i", ui.Box { w: .Fill, gap: 5.0, style: card_st }) { mut v =>
-                                v.text("agmt_$i", m.text, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_body(11.8) }))
-                                producer_studio.theme.badge_pill_filled(mut v, "agmc_$i", ctx_short, p.accent_text, p.accent_soft)
+                            v.col("agm_$i", ui.Box { w: .Fill, gap: 4.0, style: card_st }) { mut v =>
+                                v.text("agmt_$i", m.text, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_body(12.5) }))
+                                v.text("agmc_$i", ctx_short, v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_body(10.5) }))
                             }
                         } else {
                             v.col("aga_$i", ui.Box { w: .Fill, gap: 5.0, pad: ui.Insets.xy(2.0, 2.0) }) { mut v =>
-                                v.text("agat_$i", m.text, v.style(ui.Style { color: .Some(p.body), font: producer_studio.theme.font_body(11.8) }))
+                                v.text("agat_$i", m.text, v.style(ui.Style { color: .Some(p.body), font: producer_studio.theme.font_body(12.5) }))
                                 for ci in 0..m.cards.len() {
                                     let tc = m.cards[ci]
                                     v.row("agtc_${i}_$ci", ui.Box { w: .Fill, align: .Center, gap: 6.0, style: tool_card_st }) { mut v =>
                                         producer_studio.icons.draw_icon(mut v, "agtci_${i}_$ci", .Check, 11.5, p.ok)
                                         v.col("agtcm_${i}_$ci", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
-                                            v.text("agtct_${i}_$ci", tc.title, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(11.0) }))
-                                            v.text("agtcd_${i}_$ci", tc.detail, v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_body(10.0) }))
+                                            v.text("agtct_${i}_$ci", tc.title, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(11.5) }))
+                                            v.text("agtcd_${i}_$ci", tc.detail, v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_body(10.5) }))
                                         }
                                     }
                                 }
@@ -191,16 +191,16 @@ priv fn draw_agent_pane(
             v.button_box("ag_undo", "Undo", .Hug, .Hug, v.style(ui.Style { bg: .Some(p.field), hover_bg: .Some(p.hover), border: .Some(p.border), border_w: 1.0, color: .Some(p.body), radius: 6.0, pad: ui.Insets.xy(8.0, 3.0), font: producer_studio.theme.font_center(10.5, true) }), .UndoLastCard)
         }
 
-        // Bottom Framer Agent Composer card
+        // Bottom recessed composer well
         v.col("ag_comp_w", ui.Box { w: .Fill, pad: ui.Insets { top: 2.0, right: 10.0, bottom: 10.0, left: 10.0 } }) { mut v =>
-            v.col("ag_comp", ui.Box { w: .Fill, gap: 8.0, style: composer_st }) { mut v =>
+            v.col("ag_comp", ui.Box { w: .Fill, gap: 8.0, style: v.style(ui.Style { bg: .Some(p.field), border: .Some(p.rim), border_w: 1.0, radius: 10.0, pad: ui.Insets.all(10.0) }) }) { mut v =>
                 producer_studio.theme.borderless_text_field(
                     mut v,
                     "ag_in",
                     "Ask Agent to edit scene…",
                     s.cmd_field,
-                    48.0,
-                    12.0,
+                    46.0,
+                    12.5,
                     p,
                     |move change| .CommandChange { change }
                 )
@@ -210,11 +210,11 @@ priv fn draw_agent_pane(
                     prompt_chip("apc_ck", "Key", "toggle chroma key", p, mut v)
                 }
                 v.row("ag_foot", ui.Box { w: .Fill, align: .Center, gap: 6.0 }) { mut v =>
-                    producer_studio.theme.badge_pill_filled(mut v, "ag_loc", "Local AI · $0", p.ok, p.ok_bg)
+                    producer_studio.theme.status_word(mut v, "ag_loc", "Local · $0", p.ok, p.muted)
                     v.spacer("ag_fsp", .Fill, .Fixed { pt: 1.0 })
                     v.row("ag_send", ui.Box { w: .Fixed { pt: 26.0 }, h: .Fixed { pt: 26.0 }, align: .Center, justify: .Center, style: send_st }) { mut v =>
                         v.on_click(.RunCommand)
-                        producer_studio.icons.draw_icon(mut v, "ag_si", .ArrowUp, 13.0, if has_text { ui.Color.from_rgb(0xFFFFFFu32, 1.0) } else { p.muted })
+                        producer_studio.icons.draw_icon(mut v, "ag_si", .ArrowUp, 13.0, if has_text { p.cta_fg } else { p.muted })
                     }
                 }
             }
@@ -336,7 +336,7 @@ priv fn draw_scene_inspector(
                 let next_si = (s.stock_idx + 1) % stocks.len()
                 v.button_box("icm_cy", "Next Stock", .Hug, .Hug, subtle, .SelectStock { idx: next_si })
             }
-            v.button_box("icm_usd", "Export .usda (OpenUSD)", .Fill, .Hug, v.style(producer_studio.theme.accent_btn_style(p)), .ExportUsd)
+            v.button_box("icm_usd", "Export .usda (OpenUSD)", .Fill, .Hug, v.style(producer_studio.theme.commit_btn_style(p)), .ExportUsd)
         }
         producer_studio.theme.divider_h(mut v, "ins_d5", p)
 
@@ -381,7 +381,7 @@ priv fn draw_inspector_pane(
                     v.button_box("ifp_1", "snap", .Fill, .Hug, subtle, .SelectFCurve { curve: "snap" })
                     v.button_box("ifp_2", "tactile", .Fill, .Hug, subtle, .SelectFCurve { curve: "spring_tactile" })
                 }
-                v.button_box("ifp_go", "Open Motion Graph", .Fill, .Hug, v.style(producer_studio.theme.accent_btn_style(p)), .SetEditorView { view: .MotionGraph })
+                v.button_box("ifp_go", "Open Motion Graph", .Fill, .Hug, v.style(producer_studio.theme.subtle_btn_style(p)), .SetEditorView { view: .MotionGraph })
                 v.button_box("ifp_ls", "Open Lip-Sync", .Fill, .Hug, subtle, .SetEditorView { view: .LipSync })
                 producer_studio.theme.divider_h(mut v, "ie_d2", p)
                 section_hdr("ie_ih", "Industry Interchange", p, mut v)
@@ -394,7 +394,7 @@ priv fn draw_inspector_pane(
                 section_hdr("ifm_h", "Film Inspector", p, mut v)
                 v.text("ifm_t", "${s.film_doc.title} · v${s.film_doc.version}", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.5) }))
                 v.text("ifm_s", "${s.film_doc.scenes.len()} scenes · ${s.shot_board.shots.len()} shots synced.", quiet)
-                v.button_box("ifm_sv", "Save scene", .Fill, .Hug, v.style(producer_studio.theme.accent_btn_style(p)), .SaveFilm)
+                v.button_box("ifm_sv", "Save scene", .Fill, .Hug, v.style(producer_studio.theme.commit_btn_style(p)), .SaveFilm)
                 v.button_box("ifm_un", "Undo edit", .Fill, .Hug, subtle, .UndoFilm)
                 v.button_box("ifm_pp", "Export .ppm sheet", .Fill, .Hug, subtle, .ExportContactSheet)
                 producer_studio.theme.divider_h(mut v, "ifm_d1", p)
@@ -402,7 +402,7 @@ priv fn draw_inspector_pane(
                 v.button_box("ifm_pl", "Shot Pipeline", .Fill, .Hug, subtle, .SetFilmView { view: .ShotPipeline })
                 v.button_box("ifm_dl", "Dailies & QC", .Fill, .Hug, subtle, .SetFilmView { view: .Dailies })
                 v.button_box("ifm_bt", "Bump Shot Take", .Fill, .Hug, subtle, .BumpShotTake { idx: s.shot_idx })
-                v.button_box("ifm_qc", "Run Delivery QC", .Fill, .Hug, v.style(producer_studio.theme.accent_btn_style(p)), .RunDeliveryQc)
+                v.button_box("ifm_qc", "Run Delivery QC", .Fill, .Hug, v.style(producer_studio.theme.commit_btn_style(p)), .RunDeliveryQc)
             }
         } else if s.mode == .Projects && s.project_tab == .Studio3D {
             v.col("ins_3d", ui.Box { w: .Fill, pad: ui.Insets.all(12.0), gap: 10.0 }) { mut v =>
@@ -417,7 +417,7 @@ priv fn draw_inspector_pane(
                     producer_studio.theme.checkbox_inline(mut v, "i3d_ap", "Requires approval", s.stage_req_approval, .ToggleStageApproval, p)
                     producer_studio.theme.checkbox_inline(mut v, "i3d_cp", "Checkpoints", s.stage_checkpoints, .ToggleStageCheckpoints, p)
                 }
-                v.button_box("i3d_sv", "Save stage", .Fill, .Hug, v.style(producer_studio.theme.accent_btn_style(p)), .SaveWorkflow)
+                v.button_box("i3d_sv", "Save stage", .Fill, .Hug, v.style(producer_studio.theme.commit_btn_style(p)), .SaveWorkflow)
             }
         } else if s.mode == .Projects && s.project_tab == .Scopes {
             let stocks = bloodshot_core.cinema.film_stocks()
@@ -426,7 +426,7 @@ priv fn draw_inspector_pane(
                 section_hdr("isc_h", "Color & Signal", p, mut v)
                 v.text("isc_st", cur_st.label, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.5) }))
                 step_well("isc_ev", "EV", "${std.f32.round(s.exposure_ev * 100.0) / 100.0}", .StepExposure { delta: -0.25 }, .StepExposure { delta: 0.25 }, p, mut v)
-                v.button_box("isc_lt", "Export .cube LUT", .Fill, .Hug, v.style(producer_studio.theme.accent_btn_style(p)), .ExportLut)
+                v.button_box("isc_lt", "Export .cube LUT", .Fill, .Hug, v.style(producer_studio.theme.commit_btn_style(p)), .ExportLut)
                 v.button_box("isc_aq", "Run Audio QA", .Fill, .Hug, subtle, .RunAudioQa)
                 v.button_box("isc_pq", "Run Flash QA", .Fill, .Hug, subtle, .RunPictureQa)
             }
@@ -436,7 +436,7 @@ priv fn draw_inspector_pane(
                 v.text("ilv_st", s.obs_live_status, quiet)
                 v.text("ilv_tr", "Transition: ${s.store.transition_name} (${s.store.transition_ms} ms)", mono)
                 v.button_box("ilv_ct", "Cycle transition", .Fill, .Hug, subtle, .CycleTransition)
-                v.button_box("ilv_go", "Open Scene Editor", .Fill, .Hug, v.style(producer_studio.theme.accent_btn_style(p)), .SetLiveTab { tab: .SceneEditor })
+                v.button_box("ilv_go", "Open Scene Editor", .Fill, .Hug, v.style(producer_studio.theme.subtle_btn_style(p)), .SetLiveTab { tab: .SceneEditor })
             }
         }
     }
@@ -449,11 +449,11 @@ pub fn draw_right_panel(
 ) {
     v.row("rp_outer", ui.Box { w: .Fixed { pt: 320.0 }, h: .Fill }) { mut v =>
         producer_studio.theme.divider_v(mut v, "rp_ldiv", p)
-        v.col("rp_col", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(p.canvas) }) }) { mut v =>
-            // Exact Framer right header: [ Agent ] [ Inspector ]
-            v.row("rp_hdr", ui.Box { w: .Fill, h: .Fixed { pt: 40.0 }, align: .Center, gap: 4.0, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
-                v.button_box("rpt_ag", "Agent", .Fill, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.right_pane_tab == .Agent)), .SetRightPaneTab { tab: .Agent })
-                v.button_box("rpt_in", "Inspector", .Fill, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.right_pane_tab == .Inspector)), .SetRightPaneTab { tab: .Inspector })
+        v.col("rp_col", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(p.sheet) }) }) { mut v =>
+            // Thorbis Inspector header (36pt, aligned flush with sheet View Bar)
+            v.row("rp_hdr", ui.Box { w: .Fill, h: .Fixed { pt: 36.0 }, align: .Center, gap: 4.0, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
+                v.button_box("rpt_ag", "Agent", .Fill, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.right_pane_tab == .Agent)), .SetRightPaneTab { tab: .Agent })
+                v.button_box("rpt_in", "Inspector", .Fill, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.right_pane_tab == .Inspector)), .SetRightPaneTab { tab: .Inspector })
             }
             producer_studio.theme.divider_h(mut v, "rp_hdiv", p)
             if s.right_pane_tab == .Agent {

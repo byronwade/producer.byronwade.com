@@ -1,34 +1,19 @@
-// Framer-inspired desktop chrome for Producer Blood (v9):
-// - Edge-to-edge 44pt top bar on p.canvas with 1px bottom hairline
-// - Single top-left mode dropdown containing EXACTLY 3 items:
-//   Live Streaming | Projects | Settings
-// - Projects major view tabs: Scene Editor | Editor | Film | 3D Studio | Scopes | Assets
-// - Live Streaming sub-tabs: Control Room | Scene Editor | Audio Mixer | Scopes
-// - Right-aligned transport/export actions + crisp 24pt statusbar
+// Thorbis Design System chrome for Producer Blood:
+// - Quiet 44pt Location Bar on canvas (zero bottom divider; breadcrumb dropdown + level switcher)
+// - Calm elevated mode dropdown overlay (selected = neutral fill, zero blue row wash)
+// - Responsive narrow nav for 390px mobile across Launcher | Live | Studio | Edit
+// - Whisper-quiet 24pt Statusbar on canvas below the floating 14px sheet
 namespace producer_studio.chrome
 
-priv fn topbar_tab(
-    key: str,
-    label: str,
-    active: bool,
-    p: producer_studio.theme.Palette,
-    move msg: producer_studio.state.Msg,
-    mut v: ui.View<producer_studio.state.Msg>
-) {
-    let st = v.style(ui.Style {
-        bg: .Some(if active { p.selected } else { ui.Color.clear() })
-        hover_bg: .Some(if active { p.selected } else { p.hover })
-        radius: 7.0
-        pad: ui.Insets.xy(10.0, 5.0)
-    })
-    let ink = if active { p.fg } else { p.muted }
-    let txt_st = v.style(ui.Style {
-        color: .Some(ink)
-        font: if active { producer_studio.theme.font_strong(12.0) } else { producer_studio.theme.font_body(12.0) }
-    })
-    v.row(key, ui.Box { w: .Hug, h: .Fixed { pt: 28.0 }, align: .Center, style: st }) { mut v =>
-        v.on_click(move msg)
-        v.text("${key}_t", label, txt_st)
+priv fn active_place_label(s: producer_studio.state.AppState) -> str {
+    if s.mode == .Settings { "Settings" }
+    else {
+        match s.active_app {
+            .Launcher => "Launcher"
+            .Live => "Live"
+            .Studio => "Studio"
+            .Edit => "Edit"
+        }
     }
 }
 
@@ -42,22 +27,22 @@ priv fn mode_menu_item(
     mut v: ui.View<producer_studio.state.Msg>
 ) {
     let st = v.style(ui.Style {
-        bg: .Some(if active { p.accent_soft } else { ui.Color.clear() })
-        hover_bg: .Some(if active { p.accent_soft } else { p.hover })
-        radius: 7.0
+        bg: .Some(if active { p.selected } else { ui.Color.clear() })
+        hover_bg: .Some(if active { p.selected } else { p.hover })
+        radius: 8.0
         pad: ui.Insets.xy(10.0, 8.0)
     })
-    let ink = if active { p.accent_text } else { p.muted }
+    let ink = if active { p.fg } else { p.muted }
     v.row(key, ui.Box { w: .Fill, align: .Center, gap: 9.0, style: st }) { mut v =>
         v.on_click(.SetMode { mode: target_mode })
         producer_studio.icons.draw_icon(mut v, "${key}_ic", icon, 14.5, ink)
         v.text("${key}_tx", label, v.style(ui.Style {
             color: .Some(if active { p.fg } else { p.body })
-            font: if active { producer_studio.theme.font_strong(12.5) } else { producer_studio.theme.font_body(12.5) }
+            font: if active { producer_studio.theme.font_strong(13.0) } else { producer_studio.theme.font_body(13.0) }
         }))
         v.spacer("${key}_sp", .Fill, .Fixed { pt: 1.0 })
         if active {
-            producer_studio.icons.draw_icon(mut v, "${key}_ck", .Check, 13.0, p.accent_text)
+            producer_studio.icons.draw_icon(mut v, "${key}_ck", .Check, 13.0, p.fg)
         }
     }
 }
@@ -70,128 +55,120 @@ pub fn draw_framer_topbar(
 ) {
     let bar_st = v.style(ui.Style {
         bg: .Some(p.canvas)
-        pad: ui.Insets.xy(10.0, 0.0)
+        pad: ui.Insets.xy(if narrow { 10.0 } else { 8.0 }, 0.0)
     })
     let trig_st = v.style(ui.Style {
         bg: .Some(if s.mode_menu_open { p.selected } else { ui.Color.clear() })
         hover_bg: .Some(p.hover)
-        border: .Some(if s.mode_menu_open { p.rim_strong } else { ui.Color.clear() })
-        border_w: if s.mode_menu_open { 1.0 } else { 0.0 }
         radius: 8.0
         pad: ui.Insets.xy(8.0, 5.0)
     })
-    let proj_pill_st = v.style(ui.Style {
-        bg: .Some(if s.projects_grid_open { p.selected } else { p.field })
-        hover_bg: .Some(p.hover)
-        border: .Some(p.border)
-        border_w: 1.0
-        radius: 7.0
-        pad: ui.Insets.xy(9.0, 4.0)
-    })
-    let quiet_icon_st = v.style(ui.Style {
-        bg: .Some(ui.Color.clear())
-        hover_bg: .Some(p.hover)
-        radius: 7.0
-    })
+    let quiet_icon_st = v.style(producer_studio.theme.circle_icon_btn_style(p))
     let rec_bg = if s.store.recording { p.rec } else { p.panel_raised }
     let rec_st = v.style(ui.Style {
         bg: .Some(rec_bg)
         hover_bg: .Some(if s.store.recording { p.rec } else { p.hover })
         border: .Some(if s.store.recording { p.rec } else { p.rim })
         border_w: 1.0
-        radius: 8.0
+        radius: 9.0
     })
     let cta_is_live = s.mode == .LiveStreaming
-    let cta_bg = if cta_is_live && s.store.streaming { p.ok } else { p.accent }
-    let cta_fg = if cta_is_live && s.store.streaming { ui.Color.from_rgb(0x0A140Eu32, 1.0) } else { ui.Color.from_rgb(0xFFFFFFu32, 1.0) }
+    let live_streaming_now = cta_is_live && s.store.streaming
+    let cta_bg = if live_streaming_now { p.ok } else { p.cta_bg }
+    let cta_fg = if live_streaming_now { ui.Color.from_rgb(0x0A140Eu32, 1.0) } else { p.cta_fg }
     let cta_st = v.style(ui.Style {
         bg: .Some(cta_bg)
-        hover_bg: .Some(ui.Color.mix_srgb(cta_bg, ui.Color.from_rgb(0xFFFFFFu32, 1.0), 0.14))
-        radius: 8.0
+        hover_bg: .Some(ui.Color.mix_srgb(cta_bg, p.sheet, 0.12))
+        border: .Some(if live_streaming_now { p.ok } else { p.rim_strong })
+        border_w: 1.0
+        radius: 10.0
     })
-    let mode_lbl = producer_studio.state.active_mode_label(s.mode)
+    let place_lbl = active_place_label(s)
+    let is_launcher = s.active_app == .Launcher && s.mode != .Settings
 
-    v.col("topbar_wrap", ui.Box { w: .Fill }) { mut v =>
-        v.row("topbar", ui.Box { w: .Fill, h: .Fixed { pt: 44.0 }, align: .Center, gap: 6.0, style: bar_st }) { mut v =>
-            // Single Top-Left Mode Dropdown Trigger: Live Streaming | Projects | Settings
-            v.row("mode_trig", ui.Box { w: .Hug, h: .Fixed { pt: 32.0 }, align: .Center, gap: 7.0, style: trig_st }) { mut v =>
-                v.on_click(.ToggleModeMenu)
-                producer_studio.icons.draw_logo_mark(mut v, "tb_logo", 20.0)
-                v.text("tb_mode_tx", mode_lbl, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.0) }))
-                producer_studio.icons.draw_icon(mut v, "tb_mode_ch", .ChevronDown, 12.0, p.muted)
+    v.row("topbar", ui.Box { w: .Fill, h: .Fixed { pt: 44.0 }, align: .Center, gap: 6.0, style: bar_st }) { mut v =>
+        // Calm Thorbis Location Bar breadcrumb (clicking toggles mode dropdown)
+        v.row("mode_trig", ui.Box { w: .Hug, h: .Fixed { pt: 30.0 }, align: .Center, gap: 6.0, style: trig_st }) { mut v =>
+            v.on_click(.ToggleModeMenu)
+            if narrow {
+                producer_studio.icons.draw_logo_mark(mut v, "tb_logo", 19.0)
+            } else {
+                v.text("tb_anc", "Producer", v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(13.0) }))
+                v.text("tb_sl", "/", v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_body(12.5) }))
             }
+            v.text("tb_mode_tx", place_lbl, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.5) }))
+            producer_studio.icons.draw_icon(mut v, "tb_mode_ch", .ChevronDown, 11.0, p.faint)
+        }
+        if !narrow && s.mode != .Settings && s.project_summary.name.len() > 0 {
+            v.text("tb_proj", "·  ${s.project_summary.name}", v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_body(12.5) }))
+        }
 
-            if !narrow {
-                v.col("tb_sep0_w", ui.Box { h: .Fixed { pt: 20.0 }, pad: ui.Insets.xy(4.0, 0.0) }) { mut v =>
-                    producer_studio.theme.divider_v(mut v, "tb_sep0", p)
-                }
-                topbar_tab("app_lch", "Launcher", s.active_app == .Launcher && s.mode != .Settings, p, .SetActiveApp { app: .Launcher }, mut v)
-                topbar_tab("app_liv", "Live", s.active_app == .Live && s.mode != .Settings, p, .SetActiveApp { app: .Live }, mut v)
-                topbar_tab("app_stu", "Studio", s.active_app == .Studio && s.mode != .Settings, p, .SetActiveApp { app: .Studio }, mut v)
-                topbar_tab("app_edi", "Edit", s.active_app == .Edit && s.mode != .Settings, p, .SetActiveApp { app: .Edit }, mut v)
-            }
+        v.spacer("tb_fill", .Fill, .Fixed { pt: 1.0 })
 
-            v.spacer("tb_fill", .Fill, .Fixed { pt: 1.0 })
+        // Narrow mobile actions: Search/Ctrl+K and Theme icons
+        if narrow {
+            producer_studio.theme.neutral_icon_btn(mut v, "tb_mcmd", .Search, 28.0, 14.5, p.muted, .TogglePalette, quiet_icon_st)
+            producer_studio.theme.neutral_icon_btn(mut v, "tb_mth", .Palette, 28.0, 14.5, p.muted, .ToggleTheme, quiet_icon_st)
+        }
 
-            // Progressive disclosure experience level switcher (Create | Direct | Professional)
-            if !narrow && s.mode != .Settings {
-                v.row("tb_lvl", ui.Box { w: .Hug, align: .Center, gap: 2.0, pad: ui.Insets.all(2.0), style: v.style(ui.Style { bg: .Some(p.field), border: .Some(p.border), border_w: 1.0, radius: 8.0 }) }) { mut v =>
-                    v.button_box("lv_cr", "Create", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.experience_level == .Create)), .SetExperienceLevel { level: .Create })
-                    v.button_box("lv_dr", "Direct", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.experience_level == .Direct)), .SetExperienceLevel { level: .Direct })
-                    v.button_box("lv_pr", "Pro", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.experience_level == .Professional)), .SetExperienceLevel { level: .Professional })
-                }
-                v.button_box("tb_cmdk", "Ctrl+K", .Hug, .Hug, v.style(producer_studio.theme.quiet_btn_style(p)), .TogglePalette)
-            }
-
-            // Right Framer action cluster
-            if !narrow && s.mode == .LiveStreaming {
-                producer_studio.theme.neutral_icon_btn(
-                    mut v,
-                    "tb_mic",
-                    if s.mic_muted { .MicOff } else { .Mic },
-                    28.0,
-                    14.5,
-                    if s.mic_muted { p.danger } else { p.muted },
-                    .ToggleMicMute,
-                    quiet_icon_st
-                )
-            }
-            if !narrow && s.mode != .Settings {
-                producer_studio.theme.neutral_icon_btn(mut v, "tb_play", .Play, 28.0, 14.0, p.muted, .ToggleCinema, quiet_icon_st)
-            }
-            if s.mode != .Settings {
-                v.row("tb_rec", ui.Box { w: .Fixed { pt: if narrow { 72.0 } else { 86.0 } }, h: .Fixed { pt: 29.0 }, align: .Center, justify: .Center, gap: 6.0, style: rec_st }) { mut v =>
-                    v.on_click(.ToggleRecord)
-                    producer_studio.icons.draw_dot(mut v, "tb_rdot", 8.0, if s.store.recording { ui.Color.from_rgb(0xFFFFFFu32, 1.0) } else { p.rec })
-                    v.text("tb_rtx", if s.store.recording { "Stop" } else { "Record" }, v.style(ui.Style { color: .Some(if s.store.recording { ui.Color.from_rgb(0xFFFFFFu32, 1.0) } else { p.fg }), font: producer_studio.theme.font_strong(12.0) }))
-                }
-                if cta_is_live {
-                    v.row("tb_cta", ui.Box { w: .Fixed { pt: if narrow { 74.0 } else { 88.0 } }, h: .Fixed { pt: 29.0 }, align: .Center, justify: .Center, gap: 6.0, style: cta_st }) { mut v =>
-                        v.on_click(.ToggleLive)
-                        producer_studio.icons.draw_icon(mut v, "tb_cic", .Broadcast, 13.5, cta_fg)
-                        v.text("tb_ctx", if s.store.streaming { "On air" } else { "Go live" }, v.style(ui.Style { color: .Some(cta_fg), font: producer_studio.theme.font_strong(12.0) }))
-                    }
-                } else {
-                    v.row("tb_cta", ui.Box { w: .Fixed { pt: if narrow { 70.0 } else { 80.0 } }, h: .Fixed { pt: 29.0 }, align: .Center, justify: .Center, gap: 5.0, style: cta_st }) { mut v =>
-                        v.on_click(.ExportContactSheet)
-                        v.text("tb_ctx", "Export", v.style(ui.Style { color: .Some(cta_fg), font: producer_studio.theme.font_strong(12.0) }))
-                    }
-                }
-            }
-            if !narrow && s.mode != .Settings && !s.projects_grid_open {
-                let rp_st = v.style(ui.Style {
-                    bg: .Some(if s.right_panel_open { p.selected } else { ui.Color.clear() })
-                    hover_bg: .Some(p.hover)
-                    radius: 7.0
-                })
-                producer_studio.theme.neutral_icon_btn(mut v, "tb_rp", .Sidebar, 28.0, 14.5, if s.right_panel_open { p.fg } else { p.muted }, .ToggleRightPanel, rp_st)
+        // Desktop progressive disclosure experience level switcher (Create | Direct | Pro)
+        if !narrow && s.mode != .Settings {
+            v.row("tb_lvl", ui.Box {
+                w: .Hug
+                align: .Center
+                gap: 2.0
+                pad: ui.Insets.all(2.0)
+                style: v.style(ui.Style { bg: .Some(p.field), border: .Some(p.border), border_w: 1.0, radius: 9.0 })
+            }) { mut v =>
+                v.button_box("lv_cr", "Create", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.experience_level == .Create)), .SetExperienceLevel { level: .Create })
+                v.button_box("lv_dr", "Direct", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.experience_level == .Direct)), .SetExperienceLevel { level: .Direct })
+                v.button_box("lv_pr", "Pro", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.experience_level == .Professional)), .SetExperienceLevel { level: .Professional })
             }
         }
-        producer_studio.theme.divider_h(mut v, "tb_bdiv", p)
+
+        // Quiet circular chrome icon controls (D-016 / D-020)
+        if !narrow && cta_is_live {
+            producer_studio.theme.neutral_icon_btn(
+                mut v,
+                "tb_mic",
+                if s.mic_muted { .MicOff } else { .Mic },
+                28.0,
+                14.5,
+                if s.mic_muted { p.danger } else { p.muted },
+                .ToggleMicMute,
+                quiet_icon_st
+            )
+        }
+        if !narrow && s.mode != .Settings {
+            producer_studio.theme.neutral_icon_btn(mut v, "tb_play", .Play, 28.0, 13.5, p.muted, .ToggleCinema, quiet_icon_st)
+        }
+
+        // Live-only broadcast transport controls (keeps Launcher/Studio/Edit calm: 1 ink commit per sheet)
+        if !narrow && cta_is_live {
+            v.row("tb_rec", ui.Box { w: .Fixed { pt: 82.0 }, h: .Fixed { pt: 30.0 }, align: .Center, justify: .Center, gap: 6.0, style: rec_st }) { mut v =>
+                v.on_click(.ToggleRecord)
+                producer_studio.icons.draw_dot(mut v, "tb_rdot", 7.0, if s.store.recording { ui.Color.from_rgb(0xFFFFFFu32, 1.0) } else { p.rec })
+                v.text("tb_rtx", if s.store.recording { "Stop" } else { "Record" }, v.style(ui.Style { color: .Some(if s.store.recording { ui.Color.from_rgb(0xFFFFFFu32, 1.0) } else { p.fg }), font: producer_studio.theme.font_strong(12.5) }))
+            }
+            v.row("tb_cta", ui.Box { w: .Fixed { pt: 86.0 }, h: .Fixed { pt: 30.0 }, align: .Center, justify: .Center, gap: 6.0, style: cta_st }) { mut v =>
+                v.on_click(.ToggleLive)
+                producer_studio.icons.draw_icon(mut v, "tb_cic", .Broadcast, 13.5, cta_fg)
+                v.text("tb_ctx", if s.store.streaming { "On air" } else { "Go live" }, v.style(ui.Style { color: .Some(cta_fg), font: producer_studio.theme.font_strong(12.5) }))
+            }
+        }
+
+        if !narrow && !is_launcher && s.mode != .Settings && !s.projects_grid_open && s.experience_level != .Create {
+            let rp_st = v.style(ui.Style {
+                bg: .Some(if s.right_panel_open { p.selected } else { ui.Color.clear() })
+                hover_bg: .Some(p.hover)
+                radius: 999.0
+            })
+            producer_studio.theme.neutral_icon_btn(mut v, "tb_rp", .Sidebar, 28.0, 14.5, if s.right_panel_open { p.fg } else { p.muted }, .ToggleRightPanel, rp_st)
+        }
     }
 }
 
-// Elevated Layer-1 top-left dropdown containing EXACTLY 3 items:
+// Elevated Layer-1 mode dropdown containing EXACTLY 3 items:
 // Live Streaming | Projects | Settings
 pub fn draw_mode_dropdown_overlay(
     s: producer_studio.state.AppState,
@@ -199,18 +176,18 @@ pub fn draw_mode_dropdown_overlay(
     mut v: ui.View<producer_studio.state.Msg>
 ) {
     let menu_st = v.style(ui.Style {
-        bg: .Some(p.panel_raised)
+        bg: .Some(if p.light { ui.Color.from_rgb(0xFFFFFFu32, 1.0) } else { p.panel_raised })
         border: .Some(p.rim_strong)
         border_w: 1.0
-        radius: 11.0
+        radius: 12.0
         pad: ui.Insets.all(6.0)
-        shadow_blur: 22.0
-        shadow_dy: 8.0
-        shadow_alpha: if p.light { 0.16 } else { 0.55 }
+        shadow_blur: 24.0
+        shadow_dy: 10.0
+        shadow_alpha: if p.light { 0.14 } else { 0.56 }
     })
-    v.col("mode_backdrop", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { top: 46.0, right: 0.0, bottom: 0.0, left: 10.0 } }) { mut v =>
+    v.col("mode_backdrop", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { top: 44.0, right: 0.0, bottom: 0.0, left: 240.0 } }) { mut v =>
         v.on_click(.CloseModeMenu)
-        v.col("mode_menu", ui.Box { w: .Fixed { pt: 210.0 }, gap: 2.0, style: menu_st }) { mut v =>
+        v.col("mode_menu", ui.Box { w: .Fixed { pt: 212.0 }, gap: 2.0, style: menu_st }) { mut v =>
             mode_menu_item("mm_live", .Broadcast, "Live Streaming", s.mode == .LiveStreaming, .LiveStreaming, p, mut v)
             mode_menu_item("mm_proj", .Productions, "Projects", s.mode == .Projects, .Projects, p, mut v)
             mode_menu_item("mm_set", .Sliders, "Settings", s.mode == .Settings, .Settings, p, mut v)
@@ -223,31 +200,12 @@ pub fn draw_narrow_nav(
     p: producer_studio.theme.Palette,
     mut v: ui.View<producer_studio.state.Msg>
 ) {
-    let bar_st = v.style(ui.Style { bg: .Some(p.canvas), pad: ui.Insets.xy(6.0, 4.0) })
-    v.col("mnav_w", ui.Box { w: .Fill }) { mut v =>
-        v.row("mnav", ui.Box { w: .Fill, gap: 3.0, align: .Center, style: bar_st }) { mut v =>
-            match s.mode {
-                .Projects => {
-                    v.button_box("mn_sc", "Scene", .Fill, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.project_tab == .SceneEditor)), .SetProjectTab { tab: .SceneEditor })
-                    v.button_box("mn_ed", "Edit", .Fill, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.project_tab == .Editor)), .SetProjectTab { tab: .Editor })
-                    v.button_box("mn_fm", "Film", .Fill, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.project_tab == .Film)), .SetProjectTab { tab: .Film })
-                    v.button_box("mn_3d", "3D", .Fill, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.project_tab == .Studio3D)), .SetProjectTab { tab: .Studio3D })
-                    v.button_box("mn_sp", "Scopes", .Fill, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.project_tab == .Scopes)), .SetProjectTab { tab: .Scopes })
-                }
-                .LiveStreaming => {
-                    v.button_box("mn_cr", "Live", .Fill, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.live_tab == .ControlRoom)), .SetLiveTab { tab: .ControlRoom })
-                    v.button_box("mn_ls", "Scene", .Fill, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.live_tab == .SceneEditor)), .SetLiveTab { tab: .SceneEditor })
-                    v.button_box("mn_mx", "Audio", .Fill, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.live_tab == .AudioMixer)), .SetLiveTab { tab: .AudioMixer })
-                    v.button_box("mn_sp", "Scopes", .Fill, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.live_tab == .Scopes)), .SetLiveTab { tab: .Scopes })
-                }
-                .Settings => {
-                    v.button_box("mn_tl", "Tools", .Fill, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.settings_tab == .Tooling)), .SetSettingsTab { tab: .Tooling })
-                    v.button_box("mn_lk", "Look", .Fill, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.settings_tab == .Look)), .SetSettingsTab { tab: .Look })
-                    v.button_box("mn_ca", "MCP", .Fill, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.settings_tab == .ConnectedApps)), .SetSettingsTab { tab: .ConnectedApps })
-                }
-            }
-        }
-        producer_studio.theme.divider_h(mut v, "mn_d", p)
+    let bar_st = v.style(ui.Style { bg: .Some(p.canvas), pad: ui.Insets { top: 0.0, right: 8.0, bottom: 6.0, left: 8.0 } })
+    v.row("mnav", ui.Box { w: .Fill, gap: 4.0, align: .Center, style: bar_st }) { mut v =>
+        v.button_box("mn_lc", "Launcher", .Fill, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.active_app == .Launcher && s.mode != .Settings)), .SetActiveApp { app: .Launcher })
+        v.button_box("mn_lv", "Live", .Fill, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.active_app == .Live && s.mode != .Settings)), .SetActiveApp { app: .Live })
+        v.button_box("mn_st", "Studio", .Fill, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.active_app == .Studio && s.mode != .Settings)), .SetActiveApp { app: .Studio })
+        v.button_box("mn_ed", "Edit", .Fill, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.active_app == .Edit && s.mode != .Settings)), .SetActiveApp { app: .Edit })
     }
 }
 
@@ -261,35 +219,27 @@ pub fn draw_statusbar(
         bg: .Some(p.canvas)
         pad: ui.Insets.xy(10.0, 0.0)
     })
-    let mono_st = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_num(10.5, false) })
-    let warn_pill_st = v.style(ui.Style {
-        bg: .Some(p.warn_bg)
-        radius: 999.0
-        pad: ui.Insets.xy(8.0, 2.0)
-    })
+    let mono_st = v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_num(11.0, false) })
     let si = producer_studio.state.active_scene_index(s)
     let sc_name = if s.store.scenes.len() > 0 { s.store.scenes[si].name.clone() } else { "No scene" }
 
-    v.col("sb_wrap", ui.Box { w: .Fill }) { mut v =>
-        producer_studio.theme.divider_h(mut v, "sb_tdiv", p)
-        v.row("statusbar", ui.Box { w: .Fill, h: .Fixed { pt: 24.0 }, align: .Center, gap: 8.0, style: bar_st }) { mut v =>
-            producer_studio.icons.draw_dot(mut v, "sb_dot", 5.5, if s.obs_live_active { p.ok } else { p.muted })
-            v.text("sb_mode", if narrow { "OBS ${s.hw.obs.version_string}" } else { "${s.obs_live_status}  ·  $sc_name" }, mono_st)
-            v.spacer("sb_fill", .Fill, .Fixed { pt: 1.0 })
-            if !narrow {
-                v.text("sb_fps", "FPS 30.0  ·  CPU 0.0%", mono_st)
-            }
-            let upd = s.tooling.updates_available
-            if upd > 0 {
-                let upd_lbl = if upd == 1 { "1 tool update" } else { "$upd tool updates" }
-                v.row("sb_upd", ui.Box { w: .Hug, align: .Center, gap: 5.0, style: warn_pill_st }) { mut v =>
-                    v.on_click(.RunQuickAction { action: "open_tooling" })
-                    producer_studio.icons.draw_dot(mut v, "sbu_d", 4.5, p.warn)
-                    v.text("sbu_t", upd_lbl, v.style(ui.Style { color: .Some(p.warn), font: producer_studio.theme.font_strong(10.0) }))
-                }
-            }
-            v.button_box("sb_q", "?", .Hug, .Hug, v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(p.hover), color: .Some(p.muted), radius: 6.0, pad: ui.Insets.xy(5.0, 1.5), font: producer_studio.theme.font_center(10.5, false) }), .ToggleShortcuts)
+    v.row("statusbar", ui.Box { w: .Fill, h: .Fixed { pt: 24.0 }, align: .Center, gap: 10.0, style: bar_st }) { mut v =>
+        producer_studio.icons.draw_dot(mut v, "sb_dot", 5.5, if s.obs_live_active { p.ok } else { p.muted })
+        v.text("sb_mode", if narrow { "OBS ${s.hw.obs.version_string}" } else { "${s.obs_live_status}  ·  $sc_name" }, mono_st)
+        v.spacer("sb_fill", .Fill, .Fixed { pt: 1.0 })
+        if !narrow {
+            v.text("sb_fps", "FPS 30.0  ·  CPU 0.0%", mono_st)
         }
+        let upd = s.tooling.updates_available
+        if upd > 0 {
+            let upd_lbl = if upd == 1 { "1 tool update" } else { "$upd tool updates" }
+            v.row("sb_upd", ui.Box { w: .Hug, align: .Center, gap: 5.0, pad: ui.Insets.xy(4.0, 1.0) }) { mut v =>
+                v.on_click(.RunQuickAction { action: "open_tooling" })
+                producer_studio.icons.draw_dot(mut v, "sbu_d", 5.0, p.warn)
+                v.text("sbu_t", upd_lbl, v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(11.0) }))
+            }
+        }
+        v.button_box("sb_q", "?", .Hug, .Hug, v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(p.hover), color: .Some(p.muted), radius: 999.0, pad: ui.Insets.xy(6.0, 1.0), font: producer_studio.theme.font_center(11.0, false) }), .ToggleShortcuts)
     }
 }
 
@@ -300,14 +250,14 @@ pub fn draw_teleprompter(
 ) {
     let st = v.style(ui.Style {
         bg: .Some(p.panel_raised)
-        border: .Some(p.accent_border)
+        border: .Some(p.rim)
         border_w: 1.0
         radius: 10.0
         pad: ui.Insets.xy(16.0, 9.0)
     })
     v.col("teleprompter", ui.Box { w: .Fill, gap: 4.0, style: st }) { mut v =>
         v.row("tp_h", ui.Box { w: .Fill, align: .Center }) { mut v =>
-            v.text("tp_l", "Teleprompter · ${s.film_doc.title}", v.style(ui.Style { color: .Some(p.accent_text), font: producer_studio.theme.font_strong(10.5) }))
+            v.text("tp_l", "Teleprompter · ${s.film_doc.title}", v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_strong(11.5) }))
             v.spacer("tp_sp", .Fill, .Fixed { pt: 1.0 })
             v.button_box("tp_x", "Hide", .Hug, .Hug, v.style(producer_studio.theme.quiet_btn_style(p)), .ToggleTeleprompter)
         }

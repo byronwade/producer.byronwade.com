@@ -367,37 +367,61 @@ pub fn draw_timeline(
     let subtle = v.style(producer_studio.theme.subtle_btn_style(p))
     let pri = v.style(producer_studio.theme.commit_btn_style(p))
     let group_st = v.style(producer_studio.theme.group_card_style(p))
-    let tw = std.num.clamp<f32>(vw - (if narrow { 96.0 } else { 142.0 }), 220.0, 820.0)
+    let tw = std.num.clamp<f32>(vw - (if narrow { 134.0 } else { 156.0 }), 176.0, 820.0)
     let eases = producer_studio.state.ease_names()
 
     v.scroll("tl_sc", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-        v.col("tl_wrap", ui.Box { w: .Fill, pad: ui.Insets.xy(24.0, 20.0), gap: 14.0 }) { mut v =>
+        v.col("tl_wrap", ui.Box { w: .Fill, pad: ui.Insets.xy(if narrow { 14.0 } else { 28.0 }, 20.0), gap: 16.0 }) { mut v =>
             v.col("tl_top_w", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
-                v.row("tl_top", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
-                    v.col("tl_hl", ui.Box { gap: 2.0 }) { mut v =>
-                        v.text("tl_h", "Editor  ·  ${s.store.timeline_fps} fps", h1)
-                        v.text("tl_s", "Playhead ${s.store.timeline_playhead_s}s · BPM ${s.bpm} · ${s.store.timeline_clips.len()} clips", quiet)
+                if narrow {
+                    v.col("tl_top_n", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
+                        v.col("tl_hl", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                            v.text("tl_h", "Editor  ·  ${s.store.timeline_fps} fps", h1)
+                            v.text("tl_s", "Playhead ${s.store.timeline_playhead_s}s · BPM ${s.bpm} · ${s.store.timeline_clips.len()} clips", quiet)
+                        }
+                        v.row("tl_views", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
+                            v.button_box("ev_tl", "Timeline", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.editor_view == .Timeline)), .SetEditorView { view: .Timeline })
+                            v.button_box("ev_mg", "Motion Graph", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.editor_view == .MotionGraph)), .SetEditorView { view: .MotionGraph })
+                            v.button_box("ev_ls", "Lip-Sync", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.editor_view == .LipSync)), .SetEditorView { view: .LipSync })
+                        }
                     }
-                    v.spacer("tl_tsp", .Fill, .Fixed { pt: 1.0 })
-                    v.row("tl_views", ui.Box { w: .Hug, gap: 4.0 }) { mut v =>
-                        v.button_box("ev_tl", "Timeline", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.editor_view == .Timeline)), .SetEditorView { view: .Timeline })
-                        v.button_box("ev_mg", "Motion Graph", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.editor_view == .MotionGraph)), .SetEditorView { view: .MotionGraph })
-                        v.button_box("ev_ls", "Lip-Sync", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.editor_view == .LipSync)), .SetEditorView { view: .LipSync })
+                    v.row("tl_btns_n1", ui.Box { w: .Fill, align: .Center, gap: 6.0 }) { mut v =>
+                        v.button_box("ph_l", "−0.5s", .Hug, .Hug, subtle, .StepPlayhead { delta: -0.5 })
+                        v.button_box("ph_r", "+0.5s", .Hug, .Hug, subtle, .StepPlayhead { delta: 0.5 })
+                        v.button_box("tl_sp", "Split", .Hug, .Hug, subtle, .SplitClipAtPlayhead)
+                        v.spacer("tl_n1sp", .Fill, .Fixed { pt: 1.0 })
+                        v.button_box("tl_add", "+ Add clip", .Hug, .Hug, pri, .AddTimelineClip)
                     }
-                }
-                v.row("tl_btns", ui.Box { w: .Fill, align: .Center, gap: 6.0 }) { mut v =>
-                    v.button_box("ph_l", "−0.5s", .Hug, .Hug, subtle, .StepPlayhead { delta: -0.5 })
-                    v.button_box("ph_r", "+0.5s", .Hug, .Hug, subtle, .StepPlayhead { delta: 0.5 })
-                    v.button_box("tl_sp", "Split", .Hug, .Hug, subtle, .SplitClipAtPlayhead)
-                    v.button_box("tl_add", "+ Add clip", .Hug, .Hug, pri, .AddTimelineClip)
-                    v.spacer("tl_exsp", .Fill, .Fixed { pt: 1.0 })
-                    v.button_box("ex_otio", ".otio", .Hug, .Hug, subtle, .ExportOtio)
-                    v.button_box("ex_edl", ".edl", .Hug, .Hug, subtle, .ExportEdl)
-                    v.button_box("ex_srt", ".srt", .Hug, .Hug, subtle, .ExportSrt)
+                    v.row("tl_btns_n2", ui.Box { w: .Fill, align: .Center, gap: 6.0 }) { mut v =>
+                        v.button_box("ex_otio", ".otio", .Hug, .Hug, subtle, .ExportOtio)
+                        v.button_box("ex_edl", ".edl", .Hug, .Hug, subtle, .ExportEdl)
+                        v.button_box("ex_srt", ".srt", .Hug, .Hug, subtle, .ExportSrt)
+                    }
+                } else {
+                    v.row("tl_top", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
+                        v.col("tl_hl", ui.Box { gap: 2.0 }) { mut v =>
+                            v.text("tl_h", "Editor  ·  ${s.store.timeline_fps} fps", h1)
+                            v.text("tl_s", "Playhead ${s.store.timeline_playhead_s}s · BPM ${s.bpm} · ${s.store.timeline_clips.len()} clips", quiet)
+                        }
+                        v.spacer("tl_tsp", .Fill, .Fixed { pt: 1.0 })
+                        v.row("tl_views", ui.Box { w: .Hug, gap: 4.0 }) { mut v =>
+                            v.button_box("ev_tl", "Timeline", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.editor_view == .Timeline)), .SetEditorView { view: .Timeline })
+                            v.button_box("ev_mg", "Motion Graph", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.editor_view == .MotionGraph)), .SetEditorView { view: .MotionGraph })
+                            v.button_box("ev_ls", "Lip-Sync", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.editor_view == .LipSync)), .SetEditorView { view: .LipSync })
+                        }
+                    }
+                    v.row("tl_btns", ui.Box { w: .Fill, align: .Center, gap: 6.0 }) { mut v =>
+                        v.button_box("ph_l", "−0.5s", .Hug, .Hug, subtle, .StepPlayhead { delta: -0.5 })
+                        v.button_box("ph_r", "+0.5s", .Hug, .Hug, subtle, .StepPlayhead { delta: 0.5 })
+                        v.button_box("tl_sp", "Split", .Hug, .Hug, subtle, .SplitClipAtPlayhead)
+                        v.button_box("tl_add", "+ Add clip", .Hug, .Hug, pri, .AddTimelineClip)
+                        v.spacer("tl_exsp", .Fill, .Fixed { pt: 1.0 })
+                        v.button_box("ex_otio", ".otio", .Hug, .Hug, subtle, .ExportOtio)
+                        v.button_box("ex_edl", ".edl", .Hug, .Hug, subtle, .ExportEdl)
+                        v.button_box("ex_srt", ".srt", .Hug, .Hug, subtle, .ExportSrt)
+                    }
                 }
             }
-            producer_studio.theme.divider_h(mut v, "tl_hdiv", p)
-
             if s.editor_view == .MotionGraph {
                 producer_studio.views_pipeline.draw_motion_graph(s, p, vw, mut v)
                 return
@@ -412,10 +436,18 @@ pub fn draw_timeline(
                 v.row("tl_ruler", ui.Box { w: .Fill, align: .Center, pad: ui.Insets.xy(12.0, 7.0), style: v.style(ui.Style { bg: .Some(p.field) }) }) { mut v =>
                     v.spacer("tlr_l", .Fixed { pt: 62.0 }, .Fixed { pt: 1.0 })
                     v.row("tlr_tc", ui.Box { w: .Fixed { pt: tw }, align: .Center }) { mut v =>
-                        let marks: [str; 6] = ["00:00", "00:04", "00:08", "00:12", "00:16", "00:20"]
-                        for mi in 0..6u64 {
-                            if mi > 0 { v.spacer("tms_$mi", .Fill, .Fixed { pt: 1.0 }) }
-                            v.text("tm_$mi", marks[mi], faint)
+                        if narrow {
+                            let marks_n: [str; 4] = ["00:00", "00:06", "00:12", "00:20"]
+                            for mi in 0..4u64 {
+                                if mi > 0 { v.spacer("tmsn_$mi", .Fill, .Fixed { pt: 1.0 }) }
+                                v.text("tmn_$mi", marks_n[mi], faint)
+                            }
+                        } else {
+                            let marks: [str; 6] = ["00:00", "00:04", "00:08", "00:12", "00:16", "00:20"]
+                            for mi in 0..6u64 {
+                                if mi > 0 { v.spacer("tms_$mi", .Fill, .Fixed { pt: 1.0 }) }
+                                v.text("tm_$mi", marks[mi], faint)
+                            }
                         }
                     }
                 }
@@ -451,7 +483,7 @@ pub fn draw_timeline(
                             let cx = cl.start_s * sec_w
                             let cw = std.num.max<f32>(16.0, cl.duration_s * sec_w)
                             let cy = 20.0 + lane * 42.0
-                            let col = hex_to_color(cl.color)
+                            let col = if cl.track == "Captions" && p.light { ui.Color.from_rgb(0x4A433Bu32, 1.0) } else { hex_to_color(cl.color) }
                             cv_fill_rect(mut c, cx, cy, cw, 28.0, col)
                             if ci == s.clip_idx {
                                 cv_stroke_rect(mut c, cx, cy, cw, 28.0, 1.5, p.fg)
@@ -463,15 +495,37 @@ pub fn draw_timeline(
                 }
             }
 
-            v.row("tl_ease_row", ui.Box { w: .Fill, align: .Center, gap: 6.0 }) { mut v =>
-                v.text("e_lbl", "Ease:", quiet)
-                for i in 0..6u64 {
-                    v.button_box("ez_$i", eases[i], .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, i == s.ease_idx)), .SelectEase { idx: i })
+            if narrow {
+                v.col("tl_ease_n", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+                    v.row("tl_en1", ui.Box { w: .Fill, align: .Center, gap: 6.0 }) { mut v =>
+                        v.text("e_lbl", "Ease:", quiet)
+                        for i in 0..3u64 {
+                            v.button_box("ez_$i", eases[i], .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, i == s.ease_idx)), .SelectEase { idx: i })
+                        }
+                    }
+                    v.row("tl_en2", ui.Box { w: .Fill, align: .Center, gap: 6.0 }) { mut v =>
+                        for i in 3..6u64 {
+                            v.button_box("ez_$i", eases[i], .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, i == s.ease_idx)), .SelectEase { idx: i })
+                        }
+                    }
+                    v.row("tl_en3", ui.Box { w: .Fill, align: .Center, gap: 6.0 }) { mut v =>
+                        v.text("bpm_t", "${s.bpm} BPM", mono)
+                        v.spacer("bpm_nsp", .Fill, .Fixed { pt: 1.0 })
+                        v.button_box("bpm_m", "−4", .Hug, .Hug, subtle, .StepBpm { delta: -4 })
+                        v.button_box("bpm_p", "+4", .Hug, .Hug, subtle, .StepBpm { delta: 4 })
+                    }
                 }
-                v.spacer("bpm_sp", .Fill, .Fixed { pt: 1.0 })
-                v.text("bpm_t", "${s.bpm} BPM", mono)
-                v.button_box("bpm_m", "−4", .Hug, .Hug, subtle, .StepBpm { delta: -4 })
-                v.button_box("bpm_p", "+4", .Hug, .Hug, subtle, .StepBpm { delta: 4 })
+            } else {
+                v.row("tl_ease_row", ui.Box { w: .Fill, align: .Center, gap: 6.0 }) { mut v =>
+                    v.text("e_lbl", "Ease:", quiet)
+                    for i in 0..6u64 {
+                        v.button_box("ez_$i", eases[i], .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, i == s.ease_idx)), .SelectEase { idx: i })
+                    }
+                    v.spacer("bpm_sp", .Fill, .Fixed { pt: 1.0 })
+                    v.text("bpm_t", "${s.bpm} BPM", mono)
+                    v.button_box("bpm_m", "−4", .Hug, .Hug, subtle, .StepBpm { delta: -4 })
+                    v.button_box("bpm_p", "+4", .Hug, .Hug, subtle, .StepBpm { delta: 4 })
+                }
             }
 
             // Hairline Clips table
@@ -489,12 +543,14 @@ pub fn draw_timeline(
                     })
                     v.row("clr_$i", ui.Box { w: .Fill, align: .Center, gap: 12.0, style: row_st }) { mut v =>
                         v.on_click(.SelectClip { idx: i })
-                        producer_studio.icons.draw_dot(mut v, "cld_$i", 8.0, hex_to_color(cl.color))
-                        producer_studio.theme.badge_pill_filled(mut v, "clt_$i", cl.track, p.fg, p.neutral_pill_bg)
-                        v.text("cln_$i", cl.label, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.5) }))
+                        producer_studio.icons.draw_dot(mut v, "cld_$i", 7.0, if cl.track == "Captions" && p.light { ui.Color.from_rgb(0x4A433Bu32, 1.0) } else { hex_to_color(cl.color) })
+                        v.text("cln_$i", cl.label, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.0) }))
+                        v.text("clt_$i", cl.track, v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_mono(11.0) }))
                         v.spacer("clsp_$i", .Fill, .Fixed { pt: 1.0 })
                         v.text("cltm_$i", "${cl.start_s}s → ${end_s}s", mono)
-                        producer_studio.theme.badge_pill_filled(mut v, "cle_$i", cl.ease_id, p.accent_text, p.accent_soft)
+                        if !narrow {
+                            v.text("cle_$i", cl.ease_id, v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_mono(11.0) }))
+                        }
                     }
                 }
             }

@@ -1,30 +1,48 @@
-// Instant Ctrl+K Command Palette (Thorbis DESIGN.md: zero fade/scale, instant keyboard action).
+// Instant Ctrl+K Command Palette styled directly after Thorbis tw-d-cmd.png & tw-l-cmd.png:
+// - Translucent mix scrim (never blurred; D-021)
+// - 2px electric-blue focus ring on the recessed search input well
+// - Clean grouped rows with quiet icon marks, neutral active row fill, and right mono shortcuts
 namespace producer_studio.views_palette
 
 priv fn palette_row(
     key: str,
     label: str,
-    category: str,
+    shortcut: str,
+    icon: producer_studio.icons.IconKind,
+    mark_ink: ui.Color,
+    highlighted: bool,
     query_low: str,
     move msg: producer_studio.state.Msg,
     p: producer_studio.theme.Palette,
     mut v: ui.View<producer_studio.state.Msg>
 ) {
     if query_low.len() > 0 {
-        let hay = std.text.ascii_lower_str("$label $category")
+        let hay = std.text.ascii_lower_str("$label $shortcut")
         if !hay.contains(query_low) { return }
     }
     let st = v.style(ui.Style {
-        bg: .Some(ui.Color.clear())
-        hover_bg: .Some(p.hover)
+        bg: .Some(if highlighted { p.selected } else { ui.Color.clear() })
+        hover_bg: .Some(if highlighted { p.selected } else { p.hover })
         radius: 8.0
-        pad: ui.Insets.xy(12.0, 8.0)
+        pad: ui.Insets.xy(12.0, 8.5)
     })
-    v.row(key, ui.Box { w: .Fill, align: .Center, gap: 8.0, style: st }) { mut v =>
+    v.row(key, ui.Box { w: .Fill, h: .Fixed { pt: 35.0 }, align: .Center, gap: 10.0, style: st }) { mut v =>
         v.on_click(move msg)
-        v.text("${key}_t", label, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_body(13.0) }))
+        producer_studio.icons.draw_icon(mut v, "${key}_ic", icon, 14.5, mark_ink)
+        v.text("${key}_t", label, v.style(ui.Style {
+            color: .Some(p.fg)
+            font: if highlighted { producer_studio.theme.font_strong(13.5) } else { producer_studio.theme.font_body(13.5) }
+        }))
         v.spacer("${key}_sp", .Fill, .Fixed { pt: 1.0 })
-        producer_studio.theme.badge_pill_filled(mut v, "${key}_c", category, p.muted, p.neutral_pill_bg)
+        if shortcut.len() > 0 {
+            v.text("${key}_k", shortcut, v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_mono(11.0) }))
+        }
+    }
+}
+
+priv fn palette_group_label(key: str, label: str, p: producer_studio.theme.Palette, mut v: ui.View<producer_studio.state.Msg>) {
+    v.row("${key}_w", ui.Box { w: .Fill, pad: ui.Insets { top: 10.0, right: 12.0, bottom: 3.0, left: 12.0 } }) { mut v =>
+        v.text(key, label, v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_strong(11.5) }))
     }
 }
 
@@ -34,54 +52,70 @@ pub fn draw_palette_overlay(
     mut v: ui.View<producer_studio.state.Msg>
 ) {
     let q_low = std.text.ascii_lower_str(s.palette_query_field.value.trim())
+    let scrim_hex = if p.light { 0xF7F4EEu32 } else { 0x0A0A0Au32 }
+    let scrim_st = v.style(ui.Style {
+        bg: .Some(ui.Color.from_rgb(scrim_hex, if p.light { 0.78 } else { 0.72 }))
+    })
+    let card_bg = if p.light { ui.Color.from_rgb(0xFFFFFFu32, 1.0) } else { p.sheet }
     let card_st = v.style(ui.Style {
-        bg: .Some(p.panel_raised)
+        bg: .Some(card_bg)
         border: .Some(p.rim_strong)
         border_w: 1.0
         radius: 14.0
-        pad: ui.Insets.all(10.0)
-        shadow_blur: 24.0
-        shadow_dy: 8.0
-        shadow_alpha: if p.light { 0.14 } else { 0.50 }
+        pad: ui.Insets.all(14.0)
+        shadow_blur: 36.0
+        shadow_dy: 16.0
+        shadow_alpha: if p.light { 0.16 } else { 0.62 }
     })
+    let cap_st = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.0) })
+    let no_q = q_low.len() == 0
+
     v.key(ui.KeyIn.Escape, ui.Mods {}, .ClosePalette)
     v.col("pal_scrim", ui.Box {
         w: .Fill
         h: .Fill
         align: .Center
-        pad: ui.Insets { top: 72.0, right: 16.0, bottom: 16.0, left: 16.0 }
+        pad: ui.Insets { top: 88.0, right: 16.0, bottom: 16.0, left: 16.0 }
+        style: scrim_st
     }) { mut v =>
         v.on_click(.ClosePalette)
-        v.col("pal_card", ui.Box { w: .Fixed { pt: 520.0 }, gap: 6.0, style: card_st }) { mut v =>
-            producer_studio.theme.inset_text_field(
+        v.col("pal_card", ui.Box { w: .Fixed { pt: 540.0 }, gap: 8.0, style: card_st }) { mut v =>
+            producer_studio.theme.inset_text_field_focused(
                 mut v,
                 "pal_in",
-                "Jump to app, experience level, or run an action…",
+                "Jump to an app, mode, or action…",
                 s.palette_query_field,
-                34.0,
+                36.0,
                 p,
                 |move change| .PaletteQueryChange { change }
             )
-            producer_studio.theme.divider_h(mut v, "pal_d", p)
-            v.scroll("pal_sc", ui.Box { w: .Fill, h: .Fixed { pt: 340.0 } }) { mut v =>
-                v.col("pal_list", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
-                    palette_row("pc_lch", "Open Launcher", "App", q_low, .SetActiveApp { app: .Launcher }, p, mut v)
-                    palette_row("pc_liv", "Switch to Producer Live", "App", q_low, .SetActiveApp { app: .Live }, p, mut v)
-                    palette_row("pc_stu", "Switch to Producer Studio", "App", q_low, .SetActiveApp { app: .Studio }, p, mut v)
-                    palette_row("pc_edi", "Switch to Producer Edit", "App", q_low, .SetActiveApp { app: .Edit }, p, mut v)
-                    palette_row("pc_ec", "Experience: Create (guided)", "Mode", q_low, .SetExperienceLevel { level: .Create }, p, mut v)
-                    palette_row("pc_ed", "Experience: Direct (creative)", "Mode", q_low, .SetExperienceLevel { level: .Direct }, p, mut v)
-                    palette_row("pc_ep", "Experience: Professional (full)", "Mode", q_low, .SetExperienceLevel { level: .Professional }, p, mut v)
-                    palette_row("pc_tke", "Send Live Take to Producer Edit", "Cross-app", q_low, .SendLiveTakeToEdit, p, mut v)
-                    palette_row("pc_mut", "Mutate Studio Scene (test invalidation)", "Graph", q_low, .StudioMutateSceneTest, p, mut v)
-                    palette_row("pc_scr", "Compile screenplay into production graph", "Studio", q_low, .RunScreenplayCompile, p, mut v)
-                    palette_row("pc_cnt", "Run continuity audit", "Studio", q_low, .RunContinuityAudit, p, mut v)
-                    palette_row("pc_gs", "Composite green-screen take (FFmpeg)", "Studio", q_low, .RunGreenscreenComposite, p, mut v)
-                    palette_row("pc_bl", "Render Blender 5.2 fortress plate", "Studio", q_low, .RunBlenderFortressPlate, p, mut v)
-                    palette_row("pc_rr", "Enqueue selective stale rerenders", "Render", q_low, .RunSelectiveRerender, p, mut v)
-                    palette_row("pc_exp", "Export sequence MP4 (FFmpeg)", "Edit", q_low, .ExportSequenceMp4, p, mut v)
-                    palette_row("pc_th", "Toggle theme (dark / light)", "Look", q_low, .ToggleTheme, p, mut v)
-                    palette_row("pc_set", "Open Settings & Tooling", "Settings", q_low, .SetMode { mode: .Settings }, p, mut v)
+            v.row("pal_cap_w", ui.Box { w: .Fill, pad: ui.Insets.xy(2.0, 0.0) }) { mut v =>
+                v.text("pal_cap", "Ctrl+K opens. Escape closes. Type to search.", cap_st)
+            }
+            v.scroll("pal_sc", ui.Box { w: .Fill, h: .Fixed { pt: 364.0 } }) { mut v =>
+                v.col("pal_list", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
+                    if no_q { palette_group_label("pg_pl", "Places", p, mut v) }
+                    palette_row("pc_lch", "Open Launcher", "Ctrl+1", .Home, p.olive, no_q, q_low, .SetActiveApp { app: .Launcher }, p, mut v)
+                    palette_row("pc_liv", "Switch to Producer Live", "Ctrl+2", .Broadcast, p.burnt, false, q_low, .SetActiveApp { app: .Live }, p, mut v)
+                    palette_row("pc_stu", "Switch to Producer Studio", "Ctrl+3", .Cube, p.accent_text, false, q_low, .SetActiveApp { app: .Studio }, p, mut v)
+                    palette_row("pc_edi", "Switch to Producer Edit", "Ctrl+4", .Film, p.forest, false, q_low, .SetActiveApp { app: .Edit }, p, mut v)
+
+                    if no_q { palette_group_label("pg_ex", "Experience", p, mut v) }
+                    palette_row("pc_ec", "Create (guided)", "", .Sparkle, p.muted, false, q_low, .SetExperienceLevel { level: .Create }, p, mut v)
+                    palette_row("pc_ed", "Direct (creative)", "", .Sliders, p.muted, false, q_low, .SetExperienceLevel { level: .Direct }, p, mut v)
+                    palette_row("pc_ep", "Professional (full)", "", .Layout, p.muted, false, q_low, .SetExperienceLevel { level: .Professional }, p, mut v)
+
+                    if no_q { palette_group_label("pg_pr", "Production", p, mut v) }
+                    palette_row("pc_tke", "Send live take to Producer Edit", "", .ArrowRight, p.muted, false, q_low, .SendLiveTakeToEdit, p, mut v)
+                    palette_row("pc_mut", "Mutate Studio scene (invalidation check)", "", .Branch, p.muted, false, q_low, .StudioMutateSceneTest, p, mut v)
+                    palette_row("pc_scr", "Compile screenplay into graph", "", .Doc, p.muted, false, q_low, .RunScreenplayCompile, p, mut v)
+                    palette_row("pc_cnt", "Run continuity audit", "", .Check, p.muted, false, q_low, .RunContinuityAudit, p, mut v)
+                    palette_row("pc_gs", "Composite green-screen take (FFmpeg)", "", .Layers, p.muted, false, q_low, .RunGreenscreenComposite, p, mut v)
+                    palette_row("pc_bl", "Render Blender 5.2 fortress plate", "", .Cube, p.muted, false, q_low, .RunBlenderFortressPlate, p, mut v)
+                    palette_row("pc_rr", "Enqueue selective stale rerenders", "", .Refresh, p.muted, false, q_low, .RunSelectiveRerender, p, mut v)
+                    palette_row("pc_exp", "Export sequence MP4 (FFmpeg)", "", .Download, p.muted, false, q_low, .ExportSequenceMp4, p, mut v)
+                    palette_row("pc_th", "Toggle theme (dark / light)", "Ctrl+T", .Palette, p.muted, false, q_low, .ToggleTheme, p, mut v)
+                    palette_row("pc_set", "Open Settings & tooling", "", .Sliders, p.muted, false, q_low, .SetMode { mode: .Settings }, p, mut v)
                 }
             }
         }
