@@ -175,6 +175,7 @@ pub enum Msg {
     ToggleStudioToolsMenu
     CloseStudioToolsMenu
     BackFromSettings
+    DismissOverlayOrBack
     ToggleLiveMixer
     TriggerLiveCue { label: str }
     ToggleCinema
@@ -593,6 +594,8 @@ pub fn parse_launch_opts() -> LaunchOpts needs { std.sys.Env } {
         if a == "--settings-tab" && i + 1 < args.len() {
             let st = args[i + 1]
             if st == "look" { settings_tab = .Look }
+            else if st == "layout" { settings_tab = .Layout }
+            else if st == "shortcuts" { settings_tab = .Shortcuts }
             else if st == "connected" { settings_tab = .ConnectedApps }
             else if st == "privacy" { settings_tab = .Privacy }
             else { settings_tab = .Tooling }
@@ -1376,6 +1379,19 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
         .BackFromSettings => {
             let dest: Room = if s.prev_room == .Settings { .Home } else { s.prev_room }
             update_state(mut s, .GoRoom { room: dest })
+        }
+        .DismissOverlayOrBack => {
+            if s.palette_open {
+                s.palette_open = false
+            } else if s.studio_tools_menu_open {
+                s.studio_tools_menu_open = false
+            } else if s.mode_menu_open {
+                s.mode_menu_open = false
+            } else if s.cinema_mode {
+                s.cinema_mode = false
+            } else if s.room == .Settings {
+                update_state(mut s, .BackFromSettings)
+            }
         }
         .ToggleLiveMixer => { s.live_mixer_open = !s.live_mixer_open }
         .TriggerLiveCue { label } => {

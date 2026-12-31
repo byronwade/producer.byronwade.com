@@ -428,10 +428,15 @@ pub fn draw(s: producer_studio.state.AppState, mut v: ui.View<producer_studio.st
 
     // Global keyboard shortcuts
     v.key(ui.KeyIn.Char { ch: 'k' }, ui.Mods { cmd: true }, .TogglePalette)
+    v.key(ui.KeyIn.Escape, ui.Mods {}, .DismissOverlayOrBack)
     v.key(ui.KeyIn.Char { ch: '1' }, ui.Mods { cmd: true }, .SetActiveApp { app: .Launcher })
     v.key(ui.KeyIn.Char { ch: '2' }, ui.Mods { cmd: true }, .SetActiveApp { app: .Live })
     v.key(ui.KeyIn.Char { ch: '3' }, ui.Mods { cmd: true }, .SetActiveApp { app: .Studio })
     v.key(ui.KeyIn.Char { ch: '4' }, ui.Mods { cmd: true }, .SetActiveApp { app: .Edit })
+    v.key(ui.KeyIn.Char { ch: '\\' }, ui.Mods { cmd: true }, .ToggleSidebar)
+    v.key(ui.KeyIn.Char { ch: 'n' }, ui.Mods { cmd: true }, .NewChat)
+    v.key(ui.KeyIn.Char { ch: '/' }, ui.Mods { cmd: true }, .ToggleSplitChat)
+    v.key(ui.KeyIn.Char { ch: 'm' }, ui.Mods { cmd: true }, .ToggleMicMute)
     v.key(ui.KeyIn.Char { ch: 't' }, ui.Mods { cmd: true }, .ToggleTheme)
     v.key(ui.KeyIn.Char { ch: 'f' }, ui.Mods { cmd: true }, .ToggleCinema)
     v.key(ui.KeyIn.Char { ch: 's' }, ui.Mods { cmd: true }, if s.room == .Workflows { .SaveWorkflow } else { .SaveFilm })
@@ -848,7 +853,32 @@ test "rust_ui_parity_navigation_hubs_and_split_chat" {
         producer_studio.state.update_state(mut s, .ResetLookSettings)
         assert !s.theme_auto && !s.high_contrast && s.monitor_guides == "off" && s.empty_monitor == "dusk"
         let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
-        producer_studio.state.update_state(mut s, .BackFromSettings)
+
+        // Settings -> Layout & Shortcuts pages
+        producer_studio.state.update_state(mut s, .SetSettingsTab { tab: .Layout })
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+        producer_studio.state.update_state(mut s, .SetSettingsTab { tab: .Shortcuts })
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+
+        // Escape priority stack: palette -> studio tools menu -> cinema mode -> Settings back to Scopes
+        producer_studio.state.update_state(mut s, .TogglePalette)
+        producer_studio.state.update_state(mut s, .ToggleStudioToolsMenu)
+        producer_studio.state.update_state(mut s, .ToggleCinema)
+        assert s.palette_open && s.studio_tools_menu_open && s.cinema_mode
+        producer_studio.state.update_state(mut s, .DismissOverlayOrBack)
+        assert !s.palette_open && s.studio_tools_menu_open
+        producer_studio.state.update_state(mut s, .DismissOverlayOrBack)
+        assert !s.studio_tools_menu_open && s.cinema_mode
+        producer_studio.state.update_state(mut s, .DismissOverlayOrBack)
+        assert !s.cinema_mode && s.room == .Settings
+        producer_studio.state.update_state(mut s, .DismissOverlayOrBack)
         assert s.room == .Scopes
+
+        // Global sidebar & mic mute toggles
+        let sb_was = s.sidebar_open
+        producer_studio.state.update_state(mut s, .ToggleSidebar)
+        assert s.sidebar_open != sb_was
+        producer_studio.state.update_state(mut s, .ToggleMicMute)
+        assert s.mic_muted
     }
 }

@@ -1,8 +1,11 @@
-"""Bounded visible-window lifecycle smoke verifier for Blood Producer (Windows).
+"""Bounded visible-window interactive soak verifier for all 4 Blood Producer desktop apps (Windows).
 
-Launches `blood/producer-blood.exe` in an isolated temporary state directory,
-verifies a visible top-level Win32 window appears at >= 640x400 client size,
-stays alive across a 1.5s frame-loop soak, and exits cleanly with code 0 on WM_CLOSE.
+Verifies `producer-blood.exe`, `producer-live.exe`, `producer-studio.exe`, and `producer-edit.exe`:
+- Visible top-level Win32 window appears with expected title and client size >= 640x400.
+- Exercises interactive WM_KEYDOWN/WM_KEYUP (Tab, Escape) and non-focus-stealing SetWindowPos
+  resize (1280x800 -> 1024x700 -> 1280x800) on `producer-blood.exe`.
+- Checks `IsHungAppWindow(hwnd) == 0` and live process stability during the soak.
+- Sends WM_CLOSE and confirms clean exit code 0 within 8.0s.
 """
 from __future__ import annotations
 
@@ -16,8 +19,22 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-APP_EXE = HERE / "producer-blood.exe"
+
 WM_CLOSE = 0x0010
+WM_KEYDOWN = 0x0100
+WM_KEYUP = 0x0101
+VK_TAB = 0x09
+VK_ESCAPE = 0x1B
+SWP_NOMOVE = 0x0002
+SWP_NOZORDER = 0x0004
+SWP_NOACTIVATE = 0x0010
+
+APPS = [
+    ("producer-blood.exe", "Producer", True, 2.0),
+    ("producer-live.exe", "Producer Live", False, 1.0),
+    ("producer-studio.exe", "Producer Studio", False, 1.0),
+    ("producer-edit.exe", "Producer Edit", False, 1.0),
+]
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 EnumWindowsProc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
@@ -28,6 +45,8 @@ user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintyp
 user32.GetWindowThreadProcessId.restype = wintypes.DWORD
 user32.IsWindowVisible.argtypes = [wintypes.HWND]
 user32.IsWindowVisible.restype = wintypes.BOOL
+user32.IsHungAppWindow.argtypes = [wintypes.HWND]
+user32.IsHungAppWindow.restype = wintypes.BOOL
 user32.GetClientRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
 user32.GetClientRect.restype = wintypes.BOOL
 user32.GetWindowTextLengthW.argtypes = [wintypes.HWND]
@@ -36,6 +55,10 @@ user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
 user32.GetWindowTextW.restype = ctypes.c_int
 user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
 user32.PostMessageW.restype = wintypes.BOOL
+user32.SetWindowPos.argtypes = [
+    wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.UINT
+]
+user32.SetWindowPos.restype = wintypes.BOOL
 
 
 def find_visible_window(target_pid: int) -> tuple[int, str, int, int] | None:
@@ -64,61 +87,98 @@ def find_visible_window(target_pid: int) -> tuple[int, str, int, int] | None:
     return found[0] if found else None
 
 
-def main() -> int:
-    if not APP_EXE.is_file():
-        print(json.dumps({"passed": False, "error": f"Missing executable: {APP_EXE}"}))
-        return 1
-
-    with tempfile.TemporaryDirectory(prefix="producer-blood-win-") as raw_td:
-        cmd = [
-            str(APP_EXE),
-            "--mock-tooling",
-            "--state-dir", raw_td,
-            "--width", "1280",
-            "--height", "800",
-        ]
-        proc = subprocess.Popen(cmd, cwd=str(HERE))
-        try:
-            deadline = time.monotonic() + 8.0
-            win = None
-            while time.monotonic() < deadline:
-                if proc.poll() is not None:
-                    raise RuntimeError(f"producer-blood.exe exited early with code {proc.returncode}")
-                win = find_visible_window(proc.pid)
-                if win is not None:
-                    break
-                time.sleep(0.1)
-            if win is None:
-                raise TimeoutError("No visible top-level window >= 640x400 appeared within 8.0s")
-
-            hwnd, title, width, height = win
-            time.sleep(1.5)
+def verify_app(exe_name: str, expected_title: str, interactive: bool, soak_s: float, state_dir: Path) -> dict:
+    exe = HERE / exe_name
+    if not exe.is_file():
+        raise FileNotFoundError(f"Missing executable: {exe}")
+    state_dir.mkdir(parents=True, exist_ok=True)
+    cmd = [
+        str(exe),
+        "--mock-tooling",
+        "--state-dir", str(state_dir),
+        "--width", "1280",
+        "--height", "800",
+    ]
+    proc = subprocess.Popen(cmd, cwd=str(HERE))
+    try:
+        deadline = time.monotonic() + 8.0
+        win = None
+        while time.monotonic() < deadline:
             if proc.poll() is not None:
-                raise RuntimeError(f"producer-blood.exe exited during 1.5s soak with code {proc.returncode}")
+                raise RuntimeError(f"{exe_name} exited early with code {proc.returncode}")
+            win = find_visible_window(proc.pid)
+            if win is not None:
+                break
+            time.sleep(0.1)
+        if win is None:
+            raise TimeoutError(f"{exe_name}: no visible top-level window >= 640x400 within 8.0s")
 
-            if not user32.PostMessageW(wintypes.HWND(hwnd), WM_CLOSE, 0, 0):
-                err = ctypes.get_last_error()
-                raise OSError(f"PostMessageW(WM_CLOSE) failed with Win32 error {err}")
+        hwnd, title, width, height = win
+        if title != expected_title:
+            raise RuntimeError(f"{exe_name}: expected title {expected_title!r}, got {title!r}")
 
-            exit_code = proc.wait(timeout=8.0)
-            if exit_code != 0:
-                raise RuntimeError(f"Expected exit code 0 on WM_CLOSE, got {exit_code}")
+        resized = False
+        keys_posted = False
+        if interactive:
+            hw = wintypes.HWND(hwnd)
+            for vk in (VK_TAB, VK_ESCAPE):
+                if not user32.PostMessageW(hw, WM_KEYDOWN, vk, 0):
+                    raise OSError(f"PostMessageW(WM_KEYDOWN {vk}) failed: {ctypes.get_last_error()}")
+                time.sleep(0.05)
+                if not user32.PostMessageW(hw, WM_KEYUP, vk, 0):
+                    raise OSError(f"PostMessageW(WM_KEYUP {vk}) failed: {ctypes.get_last_error()}")
+            keys_posted = True
 
-            print(json.dumps({
-                "passed": True,
-                "title": title,
-                "client_size": f"{width}x{height}",
-                "exit_code": exit_code,
-            }))
-            return 0
-        finally:
-            if proc.poll() is None:
-                proc.terminate()
-                try:
-                    proc.wait(timeout=3.0)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
-                    proc.wait(timeout=3.0)
+            flags = SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOZORDER
+            if not user32.SetWindowPos(hw, None, 0, 0, 1024, 700, flags):
+                raise OSError(f"SetWindowPos(1024x700) failed: {ctypes.get_last_error()}")
+            time.sleep(0.25)
+            if not user32.SetWindowPos(hw, None, 0, 0, 1280, 800, flags):
+                raise OSError(f"SetWindowPos(1280x800) failed: {ctypes.get_last_error()}")
+            resized = True
+
+        soak_end = time.monotonic() + soak_s
+        while time.monotonic() < soak_end:
+            if proc.poll() is not None:
+                raise RuntimeError(f"{exe_name} exited during soak with code {proc.returncode}")
+            if user32.IsHungAppWindow(wintypes.HWND(hwnd)):
+                raise RuntimeError(f"{exe_name} reported hung window during soak")
+            time.sleep(0.2)
+
+        if not user32.PostMessageW(wintypes.HWND(hwnd), WM_CLOSE, 0, 0):
+            raise OSError(f"PostMessageW(WM_CLOSE) failed: {ctypes.get_last_error()}")
+        exit_code = proc.wait(timeout=8.0)
+        if exit_code != 0:
+            raise RuntimeError(f"{exe_name}: expected exit code 0 on WM_CLOSE, got {exit_code}")
+
+        return {
+            "exe": exe_name,
+            "title": title,
+            "client_size": f"{width}x{height}",
+            "keys_posted": keys_posted,
+            "resized": resized,
+            "hung": False,
+            "exit_code": exit_code,
+        }
+    finally:
+        if proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=3.0)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait(timeout=3.0)
+
+
+def main() -> int:
+    results = []
+    with tempfile.TemporaryDirectory(prefix="producer-blood-win-") as raw_td:
+        root = Path(raw_td)
+        for exe_name, expected_title, interactive, soak_s in APPS:
+            res = verify_app(exe_name, expected_title, interactive, soak_s, root / exe_name.replace(".exe", ""))
+            results.append(res)
+    print(json.dumps({"passed": True, "apps_verified": len(results), "results": results}))
+    return 0
 
 
 if __name__ == "__main__":

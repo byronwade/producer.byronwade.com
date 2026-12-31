@@ -1060,6 +1060,52 @@ priv fn draw_tool_group(
     }
 }
 
+priv fn layout_toggle_row(
+    key: str,
+    title: str,
+    note: str,
+    checked: bool,
+    move msg: producer_studio.state.Msg,
+    p: producer_studio.theme.Palette,
+    mut v: ui.View<producer_studio.state.Msg>
+) {
+    let quiet = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.5) })
+    v.row(key, ui.Box { w: .Fill, align: .Center, gap: 12.0 }) { mut v =>
+        v.col("${key}_meta", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+            v.text("${key}_l", title, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.5) }))
+            v.text("${key}_s", note, quiet)
+        }
+        producer_studio.theme.toggle_pill(mut v, "${key}_sw", checked, move msg, p)
+    }
+}
+
+priv fn shortcut_row(
+    key: str,
+    title: str,
+    note: str,
+    keys: str,
+    p: producer_studio.theme.Palette,
+    mut v: ui.View<producer_studio.state.Msg>
+) {
+    let quiet = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.5) })
+    let cap_st = v.style(ui.Style {
+        bg: .Some(p.field)
+        border: .Some(p.rim)
+        border_w: 1.0
+        radius: 6.0
+        pad: ui.Insets.xy(8.0, 3.0)
+    })
+    v.row(key, ui.Box { w: .Fill, align: .Center, gap: 12.0 }) { mut v =>
+        v.col("${key}_meta", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+            v.text("${key}_l", title, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.5) }))
+            v.text("${key}_s", note, quiet)
+        }
+        v.row("${key}_cap", ui.Box { w: .Hug, align: .Center, justify: .Center, style: cap_st }) { mut v =>
+            v.text("${key}_k", keys, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_mono(11.5) }))
+        }
+    }
+}
+
 pub fn draw_settings(
     s: producer_studio.state.AppState,
     p: producer_studio.theme.Palette,
@@ -1184,7 +1230,7 @@ pub fn draw_settings(
                             }
                         }
                     }
-                    .Look | .Layout => {
+                    .Look => {
                         v.row("lk_hdr", ui.Box { w: .Fill, align: .Center }) { mut v =>
                             v.text("lk_h", "Look", h1)
                             v.spacer("lk_hsp", .Fill, .Fixed { pt: 1.0 })
@@ -1278,6 +1324,76 @@ pub fn draw_settings(
                                     monitor_thumb_card("sc_blk", "Black", "black", "off", s.empty_monitor == "black", .SetEmptyMonitor { scenery: "black" }, p, mut v)
                                 }
                             }
+                        }
+                    }
+                    .Layout => {
+                        v.col("ly_hdr", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
+                            v.text("ly_h", "Layout", h1)
+                            v.text("ly_s", "Choose which panels stay open around your work.", quiet)
+                        }
+                        v.text("ly_pn_h", "Panels", h2)
+                        v.col("ly_pn", ui.Box { w: .Fill, gap: 12.0, style: card }) { mut v =>
+                            layout_toggle_row("ly_sb", "Sidebar names", "Off keeps only the icons.", s.sidebar_open, .ToggleSidebar, p, mut v)
+                            producer_studio.theme.divider_h(mut v, "ly_d1", p)
+                            layout_toggle_row("ly_ch", "Docked chat", "Keep the conversation beside your work.", s.split_chat, .ToggleSplitChat, p, mut v)
+                            producer_studio.theme.divider_h(mut v, "ly_d2", p)
+                            layout_toggle_row("ly_mx", "Live audio mixer", "Show 6-track sound levels under the Live monitor.", s.live_mixer_open, .ToggleLiveMixer, p, mut v)
+                            producer_studio.theme.divider_h(mut v, "ly_d3", p)
+                            layout_toggle_row("ly_tp", "Teleprompter", "Show scrolling script bar under the title bar.", s.teleprompter_open, .ToggleTeleprompter, p, mut v)
+                            producer_studio.theme.divider_h(mut v, "ly_d4", p)
+                            layout_toggle_row("ly_cn", "Cinema mode", "Hide sidebar and bars for full-screen review.", s.cinema_mode, .ToggleCinema, p, mut v)
+                        }
+                        v.text("ly_lv_h", "Experience level", h2)
+                        v.col("ly_lv", ui.Box { w: .Fill, style: card }) { mut v =>
+                            v.row("ly_lv_row", ui.Box { w: .Fill, align: .Center, gap: 12.0 }) { mut v =>
+                                v.col("ly_lv_meta", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                                    v.text("ly_lv_l", "Workspace depth", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.5) }))
+                                    v.text("ly_lv_s", "Controls progressive disclosure in Studio and Edit.", quiet)
+                                }
+                                v.row("ly_lv_r", ui.Box { w: .Hug, gap: 2.0, pad: ui.Insets.all(2.0), style: v.style(ui.Style { bg: .Some(p.field), border: .Some(p.rim), border_w: 1.0, radius: 9.0 }) }) { mut v =>
+                                    v.button_box("ly_sl_cr", "Create", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.experience_level == .Create)), .SetExperienceLevel { level: .Create })
+                                    v.button_box("ly_sl_dr", "Direct", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.experience_level == .Direct)), .SetExperienceLevel { level: .Direct })
+                                    v.button_box("ly_sl_pr", "Pro", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.experience_level == .Professional)), .SetExperienceLevel { level: .Professional })
+                                }
+                            }
+                        }
+                    }
+                    .Shortcuts => {
+                        v.col("sh_hdr", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
+                            v.text("sh_h", "Shortcuts", h1)
+                            v.text("sh_s", "Global Producer Blood keyboard shortcuts.", quiet)
+                        }
+                        v.text("sh_nav_h", "Navigation & chrome", h2)
+                        v.col("sh_nav", ui.Box { w: .Fill, gap: 11.0, style: card }) { mut v =>
+                            shortcut_row("sk_pal", "Command palette", "Jump to an app, mode, or action.", "Ctrl+K", p, mut v)
+                            producer_studio.theme.divider_h(mut v, "sk_nd1", p)
+                            shortcut_row("sk_lch", "Open Launcher", "Return to Home and project templates.", "Ctrl+1", p, mut v)
+                            producer_studio.theme.divider_h(mut v, "sk_nd2", p)
+                            shortcut_row("sk_liv", "Producer Live", "Open live capture and scene switcher.", "Ctrl+2", p, mut v)
+                            producer_studio.theme.divider_h(mut v, "sk_nd3", p)
+                            shortcut_row("sk_stu", "Producer Studio", "Open 3D Studio and AI workflows.", "Ctrl+3", p, mut v)
+                            producer_studio.theme.divider_h(mut v, "sk_nd4", p)
+                            shortcut_row("sk_edi", "Producer Edit", "Open monitor and multitrack timeline.", "Ctrl+4", p, mut v)
+                            producer_studio.theme.divider_h(mut v, "sk_nd5", p)
+                            shortcut_row("sk_sb", "Show or hide sidebar", "Collapse between 240pt and 56pt rail.", "Ctrl+\\", p, mut v)
+                            producer_studio.theme.divider_h(mut v, "sk_nd6", p)
+                            shortcut_row("sk_esc", "Close or go back", "Dismiss overlays, exit cinema, or leave Settings.", "Esc", p, mut v)
+                        }
+                        v.text("sh_ws_h", "Workspace & live", h2)
+                        v.col("sh_ws", ui.Box { w: .Fill, gap: 11.0, style: card }) { mut v =>
+                            shortcut_row("sk_new", "New chat", "Start a fresh Producer conversation.", "Ctrl+N", p, mut v)
+                            producer_studio.theme.divider_h(mut v, "sk_wd1", p)
+                            shortcut_row("sk_ch", "Show or hide docked chat", "Toggle the 320pt conversation column.", "Ctrl+/", p, mut v)
+                            producer_studio.theme.divider_h(mut v, "sk_wd2", p)
+                            shortcut_row("sk_mic", "Mute microphone", "Silence or restore the primary mic.", "Ctrl+M", p, mut v)
+                            producer_studio.theme.divider_h(mut v, "sk_wd3", p)
+                            shortcut_row("sk_thm", "Toggle dark / light theme", "Switch between dark studio and paper light.", "Ctrl+T", p, mut v)
+                            producer_studio.theme.divider_h(mut v, "sk_wd4", p)
+                            shortcut_row("sk_cin", "Cinema mode", "Hide chrome for distraction-free review.", "Ctrl+F", p, mut v)
+                            producer_studio.theme.divider_h(mut v, "sk_wd5", p)
+                            shortcut_row("sk_sav", "Save active document", "Persist Film Desk or active workflow.", "Ctrl+S", p, mut v)
+                            producer_studio.theme.divider_h(mut v, "sk_wd6", p)
+                            shortcut_row("sk_und", "Undo last action", "Revert the most recent editable card.", "Ctrl+Z", p, mut v)
                         }
                     }
                     _ => {
