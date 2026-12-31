@@ -854,10 +854,51 @@ test "rust_ui_parity_navigation_hubs_and_split_chat" {
         assert !s.theme_auto && !s.high_contrast && s.monitor_guides == "off" && s.empty_monitor == "dusk"
         let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
 
-        // Settings -> Layout & Shortcuts pages
-        producer_studio.state.update_state(mut s, .SetSettingsTab { tab: .Layout })
+        // Settings -> all 13 dedicated pages + interactive mutations & keyword search
+        let all_tabs: [producer_studio.state.SettingsTab; 13] = [
+            .Look, .Layout, .Shortcuts, .Recording, .Streaming, .Devices,
+            .Account, .Chat, .ConnectedApps, .Tooling, .Files, .Privacy, .About
+        ]
+        for tab in all_tabs {
+            producer_studio.state.update_state(mut s, .SetSettingsTab { tab })
+            let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+        }
+        producer_studio.state.update_state(mut s, .SetSettingsTab { tab: .Recording })
+        producer_studio.state.update_state(mut s, .SetRecHeight { height: 2160 })
+        producer_studio.state.update_state(mut s, .SetRecFps { fps: 60 })
+        producer_studio.state.update_state(mut s, .SetRecDetail { detail: "best" })
+        producer_studio.state.update_state(mut s, .SetRecFile { file: "hybrid_mp4" })
+        producer_studio.state.update_state(mut s, .SetRecReplaySecs { secs: 60 })
+        producer_studio.state.update_state(mut s, .SetRecEncoder { encoder: "obs_x264" })
         let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
-        producer_studio.state.update_state(mut s, .SetSettingsTab { tab: .Shortcuts })
+        producer_studio.state.update_state(mut s, .ResetRecordingSettings)
+        assert s.rec_height == 1080 && s.rec_fps == 30 && s.rec_detail == "good" && s.rec_file == "mkv" && s.rec_replay_secs == 20 && s.rec_encoder == "jim_nvenc"
+
+        producer_studio.state.update_state(mut s, .SetSettingsTab { tab: .Streaming })
+        producer_studio.state.update_state(mut s, .SetStreamService { service: "Twitch" })
+        producer_studio.state.update_state(mut s, .SetCountdown { which: "live", secs: 5 })
+        producer_studio.state.update_state(mut s, .ToggleSoundboardEnabled)
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+
+        producer_studio.state.update_state(mut s, .SetSettingsTab { tab: .Devices })
+        producer_studio.state.update_state(mut s, .ToggleReconnectCamera)
+        assert s.reconnect_camera
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+
+        producer_studio.state.update_state(mut s, .SetSettingsTab { tab: .Chat })
+        producer_studio.state.update_state(mut s, .SetChatSendMode { mode: "modified" })
+        producer_studio.state.update_state(mut s, .SetChatTextSize { size: "large" })
+        producer_studio.state.update_state(mut s, .SetChatToolSteps { mode: "open" })
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+        producer_studio.state.update_state(mut s, .ResetChatSettings)
+        assert s.chat_send_mode == "enter" && s.chat_text_size == "regular" && s.chat_tool_steps == "compact"
+
+        s.settings_search_field.set("bitrate")
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+        s.settings_search_field.set("zzz_no_match")
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+        producer_studio.state.update_state(mut s, .ClearSettingsSearch)
+        assert s.settings_search_field.value.len() == 0
         let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
 
         // Escape priority stack: palette -> studio tools menu -> cinema mode -> Settings back to Scopes

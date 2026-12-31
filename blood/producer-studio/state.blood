@@ -315,6 +315,22 @@ pub enum Msg {
     // Settings, Connected Apps MCP & Tooling Installer
     SetSettingsTab { tab: SettingsTab }
     SettingsSearchChange { change: ui.FieldChange }
+    ClearSettingsSearch
+    SetRecHeight { height: u32 }
+    SetRecFps { fps: u32 }
+    SetRecDetail { detail: str }
+    SetRecFile { file: str }
+    SetRecReplaySecs { secs: u32 }
+    SetRecEncoder { encoder: str }
+    ResetRecordingSettings
+    SetStreamService { service: str }
+    SetCountdown { which: str, secs: u32 }
+    ToggleSoundboardEnabled
+    ToggleReconnectCamera
+    SetChatSendMode { mode: str }
+    SetChatTextSize { size: str }
+    SetChatToolSteps { mode: str }
+    ResetChatSettings
     ToggleWorkflowsShared
     ToggleFilmShared
     ApproveProposal { idx: u64 }
@@ -592,12 +608,19 @@ pub fn parse_launch_opts() -> LaunchOpts needs { std.sys.Env } {
             i += 2; continue
         }
         if a == "--settings-tab" && i + 1 < args.len() {
-            let st = args[i + 1]
+            let st = std.text.ascii_lower_str(args[i + 1])
             if st == "look" { settings_tab = .Look }
             else if st == "layout" { settings_tab = .Layout }
             else if st == "shortcuts" { settings_tab = .Shortcuts }
-            else if st == "connected" { settings_tab = .ConnectedApps }
+            else if st == "recording" { settings_tab = .Recording }
+            else if st == "streaming" { settings_tab = .Streaming }
+            else if st == "devices" { settings_tab = .Devices }
+            else if st == "account" { settings_tab = .Account }
+            else if st == "chat" { settings_tab = .Chat }
+            else if st == "connected" || st == "apps" || st == "mcp" { settings_tab = .ConnectedApps }
+            else if st == "files" { settings_tab = .Files }
             else if st == "privacy" { settings_tab = .Privacy }
+            else if st == "about" { settings_tab = .About }
             else { settings_tab = .Tooling }
             i += 2; continue
         }
@@ -754,6 +777,21 @@ pub struct AppState {
     // Settings & Tooling
     pub settings_tab: SettingsTab
     pub settings_search_field: ui.TextField
+    pub rec_height: u32
+    pub rec_fps: u32
+    pub rec_detail: str
+    pub rec_file: str
+    pub rec_replay_secs: u32
+    pub rec_encoder: str
+    pub stream_service: str
+    pub countdown_live: u32
+    pub countdown_record: u32
+    pub countdown_end: u32
+    pub soundboard_enabled: bool
+    pub reconnect_camera: bool
+    pub chat_send_mode: str
+    pub chat_text_size: str
+    pub chat_tool_steps: str
     pub hw: obs_bridge.hardware.HardwareReport
     pub tooling: obs_bridge.tooling.ToolingReport
 }
@@ -1048,6 +1086,21 @@ pub fn init_state(opts: LaunchOpts, live_probe: bool) -> AppState needs { obs_br
         ws_idx: 0
         settings_tab: opts.settings_tab
         settings_search_field: ui.TextField {}
+        rec_height: 1080
+        rec_fps: 30
+        rec_detail: "good"
+        rec_file: "mkv"
+        rec_replay_secs: 20
+        rec_encoder: "jim_nvenc"
+        stream_service: "YouTube"
+        countdown_live: 3
+        countdown_record: 0
+        countdown_end: 5
+        soundboard_enabled: true
+        reconnect_camera: false
+        chat_send_mode: "enter"
+        chat_text_size: "regular"
+        chat_tool_steps: "compact"
         hw
         tooling
     }
@@ -2117,6 +2170,39 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
             if tab == .ConnectedApps { s.proposals = obs_bridge.studio_store.load_proposals(s.state_dir) }
         }
         .SettingsSearchChange { change } => { let _ = s.settings_search_field.apply_change(change) }
+        .ClearSettingsSearch => { s.settings_search_field.set("") }
+        .SetRecHeight { height } => { s.rec_height = height }
+        .SetRecFps { fps } => { s.rec_fps = fps }
+        .SetRecDetail { detail } => { s.rec_detail = detail }
+        .SetRecFile { file } => { s.rec_file = file }
+        .SetRecReplaySecs { secs } => { s.rec_replay_secs = secs }
+        .SetRecEncoder { encoder } => { s.rec_encoder = encoder }
+        .ResetRecordingSettings => {
+            s.rec_height = 1080
+            s.rec_fps = 30
+            s.rec_detail = "good"
+            s.rec_file = "mkv"
+            s.rec_replay_secs = 20
+            s.rec_encoder = "jim_nvenc"
+            set_toast(mut s, "Recording settings reset to defaults.", false)
+        }
+        .SetStreamService { service } => { s.stream_service = service }
+        .SetCountdown { which, secs } => {
+            if which == "live" { s.countdown_live = secs }
+            else if which == "record" { s.countdown_record = secs }
+            else { s.countdown_end = secs }
+        }
+        .ToggleSoundboardEnabled => { s.soundboard_enabled = !s.soundboard_enabled }
+        .ToggleReconnectCamera => { s.reconnect_camera = !s.reconnect_camera }
+        .SetChatSendMode { mode } => { s.chat_send_mode = mode }
+        .SetChatTextSize { size } => { s.chat_text_size = size }
+        .SetChatToolSteps { mode } => { s.chat_tool_steps = mode }
+        .ResetChatSettings => {
+            s.chat_send_mode = "enter"
+            s.chat_text_size = "regular"
+            s.chat_tool_steps = "compact"
+            set_toast(mut s, "Chat settings reset to defaults.", false)
+        }
         .ToggleWorkflowsShared => {
             s.store.prefs.workflows_shared = !s.store.prefs.workflows_shared
             persist_store(s)

@@ -2,17 +2,23 @@
 // 05-workspaces-hub-dark.png, and native-settings-dark-1440.png pixel-for-pixel.
 namespace producer_studio.views_hubs_settings
 
+priv fn settings_item_matches(q_low: str, label: str, words: str) -> bool {
+    if q_low.len() == 0 { return true }
+    std.text.ascii_lower_str(label).contains(q_low) || std.text.ascii_lower_str(words).contains(q_low)
+}
+
 priv fn settings_nav_item(
     key: str,
     icon: producer_studio.icons.IconKind,
     label: str,
+    words: str,
     tab: producer_studio.state.SettingsTab,
     s: producer_studio.state.AppState,
     p: producer_studio.theme.Palette,
     mut v: ui.View<producer_studio.state.Msg>
 ) {
-    let q = s.settings_search_field.value.trim()
-    if q.len() > 0 && !std.text.ascii_lower_str(label).contains(std.text.ascii_lower_str(q)) {
+    let q_low = std.text.ascii_lower_str(s.settings_search_field.value.trim())
+    if !settings_item_matches(q_low, label, words) {
         return
     }
     let active = s.settings_tab == tab
@@ -42,6 +48,36 @@ pub fn draw_settings_sidebar(
         radius: 9.0
         pad: ui.Insets.xy(10.0, 2.0)
     })
+    let q = s.settings_search_field.value.trim()
+    let q_low = std.text.ascii_lower_str(q)
+
+    let w_look = "appearance theme dark light black obsidian accent color contrast motion guides dusk moonlight"
+    let w_layout = "workspace panels arrange sidebar chat mixer teleprompter cinema experience"
+    let w_shortcuts = "keyboard keys hotkeys ctrl esc"
+    let w_rec = "video quality bitrate kbps resolution 1080p 4k 720p fps mkv mp4 mov replay nvenc encoder"
+    let w_stream = "live youtube twitch kick facebook x rtmp destinations stream key countdown soundboard"
+    let w_dev = "cameras microphones phone inputs obs hardware gpu reconnect"
+    let w_acct = "offline local studio profile sign in login codex plan"
+    let w_chat = "assistant ai messages enter send size steps tools"
+    let w_apps = "mcp codex agents external control permission proposals"
+    let w_tool = "install update tools blender ffmpeg python git node wsl comfyui trellis kiln rigify cycles"
+    let w_files = "storage library folders recordings state project export lut usd"
+    let w_priv = "safety secrets telemetry local sharing workflows film screenplay"
+    let w_about = "version gpu obs licenses open source credits"
+
+    let has_app = settings_item_matches(q_low, "Look", w_look)
+        || settings_item_matches(q_low, "Layout", w_layout)
+        || settings_item_matches(q_low, "Shortcuts", w_shortcuts)
+    let has_studio = settings_item_matches(q_low, "Recording", w_rec)
+        || settings_item_matches(q_low, "Streaming", w_stream)
+        || settings_item_matches(q_low, "Devices", w_dev)
+    let has_ai = settings_item_matches(q_low, "Account", w_acct)
+        || settings_item_matches(q_low, "Chat", w_chat)
+        || settings_item_matches(q_low, "Connected apps", w_apps)
+    let has_pc = settings_item_matches(q_low, "Tooling & updates", w_tool)
+        || settings_item_matches(q_low, "Files", w_files)
+        || settings_item_matches(q_low, "Privacy", w_priv)
+        || settings_item_matches(q_low, "About", w_about)
 
     v.col("set_nav", ui.Box { w: .Fixed { pt: 240.0 }, h: .Fill, gap: 2.0, style: side_st }) { mut v =>
         v.row("st_back", ui.Box {
@@ -71,30 +107,46 @@ pub fn draw_settings_sidebar(
             )
         }
 
-        v.spacer("ss0", .Fixed { pt: 1.0 }, .Fixed { pt: 10.0 })
-        v.col("sg_app_b", ui.Box { pad: ui.Insets.xy(10.0, 2.0) }) { mut v => v.text("sg_app", "App", grp_st) }
-        settings_nav_item("sn_lk", .Palette, "Look", .Look, s, p, mut v)
-        settings_nav_item("sn_ly", .Layout, "Layout", .Layout, s, p, mut v)
-        settings_nav_item("sn_sh", .Keyboard, "Shortcuts", .Shortcuts, s, p, mut v)
+        if has_app {
+            v.spacer("ss0", .Fixed { pt: 1.0 }, .Fixed { pt: 10.0 })
+            v.col("sg_app_b", ui.Box { pad: ui.Insets.xy(10.0, 2.0) }) { mut v => v.text("sg_app", "App", grp_st) }
+            settings_nav_item("sn_lk", .Palette, "Look", w_look, .Look, s, p, mut v)
+            settings_nav_item("sn_ly", .Layout, "Layout", w_layout, .Layout, s, p, mut v)
+            settings_nav_item("sn_sh", .Keyboard, "Shortcuts", w_shortcuts, .Shortcuts, s, p, mut v)
+        }
 
-        v.spacer("ss_st", .Fixed { pt: 1.0 }, .Fixed { pt: 8.0 })
-        v.col("sg_st_b", ui.Box { pad: ui.Insets.xy(10.0, 2.0) }) { mut v => v.text("sg_st", "Studio", grp_st) }
-        settings_nav_item("sn_rc", .Radio, "Recording", .Recording, s, p, mut v)
-        settings_nav_item("sn_sr", .Broadcast, "Streaming", .Streaming, s, p, mut v)
-        settings_nav_item("sn_dv", .Video, "Devices", .Devices, s, p, mut v)
+        if has_studio {
+            v.spacer("ss_st", .Fixed { pt: 1.0 }, .Fixed { pt: 8.0 })
+            v.col("sg_st_b", ui.Box { pad: ui.Insets.xy(10.0, 2.0) }) { mut v => v.text("sg_st", "Studio", grp_st) }
+            settings_nav_item("sn_rc", .Radio, "Recording", w_rec, .Recording, s, p, mut v)
+            settings_nav_item("sn_sr", .Broadcast, "Streaming", w_stream, .Streaming, s, p, mut v)
+            settings_nav_item("sn_dv", .Video, "Devices", w_dev, .Devices, s, p, mut v)
+        }
 
-        v.spacer("ss1", .Fixed { pt: 1.0 }, .Fixed { pt: 8.0 })
-        v.col("sg_ai_b", ui.Box { pad: ui.Insets.xy(10.0, 2.0) }) { mut v => v.text("sg_ai", "AI", grp_st) }
-        settings_nav_item("sn_ac", .User, "Account", .Account, s, p, mut v)
-        settings_nav_item("sn_ch", .ChatBubble, "Chat", .Chat, s, p, mut v)
-        settings_nav_item("sn_ca", .Link, "Connected apps", .ConnectedApps, s, p, mut v)
+        if has_ai {
+            v.spacer("ss1", .Fixed { pt: 1.0 }, .Fixed { pt: 8.0 })
+            v.col("sg_ai_b", ui.Box { pad: ui.Insets.xy(10.0, 2.0) }) { mut v => v.text("sg_ai", "AI", grp_st) }
+            settings_nav_item("sn_ac", .User, "Account", w_acct, .Account, s, p, mut v)
+            settings_nav_item("sn_ch", .ChatBubble, "Chat", w_chat, .Chat, s, p, mut v)
+            settings_nav_item("sn_ca", .Link, "Connected apps", w_apps, .ConnectedApps, s, p, mut v)
+        }
 
-        v.spacer("ss2", .Fixed { pt: 1.0 }, .Fixed { pt: 8.0 })
-        v.col("sg_pc_b", ui.Box { pad: ui.Insets.xy(10.0, 2.0) }) { mut v => v.text("sg_pc", "This PC", grp_st) }
-        settings_nav_item("sn_tl", .Download, "Tooling & updates", .Tooling, s, p, mut v)
-        settings_nav_item("sn_fl", .Folder, "Files", .Files, s, p, mut v)
-        settings_nav_item("sn_pr", .Shield, "Privacy", .Privacy, s, p, mut v)
-        settings_nav_item("sn_ab", .Info, "About", .About, s, p, mut v)
+        if has_pc {
+            v.spacer("ss2", .Fixed { pt: 1.0 }, .Fixed { pt: 8.0 })
+            v.col("sg_pc_b", ui.Box { pad: ui.Insets.xy(10.0, 2.0) }) { mut v => v.text("sg_pc", "This PC", grp_st) }
+            settings_nav_item("sn_tl", .Download, "Tooling & updates", w_tool, .Tooling, s, p, mut v)
+            settings_nav_item("sn_fl", .Folder, "Files", w_files, .Files, s, p, mut v)
+            settings_nav_item("sn_pr", .Shield, "Privacy", w_priv, .Privacy, s, p, mut v)
+            settings_nav_item("sn_ab", .Info, "About", w_about, .About, s, p, mut v)
+        }
+
+        if q_low.len() > 0 && !has_app && !has_studio && !has_ai && !has_pc {
+            v.spacer("ss_emp_sp", .Fixed { pt: 1.0 }, .Fixed { pt: 16.0 })
+            v.col("ss_emp", ui.Box { w: .Fill, gap: 8.0, pad: ui.Insets.xy(10.0, 4.0) }) { mut v =>
+                v.text("ss_emp_t", "Nothing matches \"${q}\"", v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.5) }))
+                v.button_box("ss_emp_clr", "Clear search", .Hug, .Hug, v.style(producer_studio.theme.subtle_btn_style(p)), .ClearSettingsSearch)
+            }
+        }
     }
 }
 
@@ -1106,6 +1158,115 @@ priv fn shortcut_row(
     }
 }
 
+priv fn rec_bitrate_kbps(height: u32, fps: u32, detail: str) -> u32 {
+    let base: u32 = if height == 720 { 7500 }
+        else if height == 1440 { 24000 }
+        else if height == 2160 { 45000 }
+        else { 12000 }
+    if fps > 30 {
+        base = base * 3 / 2
+    }
+    let val: u32 = if detail == "small" { base / 2 }
+        else if detail == "best" { base * 2 }
+        else { base }
+    ((val + 50) / 100) * 100
+}
+
+priv fn rec_gb_hr_str(kbps: u32) -> str {
+    let tenths: u32 = (kbps * 36 + 4000) / 8000
+    "${tenths / 10}.${tenths % 10} GB/hr"
+}
+
+priv fn rec_replay_mb(secs: u32, kbps: u32) -> u32 {
+    let est: u32 = (secs * (kbps + 320) * 5 + 31999) / 32000
+    if est < 128 { 128 } else { est }
+}
+
+priv fn format_kbps(kbps: u32) -> str {
+    if kbps >= 1000 {
+        let rem = kbps % 1000
+        let z1 = if rem < 100 { "0" } else { "" }
+        let z2 = if rem < 10 { "0" } else { "" }
+        "${kbps / 1000},${z1}${z2}$rem kbps"
+    } else {
+        "$kbps kbps"
+    }
+}
+
+priv fn rec_file_label(file: str) -> str {
+    if file == "mkv" { "MKV" }
+    else if file == "hybrid_mp4" { "MP4+" }
+    else if file == "mp4" { "MP4" }
+    else { "MOV" }
+}
+
+priv fn rec_file_note(file: str) -> str {
+    if file == "mkv" { "Stays whole if the PC stops suddenly." }
+    else if file == "hybrid_mp4" { "Plays almost anywhere, and stays whole if the PC stops suddenly." }
+    else if file == "mp4" { "Plays almost anywhere. Lost if the PC stops while recording." }
+    else { "For Apple editing apps. Lost if the PC stops while recording." }
+}
+
+priv fn stream_service_url(service: str) -> str {
+    if service == "YouTube" { "rtmps://a.rtmps.youtube.com:443/live2" }
+    else if service == "Twitch" { "rtmps://ingest.global-contribute.live-video.net:443/app" }
+    else if service == "Kick" { "rtmps://fa723fc1b171.global-contribute.live-video.net:443/app" }
+    else if service == "Facebook" { "rtmps://rtmp-api.facebook.com:443/rtmp/" }
+    else { "Custom rtmp:// or rtmps:// address" }
+}
+
+priv fn stream_service_help(service: str) -> str {
+    if service == "YouTube" { "In YouTube Studio choose Create, then Go live. Copy the stream key." }
+    else if service == "Twitch" { "In your Twitch dashboard open Settings, then Stream. Copy the primary stream key." }
+    else if service == "Kick" { "In your Kick dashboard open Settings, then Stream URL and key. Copy the stream key." }
+    else if service == "Facebook" { "In Facebook Live Producer choose Streaming software. Turn on Persistent stream key to keep one key." }
+    else if service == "X" { "X Live Studio shows an address and a key. Paste both in Producer Live when going live." }
+    else { "Paste the server address and key your service gives you in Producer Live." }
+}
+
+priv fn countdown_row(
+    key: str,
+    title: str,
+    note: str,
+    which: str,
+    current: u32,
+    p: producer_studio.theme.Palette,
+    mut v: ui.View<producer_studio.state.Msg>
+) {
+    let quiet = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.5) })
+    let seg_box = v.style(ui.Style { bg: .Some(p.field), border: .Some(p.rim), border_w: 1.0, radius: 9.0 })
+    v.row(key, ui.Box { w: .Fill, align: .Center, gap: 12.0 }) { mut v =>
+        v.col("${key}_meta", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+            v.text("${key}_l", title, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.5) }))
+            v.text("${key}_s", note, quiet)
+        }
+        v.row("${key}_seg", ui.Box { w: .Hug, gap: 2.0, pad: ui.Insets.all(2.0), style: seg_box }) { mut v =>
+            v.button_box("${key}_0", "Off", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, current == 0)), .SetCountdown { which: which.clone(), secs: 0 })
+            v.button_box("${key}_3", "3s", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, current == 3)), .SetCountdown { which: which.clone(), secs: 3 })
+            v.button_box("${key}_5", "5s", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, current == 5)), .SetCountdown { which: which.clone(), secs: 5 })
+            v.button_box("${key}_10", "10s", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, current == 10)), .SetCountdown { which: which.clone(), secs: 10 })
+        }
+    }
+}
+
+priv fn oss_license_row(
+    key: str,
+    name: str,
+    desc: str,
+    badge_txt: str,
+    p: producer_studio.theme.Palette,
+    mut v: ui.View<producer_studio.state.Msg>
+) {
+    let quiet = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.5) })
+    v.row(key, ui.Box { w: .Fill, align: .Center, gap: 12.0 }) { mut v =>
+        v.col("${key}_meta", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+            v.text("${key}_n", name, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.5) }))
+            v.text("${key}_d", desc, quiet)
+        }
+        producer_studio.theme.badge_pill_filled(mut v, "${key}_b", badge_txt, p.muted, p.neutral_pill_bg)
+    }
+}
+
 pub fn draw_settings(
     s: producer_studio.state.AppState,
     p: producer_studio.theme.Palette,
@@ -1396,14 +1557,372 @@ pub fn draw_settings(
                             shortcut_row("sk_und", "Undo last action", "Revert the most recent editable card.", "Ctrl+Z", p, mut v)
                         }
                     }
-                    _ => {
-                        v.text("ab_h", "Producer Blood Studio", h1)
+                    .Recording => {
+                        let kbps = rec_bitrate_kbps(s.rec_height, s.rec_fps, s.rec_detail)
+                        let res_lbl = if s.rec_height == 2160 { "4K" } else { "${s.rec_height}p" }
+                        let seg_box = v.style(ui.Style { bg: .Some(p.field), border: .Some(p.rim), border_w: 1.0, radius: 9.0 })
+                        v.row("rc_hdr", ui.Box { w: .Fill, align: .Center }) { mut v =>
+                            v.text("rc_h", "Recording", h1)
+                            v.spacer("rc_hsp", .Fill, .Fixed { pt: 1.0 })
+                            v.button_box("rc_rst", "Reset", .Hug, .Hug, quiet_btn, .ResetRecordingSettings)
+                        }
+                        v.col("rc_slate", ui.Box { w: .Fill, gap: 6.0, style: inset }) { mut v =>
+                            v.row("rc_st", ui.Box { w: .Fill, align: .Center, gap: 10.0 }) { mut v =>
+                                v.text("rc_sl_h", "Your recordings now", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(14.0) }))
+                                v.spacer("rc_sl_sp", .Fill, .Fixed { pt: 1.0 })
+                                producer_studio.theme.badge_pill_filled(mut v, "rc_sl_b", rec_file_label(s.rec_file), p.accent_text, p.accent_soft)
+                            }
+                            v.text("rc_sl_m", "$res_lbl  ·  ${s.rec_fps} fps  ·  ${rec_file_label(s.rec_file)}  ·  ${format_kbps(kbps)}  ·  ~${rec_gb_hr_str(kbps)}", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_mono(13.0) }))
+                            v.text("rc_sl_s", "Estimated disk use and bitrate update automatically as you adjust quality.", quiet)
+                        }
+                        v.col("rc_q", ui.Box { w: .Fill, gap: 14.0, style: card }) { mut v =>
+                            v.row("rc_res_r", ui.Box { w: .Fill, align: .Center, gap: 12.0 }) { mut v =>
+                                v.col("rc_res_m", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                                    v.text("rc_res_l", "Picture size", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.5) }))
+                                    v.text("rc_res_s", "Output frame dimensions for local recordings.", quiet)
+                                }
+                                v.row("rc_res_seg", ui.Box { w: .Hug, gap: 2.0, pad: ui.Insets.all(2.0), style: seg_box }) { mut v =>
+                                    v.button_box("rr_720", "720p", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.rec_height == 720)), .SetRecHeight { height: 720 })
+                                    v.button_box("rr_1080", "1080p", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.rec_height == 1080)), .SetRecHeight { height: 1080 })
+                                    v.button_box("rr_1440", "1440p", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.rec_height == 1440)), .SetRecHeight { height: 1440 })
+                                    v.button_box("rr_4k", "4K", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.rec_height == 2160)), .SetRecHeight { height: 2160 })
+                                }
+                            }
+                            producer_studio.theme.divider_h(mut v, "rc_d1", p)
+                            v.row("rc_fps_r", ui.Box { w: .Fill, align: .Center, gap: 12.0 }) { mut v =>
+                                v.col("rc_fps_m", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                                    v.text("rc_fps_l", "Frames a second", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.5) }))
+                                    v.text("rc_fps_s", "Higher rates need 50% more data.", quiet)
+                                }
+                                v.row("rc_fps_seg", ui.Box { w: .Hug, gap: 2.0, pad: ui.Insets.all(2.0), style: seg_box }) { mut v =>
+                                    v.button_box("rf_24", "24", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.rec_fps == 24)), .SetRecFps { fps: 24 })
+                                    v.button_box("rf_30", "30", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.rec_fps == 30)), .SetRecFps { fps: 30 })
+                                    v.button_box("rf_60", "60", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.rec_fps == 60)), .SetRecFps { fps: 60 })
+                                }
+                            }
+                            producer_studio.theme.divider_h(mut v, "rc_d2", p)
+                            v.row("rc_det_r", ui.Box { w: .Fill, align: .Center, gap: 12.0 }) { mut v =>
+                                v.col("rc_det_m", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                                    v.text("rc_det_l", "Detail", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.5) }))
+                                    v.text("rc_det_s", "More detail makes bigger files.", quiet)
+                                }
+                                v.row("rc_det_seg", ui.Box { w: .Hug, gap: 2.0, pad: ui.Insets.all(2.0), style: seg_box }) { mut v =>
+                                    v.button_box("rd_sm", "Small files", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.rec_detail == "small")), .SetRecDetail { detail: "small" })
+                                    v.button_box("rd_gd", "Good", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.rec_detail == "good")), .SetRecDetail { detail: "good" })
+                                    v.button_box("rd_bs", "Best", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.rec_detail == "best")), .SetRecDetail { detail: "best" })
+                                }
+                            }
+                            producer_studio.theme.divider_h(mut v, "rc_d3", p)
+                            v.row("rc_fl_r", ui.Box { w: .Fill, align: .Center, gap: 12.0 }) { mut v =>
+                                v.col("rc_fl_m", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                                    v.text("rc_fl_l", "File type", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.5) }))
+                                    v.text("rc_fl_s", rec_file_note(s.rec_file), quiet)
+                                }
+                                v.row("rc_fl_seg", ui.Box { w: .Hug, gap: 2.0, pad: ui.Insets.all(2.0), style: seg_box }) { mut v =>
+                                    v.button_box("rcf_mkv", "MKV", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.rec_file == "mkv")), .SetRecFile { file: "mkv" })
+                                    v.button_box("rcf_hyb", "MP4+", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.rec_file == "hybrid_mp4")), .SetRecFile { file: "hybrid_mp4" })
+                                    v.button_box("rcf_mp4", "MP4", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.rec_file == "mp4")), .SetRecFile { file: "mp4" })
+                                    v.button_box("rcf_mov", "MOV", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.rec_file == "mov")), .SetRecFile { file: "mov" })
+                                }
+                            }
+                        }
+                        v.text("rc_adv_h", "Replay & hardware", h2)
+                        v.col("rc_adv", ui.Box { w: .Fill, gap: 14.0, style: card }) { mut v =>
+                            v.row("rc_rp_r", ui.Box { w: .Fill, align: .Center, gap: 12.0 }) { mut v =>
+                                v.col("rc_rp_m", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                                    v.text("rc_rp_l", "Instant replay", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.5) }))
+                                    v.text("rc_rp_s", "How far back Save replay reaches. Uses about ${rec_replay_mb(s.rec_replay_secs, kbps)} MB of memory.", quiet)
+                                }
+                                v.row("rc_rp_seg", ui.Box { w: .Hug, gap: 2.0, pad: ui.Insets.all(2.0), style: seg_box }) { mut v =>
+                                    v.button_box("rp_10", "10s", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.rec_replay_secs == 10)), .SetRecReplaySecs { secs: 10 })
+                                    v.button_box("rp_20", "20s", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.rec_replay_secs == 20)), .SetRecReplaySecs { secs: 20 })
+                                    v.button_box("rp_30", "30s", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.rec_replay_secs == 30)), .SetRecReplaySecs { secs: 30 })
+                                    v.button_box("rp_60", "60s", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.rec_replay_secs == 60)), .SetRecReplaySecs { secs: 60 })
+                                }
+                            }
+                            producer_studio.theme.divider_h(mut v, "rc_d4", p)
+                            v.row("rc_en_r", ui.Box { w: .Fill, align: .Center, gap: 12.0 }) { mut v =>
+                                v.col("rc_en_m", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                                    v.text("rc_en_l", "Encoder", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.5) }))
+                                    v.text("rc_en_s", "Detected GPU: ${s.hw.gpu.name} (${std.f32.round(s.hw.gpu.vram_gb * 10.0) / 10.0} GB VRAM).", quiet)
+                                }
+                                v.row("rc_en_seg", ui.Box { w: .Hug, gap: 2.0, pad: ui.Insets.all(2.0), style: seg_box }) { mut v =>
+                                    v.button_box("en_nv", "NVIDIA card", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.rec_encoder == "jim_nvenc")), .SetRecEncoder { encoder: "jim_nvenc" })
+                                    v.button_box("en_am", "AMD card", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.rec_encoder == "amd_amf_h264")), .SetRecEncoder { encoder: "amd_amf_h264" })
+                                    v.button_box("en_x2", "Processor", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.rec_encoder == "obs_x264")), .SetRecEncoder { encoder: "obs_x264" })
+                                }
+                            }
+                        }
+                    }
+                    .Streaming => {
+                        let seg_box = v.style(ui.Style { bg: .Some(p.field), border: .Some(p.rim), border_w: 1.0, radius: 9.0 })
+                        v.col("sr_hdr", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
+                            v.text("sr_h", "Streaming", h1)
+                            v.text("sr_s", "Turn on every place you want. Go live sends to all of them at once.", quiet)
+                        }
+                        v.col("sr_dst", ui.Box { w: .Fill, gap: 14.0, style: card }) { mut v =>
+                            v.text("sr_dst_h", "Where do you want to go live?", h2)
+                            v.row("sr_svc_seg", ui.Box { w: .Hug, gap: 2.0, pad: ui.Insets.all(2.0), style: seg_box }) { mut v =>
+                                v.button_box("ss_yt", "YouTube", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.stream_service == "YouTube")), .SetStreamService { service: "YouTube" })
+                                v.button_box("ss_tw", "Twitch", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.stream_service == "Twitch")), .SetStreamService { service: "Twitch" })
+                                v.button_box("ss_kk", "Kick", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.stream_service == "Kick")), .SetStreamService { service: "Kick" })
+                                v.button_box("ss_fb", "Facebook", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.stream_service == "Facebook")), .SetStreamService { service: "Facebook" })
+                                v.button_box("ss_xx", "X", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.stream_service == "X")), .SetStreamService { service: "X" })
+                                v.button_box("ss_ot", "Other", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.stream_service == "Other")), .SetStreamService { service: "Other" })
+                            }
+                            v.col("sr_info", ui.Box { w: .Fill, gap: 6.0, style: inset }) { mut v =>
+                                v.row("sr_ih", ui.Box { w: .Fill, align: .Center, gap: 10.0 }) { mut v =>
+                                    v.text("sr_in", s.stream_service, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(14.0) }))
+                                    v.spacer("sr_isp", .Fill, .Fixed { pt: 1.0 })
+                                    producer_studio.theme.badge_pill_filled(mut v, "sr_sec", "Keys never stored in plaintext state", p.ok, p.ok_bg)
+                                }
+                                v.text("sr_url", stream_service_url(s.stream_service), mono)
+                                v.text("sr_hlp", stream_service_help(s.stream_service), quiet)
+                            }
+                        }
+                        v.text("sr_cd_h", "Countdown", h2)
+                        v.col("sr_cd", ui.Box { w: .Fill, gap: 12.0, style: card }) { mut v =>
+                            countdown_row("cd_lv", "Before you go live", "Time to get ready. Cancel stops it.", "live", s.countdown_live, p, mut v)
+                            producer_studio.theme.divider_h(mut v, "sr_d1", p)
+                            countdown_row("cd_rc", "Before a recording", "The same, when you press Record.", "record", s.countdown_record, p, mut v)
+                            producer_studio.theme.divider_h(mut v, "sr_d2", p)
+                            countdown_row("cd_en", "Before the stream ends", "Time to change your mind, or to say goodbye.", "end", s.countdown_end, p, mut v)
+                        }
+                        v.text("sr_lv_h", "While you are live", h2)
+                        v.col("sr_lv", ui.Box { w: .Fill, style: card }) { mut v =>
+                            layout_toggle_row("sr_sb", "Soundboard", "Your own sounds, one press away under the picture in Record & live.", s.soundboard_enabled, .ToggleSoundboardEnabled, p, mut v)
+                        }
+                    }
+                    .Devices => {
+                        v.col("dv_hdr", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
+                            v.text("dv_h", "Devices", h1)
+                            v.text("dv_s", "Cameras, microphones, and local OBS runtime status.", quiet)
+                        }
+                        v.col("dv_rt", ui.Box { w: .Fill, gap: 14.0, style: card }) { mut v =>
+                            v.row("dv_obs_r", ui.Box { w: .Fill, align: .Center, gap: 12.0 }) { mut v =>
+                                v.col("dv_obs_m", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
+                                    v.row("dv_obs_t", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
+                                        v.text("dv_obs_l", "OBS runtime", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.5) }))
+                                        producer_studio.theme.badge_pill_filled(
+                                            mut v,
+                                            "dv_obs_b",
+                                            if s.hw.obs.found { "OBS ${s.hw.obs.version_string}" } else { "Not found" },
+                                            if s.hw.obs.found { p.ok } else { p.muted },
+                                            if s.hw.obs.found { p.ok_bg } else { p.neutral_pill_bg }
+                                        )
+                                    }
+                                    v.text("dv_obs_d", "${s.hw.obs.resolved_symbols}/${s.hw.obs.total_checked_symbols} symbols · initialized=${s.hw.obs.initialized} (read-only probe)", mono)
+                                }
+                                v.button_box("dv_rep", "Reprobe", .Hug, .Hug, subtle, .ReprobeHardware)
+                            }
+                            producer_studio.theme.divider_h(mut v, "dv_d1", p)
+                            v.col("dv_gpu", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                                v.text("dv_gpu_l", "Graphics hardware", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.5) }))
+                                v.text("dv_gpu_d", "${s.hw.gpu.name} · ${std.f32.round(s.hw.gpu.vram_gb * 10.0) / 10.0} GB VRAM · driver ${s.hw.gpu.driver_version}", mono)
+                            }
+                        }
+                        v.col("dv_pr", ui.Box { w: .Fill, gap: 14.0, style: card }) { mut v =>
+                            layout_toggle_row("dv_rec", "Bring back my last camera", "Only the same camera, and never a phone on USB.", s.reconnect_camera, .ToggleReconnectCamera, p, mut v)
+                            producer_studio.theme.divider_h(mut v, "dv_d2", p)
+                            v.row("dv_open_r", ui.Box { w: .Fill, align: .Center, gap: 12.0 }) { mut v =>
+                                v.col("dv_open_m", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                                    v.text("dv_open_l", "Cameras, microphones and phones", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.5) }))
+                                    v.text("dv_open_s", "Connect sources and preview scenes in Producer Live.", quiet)
+                                }
+                                v.button_box("dv_open_b", "Open Live Studio", .Hug, .Hug, subtle, .GoRoom { room: .Live })
+                            }
+                        }
+                    }
+                    .Account => {
+                        v.col("ac_hdr", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
+                            v.text("ac_h", "Account", h1)
+                            v.text("ac_s", "Local Studio operates fully offline without requiring a cloud sign-in.", quiet)
+                        }
+                        v.col("ac_card", ui.Box { w: .Fill, gap: 14.0, style: card }) { mut v =>
+                            v.row("ac_top", ui.Box { w: .Fill, align: .Center, gap: 12.0 }) { mut v =>
+                                v.row("ac_av", ui.Box { w: .Fixed { pt: 40.0 }, h: .Fixed { pt: 40.0 }, align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(p.accent_soft), radius: 10.0 }) }) { mut v =>
+                                    producer_studio.icons.draw_icon(mut v, "ac_ic", .User, 18.0, p.accent_text)
+                                }
+                                v.col("ac_meta", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                                    v.text("ac_nm", "Local Studio", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(15.0) }))
+                                    v.text("ac_sub", "Offline profile · Zero paid APIs · No external account needed", quiet)
+                                }
+                                producer_studio.theme.badge_pill_filled(mut v, "ac_bg", "Local only", p.ok, p.ok_bg)
+                            }
+                            producer_studio.theme.divider_h(mut v, "ac_d1", p)
+                            v.text("ac_note", "Recording, editing, 3D Studio, and local AI workflows run directly on this PC. External MCP clients remain read-gated in Connected apps until you approve them.", quiet)
+                            v.row("ac_acts", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
+                                v.button_box("ac_mcp", "Connected apps", .Hug, .Hug, subtle, .SetSettingsTab { tab: .ConnectedApps })
+                                v.button_box("ac_tl", "Tooling & updates", .Hug, .Hug, quiet_btn, .SetSettingsTab { tab: .Tooling })
+                            }
+                        }
+                    }
+                    .Chat => {
+                        let seg_box = v.style(ui.Style { bg: .Some(p.field), border: .Some(p.rim), border_w: 1.0, radius: 9.0 })
+                        v.row("ch_hdr", ui.Box { w: .Fill, align: .Center }) { mut v =>
+                            v.text("ch_h", "Chat", h1)
+                            v.spacer("ch_hsp", .Fill, .Fixed { pt: 1.0 })
+                            v.button_box("ch_rst", "Reset", .Hug, .Hug, quiet_btn, .ResetChatSettings)
+                        }
+                        v.col("ch_card", ui.Box { w: .Fill, gap: 14.0, style: card }) { mut v =>
+                            v.row("ch_sm_r", ui.Box { w: .Fill, align: .Center, gap: 12.0 }) { mut v =>
+                                v.col("ch_sm_m", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                                    v.text("ch_sm_l", "Send with", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.5) }))
+                                    v.text("ch_sm_s", if s.chat_send_mode == "modified" { "Enter starts a new line." } else { "Shift+Enter starts a new line." }, quiet)
+                                }
+                                v.row("ch_sm_seg", ui.Box { w: .Hug, gap: 2.0, pad: ui.Insets.all(2.0), style: seg_box }) { mut v =>
+                                    v.button_box("cs_en", "Enter", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.chat_send_mode == "enter")), .SetChatSendMode { mode: "enter" })
+                                    v.button_box("cs_md", "Ctrl+Enter", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.chat_send_mode == "modified")), .SetChatSendMode { mode: "modified" })
+                                }
+                            }
+                            producer_studio.theme.divider_h(mut v, "ch_d1", p)
+                            v.row("ch_tx_r", ui.Box { w: .Fill, align: .Center, gap: 12.0 }) { mut v =>
+                                v.col("ch_tx_m", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                                    v.text("ch_tx_l", "Message size", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.5) }))
+                                    v.text("ch_tx_s", "Adjusts assistant replies and tool cards.", quiet)
+                                }
+                                v.row("ch_tx_seg", ui.Box { w: .Hug, gap: 2.0, pad: ui.Insets.all(2.0), style: seg_box }) { mut v =>
+                                    v.button_box("ct_sm", "Small", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.chat_text_size == "compact")), .SetChatTextSize { size: "compact" })
+                                    v.button_box("ct_rg", "Standard", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.chat_text_size == "regular")), .SetChatTextSize { size: "regular" })
+                                    v.button_box("ct_lg", "Large", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.chat_text_size == "large")), .SetChatTextSize { size: "large" })
+                                }
+                            }
+                            producer_studio.theme.divider_h(mut v, "ch_d2", p)
+                            v.row("ch_ts_r", ui.Box { w: .Fill, align: .Center, gap: 12.0 }) { mut v =>
+                                v.col("ch_ts_m", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                                    v.text("ch_ts_l", "Steps the chat takes", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.5) }))
+                                    v.text("ch_ts_s", "What Producer did in Studio, under each answer.", quiet)
+                                }
+                                v.row("ch_ts_seg", ui.Box { w: .Hug, gap: 2.0, pad: ui.Insets.all(2.0), style: seg_box }) { mut v =>
+                                    v.button_box("cp_fl", "Folded", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.chat_tool_steps == "compact")), .SetChatToolSteps { mode: "compact" })
+                                    v.button_box("cp_op", "Open", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.chat_tool_steps == "open")), .SetChatToolSteps { mode: "open" })
+                                }
+                            }
+                        }
+                    }
+                    .Files => {
+                        v.col("fl_hdr", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
+                            v.text("fl_h", "Files", h1)
+                            v.text("fl_s", "Local storage paths, shared state, and industry exports on this PC.", quiet)
+                        }
+                        v.text("fl_fp_h", "Folders & packages", h2)
+                        v.col("fl_fp", ui.Box { w: .Fill, gap: 14.0, style: card }) { mut v =>
+                            v.row("fl_sd_r", ui.Box { w: .Fill, align: .Center, gap: 12.0 }) { mut v =>
+                                v.col("fl_sd_m", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                                    v.text("fl_sd_l", "Shared state directory", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.5) }))
+                                    v.text("fl_sd_d", s.state_dir, mono)
+                                }
+                                v.button_box("fl_rld", "Reload disk", .Hug, .Hug, subtle, .ReloadDisk)
+                            }
+                            producer_studio.theme.divider_h(mut v, "fl_d1", p)
+                            v.row("fl_pj_r", ui.Box { w: .Fill, align: .Center, gap: 12.0 }) { mut v =>
+                                v.col("fl_pj_m", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                                    v.text("fl_pj_l", "Active .producer package", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.5) }))
+                                    v.text("fl_pj_d", s.project_dir, mono)
+                                }
+                                producer_studio.theme.badge_pill_filled(mut v, "fl_pj_b", "rev ${s.project_summary.revision}", p.accent_text, p.accent_soft)
+                            }
+                            producer_studio.theme.divider_h(mut v, "fl_d2", p)
+                            v.row("fl_mt_r", ui.Box { w: .Fill, align: .Center, gap: 12.0 }) { mut v =>
+                                v.col("fl_mt_m", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                                    v.text("fl_mt_l", "Connected media tools", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.5) }))
+                                    v.text("fl_mt_d", "20 standalone media-* executables + bloodshot-qa (crates/CONNECTED.md)", quiet)
+                                }
+                                producer_studio.theme.badge_pill_filled(mut v, "fl_mt_b", "21 bundled", p.ok, p.ok_bg)
+                            }
+                        }
+                        v.text("fl_sv_h", "Saved on this PC", h2)
+                        v.col("fl_sv", ui.Box { w: .Fill, gap: 14.0, style: card }) { mut v =>
+                            v.row("fl_st_r", ui.Box { w: .Fill, align: .Center, gap: 12.0 }) { mut v =>
+                                v.col("fl_st_m", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                                    v.text("fl_st_l", "Settings & Studio state", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.5) }))
+                                    v.text("fl_st_d", "Saved locally under state_dir. Shared read-gated with producer-mcp-blood.exe.", quiet)
+                                }
+                                producer_studio.theme.badge_pill_filled(mut v, "fl_st_b", "Writable", p.ok, p.ok_bg)
+                            }
+                            producer_studio.theme.divider_h(mut v, "fl_d3", p)
+                            v.row("fl_ex_r", ui.Box { w: .Fill, align: .Center, gap: 12.0 }) { mut v =>
+                                v.col("fl_ex_m", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                                    v.text("fl_ex_l", "Quick exports", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.5) }))
+                                    v.text("fl_ex_d", "Generate a .cube film stock LUT or OpenUSD .usda scene graph.", quiet)
+                                }
+                                v.row("fl_ex_b", ui.Box { w: .Hug, gap: 8.0 }) { mut v =>
+                                    v.button_box("fl_lut", "Export .cube", .Hug, .Hug, quiet_btn, .ExportLut)
+                                    v.button_box("fl_usd", "Export .usda", .Hug, .Hug, quiet_btn, .ExportUsd)
+                                }
+                            }
+                        }
+                    }
+                    .Privacy => {
+                        v.col("pr_hdr", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
+                            v.text("pr_h", "Privacy", h1)
+                            v.text("pr_s", "Everything in Producer Blood stays local on this PC unless you explicitly opt in.", quiet)
+                        }
+                        v.text("pr_g_h", "Local-first guarantees", h2)
+                        v.col("pr_g", ui.Box { w: .Fill, gap: 14.0, style: card }) { mut v =>
+                            v.row("pr_tel_r", ui.Box { w: .Fill, align: .Center, gap: 12.0 }) { mut v =>
+                                v.col("pr_tel_m", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                                    v.text("pr_tel_l", "Zero telemetry & zero paid APIs", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.5) }))
+                                    v.text("pr_tel_d", "No analytics, no cloud model uploads, and no background network calls.", quiet)
+                                }
+                                producer_studio.theme.badge_pill_filled(mut v, "pr_tel_b", "Enforced", p.ok, p.ok_bg)
+                            }
+                            producer_studio.theme.divider_h(mut v, "pr_d1", p)
+                            v.row("pr_sec_r", ui.Box { w: .Fill, align: .Center, gap: 12.0 }) { mut v =>
+                                v.col("pr_sec_m", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                                    v.text("pr_sec_l", "Secret redaction guard", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.5) }))
+                                    v.text("pr_sec_d", "API keys, bearer tokens, and stream secrets are blocked from workflows, workspace memory, and .producer snapshots.", quiet)
+                                }
+                                producer_studio.theme.badge_pill_filled(mut v, "pr_sec_b", "Active", p.ok, p.ok_bg)
+                            }
+                            producer_studio.theme.divider_h(mut v, "pr_d2", p)
+                            v.row("pr_obs_r", ui.Box { w: .Fill, align: .Center, gap: 12.0 }) { mut v =>
+                                v.col("pr_obs_m", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                                    v.text("pr_obs_l", "OBS runtime safety", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.5) }))
+                                    v.text("pr_obs_d", "obs-bridge probes obs.dll read-only (initialized=${s.hw.obs.initialized}) without altering active OBS sessions.", quiet)
+                                }
+                                producer_studio.theme.badge_pill_filled(mut v, "pr_obs_b", "Read-only", p.accent_text, p.accent_soft)
+                            }
+                        }
+                        v.text("pr_sh_h", "External MCP sharing", h2)
+                        v.col("pr_sh", ui.Box { w: .Fill, gap: 14.0, style: card }) { mut v =>
+                            layout_toggle_row("pr_wf", "Share AI workflows", "Allow connected MCP clients to read local AI workflow definitions.", s.store.prefs.workflows_shared, .ToggleWorkflowsShared, p, mut v)
+                            producer_studio.theme.divider_h(mut v, "pr_d3", p)
+                            layout_toggle_row("pr_fl", "Share Film screenplay", "Allow connected MCP clients to read the active Film Desk script.", s.store.prefs.film_shared, .ToggleFilmShared, p, mut v)
+                            producer_studio.theme.divider_h(mut v, "pr_d4", p)
+                            v.row("pr_q_r", ui.Box { w: .Fill, align: .Center, gap: 12.0 }) { mut v =>
+                                v.col("pr_q_m", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                                    v.text("pr_q_l", "Operator review queue", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.5) }))
+                                    v.text("pr_q_d", "${s.proposals.len()} proposal(s) tracked for explicit approval.", quiet)
+                                }
+                                v.button_box("pr_q_b", "Open Connected apps", .Hug, .Hug, subtle, .SetSettingsTab { tab: .ConnectedApps })
+                            }
+                        }
+                    }
+                    .About => {
+                        v.col("ab_hdr", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
+                            v.text("ab_h", "About Producer", h1)
+                            v.text("ab_s", "Experimental Blood native build (v0.0.28) alongside the shipped Rust + Tauri desktop app.", quiet)
+                        }
                         v.col("ab_c", ui.Box { w: .Fill, gap: 6.0, style: card }) { mut v =>
+                            v.text("ab_t", "Producer Blood Studio · Experimental", h2)
                             v.text("ab_1", "Zero WebView2 · Native D3D12 + DirectWrite + WIC + Win32 Job Objects + OBS 33 Bridge", quiet)
                             v.text("ab_2", "GPU: ${s.hw.gpu.name} (${std.f32.round(s.hw.gpu.vram_gb * 10.0) / 10.0} GB VRAM)", mono)
                             v.text("ab_3", "OBS Runtime: ${s.hw.obs.version_string} (${s.hw.obs.resolved_symbols}/${s.hw.obs.total_checked_symbols} symbols · initialized=${s.hw.obs.initialized})", mono)
                             v.text("ab_4", "Shared State Dir: ${s.state_dir}", mono)
-                            v.text("ab_5", "Connected Media Tools Found: ${s.tooling.connected_media_tools.len()}/21", mono)
+                            v.text("ab_5", if s.tooling.connected_media_tools.len() > 0 { "Connected Media Tools: ${s.tooling.connected_media_tools.len()}/21 compiled locally" } else { "Connected Media Tools: 21 indexed (crates/CONNECTED.md)" }, mono)
+                        }
+                        v.text("ab_oss_h", "Open-source components", h2)
+                        v.col("ab_oss", ui.Box { w: .Fill, gap: 12.0, style: card }) { mut v =>
+                            oss_license_row("oss_pr", "Producer", "Desktop studio, MCP server, and Bloodshot core.", "GPL-2.0", p, mut v)
+                            producer_studio.theme.divider_h(mut v, "ab_d1", p)
+                            oss_license_row("oss_obs", "OBS Studio runtime", "Read-only obs.dll symbol probe (never initialized here).", "GPL-2.0", p, mut v)
+                            producer_studio.theme.divider_h(mut v, "ab_d2", p)
+                            oss_license_row("oss_ff", "FFmpeg / FFprobe", "Out-of-process media probing, compositing, and encoding.", "LGPL/GPL", p, mut v)
+                            producer_studio.theme.divider_h(mut v, "ab_d3", p)
+                            oss_license_row("oss_bl", "Blender 5.2 LTS", "Out-of-process Cycles environment and character rendering.", "GPL-3.0+", p, mut v)
+                            producer_studio.theme.divider_h(mut v, "ab_d4", p)
+                            oss_license_row("oss_th", "Thorbis Design Tokens", "Verified dark, obsidian, and light visual tokens.", "Local sync", p, mut v)
                         }
                     }
                 }

@@ -73,12 +73,12 @@ flowchart LR
 ## Measured Verification Baselines
 
 Hardware: `NVIDIA GeForce RTX 3080` (`10,240 MiB` VRAM), Windows, Python `3.12.10`, Node `v22.21.1`.
-Key commits on branch `t3/merge-cleanup-rebuild-producer`: `138764e` (merged unmerged tooling/`blood/`/`scene_speed.rs`), `ab65dd5` (Thorbis sync + `producer-core` + FFmpeg/Blender bridges), `94f1ac7` (Launcher/Live/Studio/Edit + Palette + 89-tool MCP + 4 program-root packages), `d1870b8` (initial Thorbis UI + 6-suite acceptance), `0d957cd` (1:1 Rust-UI structural parity rebuild), `edf9f9d` (Settings-from-Home fix + Canvas/Look/Productions polish + `producer_core` secret boundary fix), `00497a9` (Edit Monitor/waveforms + Live guides + `obs_bridge.store` secret boundary fix + `verify_live_window.py`), `144221e` (16-tool catalog / 21-connected-media-tools / 89-tool MCP parity), plus this global shortcuts / Settings `Layout` & `Shortcuts` / 4-app interactive Win32 soak commit. All four `app/fast-scenes` (`1aeb67a`, `5f3b112`, `d2267b0`, `e2b2483`) Rust fixes are confirmed already present in `HEAD`.
+Key commits on branch `t3/merge-cleanup-rebuild-producer`: `138764e` (merged unmerged tooling/`blood/`/`scene_speed.rs`), `ab65dd5` (Thorbis sync + `producer-core` + FFmpeg/Blender bridges), `94f1ac7` (Launcher/Live/Studio/Edit + Palette + 89-tool MCP + 4 program-root packages), `d1870b8` (initial Thorbis UI + 6-suite acceptance), `0d957cd` (1:1 Rust-UI structural parity rebuild), `edf9f9d` (Settings-from-Home fix + Canvas/Look/Productions polish + `producer_core` secret boundary fix), `00497a9` (Edit Monitor/waveforms + Live guides + `obs_bridge.store` secret boundary fix + `verify_live_window.py`), `144221e` (16-tool catalog / 21-connected-media-tools / 89-tool MCP parity), `3277db7` (global shortcuts / Settings `Layout` & `Shortcuts` / 4-app interactive Win32 soak), plus this 13/13 Settings Rust-parity & keyword search commit. All four `app/fast-scenes` (`1aeb67a`, `5f3b112`, `d2267b0`, `e2b2483`) Rust fixes are confirmed already present in `HEAD`.
 
-- `blood/producer-blood.exe`: `4,211,200` bytes
-- `blood/producer-live.exe`: `4,208,128` bytes
-- `blood/producer-studio.exe`: `4,205,568` bytes
-- `blood/producer-edit.exe`: `4,208,128` bytes
+- `blood/producer-blood.exe`: `4,326,400` bytes
+- `blood/producer-live.exe`: `4,316,672` bytes
+- `blood/producer-studio.exe`: `4,320,768` bytes
+- `blood/producer-edit.exe`: `4,319,232` bytes
 - `blood/producer-mcp-blood.exe`: `2,050,560` bytes
 - `target/release/producer.exe`: `39,137,280` bytes (clean, zero personal paths; embeds `studio-ui/harness.css` + `studio-ui/sidebar.js` Settings-from-Home fix)
 - `target/release/producer-mcp.exe`: `6,469,120` bytes (clean, zero personal paths)
@@ -87,7 +87,7 @@ Key commits on branch `t3/merge-cleanup-rebuild-producer`: `138764e` (merged unm
 - `blood/design/verify_thorbis_sync.py`: `PASS` (`exact_match`, `240pt` sidebar + floating `14px` sheet + `Ctrl+K` focus ring + zero nav blue washes)
 - `blood/verify_parity.py`: `8/8` match
 - `blood/verify_blood_slice.py`: `121/121` stdio E2E checks (16-tool `producer_tooling_status` verified)
-- `blood/verify_acceptance.py`: `6/6` suites passed, 15 headless D3D12 PNGs plus dedicated `settings-layout-dark-1440.png` (`823 us`) and `settings-shortcuts-dark-1440.png` (`1,716 us`) visually inspected at high resolution (see [blood/MIGRATION.md](../blood/MIGRATION.md) for per-suite byte counts and durations)
+- `blood/verify_acceptance.py`: `6/6` suites passed, 15 headless D3D12 PNGs plus dedicated `settings-recording-dark-1440.png` (`802 us`), `settings-streaming-dark-1440.png` (`664 us`), `settings-privacy-dark-1440.png` (`828 us`), and `settings-files-dark-1440.png` (`863 us`) visually inspected at high resolution (see [blood/MIGRATION.md](../blood/MIGRATION.md) for per-suite byte counts and durations)
 - `blood/verify_live_window.py`: `PASS` (`apps_verified: 4`: `producer-blood.exe` interactive keys/resize/hang-check + `producer-live.exe`, `producer-studio.exe`, `producer-edit.exe`, all `1280x800`, `hung: false`, `exit_code: 0`)
 - `cargo check --workspace --tests --examples`: `PASS` (`49.34s`)
 - `cargo test --locked -p producer-mcp`: `25` passed, `0` failed, `1` ignored (`12` unit + `1` golden + `12` rpc)
