@@ -1,0 +1,183 @@
+// Priority-ordered Render & Compute Scheduler with dependency-aware selective rerendering.
+// Strictly prioritizes LiveCapture (0) and InteractiveEdit (1) ahead of BackgroundRender (3) and AiGeneration (4).
+namespace producer_core.scheduler
+
+pub const PRIO_LIVE_CAPTURE: u32 = 0
+pub const PRIO_INTERACTIVE_EDIT: u32 = 1
+pub const PRIO_STUDIO_PREVIEW: u32 = 2
+pub const PRIO_BACKGROUND_RENDER: u32 = 3
+pub const PRIO_AI_GENERATION: u32 = 4
+
+@derive(std.Json)
+pub struct RenderJob {
+    pub id: str
+    pub node_id: str
+    pub label: str
+    pub priority: u32             // lower runs first
+    pub status: str               // "queued" | "running" | "completed" | "failed" | "cancelled"
+    pub est_vram_gb: f32
+    pub checkpoint: str
+    pub attempts: u32
+    pub last_error: str
+    pub output_path: str
+}
+
+@derive(std.Json)
+pub struct RenderQueue {
+    pub schema: str               // "producer-render-queue/1"
+    pub vram_budget_gb: f32
+    pub jobs: Vec<RenderJob>
+}
+
+@derive(std.Json)
+pub struct EnqueueReport {
+    pub queued_count: u64
+    pub skipped_clean_count: u64
+    pub queue_depth: u64
+    pub vram_budget_gb: f32
+}
+
+pub fn load_queue(proj_dir: str) -> RenderQueue needs { std.sys.Fs } {
+    let p = std.path.join(proj_dir, "render_queue.json")
+    let ex = std.sys.Fs.exists(p) catch { _ => false }
+    if !ex { return RenderQueue { schema: "producer-render-queue/1", vram_budget_gb: 8.0, jobs: [] } }
+    let raw = std.sys.Fs.read_text(p) catch { _ => return RenderQueue { schema: "producer-render-queue/1", vram_budget_gb: 8.0, jobs: [] } }
+    std.json.decode(raw) catch { _ => RenderQueue { schema: "producer-render-queue/1", vram_budget_gb: 8.0, jobs: [] } }
+}
+
+pub fn save_queue(proj_dir: str, q: RenderQueue) -> Result<(), str> needs { std.sys.Fs } {
+    let _ = producer_core.project.atomic_write_text(proj_dir, "render_queue.json", std.json.encode(q))?
+    .Ok(())
+}
+
+pub fn enqueue_stale_outputs(proj_dir: str, vram_budget_gb: f32) -> Result<EnqueueReport, str> needs { std.sys.Fs } {
+    let snap = producer_core.project.load_project(proj_dir)?
+    let q = load_queue(proj_dir)
+    if vram_budget_gb > 0.0 { q.vram_budget_gb = vram_budget_gb }
+    let queued: u64 = 0
+    let skipped_clean: u64 = 0
+
+    for n in snap.graph.nodes {
+        if n.kind == "render_output" {
+            if n.status == "stale_render" {
+                let already = false
+                for j in q.jobs {
+                    if j.node_id == n.id && (j.status == "queued" || j.status == "running") {
+                        already = true; break
+                    }
+                }
+                if !already {
+                    let jid = "job_${q.jobs.len() + 1}"
+                    q.jobs.push(RenderJob {
+                        id: jid
+                        node_id: n.id.clone()
+                        label: "Rerender ${n.name}"
+                        priority: PRIO_BACKGROUND_RENDER
+                        status: "queued"
+                        est_vram_gb: 4.0
+                        checkpoint: "queued"
+                        attempts: 0
+                        last_error: ""
+                        output_path: ""
+                    })
+                    queued += 1
+                }
+            } else {
+                skipped_clean += 1
+            }
+        }
+    }
+    save_queue(proj_dir, q)?
+    .Ok(EnqueueReport {
+        queued_count: queued
+        skipped_clean_count: skipped_clean
+        queue_depth: q.jobs.len()
+        vram_budget_gb: q.vram_budget_gb
+    })
+}
+
+pub fn mark_job_state(
+    proj_dir: str,
+    job_id: str,
+    next_status: str,
+    checkpoint: str,
+    err_msg: str,
+    output_path: str
+) -> Result<RenderJob, str> needs { std.sys.Fs } {
+    let q = load_queue(proj_dir)
+    let found: Option<u64> = .None
+    for i in 0..q.jobs.len() {
+        if q.jobs[i].id == job_id { found = .Some(i); break }
+    }
+    let .Some(idx) = found else { return .Err("Render job not found: $job_id") }
+    if next_status == "retry" {
+        q.jobs[idx].status = "queued"
+        q.jobs[idx].attempts += 1
+        q.jobs[idx].last_error = ""
+        q.jobs[idx].checkpoint = "retrying"
+    } else {
+        q.jobs[idx].status = next_status.clone()
+        if checkpoint.len() > 0 { q.jobs[idx].checkpoint = checkpoint.clone() }
+        if err_msg.len() > 0 { q.jobs[idx].last_error = err_msg.clone() }
+        if output_path.len() > 0 { q.jobs[idx].output_path = output_path.clone() }
+        if next_status == "running" { q.jobs[idx].attempts += 1 }
+    }
+    let job_copy = q.jobs[idx].clone()
+    save_queue(proj_dir, q)?
+
+    // When a stale render output completes, mark graph node and linked timeline clips clean.
+    if next_status == "completed" {
+        let snap = producer_core.project.load_project(proj_dir)?
+        for i in 0..snap.graph.nodes.len() {
+            if snap.graph.nodes[i].id == job_copy.node_id {
+                snap.graph.nodes[i].status = "clean"
+            }
+        }
+        for i in 0..snap.timeline.clips.len() {
+            if snap.timeline.clips[i].render_output_id == job_copy.node_id {
+                snap.timeline.clips[i].stale = false
+            }
+        }
+        let _ = producer_core.project.save_project_commit(proj_dir, snap)?
+    }
+    .Ok(job_copy)
+}
+
+pub fn pick_next_job(q: RenderQueue) -> Option<RenderJob> {
+    let best_i: Option<u64> = .None
+    let best_p: u32 = 999
+    for i in 0..q.jobs.len() {
+        let j = q.jobs[i]
+        if j.status == "queued" && j.priority < best_p {
+            best_p = j.priority
+            best_i = .Some(i)
+        }
+    }
+    match best_i {
+        .Some(i) => .Some(q.jobs[i].clone())
+        .None => .None
+    }
+}
+
+test "scheduler_skips_clean_outputs_and_supports_retry_cancel" {
+    provide { std.sys.Host } {
+        let td = std.r#test.TempDir.with_prefix("producer-core-sched-") catch { _ => { assert false; return } }
+        defer { td.close() catch { _ => {} } }
+        let .Ok((pdir, _)) = producer_core.project.create_project(td.path().clone(), "Selective", "movie", "", "professional") else { assert false; return }
+        let .Ok((sc1, _)) = producer_core.project.create_studio_scene(pdir, "Scene Clean", "live_action", "studio_cyclorama", "neutral", 35) else { assert false; return }
+        let .Ok((sc2, _)) = producer_core.project.create_studio_scene(pdir, "Scene Changed", "live_action", "ancient_mountain_fortress", "dusk", 50) else { assert false; return }
+        let .Ok(_) = producer_core.project.reference_studio_scene_in_edit(pdir, sc1, "V1", 0.0, 3.0) else { assert false; return }
+        let .Ok(_) = producer_core.project.reference_studio_scene_in_edit(pdir, sc2, "V1", 3.0, 3.0) else { assert false; return }
+        let .Ok(_) = producer_core.project.update_studio_scene(pdir, sc2, "moonlight", "ancient_mountain_fortress", "Changed light") else { assert false; return }
+
+        let .Ok(enq) = enqueue_stale_outputs(pdir, 10.0) else { assert false; return }
+        assert enq.queued_count == 1 && enq.skipped_clean_count == 1
+        let q = load_queue(pdir)
+        let jid = q.jobs[0].id.clone()
+        let .Ok(_) = mark_job_state(pdir, jid, "failed", "frame_12", "VRAM exhausted", "") else { assert false; return }
+        let .Ok(rj) = mark_job_state(pdir, jid, "retry", "", "", "") else { assert false; return }
+        assert rj.status == "queued" && rj.attempts == 1
+        let .Ok(cj) = mark_job_state(pdir, jid, "cancelled", "user_cancelled", "", "") else { assert false; return }
+        assert cj.status == "cancelled"
+    }
+}

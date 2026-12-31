@@ -332,7 +332,7 @@ pub fn draw_teleprompter(
     })
     v.col("teleprompter", ui.Box { w: .Fill, gap: 4.0, style: st }) { mut v =>
         v.row("tp_h", ui.Box { w: .Fill, align: .Center }) { mut v =>
-            v.text("tp_l", "TELEPROMPTER · ${s.film_doc.title}", v.style(ui.Style { color: .Some(p.accent_text), font: producer_studio.theme.font_strong(10.5) }))
+            v.text("tp_l", "Teleprompter · ${s.film_doc.title}", v.style(ui.Style { color: .Some(p.accent_text), font: producer_studio.theme.font_strong(10.5) }))
             v.spacer("tp_sp", .Fill, .Fixed { pt: 1.0 })
             v.button_box("tp_x", "Hide", .Hug, .Hug, v.style(producer_studio.theme.quiet_btn_style(p)), .ToggleTeleprompter)
         }

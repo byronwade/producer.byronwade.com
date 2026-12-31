@@ -89,7 +89,7 @@ pub fn draw_scene_left_rail(
     let si = producer_studio.state.active_scene_index(s)
     let has_sc = s.store.scenes.len() > 0
 
-    v.row("se_rail_outer", ui.Box { w: .Fixed { pt: 240.0 }, h: .Fill }) { mut v =>
+    v.row("se_rail_outer", ui.Box { w: .Fixed { pt: 232.0 }, h: .Fill }) { mut v =>
         v.col("se_rail", ui.Box { w: .Fill, h: .Fill, style: rail_st }) { mut v =>
             // Framer 3-tab header: Scenes | Layers | Assets
             v.row("se_ltabs", ui.Box { w: .Fill, h: .Fixed { pt: 40.0 }, align: .Center, gap: 4.0, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
@@ -251,8 +251,8 @@ pub fn draw_scene_canvas(
     mut v: ui.View<producer_studio.state.Msg>
 ) {
     let narrow = producer_studio.theme.is_narrow(vw)
-    let left_w: f32 = if narrow { 0.0 } else { 240.0 }
-    let right_w: f32 = if narrow || !s.right_panel_open { 0.0 } else { 284.0 }
+    let left_w: f32 = if narrow { 0.0 } else { 232.0 }
+    let right_w: f32 = if narrow || !s.right_panel_open { 0.0 } else { 320.0 }
     let avail_w = std.num.max<f32>(320.0, vw - left_w - right_w - (if narrow { 24.0 } else { 64.0 }))
     let zoom_f = s.canvas_zoom.to_f32() / 100.0
     let base_w = std.num.min<f32>(avail_w, 820.0)

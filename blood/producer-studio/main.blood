@@ -14,7 +14,7 @@ priv fn draw_film_left_rail(
 ) {
     let rail_st = v.style(ui.Style { bg: .Some(p.canvas), pad: ui.Insets.xy(10.0, 10.0) })
     let show_shots = s.film_view == .ShotPipeline || s.film_view == .Dailies
-    v.row("fm_lrail_w", ui.Box { w: .Fixed { pt: 240.0 }, h: .Fill }) { mut v =>
+    v.row("fm_lrail_w", ui.Box { w: .Fixed { pt: 232.0 }, h: .Fill }) { mut v =>
         v.col("fm_lrail", ui.Box { w: .Fill, h: .Fill, gap: 4.0, style: rail_st }) { mut v =>
             v.row("fml_h", ui.Box { w: .Fill, align: .Center, pad: ui.Insets.xy(6.0, 4.0) }) { mut v =>
                 if show_shots {
@@ -91,7 +91,7 @@ priv fn draw_workflows_left_rail(
     let wf = s.workflows[if s.wf_idx < s.workflows.len() { s.wf_idx } else { 0 }]
     let st_idx = if s.stage_idx < wf.stages.len() { s.stage_idx } else { 0 }
     let rail_st = v.style(ui.Style { bg: .Some(p.canvas), pad: ui.Insets.xy(10.0, 10.0) })
-    v.row("wf_lrail_w", ui.Box { w: .Fixed { pt: 240.0 }, h: .Fill }) { mut v =>
+    v.row("wf_lrail_w", ui.Box { w: .Fixed { pt: 232.0 }, h: .Fill }) { mut v =>
         v.col("wf_lrail", ui.Box { w: .Fill, h: .Fill, gap: 4.0, style: rail_st }) { mut v =>
             v.row("wfl_h", ui.Box { w: .Fill, align: .Center, pad: ui.Insets.xy(6.0, 4.0) }) { mut v =>
                 v.text("wfl_ht", "Stages (${wf.stages.len()})", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.5) }))
@@ -136,7 +136,7 @@ priv fn draw_editor_left_rail(
 ) {
     let rail_st = v.style(ui.Style { bg: .Some(p.canvas), pad: ui.Insets.xy(10.0, 10.0) })
     let curves = obs_bridge.pipeline.available_fcurves()
-    v.row("ed_lrail_w", ui.Box { w: .Fixed { pt: 240.0 }, h: .Fill }) { mut v =>
+    v.row("ed_lrail_w", ui.Box { w: .Fixed { pt: 232.0 }, h: .Fill }) { mut v =>
         v.col("ed_lrail", ui.Box { w: .Fill, h: .Fill, gap: 4.0, style: rail_st }) { mut v =>
             v.row("edl_h", ui.Box { w: .Fill, align: .Center, pad: ui.Insets.xy(6.0, 4.0) }) { mut v =>
                 if s.editor_view == .MotionGraph {
@@ -196,7 +196,7 @@ priv fn draw_scopes_left_rail(
 ) {
     let stocks = bloodshot_core.cinema.film_stocks()
     let rail_st = v.style(ui.Style { bg: .Some(p.canvas), pad: ui.Insets.xy(10.0, 10.0) })
-    v.row("sc_lrail_w", ui.Box { w: .Fixed { pt: 240.0 }, h: .Fill }) { mut v =>
+    v.row("sc_lrail_w", ui.Box { w: .Fixed { pt: 232.0 }, h: .Fill }) { mut v =>
         v.col("sc_lrail", ui.Box { w: .Fill, h: .Fill, gap: 6.0, style: rail_st }) { mut v =>
             v.col("scl_h", ui.Box { pad: ui.Insets.xy(6.0, 4.0) }) { mut v =>
                 v.text("scl_ht", "Signals & Stocks", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.5) }))
@@ -227,7 +227,7 @@ priv fn draw_assets_left_rail(
     mut v: ui.View<producer_studio.state.Msg>
 ) {
     let rail_st = v.style(ui.Style { bg: .Some(p.canvas), pad: ui.Insets.xy(10.0, 10.0) })
-    v.row("as_lrail_w", ui.Box { w: .Fixed { pt: 240.0 }, h: .Fill }) { mut v =>
+    v.row("as_lrail_w", ui.Box { w: .Fixed { pt: 232.0 }, h: .Fill }) { mut v =>
         v.col("as_lrail", ui.Box { w: .Fill, h: .Fill, gap: 5.0, style: rail_st }) { mut v =>
             v.col("asl_h", ui.Box { pad: ui.Insets.xy(6.0, 4.0) }) { mut v =>
                 v.text("asl_ht", "Project Assets", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.5) }))
@@ -249,7 +249,7 @@ priv fn draw_live_left_rail(
 ) {
     let rail_st = v.style(ui.Style { bg: .Some(p.canvas), pad: ui.Insets.xy(10.0, 10.0) })
     let si = producer_studio.state.active_scene_index(s)
-    v.row("lv_lrail_w", ui.Box { w: .Fixed { pt: 240.0 }, h: .Fill }) { mut v =>
+    v.row("lv_lrail_w", ui.Box { w: .Fixed { pt: 232.0 }, h: .Fill }) { mut v =>
         v.col("lv_lrail", ui.Box { w: .Fill, h: .Fill, gap: 4.0, style: rail_st }) { mut v =>
             v.row("lvl_h", ui.Box { w: .Fill, align: .Center, pad: ui.Insets.xy(6.0, 4.0) }) { mut v =>
                 v.text("lvl_ht", "Live Scenes (${s.store.scenes.len()})", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.5) }))
@@ -314,8 +314,8 @@ pub fn draw(s: producer_studio.state.AppState, mut v: ui.View<producer_studio.st
     let narrow = producer_studio.theme.is_narrow(vw)
     let show_left = !narrow && !s.cinema_mode
     let show_right = !narrow && !s.cinema_mode && s.mode != .Settings && !s.projects_grid_open && s.right_panel_open
-    let left_w: f32 = if show_left { 240.0 } else { 0.0 }
-    let right_w: f32 = if show_right { 284.0 } else { 0.0 }
+    let left_w: f32 = if show_left { 232.0 } else { 0.0 }
+    let right_w: f32 = if show_right { 320.0 } else { 0.0 }
     let center_w = std.num.max<f32>(320.0, vw - left_w - right_w)
     let shell_st = v.style(ui.Style { bg: .Some(p.canvas) })
     let body_st = v.style(ui.Style { bg: .Some(p.sheet) })
@@ -359,7 +359,7 @@ pub fn draw(s: producer_studio.state.AppState, mut v: ui.View<producer_studio.st
                 if show_left {
                     match s.mode {
                         .Settings => {
-                            v.row("set_lrw", ui.Box { w: .Fixed { pt: 240.0 }, h: .Fill }) { mut v =>
+                            v.row("set_lrw", ui.Box { w: .Fixed { pt: 232.0 }, h: .Fill }) { mut v =>
                                 producer_studio.views_hubs_settings.draw_settings_sidebar(s, p, mut v)
                                 producer_studio.theme.divider_v(mut v, "set_lrv", p)
                             }
@@ -373,7 +373,7 @@ pub fn draw(s: producer_studio.state.AppState, mut v: ui.View<producer_studio.st
                         }
                         .Projects => {
                             if s.projects_grid_open {
-                                v.row("pg_lrw", ui.Box { w: .Fixed { pt: 240.0 }, h: .Fill }) { mut v =>
+                                v.row("pg_lrw", ui.Box { w: .Fixed { pt: 232.0 }, h: .Fill }) { mut v =>
                                     producer_studio.views_hubs_settings.draw_framer_projects_rail(s, p, mut v)
                                     producer_studio.theme.divider_v(mut v, "pg_lrv", p)
                                 }

@@ -1,0 +1,423 @@
+// Screenplay Compiler & Persistent Continuity System for Producer Core.
+// Deterministically converts Fountain scripts or natural-language briefs into typed
+// ProductionGraph nodes and detects wardrobe, time-of-day, prop, and 180-degree violations.
+namespace producer_core.screenplay
+
+@derive(std.Json)
+pub struct CharacterContinuity {
+    pub name: str
+    pub wardrobe: str
+    pub appearance: str
+    pub injuries: str
+    pub emotional_state: str
+    pub held_props: Vec<str>
+    pub last_scene_id: str
+}
+
+@derive(std.Json)
+pub struct SceneContinuity {
+    pub scene_id: str
+    pub slugline: str
+    pub location: str
+    pub time_of_day: str
+    pub weather: str
+    pub camera_axis_deg: i32
+    pub character_wardrobes: Vec<str>   // "NAME=WARDROBE"
+    pub active_props: Vec<str>
+}
+
+@derive(std.Json)
+pub struct ContinuityLedger {
+    pub schema: str                     // "producer-continuity/1"
+    pub characters: Vec<CharacterContinuity>
+    pub scenes: Vec<SceneContinuity>
+}
+
+@derive(std.Json)
+pub struct ContinuityIssue {
+    pub code: str                       // "WARDROBE_JUMP" | "TIME_OF_DAY_DRIFT" | "AXIS_180_VIOLATION" | "PROP_MISSING"
+    pub severity: str                   // "warn" | "error"
+    pub scene_id: str
+    pub detail: str
+}
+
+@derive(std.Json)
+pub struct CompileReport {
+    pub scenes_added: u64
+    pub shots_added: u64
+    pub characters_added: u64
+    pub dialogues_added: u64
+    pub lighting_cues_added: u64
+    pub summary: producer_core.project.ProjectSummary
+}
+
+@derive(std.Json)
+pub struct ContinuityAudit {
+    pub passed: bool
+    pub issue_count: u64
+    pub issues: Vec<ContinuityIssue>
+}
+
+pub fn load_ledger(proj_dir: str) -> ContinuityLedger needs { std.sys.Fs } {
+    let p = std.path.join(proj_dir, "continuity.json")
+    let ex = std.sys.Fs.exists(p) catch { _ => false }
+    if !ex { return ContinuityLedger { schema: "producer-continuity/1", characters: [], scenes: [] } }
+    let raw = std.sys.Fs.read_text(p) catch { _ => return ContinuityLedger { schema: "producer-continuity/1", characters: [], scenes: [] } }
+    std.json.decode(raw) catch { _ => ContinuityLedger { schema: "producer-continuity/1", characters: [], scenes: [] } }
+}
+
+pub fn save_ledger(proj_dir: str, ledger: ContinuityLedger) -> Result<(), str> needs { std.sys.Fs } {
+    let _ = producer_core.project.atomic_write_text(proj_dir, "continuity.json", std.json.encode(ledger))?
+    .Ok(())
+}
+
+priv fn is_upper_cue(line: str) -> bool {
+    let t = line.trim()
+    if t.len() < 2 || t.len() > 32 { return false }
+    let letters: u32 = 0
+    for i in 0..t.len() {
+        let b = t.byte(i)
+        if b >= 97 && b <= 122 { return false }
+        if b >= 65 && b <= 90 { letters += 1 }
+    }
+    letters >= 2 && !t.starts_with("INT.") && !t.starts_with("EXT.") && !t.starts_with("FADE") && !t.starts_with("CUT")
+}
+
+priv fn extract_time_of_day(slug: str) -> str {
+    let low = std.text.ascii_lower_str(slug)
+    if low.contains("night") { "night" }
+    else if low.contains("dawn") { "dawn" }
+    else if low.contains("dusk") || low.contains("sunset") { "dusk" }
+    else if low.contains("morning") { "morning" }
+    else if low.contains("day") { "day" }
+    else { "unspecified" }
+}
+
+priv fn extract_location(slug: str) -> str {
+    let t = slug.trim()
+    let cut = t.len()
+    for i in 0..t.len() {
+        if t.byte(i) == 45 { cut = i; break }
+    }
+    t[0..cut].trim().clone()
+}
+
+pub fn compile_screenplay(proj_dir: str, text: str) -> Result<CompileReport, str> needs { std.sys.Fs } {
+    if text.trim().len() == 0 { return .Err("Screenplay or brief text is empty.") }
+    if producer_core.project.looks_like_secret(text) {
+        return .Err("Secrets are not allowed in screenplay text.")
+    }
+    let snap = producer_core.project.load_project(proj_dir)?
+    let ledger = load_ledger(proj_dir)
+
+    snap.manifest.revision += 1
+    snap.manifest.undo_depth += 1
+    snap.graph.revision = snap.manifest.revision
+
+    let scenes_added: u64 = 0
+    let shots_added: u64 = 0
+    let chars_added: u64 = 0
+    let dlgs_added: u64 = 0
+    let lights_added: u64 = 0
+
+    let cur_scene_id = ""
+    let pending_speaker = ""
+    let prev_scene_id = ""
+    let lines = text.lines()
+
+    let saw_slug = false
+    for raw_ln in lines {
+        let ln = raw_ln.trim()
+        if ln.len() == 0 { pending_speaker = ""; continue }
+        let up = std.text.ascii_upper_str(ln)
+        if up.starts_with("INT.") || up.starts_with("EXT.") || up.starts_with("INT/EXT.") {
+            saw_slug = true
+            let sid = producer_core.project.next_node_id(snap, "scene")
+            let tod = extract_time_of_day(ln)
+            let loc = extract_location(ln)
+            let mood = if tod == "night" { "moonlit_low_key" } else if tod == "dusk" || tod == "dawn" { "golden_rim_atmosphere" } else { "natural_daylight" }
+            snap.graph.nodes.push(producer_core.project.GraphNode {
+                id: sid.clone()
+                kind: "scene"
+                name: ln.clone()
+                version: 1
+                status: "clean"
+                provenance: "synthetic"
+                payload_json: "{\"slugline\":${std.json.encode(ln)},\"time_of_day\":${std.json.encode(tod)}}"
+                source_path: ""
+                last_rendered_version: 1
+            })
+            let lid = producer_core.project.next_node_id(snap, "light")
+            snap.graph.nodes.push(producer_core.project.GraphNode {
+                id: lid.clone()
+                kind: "lighting"
+                name: mood
+                version: 1
+                status: "clean"
+                provenance: "synthetic"
+                payload_json: "{\"mood\":${std.json.encode(mood)}}"
+                source_path: ""
+                last_rendered_version: 1
+            })
+            let shid = producer_core.project.next_node_id(snap, "shot")
+            snap.graph.nodes.push(producer_core.project.GraphNode {
+                id: shid.clone()
+                kind: "shot"
+                name: "${sid}_SH010"
+                version: 1
+                status: "clean"
+                provenance: "synthetic"
+                payload_json: "{\"camera_axis_deg\":0,\"lens_mm\":35}"
+                source_path: ""
+                last_rendered_version: 1
+            })
+            producer_core.project.add_edge_unique(mut snap.graph, "proj_root", sid, "references_scene")
+            producer_core.project.add_edge_unique(mut snap.graph, sid, lid, "uses_media")
+            producer_core.project.add_edge_unique(mut snap.graph, shid, sid, "renders_shot")
+            if prev_scene_id.len() > 0 {
+                producer_core.project.add_edge_unique(mut snap.graph, prev_scene_id, sid, "continuity_next")
+            }
+            ledger.scenes.push(SceneContinuity {
+                scene_id: sid.clone()
+                slugline: ln.clone()
+                location: loc
+                time_of_day: tod
+                weather: "clear"
+                camera_axis_deg: 0
+                character_wardrobes: []
+                active_props: []
+            })
+            cur_scene_id = sid.clone()
+            prev_scene_id = sid
+            scenes_added += 1
+            shots_added += 1
+            lights_added += 1
+            pending_speaker = ""
+        } else if is_upper_cue(ln) {
+            pending_speaker = ln.clone()
+            let known = false
+            for c in ledger.characters {
+                if c.name == pending_speaker { known = true; break }
+            }
+            if !known {
+                let cid = producer_core.project.next_node_id(snap, "char")
+                snap.graph.nodes.push(producer_core.project.GraphNode {
+                    id: cid.clone()
+                    kind: "character"
+                    name: pending_speaker.clone()
+                    version: 1
+                    status: "clean"
+                    provenance: "synthetic"
+                    payload_json: "{\"role\":\"cast\"}"
+                    source_path: ""
+                    last_rendered_version: 1
+                })
+                ledger.characters.push(CharacterContinuity {
+                    name: pending_speaker.clone()
+                    wardrobe: "default_wardrobe"
+                    appearance: "consistent"
+                    injuries: "none"
+                    emotional_state: "neutral"
+                    held_props: []
+                    last_scene_id: cur_scene_id.clone()
+                })
+                if cur_scene_id.len() > 0 {
+                    producer_core.project.add_edge_unique(mut snap.graph, cur_scene_id, cid, "drives_character")
+                }
+                chars_added += 1
+            }
+        } else if pending_speaker.len() > 0 {
+            let did = producer_core.project.next_node_id(snap, "dlg")
+            snap.graph.nodes.push(producer_core.project.GraphNode {
+                id: did.clone()
+                kind: "dialogue"
+                name: "$pending_speaker line"
+                version: 1
+                status: "clean"
+                provenance: "synthetic"
+                payload_json: "{\"speaker\":${std.json.encode(pending_speaker)},\"text\":${std.json.encode(ln)}}"
+                source_path: ""
+                last_rendered_version: 1
+            })
+            if cur_scene_id.len() > 0 {
+                producer_core.project.add_edge_unique(mut snap.graph, cur_scene_id, did, "uses_media")
+            }
+            dlgs_added += 1
+            pending_speaker = ""
+        }
+    }
+
+    // Fallback: natural-language idea without Fountain sluglines
+    if !saw_slug {
+        let sid = producer_core.project.next_node_id(snap, "scene")
+        let low = std.text.ascii_lower_str(text)
+        let mood = if low.contains("night") || low.contains("dark") { "moonlit_low_key" } else if low.contains("fortress") || low.contains("fantasy") { "atmospheric_torch_and_mist" } else { "motivated_soft_key" }
+        snap.graph.nodes.push(producer_core.project.GraphNode {
+            id: sid.clone()
+            kind: "scene"
+            name: "EXT. CONCEPT SCENE - DUSK"
+            version: 1
+            status: "clean"
+            provenance: "synthetic"
+            payload_json: "{\"brief\":${std.json.encode(text)},\"mood\":${std.json.encode(mood)}}"
+            source_path: ""
+            last_rendered_version: 1
+        })
+        let shid = producer_core.project.next_node_id(snap, "shot")
+        snap.graph.nodes.push(producer_core.project.GraphNode {
+            id: shid.clone()
+            kind: "shot"
+            name: "${sid}_SH010"
+            version: 1
+            status: "clean"
+            provenance: "synthetic"
+            payload_json: "{\"camera_axis_deg\":0,\"lens_mm\":35}"
+            source_path: ""
+            last_rendered_version: 1
+        })
+        let lid = producer_core.project.next_node_id(snap, "light")
+        snap.graph.nodes.push(producer_core.project.GraphNode {
+            id: lid.clone()
+            kind: "lighting"
+            name: mood
+            version: 1
+            status: "clean"
+            provenance: "synthetic"
+            payload_json: "{\"mood\":${std.json.encode(mood)}}"
+            source_path: ""
+            last_rendered_version: 1
+        })
+        producer_core.project.add_edge_unique(mut snap.graph, "proj_root", sid, "references_scene")
+        producer_core.project.add_edge_unique(mut snap.graph, sid, lid, "uses_media")
+        producer_core.project.add_edge_unique(mut snap.graph, shid, sid, "renders_shot")
+        ledger.scenes.push(SceneContinuity {
+            scene_id: sid.clone()
+            slugline: "EXT. CONCEPT SCENE - DUSK"
+            location: "CONCEPT SCENE"
+            time_of_day: extract_time_of_day(low)
+            weather: "mist"
+            camera_axis_deg: 0
+            character_wardrobes: []
+            active_props: []
+        })
+        scenes_added = 1
+        shots_added = 1
+        lights_added = 1
+    }
+
+    save_ledger(proj_dir, ledger)?
+    let summary = producer_core.project.save_project_commit(proj_dir, snap)?
+    .Ok(CompileReport {
+        scenes_added
+        shots_added
+        characters_added: chars_added
+        dialogues_added: dlgs_added
+        lighting_cues_added: lights_added
+        summary
+    })
+}
+
+priv fn split_kv(entry: str) -> (str, str) {
+    for i in 0..entry.len() {
+        if entry.byte(i) == 61 {
+            return (entry[0..i].trim().clone(), entry[(i + 1)..entry.len()].trim().clone())
+        }
+    }
+    (entry.trim().clone(), "")
+}
+
+pub fn audit_continuity(proj_dir: str) -> ContinuityAudit needs { std.sys.Fs } {
+    let ledger = load_ledger(proj_dir)
+    let issues: Vec<ContinuityIssue> = []
+    if ledger.scenes.len() > 1 {
+        for i in 1..ledger.scenes.len() {
+            let prev = ledger.scenes[i - 1]
+            let cur = ledger.scenes[i]
+            // 180-degree camera axis rule
+            let diff = if cur.camera_axis_deg >= prev.camera_axis_deg { cur.camera_axis_deg - prev.camera_axis_deg } else { prev.camera_axis_deg - cur.camera_axis_deg }
+            if diff > 180 {
+                issues.push(ContinuityIssue {
+                    code: "AXIS_180_VIOLATION"
+                    severity: "error"
+                    scene_id: cur.scene_id.clone()
+                    detail: "Camera axis jumped ${diff} deg between ${prev.scene_id} and ${cur.scene_id} (exceeds 180-degree rule)."
+                })
+            }
+            // Same location sudden time-of-day contradiction
+            if prev.location == cur.location && prev.time_of_day != cur.time_of_day && prev.time_of_day != "unspecified" && cur.time_of_day != "unspecified" {
+                if (prev.time_of_day == "day" && cur.time_of_day == "night") || (prev.time_of_day == "night" && cur.time_of_day == "day") {
+                    issues.push(ContinuityIssue {
+                        code: "TIME_OF_DAY_DRIFT"
+                        severity: "warn"
+                        scene_id: cur.scene_id.clone()
+                        detail: "Consecutive scenes at ${cur.location} jumped from ${prev.time_of_day} to ${cur.time_of_day}."
+                    })
+                }
+            }
+            // Wardrobe jump detection
+            for pw in prev.character_wardrobes {
+                let (pk, pv) = split_kv(pw)
+                for cw in cur.character_wardrobes {
+                    let (ck, cv) = split_kv(cw)
+                    if pk == ck && pv != cv && pv.len() > 0 && cv.len() > 0 {
+                        issues.push(ContinuityIssue {
+                            code: "WARDROBE_JUMP"
+                            severity: "error"
+                            scene_id: cur.scene_id.clone()
+                            detail: "Character $pk wardrobe changed from '$pv' to '$cv' across consecutive scenes."
+                        })
+                    }
+                }
+            }
+            // Prop disappearance check within same location
+            if prev.location == cur.location {
+                for pp in prev.active_props {
+                    let kept = false
+                    for cp in cur.active_props {
+                        if cp == pp { kept = true; break }
+                    }
+                    if !kept {
+                        issues.push(ContinuityIssue {
+                            code: "PROP_MISSING"
+                            severity: "warn"
+                            scene_id: cur.scene_id.clone()
+                            detail: "Prop '$pp' present in ${prev.scene_id} is missing in ${cur.scene_id} at the same location."
+                        })
+                    }
+                }
+            }
+        }
+    }
+    let has_err = false
+    for is in issues {
+        if is.severity == "error" { has_err = true; break }
+    }
+    ContinuityAudit { passed: !has_err, issue_count: issues.len(), issues }
+}
+
+test "screenplay_compiles_and_continuity_audit_catches_violations" {
+    provide { std.sys.Host } {
+        let td = std.r#test.TempDir.with_prefix("producer-core-sc-") catch { _ => { assert false; return } }
+        defer { td.close() catch { _ => {} } }
+        let .Ok((pdir, _)) = producer_core.project.create_project(td.path().clone(), "Beacon", "movie", "", "professional") else { assert false; return }
+        let script = "EXT. MOUNTAIN FORTRESS - DUSK\n\nELENA\nKeep the gate torch lit.\n\nINT. WATCH TOWER - NIGHT\n\nELENA\nWait for the horn."
+        let .Ok(rep) = compile_screenplay(pdir, script) else { assert false; return }
+        assert rep.scenes_added == 2 && rep.characters_added == 1 && rep.dialogues_added == 2
+
+        let ledger = load_ledger(pdir)
+        assert ledger.scenes.len() == 2
+        ledger.scenes[0].location = "COURTYARD"
+        ledger.scenes[1].location = "COURTYARD"
+        ledger.scenes[0].time_of_day = "day"
+        ledger.scenes[1].time_of_day = "night"
+        ledger.scenes[0].camera_axis_deg = 0
+        ledger.scenes[1].camera_axis_deg = 210
+        ledger.scenes[0].character_wardrobes = ["ELENA=cloak"]
+        ledger.scenes[1].character_wardrobes = ["ELENA=armor"]
+        ledger.scenes[0].active_props = ["lantern"]
+        assert save_ledger(pdir, ledger).is_ok()
+
+        let audit = audit_continuity(pdir)
+        assert !audit.passed && audit.issue_count == 4
+    }
+}

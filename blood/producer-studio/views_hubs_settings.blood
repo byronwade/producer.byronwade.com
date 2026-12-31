@@ -43,7 +43,7 @@ pub fn draw_settings_sidebar(
         pad: ui.Insets.xy(10.0, 2.0)
     })
 
-    v.col("set_nav", ui.Box { w: .Fixed { pt: 240.0 }, h: .Fill, gap: 2.0, style: side_st }) { mut v =>
+    v.col("set_nav", ui.Box { w: .Fixed { pt: 232.0 }, h: .Fill, gap: 2.0, style: side_st }) { mut v =>
         v.col("st_hdr", ui.Box { w: .Fill, pad: ui.Insets.xy(10.0, 6.0) }) { mut v =>
             v.text("st_ht", "Settings", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(14.5) }))
         }
@@ -108,7 +108,7 @@ pub fn draw_framer_projects_rail(
         pad: ui.Insets { top: 12.0, right: 10.0, bottom: 12.0, left: 10.0 }
     })
     let grp_st = v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_strong(11.0) })
-    v.col("fpr_rail", ui.Box { w: .Fixed { pt: 240.0 }, h: .Fill, gap: 3.0, style: side_st }) { mut v =>
+    v.col("fpr_rail", ui.Box { w: .Fixed { pt: 232.0 }, h: .Fill, gap: 3.0, style: side_st }) { mut v =>
         v.col("fpr_h", ui.Box { pad: ui.Insets.xy(10.0, 4.0) }) { mut v => v.text("fpr_ht", "Projects", grp_st) }
         v.row("fpr_all", ui.Box { w: .Fill, h: .Fixed { pt: 33.0 }, align: .Center, gap: 9.0, style: v.style(producer_studio.theme.nav_item_style(p, true)) }) { mut v =>
             producer_studio.icons.draw_icon(mut v, "fpra_ic", .Grid, 14.0, p.accent_text)

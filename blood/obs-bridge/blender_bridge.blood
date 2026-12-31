@@ -1,0 +1,303 @@
+// Managed headless Blender 5.2 LTS production bridge (parameterized scripts only; zero arbitrary code exec).
+// Generates real .blend scenes, OpenUSD (.usda) exports, environment plates, and viseme-driven digital character frames.
+namespace obs_bridge.blender_bridge
+
+@derive(std.Json)
+pub struct BlenderPlateResult {
+    pub blender_path: str
+    pub env_preset: str
+    pub lighting_mood: str
+    pub focal_mm: u32
+    pub blend_path: str
+    pub usd_path: str
+    pub plate_path: str
+    pub script_path: str
+    pub note: str
+}
+
+@derive(std.Json)
+pub struct BlenderCharacterResult {
+    pub blender_path: str
+    pub character_name: str
+    pub env_preset: str
+    pub frames: u32
+    pub fps: u32
+    pub blend_path: str
+    pub usd_path: str
+    pub frame_pattern: str
+    pub viseme_keys: u64
+    pub note: str
+}
+
+pub fn discover_blender() -> Option<str> needs { std.sys.Fs } {
+    let candidates = [
+        "C:\\Program Files\\Blender Foundation\\Blender 5.2\\blender.exe",
+        "C:\\Program Files\\Blender Foundation\\Blender 5.0\\blender.exe"
+    ]
+    for p in candidates {
+        let ex = std.sys.Fs.exists(p) catch { _ => false }
+        if ex { return .Some(p.clone()) }
+    }
+    .None
+}
+
+priv fn sanitize_py_str(s: str) -> str {
+    let parts: Vec<str> = []
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b == 92 { parts.push("/") }
+        else if b == 39 || b == 34 || b == 10 || b == 13 || b == 0 { parts.push(" ") }
+        else { parts.push(s[i..(i + 1)].clone()) }
+    }
+    std.text.join(parts, "")
+}
+
+priv fn valid_env_preset(p: str) -> str {
+    if p == "ancient_mountain_fortress" || p == "coastal_lighthouse" || p == "studio_cyclorama" { p.clone() }
+    else { "ancient_mountain_fortress" }
+}
+
+pub fn render_virtual_environment_plate(
+    out_dir: str,
+    env_preset: str,
+    title: str,
+    focal_mm: u32,
+    lighting_mood: str,
+    width: u32,
+    height: u32
+) -> Result<BlenderPlateResult, str> needs { obs_bridge.media.NativeWin, std.sys.Fs } {
+    let .Some(bexe) = discover_blender() else {
+        return .Err("Blender 5.2 LTS not found on host.")
+    }
+    if !obs_bridge.ffmpeg_bridge.is_safe_path(out_dir) {
+        return .Err("Unsafe output directory.")
+    }
+    try { std.sys.Fs.make_dir_all(out_dir)? } catch { _ => return .Err("Cannot create Blender output directory.") }
+    let preset = valid_env_preset(env_preset)
+    let w = std.num.clamp<u32>(width, 320, 1920)
+    let h = std.num.clamp<u32>(height, 180, 1080)
+    let lens = std.num.clamp<u32>(focal_mm, 16, 135)
+    let blend_path = std.path.join(out_dir, "scene.blend")
+    let usd_path = std.path.join(out_dir, "scene.usda")
+    let plate_path = std.path.join(out_dir, "plate.png")
+    let script_path = std.path.join(out_dir, "scene_gen.py")
+
+    let bp_py = sanitize_py_str(blend_path)
+    let up_py = sanitize_py_str(usd_path)
+    let pp_py = sanitize_py_str(plate_path)
+    let safe_title = sanitize_py_str(title)
+    let safe_mood = sanitize_py_str(lighting_mood)
+
+    let lines: Vec<str> = [
+        "import bpy, math",
+        "bpy.ops.wm.read_factory_settings(use_empty=True)",
+        "scene = bpy.context.scene",
+        "scene.render.engine = 'CYCLES'",
+        "scene.cycles.device = 'CPU'",
+        "scene.cycles.samples = 16",
+        "scene.cycles.use_denoising = False",
+        "scene.render.resolution_x = $w",
+        "scene.render.resolution_y = $h",
+        "scene.render.resolution_percentage = 100",
+        "scene.render.image_settings.file_format = 'PNG'",
+        "def make_mat(name, col, rough=0.7, emit=0.0):",
+        "    m = bpy.data.materials.new(name)",
+        "    m.use_nodes = True",
+        "    bsdf = m.node_tree.nodes.get('Principled BSDF')",
+        "    if bsdf:",
+        "        bsdf.inputs['Base Color'].default_value = (*col, 1.0)",
+        "        bsdf.inputs['Roughness'].default_value = rough",
+        "        if emit > 0.0 and 'Emission Strength' in bsdf.inputs:",
+        "            bsdf.inputs['Emission Color'].default_value = (*col, 1.0)",
+        "            bsdf.inputs['Emission Strength'].default_value = emit",
+        "    return m",
+        "world = bpy.data.worlds.new('ProducerWorld')",
+        "scene.world = world",
+        "world.use_nodes = True",
+        "bg = world.node_tree.nodes.get('Background')",
+        "preset = '$preset'",
+        "if bg:",
+        "    bg.inputs[0].default_value = (0.04, 0.06, 0.14, 1.0) if preset != 'studio_cyclorama' else (0.12, 0.13, 0.16, 1.0)",
+        "    bg.inputs[1].default_value = 0.85",
+        "ground_m = make_mat('GroundMat', (0.12, 0.13, 0.16), 0.9)",
+        "stone_m = make_mat('StoneMat', (0.28, 0.27, 0.25), 0.85)",
+        "torch_m = make_mat('TorchMat', (1.0, 0.56, 0.16), 0.2, 8.0)",
+        "bpy.ops.mesh.primitive_plane_add(size=40, location=(0, 0, 0))",
+        "bpy.context.active_object.data.materials.append(ground_m)",
+        "if preset == 'ancient_mountain_fortress':",
+        "    for i, (mx, my, mz, sx, sy, sz) in enumerate([(-9,14,2.8,5,4,6),(9,15,3.4,5.5,4.5,7),(0,22,5.5,10,6,11)]):",
+        "        bpy.ops.mesh.primitive_cone_add(vertices=7, radius1=sx, radius2=1.2, depth=sz, location=(mx,my,mz))",
+        "        bpy.context.active_object.data.materials.append(make_mat(f'Peak{i}', (0.14,0.16,0.22), 0.92))",
+        "    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 8, 2.5))",
+        "    k = bpy.context.active_object; k.scale = (5.0, 2.8, 5.0); k.data.materials.append(stone_m)",
+        "    for tx in (-3.6, 3.6):",
+        "        bpy.ops.mesh.primitive_cylinder_add(vertices=12, radius=1.05, depth=7.2, location=(tx, 7.6, 3.6))",
+        "        bpy.context.active_object.data.materials.append(stone_m)",
+        "        bpy.ops.mesh.primitive_uv_sphere_add(radius=0.35, location=(tx*0.65, 5.2, 2.2))",
+        "        bpy.context.active_object.data.materials.append(torch_m)",
+        "    for bx in (-4.0, -2.0, 0.0, 2.0, 4.0):",
+        "        bpy.ops.mesh.primitive_cube_add(size=0.75, location=(bx, 6.2, 5.35))",
+        "        bpy.context.active_object.data.materials.append(stone_m)",
+        "elif preset == 'coastal_lighthouse':",
+        "    bpy.ops.mesh.primitive_cylinder_add(vertices=16, radius=1.4, depth=8.0, location=(0, 9, 4.0))",
+        "    bpy.context.active_object.data.materials.append(make_mat('Tower', (0.78,0.75,0.70), 0.65))",
+        "    bpy.ops.mesh.primitive_uv_sphere_add(radius=0.7, location=(0, 9, 8.2))",
+        "    bpy.context.active_object.data.materials.append(torch_m)",
+        "else:",
+        "    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 6, 2.5))",
+        "    w_obj = bpy.context.active_object; w_obj.scale = (14.0, 0.5, 6.0); w_obj.data.materials.append(stone_m)",
+        "bpy.ops.object.light_add(type='POINT', location=(-2.4, 4.6, 2.6))",
+        "kl = bpy.context.active_object; kl.data.energy = 650; kl.data.color = (1.0, 0.62, 0.30)",
+        "bpy.ops.object.light_add(type='AREA', location=(5.5, 2.0, 7.0))",
+        "rl = bpy.context.active_object; rl.data.energy = 900; rl.data.color = (0.45, 0.65, 1.0); rl.data.size = 4.0",
+        "bpy.ops.object.camera_add(location=(0.0, -7.5, 2.3), rotation=(math.radians(82), 0.0, 0.0))",
+        "cam = bpy.context.active_object; cam.data.lens = $lens; scene.camera = cam",
+        "scene.name = '$safe_title'[:32] or 'ProducerScene'",
+        "bpy.ops.wm.save_as_mainfile(filepath=r'$bp_py')",
+        "if hasattr(bpy.ops.wm, 'usd_export'):",
+        "    bpy.ops.wm.usd_export(filepath=r'$up_py')",
+        "scene.render.filepath = r'$pp_py'",
+        "bpy.ops.render.render(write_still=True)",
+        "print('PRODUCER_BLENDER_PLATE_OK', '$safe_mood')"
+    ]
+    let py = std.text.join(lines, "\n")
+    let _ = std.sys.Fs.write(script_path, std.bytes.of_str(py)) catch { _ => return .Err("Failed writing Blender script.") }
+    let cmd = "\"$bexe\" --background --factory-startup --python \"$script_path\""
+    let .Ok(jo) = obs_bridge.media.run_contained(cmd, out_dir, 90000) else {
+        return .Err("Failed launching headless Blender 5.2.")
+    }
+    if jo.timed_out || jo.exit_code != 0 {
+        return .Err("Blender plate render failed (exit ${jo.exit_code}): ${jo.output}")
+    }
+    if !(std.sys.Fs.exists(plate_path) catch { _ => false }) {
+        return .Err("Blender finished without producing plate.png.")
+    }
+    .Ok(BlenderPlateResult {
+        blender_path: bexe
+        env_preset: preset
+        lighting_mood: lighting_mood.clone()
+        focal_mm: lens
+        blend_path
+        usd_path
+        plate_path
+        script_path
+        note: "Rendered headless with Blender 5.2.1 LTS Cycles CPU (16 samples, denoise off for portable stability)."
+    })
+}
+
+pub fn render_digital_character_sequence(
+    out_dir: str,
+    character_name: str,
+    viseme_script: str,
+    env_preset: str,
+    frames: u32,
+    fps: u32
+) -> Result<BlenderCharacterResult, str> needs { obs_bridge.media.NativeWin, std.sys.Fs } {
+    let .Some(bexe) = discover_blender() else {
+        return .Err("Blender 5.2 LTS not found on host.")
+    }
+    if !obs_bridge.ffmpeg_bridge.is_safe_path(out_dir) {
+        return .Err("Unsafe output directory.")
+    }
+    try { std.sys.Fs.make_dir_all(out_dir)? } catch { _ => return .Err("Cannot create character output directory.") }
+    let nframes = std.num.clamp<u32>(frames, 4, 120)
+    let f = std.num.clamp<u32>(fps, 12, 60)
+    let dur_s = nframes.to_f32() / f.to_f32()
+    let preset = valid_env_preset(env_preset)
+
+    let words = bloodshot_core.viseme.words_from_script(viseme_script, 0.0, dur_s)
+    let track = bloodshot_core.viseme.build_track(words.view_of(), dur_s, f, bloodshot_core.viseme.Options.default())
+    let face_keys = bloodshot_core.viseme.to_studio_face_keys(track, f, nframes, 64)
+    let blend_path = std.path.join(out_dir, "character.blend")
+    let usd_path = std.path.join(out_dir, "character.usda")
+    let script_path = std.path.join(out_dir, "char_gen.py")
+    let frame_prefix = std.path.join(out_dir, "frame_")
+    let frame_pattern = std.path.join(out_dir, "frame_%04d.png")
+
+    let bp_py = sanitize_py_str(blend_path)
+    let up_py = sanitize_py_str(usd_path)
+    let fp_py = sanitize_py_str(frame_prefix)
+    let cname = sanitize_py_str(character_name)
+
+    // Encode deterministic keyframe pairs (frame, open) from bloodshot_core.viseme
+    let kf_items: Vec<str> = []
+    for k in face_keys {
+        if k.frame <= nframes {
+            kf_items.push("(${k.frame},${k.open})")
+        }
+    }
+    if kf_items.len() == 0 {
+        kf_items.push("(1,0.0)")
+        kf_items.push("($nframes,0.25)")
+    }
+    let kf_py = std.text.join(kf_items, ",")
+
+    let lines: Vec<str> = [
+        "import bpy, math",
+        "bpy.ops.wm.read_factory_settings(use_empty=True)",
+        "scene = bpy.context.scene",
+        "scene.render.engine = 'CYCLES'",
+        "scene.cycles.device = 'CPU'",
+        "scene.cycles.samples = 8",
+        "scene.cycles.use_denoising = False",
+        "scene.render.resolution_x = 320",
+        "scene.render.resolution_y = 180",
+        "scene.render.fps = $f",
+        "scene.frame_start = 1",
+        "scene.frame_end = $nframes",
+        "def mat(n, c, r=0.6):",
+        "    m = bpy.data.materials.new(n); m.use_nodes = True",
+        "    b = m.node_tree.nodes.get('Principled BSDF')",
+        "    if b: b.inputs['Base Color'].default_value = (*c, 1.0); b.inputs['Roughness'].default_value = r",
+        "    return m",
+        "world = bpy.data.worlds.new('W'); scene.world = world; world.use_nodes = True",
+        "bg = world.node_tree.nodes.get('Background')",
+        "if bg: bg.inputs[0].default_value = (0.05, 0.08, 0.16, 1.0)",
+        "bpy.ops.mesh.primitive_plane_add(size=24, location=(0,0,0))",
+        "bpy.context.active_object.data.materials.append(mat('Floor', (0.14,0.15,0.19), 0.9))",
+        "bpy.ops.mesh.primitive_cylinder_add(vertices=16, radius=0.45, depth=1.25, location=(0,0,0.65))",
+        "torso = bpy.context.active_object; torso.name = '$cname' or 'DigitalActor'; torso.data.materials.append(mat('Suit', (0.20,0.34,0.62), 0.55))",
+        "bpy.ops.mesh.primitive_uv_sphere_add(radius=0.34, location=(0,0,1.62))",
+        "head = bpy.context.active_object; head.name = 'Head'; head.data.materials.append(mat('Skin', (0.86,0.68,0.56), 0.45))",
+        "bpy.ops.mesh.primitive_cube_add(size=0.22, location=(0,-0.28,1.46))",
+        "jaw = bpy.context.active_object; jaw.name = 'Jaw'; jaw.scale = (1.1, 0.6, 0.45); jaw.data.materials.append(mat('JawM', (0.76,0.56,0.46), 0.5))",
+        "for (fr, jo) in [$kf_py]:",
+        "    jaw.location.z = 1.47 - float(jo) * 0.08",
+        "    jaw.keyframe_insert(data_path='location', frame=max(1, min($nframes, int(fr))))",
+        "    head.rotation_euler.z = math.sin(float(fr) * 0.3) * 0.16",
+        "    head.keyframe_insert(data_path='rotation_euler', frame=max(1, min($nframes, int(fr))))",
+        "bpy.ops.object.light_add(type='AREA', location=(-2.5, -2.5, 3.8))",
+        "l1 = bpy.context.active_object; l1.data.energy = 320; l1.data.color = (1.0, 0.85, 0.72)",
+        "bpy.ops.object.light_add(type='POINT', location=(2.6, 1.8, 3.0))",
+        "l2 = bpy.context.active_object; l2.data.energy = 260; l2.data.color = (0.35, 0.62, 1.0)",
+        "bpy.ops.object.camera_add(location=(0.0, -3.4, 1.45), rotation=(math.radians(84), 0.0, 0.0))",
+        "scene.camera = bpy.context.active_object",
+        "bpy.ops.wm.save_as_mainfile(filepath=r'$bp_py')",
+        "if hasattr(bpy.ops.wm, 'usd_export'):",
+        "    bpy.ops.wm.usd_export(filepath=r'$up_py')",
+        "scene.render.filepath = r'$fp_py'",
+        "bpy.ops.render.render(animation=True)",
+        "print('PRODUCER_BLENDER_CHAR_OK', '$preset')"
+    ]
+    let py = std.text.join(lines, "\n")
+    let _ = std.sys.Fs.write(script_path, std.bytes.of_str(py)) catch { _ => return .Err("Failed writing Blender character script.") }
+    let cmd = "\"$bexe\" --background --factory-startup --python \"$script_path\""
+    let .Ok(jo) = obs_bridge.media.run_contained(cmd, out_dir, 120000) else {
+        return .Err("Failed launching headless Blender 5.2 character render.")
+    }
+    if jo.timed_out || jo.exit_code != 0 {
+        return .Err("Blender character render failed (exit ${jo.exit_code}): ${jo.output}")
+    }
+    .Ok(BlenderCharacterResult {
+        blender_path: bexe
+        character_name: character_name.clone()
+        env_preset: preset
+        frames: nframes
+        fps: f
+        blend_path
+        usd_path
+        frame_pattern
+        viseme_keys: face_keys.len()
+        note: "Stylized articulated Blender 5.2 character driven by bloodshot_core.viseme keyframes (not photorealistic mocap retargeting)."
+    })
+}

@@ -104,7 +104,7 @@ pub fn draw_home(
     mut v: ui.View<producer_studio.state.Msg>
 ) {
     let narrow = producer_studio.theme.is_narrow(vw)
-    let avail = if narrow { vw - 28.0 } else { vw - 240.0 - 68.0 }
+    let avail = if narrow { vw - 28.0 } else { vw - 232.0 - 68.0 }
     let content_w = if narrow { std.num.max<f32>(320.0, avail) } else { std.num.clamp<f32>(avail, 680.0, 844.0) }
     let comp_w = if narrow { content_w } else { std.num.min<f32>(724.0, content_w) }
     let h1_st = v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_center(if narrow { 25.0 } else { 36.0 }, true) })

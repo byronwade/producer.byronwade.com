@@ -447,7 +447,7 @@ pub fn draw_right_panel(
     p: producer_studio.theme.Palette,
     mut v: ui.View<producer_studio.state.Msg>
 ) {
-    v.row("rp_outer", ui.Box { w: .Fixed { pt: 284.0 }, h: .Fill }) { mut v =>
+    v.row("rp_outer", ui.Box { w: .Fixed { pt: 320.0 }, h: .Fill }) { mut v =>
         producer_studio.theme.divider_v(mut v, "rp_ldiv", p)
         v.col("rp_col", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(p.canvas) }) }) { mut v =>
             // Exact Framer right header: [ Agent ] [ Inspector ]

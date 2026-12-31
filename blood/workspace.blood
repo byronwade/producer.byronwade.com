@@ -1,6 +1,7 @@
 Workspace {
     members: [
         "bloodshot-core"
+        "producer-core"
         "obs-bridge"
         "producer-mcp"
         "producer-studio"

@@ -1,0 +1,316 @@
+// Safe FFmpeg 9.1 / FFprobe 9.1 native subprocess bridge (contained via Win32 JobObject).
+// Rejects shell metacharacters and path traversal; passes strictly validated explicit paths.
+namespace obs_bridge.ffmpeg_bridge
+
+@derive(std.Json)
+pub struct MediaProbe {
+    pub path: str
+    pub width: u32
+    pub height: u32
+    pub fps: f32
+    pub duration_s: f32
+    pub video_codec: str
+    pub audio_codec: str
+    pub has_video: bool
+    pub has_audio: bool
+}
+
+@derive(std.Json)
+pub struct CompositeResult {
+    pub output_path: str
+    pub probe: MediaProbe
+    pub key_hex: str
+    pub contact_shadow: bool
+    pub lut_applied: bool
+}
+
+pub fn is_safe_path(p: str) -> bool {
+    if p.trim().len() == 0 || p.contains("..") { return false }
+    let bad = ["\"", "`", ";", "|", "&", "$", "<", ">", "\n", "\r", "\0"]
+    for tok in bad {
+        if p.contains(tok) { return false }
+    }
+    true
+}
+
+pub fn is_safe_hex6(h: str) -> bool {
+    let t = h.trim()
+    let s = if t.starts_with("#") { t[1..t.len()].clone() } else { t.clone() }
+    if s.len() != 6 { return false }
+    for i in 0..6u64 {
+        let b = s.byte(i)
+        let ok = (b >= 48 && b <= 57) || (b >= 65 && b <= 70) || (b >= 97 && b <= 102)
+        if !ok { return false }
+    }
+    true
+}
+
+priv fn escape_ffmpeg_filter_path(p: str) -> str {
+    let out: Vec<str> = []
+    for i in 0..p.len() {
+        let b = p.byte(i)
+        if b == 92 { out.push("/") }
+        else if b == 58 { out.push("\\:") }
+        else if b == 39 { out.push("\\'") }
+        else { out.push(p[i..(i + 1)].clone()) }
+    }
+    std.text.join(out, "")
+}
+
+priv fn parse_json_str_val(text: str, key: str) -> str {
+    let needle = "\"$key\":"
+    let idx = text.find(needle) ?? return ""
+    let rest = text[(idx + needle.len())..text.len()].trim_start()
+    if rest.len() < 2 || rest.byte(0) != 34 { return "" }
+    let end: u64 = 1
+    while end < rest.len() && rest.byte(end) != 34 {
+        end += 1
+    }
+    rest[1..end].clone()
+}
+
+priv fn parse_f32_str(s: str) -> f32 {
+    let t = s.trim()
+    if t.len() == 0 { return 0.0 }
+    std.json.decode<f32>(t) catch { _ => 0.0 }
+}
+
+priv fn parse_json_num_val(text: str, key: str) -> f32 {
+    let needle = "\"$key\":"
+    let idx = text.find(needle) ?? return 0.0
+    let rest = text[(idx + needle.len())..text.len()].trim_start()
+    if rest.len() == 0 { return 0.0 }
+    let start: u64 = if rest.byte(0) == 34 { 1 } else { 0 }
+    let end: u64 = start
+    while end < rest.len() {
+        let b = rest.byte(end)
+        let ok = (b >= 48 && b <= 57) || b == 46 || b == 45
+        if ok { end += 1 } else { break }
+    }
+    if end <= start { return 0.0 }
+    parse_f32_str(rest[start..end])
+}
+
+priv fn parse_ratio_fps(raw: str) -> f32 {
+    let slash = raw.find("/") ?? return parse_f32_str(raw)
+    let num = parse_f32_str(raw[0..slash])
+    let den = parse_f32_str(raw[(slash + 1)..raw.len()])
+    if den > 0.0 { num / den } else { 0.0 }
+}
+
+pub fn probe_media(path: str) -> Result<MediaProbe, str> needs { obs_bridge.media.NativeWin, std.sys.Fs } {
+    if !is_safe_path(path) { return .Err("Unsafe media path.") }
+    let exists = std.sys.Fs.exists(path) catch { _ => false }
+    if !exists { return .Err("Media file does not exist: $path") }
+    let cmd = "ffprobe -v error -print_format json -show_format -show_streams \"$path\""
+    let .Ok(jo) = obs_bridge.media.run_contained(cmd, "", 15000) else {
+        return .Err("Failed to execute ffprobe.")
+    }
+    if jo.timed_out || jo.exit_code != 0 {
+        return .Err("ffprobe failed (exit ${jo.exit_code}): ${jo.output}")
+    }
+    let out = jo.output
+    let has_video = out.contains("\"codec_type\": \"video\"") || out.contains("\"codec_type\":\"video\"")
+    let has_audio = out.contains("\"codec_type\": \"audio\"") || out.contains("\"codec_type\":\"audio\"")
+    let w = parse_json_num_val(out, "width").to_u32()
+    let h = parse_json_num_val(out, "height").to_u32()
+    let dur = parse_json_num_val(out, "duration")
+    let fps_str = parse_json_str_val(out, "avg_frame_rate")
+    let fps = parse_ratio_fps(fps_str)
+    let vcodec = ""
+    let acodec = ""
+    let v_pos = out.find("\"codec_type\": \"video\"") ?? (out.find("\"codec_type\":\"video\"") ?? 0u64)
+    if has_video {
+        let head = out[0..std.num.min<u64>(out.len(), v_pos + 120)]
+        vcodec = parse_json_str_val(head, "codec_name")
+        if vcodec.len() == 0 { vcodec = parse_json_str_val(out, "codec_name") }
+    }
+    if has_audio {
+        let ap = out.find("\"codec_type\": \"audio\"") ?? (out.find("\"codec_type\":\"audio\"") ?? 0u64)
+        let start = if ap > 200 { ap - 200 } else { 0u64 }
+        acodec = parse_json_str_val(out[start..out.len()], "codec_name")
+    }
+    .Ok(MediaProbe {
+        path: path.clone()
+        width: w
+        height: h
+        fps
+        duration_s: dur
+        video_codec: vcodec
+        audio_codec: acodec
+        has_video
+        has_audio
+    })
+}
+
+pub fn generate_synthetic_greenscreen_take(
+    out_mp4: str,
+    duration_s: f32
+) -> Result<MediaProbe, str> needs { obs_bridge.media.NativeWin, std.sys.Fs } {
+    if !is_safe_path(out_mp4) { return .Err("Unsafe output path.") }
+    let dur = std.num.clamp<f32>(duration_s, 0.5, 60.0)
+    // Generates a real H.264/AAC green-screen take (#00B140 backdrop) with a moving stylized actor silhouette.
+    let fc = "[0:v][1:v]overlay=x='(W-w)/2+18*sin(2*PI*t/2)':y='H-h-12'[v1];[v1][2:v]overlay=x='(W-w)/2+18*sin(2*PI*t/2)':y='H-205+4*sin(2*PI*t/2)'[vout]"
+    let cmd = "ffmpeg -y -v error -f lavfi -i \"color=c=#00B140:s=640x360:r=24:d=$dur\" -f lavfi -i \"color=c=#2E3D59:s=96x170:r=24:d=$dur\" -f lavfi -i \"color=c=#E8BEA0:s=58x62:r=24:d=$dur\" -f lavfi -i \"sine=frequency=220:sample_rate=48000:duration=$dur\" -filter_complex \"$fc\" -map \"[vout]\" -map 3:a -c:v libx264 -pix_fmt yuv420p -preset veryfast -c:a aac -b:a 128k -shortest \"$out_mp4\""
+    let .Ok(jo) = obs_bridge.media.run_contained(cmd, "", 30000) else {
+        return .Err("Failed to launch FFmpeg for green-screen fixture.")
+    }
+    if jo.timed_out || jo.exit_code != 0 {
+        return .Err("FFmpeg green-screen fixture failed (exit ${jo.exit_code}): ${jo.output}")
+    }
+    probe_media(out_mp4)
+}
+
+pub fn composite_greenscreen(
+    fg_mp4: str,
+    bg_media: str,
+    out_mp4: str,
+    key_hex: str,
+    similarity: f32,
+    blend: f32,
+    lut_cube_path: str,
+    contact_shadow: bool,
+    audio_path: str
+) -> Result<CompositeResult, str> needs { obs_bridge.media.NativeWin, std.sys.Fs } {
+    if !is_safe_path(fg_mp4) || !is_safe_path(bg_media) || !is_safe_path(out_mp4) {
+        return .Err("Unsafe path passed to composite_greenscreen.")
+    }
+    if audio_path.len() > 0 && !is_safe_path(audio_path) {
+        return .Err("Unsafe audio path passed to composite_greenscreen.")
+    }
+    if lut_cube_path.len() > 0 && !is_safe_path(lut_cube_path) {
+        return .Err("Unsafe LUT path passed to composite_greenscreen.")
+    }
+    let clean_hex = if key_hex.trim().starts_with("#") { key_hex.trim()[1..key_hex.trim().len()].clone() } else { key_hex.trim().clone() }
+    if !is_safe_hex6(clean_hex) { return .Err("Invalid chroma key hex color: $key_hex") }
+    let sim = std.num.clamp<f32>(similarity, 0.01, 0.65)
+    let bl = std.num.clamp<f32>(blend, 0.0, 0.5)
+
+    let fg_probe = probe_media(fg_mp4)?
+    let dur = std.num.max<f32>(0.5, fg_probe.duration_s)
+    let use_lut = lut_cube_path.len() > 0 && (std.sys.Fs.exists(lut_cube_path) catch { _ => false })
+    let use_ext_audio = audio_path.len() > 0 && (std.sys.Fs.exists(audio_path) catch { _ => false })
+
+    let is_bg_img = std.text.ascii_lower_str(bg_media).ends_with(".png") || std.text.ascii_lower_str(bg_media).ends_with(".jpg")
+    let bg_in = if is_bg_img { "-loop 1 -t $dur -i \"$bg_media\"" } else { "-stream_loop -1 -i \"$bg_media\"" }
+    let extra_audio_in = if use_ext_audio { " -i \"$audio_path\"" } else { "" }
+
+    let shadow_chain = if contact_shadow {
+        "[bg0]drawbox=x=200:y=328:w=240:h=24:color=black@0.38:t=fill[bg];"
+    } else {
+        "[bg0]null[bg];"
+    }
+    let lut_chain = if use_lut {
+        let esc_lut = escape_ffmpeg_filter_path(lut_cube_path)
+        "[comp0]lut3d=file='$esc_lut'[vout]"
+    } else {
+        "[comp0]null[vout]"
+    }
+    let fc = "[0:v]scale=640:360:force_original_aspect_ratio=increase,crop=640:360[bg0];${shadow_chain}[1:v]scale=640:360:force_original_aspect_ratio=decrease,pad=640:360:(ow-iw)/2:(oh-ih)/2:color=0x$clean_hex,chromakey=0x$clean_hex:$sim:$bl,despill=type=green[fg];[bg][fg]overlay=0:0:shortest=1[comp0];${lut_chain}"
+
+    let audio_map = if use_ext_audio { "-map 2:a:0" } else if fg_probe.has_audio { "-map 1:a:0" } else { "-an" }
+    let audio_codec = if use_ext_audio || fg_probe.has_audio { "-c:a aac -b:a 128k" } else { "" }
+    let cmd = "ffmpeg -y -v error $bg_in -i \"$fg_mp4\"$extra_audio_in -filter_complex \"$fc\" -map \"[vout]\" $audio_map -c:v libx264 -pix_fmt yuv420p -preset veryfast $audio_codec -shortest \"$out_mp4\""
+    let .Ok(jo) = obs_bridge.media.run_contained(cmd, "", 45000) else {
+        return .Err("Failed to launch FFmpeg composite.")
+    }
+    if jo.timed_out || jo.exit_code != 0 {
+        return .Err("FFmpeg composite failed (exit ${jo.exit_code}): ${jo.output}")
+    }
+    let out_probe = probe_media(out_mp4)?
+    .Ok(CompositeResult {
+        output_path: out_mp4.clone()
+        probe: out_probe
+        key_hex: "#$clean_hex"
+        contact_shadow
+        lut_applied: use_lut
+    })
+}
+
+pub fn generate_proxy(src_mp4: str, proxy_mp4: str, max_h: u32) -> Result<MediaProbe, str> needs { obs_bridge.media.NativeWin, std.sys.Fs } {
+    if !is_safe_path(src_mp4) || !is_safe_path(proxy_mp4) { return .Err("Unsafe path.") }
+    let mh = std.num.clamp<u32>(max_h, 180, 1080)
+    let cmd = "ffmpeg -y -v error -i \"$src_mp4\" -vf \"scale=-2:$mh\" -c:v libx264 -preset ultrafast -crf 28 -c:a aac -b:a 96k \"$proxy_mp4\""
+    let .Ok(jo) = obs_bridge.media.run_contained(cmd, "", 45000) else {
+        return .Err("Failed to launch FFmpeg proxy encode.")
+    }
+    if jo.timed_out || jo.exit_code != 0 {
+        return .Err("FFmpeg proxy failed (exit ${jo.exit_code}): ${jo.output}")
+    }
+    probe_media(proxy_mp4)
+}
+
+pub fn extract_thumbnail(src_mp4: str, thumb_png: str, at_s: f32) -> Result<(), str> needs { obs_bridge.media.NativeWin, std.sys.Fs } {
+    if !is_safe_path(src_mp4) || !is_safe_path(thumb_png) { return .Err("Unsafe path.") }
+    let ts = std.num.max<f32>(0.0, at_s)
+    let cmd = "ffmpeg -y -v error -ss $ts -i \"$src_mp4\" -frames:v 1 \"$thumb_png\""
+    let .Ok(jo) = obs_bridge.media.run_contained(cmd, "", 15000) else {
+        return .Err("Failed to launch FFmpeg thumbnail extract.")
+    }
+    if jo.timed_out || jo.exit_code != 0 {
+        return .Err("FFmpeg thumbnail failed (exit ${jo.exit_code}): ${jo.output}")
+    }
+    .Ok(())
+}
+
+pub fn encode_png_sequence_to_mp4(
+    frame_pattern: str,
+    fps: u32,
+    audio_path: str,
+    out_mp4: str
+) -> Result<MediaProbe, str> needs { obs_bridge.media.NativeWin, std.sys.Fs } {
+    if !is_safe_path(frame_pattern) || !is_safe_path(out_mp4) { return .Err("Unsafe path.") }
+    let f = std.num.clamp<u32>(fps, 1, 60)
+    let use_audio = audio_path.len() > 0 && is_safe_path(audio_path) && (std.sys.Fs.exists(audio_path) catch { _ => false })
+    let cmd = if use_audio {
+        "ffmpeg -y -v error -framerate $f -i \"$frame_pattern\" -i \"$audio_path\" -c:v libx264 -pix_fmt yuv420p -preset veryfast -c:a aac -b:a 128k -shortest \"$out_mp4\""
+    } else {
+        "ffmpeg -y -v error -framerate $f -i \"$frame_pattern\" -f lavfi -i \"anullsrc=channel_layout=stereo:sample_rate=48000\" -c:v libx264 -pix_fmt yuv420p -preset veryfast -c:a aac -b:a 96k -shortest \"$out_mp4\""
+    }
+    let .Ok(jo) = obs_bridge.media.run_contained(cmd, "", 60000) else {
+        return .Err("Failed to launch FFmpeg PNG sequence encode.")
+    }
+    if jo.timed_out || jo.exit_code != 0 {
+        return .Err("FFmpeg sequence encode failed (exit ${jo.exit_code}): ${jo.output}")
+    }
+    probe_media(out_mp4)
+}
+
+pub fn export_timeline_mp4(
+    segment_paths: [str],
+    out_mp4: str
+) -> Result<MediaProbe, str> needs { obs_bridge.media.NativeWin, std.sys.Fs } {
+    if segment_paths.len() == 0 { return .Err("No video segments to export.") }
+    if !is_safe_path(out_mp4) { return .Err("Unsafe export output path.") }
+    for sp in segment_paths {
+        if !is_safe_path(sp) { return .Err("Unsafe segment path: $sp") }
+        let ex = std.sys.Fs.exists(sp) catch { _ => false }
+        if !ex { return .Err("Segment missing on disk: $sp") }
+    }
+    if segment_paths.len() == 1 {
+        let src = segment_paths[0]
+        let cmd = "ffmpeg -y -v error -i \"$src\" -c:v libx264 -pix_fmt yuv420p -preset veryfast -c:a aac -b:a 128k \"$out_mp4\""
+        let .Ok(jo) = obs_bridge.media.run_contained(cmd, "", 60000) else {
+            return .Err("Failed to launch FFmpeg export.")
+        }
+        if jo.timed_out || jo.exit_code != 0 {
+            return .Err("FFmpeg export failed (exit ${jo.exit_code}): ${jo.output}")
+        }
+        return probe_media(out_mp4)
+    }
+    let list_path = "$out_mp4.concat.txt"
+    let lines: Vec<str> = []
+    for sp in segment_paths {
+        let norm = escape_ffmpeg_filter_path(sp)
+        lines.push("file '$norm'")
+    }
+    let _ = std.sys.Fs.write(list_path, std.bytes.of_str(std.text.join(lines, "\n"))) catch { _ => return .Err("Failed writing concat list.") }
+    let cmd = "ffmpeg -y -v error -f concat -safe 0 -i \"$list_path\" -c:v libx264 -pix_fmt yuv420p -preset veryfast -c:a aac -b:a 128k \"$out_mp4\""
+    let .Ok(jo) = obs_bridge.media.run_contained(cmd, "", 60000) else {
+        return .Err("Failed to launch FFmpeg concat export.")
+    }
+    if jo.timed_out || jo.exit_code != 0 {
+        return .Err("FFmpeg concat export failed (exit ${jo.exit_code}): ${jo.output}")
+    }
+    probe_media(out_mp4)
+}

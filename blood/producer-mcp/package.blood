@@ -5,6 +5,7 @@ Package {
     caps: [.Env, .Fs, .Process, .Stdio]
     deps: [
         Dep { name: "bloodshot_core", source: .Path { path: "../bloodshot-core" } }
+        Dep { name: "producer_core", source: .Path { path: "../producer-core" }, caps: [.Env, .Fs] }
         Dep { name: "obs_bridge", source: .Path { path: "../obs-bridge" }, caps: [.Env, .Fs, .Process, .Stdio], allow_ffi: true }
     ]
     ffi: Ffi {}
