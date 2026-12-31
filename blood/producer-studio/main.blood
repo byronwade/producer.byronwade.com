@@ -1,0 +1,633 @@
+// Producer Blood — Framer 3-Pane Desktop Studio Shell (v9):
+// - Edge-to-edge 44pt top bar with a single top-left 3-item mode dropdown:
+//     Live Streaming | Projects | Settings
+// - Projects mode opens directly on the visual 1920x1080 Scene Editor with top-bar tabs:
+//     Scene Editor | Editor | Film | 3D Studio | Scopes | Assets
+// - Right 284pt [ Agent | Inspector ] panel houses the full local AI Director Harness
+//   plus context-aware property & transform inspectors.
+namespace producer_studio
+
+priv fn draw_film_left_rail(
+    s: producer_studio.state.AppState,
+    p: producer_studio.theme.Palette,
+    mut v: ui.View<producer_studio.state.Msg>
+) {
+    let rail_st = v.style(ui.Style { bg: .Some(p.canvas), pad: ui.Insets.xy(10.0, 10.0) })
+    let show_shots = s.film_view == .ShotPipeline || s.film_view == .Dailies
+    v.row("fm_lrail_w", ui.Box { w: .Fixed { pt: 240.0 }, h: .Fill }) { mut v =>
+        v.col("fm_lrail", ui.Box { w: .Fill, h: .Fill, gap: 4.0, style: rail_st }) { mut v =>
+            v.row("fml_h", ui.Box { w: .Fill, align: .Center, pad: ui.Insets.xy(6.0, 4.0) }) { mut v =>
+                if show_shots {
+                    v.text("fml_ht", "Shots (${s.shot_board.shots.len()})", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.5) }))
+                    v.spacer("fml_sp", .Fill, .Fixed { pt: 1.0 })
+                    producer_studio.theme.neutral_icon_btn(mut v, "fml_add", .Plus, 22.0, 12.5, p.muted, .AddShot, v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(p.hover), radius: 6.0 }))
+                } else {
+                    v.text("fml_ht", "Scenes (${s.film_doc.scenes.len()})", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.5) }))
+                    v.spacer("fml_sp", .Fill, .Fixed { pt: 1.0 })
+                    producer_studio.theme.neutral_icon_btn(mut v, "fml_add", .Plus, 22.0, 12.5, p.muted, .AddScene, v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(p.hover), radius: 6.0 }))
+                }
+            }
+            producer_studio.theme.divider_h(mut v, "fml_d", p)
+            v.scroll("fml_sc", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                v.col("fml_list", ui.Box { w: .Fill, gap: 2.0, pad: ui.Insets { top: 4.0, right: 0.0, bottom: 10.0, left: 0.0 } }) { mut v =>
+                    if show_shots {
+                        for i in 0..s.shot_board.shots.len() {
+                            let sh = s.shot_board.shots[i]
+                            let act = i == s.shot_idx
+                            let st = v.style(ui.Style {
+                                bg: .Some(if act { p.accent_soft } else { ui.Color.clear() })
+                                hover_bg: .Some(if act { p.accent_soft } else { p.hover })
+                                border: .Some(if act { p.accent_border } else { ui.Color.clear() })
+                                border_w: if act { 1.0 } else { 0.0 }
+                                radius: 7.5
+                                pad: ui.Insets.xy(8.0, 7.0)
+                            })
+                            v.row("fmsh_$i", ui.Box { w: .Fill, align: .Center, gap: 7.0, style: st }) { mut v =>
+                                v.on_click(.SelectShot { idx: i })
+                                v.col("fmshm_$i", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
+                                    v.text("fmshc_$i", sh.code, v.style(ui.Style { color: .Some(if act { p.accent_text } else { p.fg }), font: producer_studio.theme.font_mono(10.8) }))
+                                    v.text("fmsht_$i", sh.title, v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(11.0) }))
+                                }
+                                producer_studio.theme.badge_pill_filled(mut v, "fmshv_$i", "v${sh.take_version}", p.muted, p.neutral_pill_bg)
+                            }
+                        }
+                    } else {
+                        for i in 0..s.film_doc.scenes.len() {
+                            let sc = s.film_doc.scenes[i]
+                            let act = i == s.scene_idx
+                            let st = v.style(ui.Style {
+                                bg: .Some(if act { p.accent_soft } else { ui.Color.clear() })
+                                hover_bg: .Some(if act { p.accent_soft } else { p.hover })
+                                border: .Some(if act { p.accent_border } else { ui.Color.clear() })
+                                border_w: if act { 1.0 } else { 0.0 }
+                                radius: 7.5
+                                pad: ui.Insets.xy(8.0, 7.0)
+                            })
+                            let slug_short = if sc.slugline.len() > 21 { "${sc.slugline[0..20]}…" } else { sc.slugline.clone() }
+                            v.row("fms_$i", ui.Box { w: .Fill, align: .Center, gap: 7.0, style: st }) { mut v =>
+                                v.on_click(.SelectScene { idx: i })
+                                v.text("fmsn_$i", "0${sc.number}", v.style(ui.Style { color: .Some(if act { p.accent_text } else { p.faint }), font: producer_studio.theme.font_num(11.0, act) }))
+                                v.text("fmst_$i", slug_short, v.style(ui.Style { color: .Some(if act { p.fg } else { p.body }), font: if act { producer_studio.theme.font_strong(11.8) } else { producer_studio.theme.font_body(11.8) } }))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        producer_studio.theme.divider_v(mut v, "fm_lrv", p)
+    }
+}
+
+priv fn stage_num(order: u64) -> str {
+    if order < 10 { "0$order" } else { "$order" }
+}
+
+priv fn draw_workflows_left_rail(
+    s: producer_studio.state.AppState,
+    p: producer_studio.theme.Palette,
+    mut v: ui.View<producer_studio.state.Msg>
+) {
+    if s.workflows.len() == 0 { return }
+    let wf = s.workflows[if s.wf_idx < s.workflows.len() { s.wf_idx } else { 0 }]
+    let st_idx = if s.stage_idx < wf.stages.len() { s.stage_idx } else { 0 }
+    let rail_st = v.style(ui.Style { bg: .Some(p.canvas), pad: ui.Insets.xy(10.0, 10.0) })
+    v.row("wf_lrail_w", ui.Box { w: .Fixed { pt: 240.0 }, h: .Fill }) { mut v =>
+        v.col("wf_lrail", ui.Box { w: .Fill, h: .Fill, gap: 4.0, style: rail_st }) { mut v =>
+            v.row("wfl_h", ui.Box { w: .Fill, align: .Center, pad: ui.Insets.xy(6.0, 4.0) }) { mut v =>
+                v.text("wfl_ht", "Stages (${wf.stages.len()})", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.5) }))
+                v.spacer("wfl_sp", .Fill, .Fixed { pt: 1.0 })
+                producer_studio.theme.neutral_icon_btn(mut v, "wfl_dup", .Plus, 22.0, 12.5, p.muted, .DuplicateWorkflow, v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(p.hover), radius: 6.0 }))
+            }
+            producer_studio.theme.divider_h(mut v, "wfl_d", p)
+            v.scroll("wfl_sc", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                v.col("wfl_list", ui.Box { w: .Fill, gap: 2.0, pad: ui.Insets { top: 4.0, right: 0.0, bottom: 10.0, left: 0.0 } }) { mut v =>
+                    for i in 0..wf.stages.len() {
+                        let sg = wf.stages[i]
+                        let act = i == st_idx
+                        let st = v.style(ui.Style {
+                            bg: .Some(if act { p.accent_soft } else { ui.Color.clear() })
+                            hover_bg: .Some(if act { p.accent_soft } else { p.hover })
+                            border: .Some(if act { p.accent_border } else { ui.Color.clear() })
+                            border_w: if act { 1.0 } else { 0.0 }
+                            radius: 7.5
+                            pad: ui.Insets.xy(8.0, 7.0)
+                        })
+                        let r_short = if sg.role.len() > 22 { "${sg.role[0..21]}…" } else { sg.role.clone() }
+                        v.row("wfs_$i", ui.Box { w: .Fill, align: .Center, gap: 8.0, style: st }) { mut v =>
+                            v.on_click(.SelectStage { idx: i })
+                            v.text("wfsn_$i", stage_num(sg.order.to_u64()), v.style(ui.Style { color: .Some(if act { p.accent_text } else { p.faint }), font: producer_studio.theme.font_num(11.0, act) }))
+                            v.col("wfsm_$i", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
+                                v.text("wfst_$i", sg.title, v.style(ui.Style { color: .Some(if act { p.fg } else { p.body }), font: if act { producer_studio.theme.font_strong(12.0) } else { producer_studio.theme.font_body(12.0) } }))
+                                v.text("wfsr_$i", r_short, v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_body(10.5) }))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        producer_studio.theme.divider_v(mut v, "wf_lrv", p)
+    }
+}
+
+priv fn draw_editor_left_rail(
+    s: producer_studio.state.AppState,
+    p: producer_studio.theme.Palette,
+    mut v: ui.View<producer_studio.state.Msg>
+) {
+    let rail_st = v.style(ui.Style { bg: .Some(p.canvas), pad: ui.Insets.xy(10.0, 10.0) })
+    let curves = obs_bridge.pipeline.available_fcurves()
+    v.row("ed_lrail_w", ui.Box { w: .Fixed { pt: 240.0 }, h: .Fill }) { mut v =>
+        v.col("ed_lrail", ui.Box { w: .Fill, h: .Fill, gap: 4.0, style: rail_st }) { mut v =>
+            v.row("edl_h", ui.Box { w: .Fill, align: .Center, pad: ui.Insets.xy(6.0, 4.0) }) { mut v =>
+                if s.editor_view == .MotionGraph {
+                    v.text("edl_ht", "F-Curves (${curves.len()})", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.5) }))
+                } else if s.editor_view == .LipSync {
+                    v.text("edl_ht", "Dialogue Scenes", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.5) }))
+                } else {
+                    v.text("edl_ht", "Clips (${s.store.timeline_clips.len()})", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.5) }))
+                    v.spacer("edl_sp", .Fill, .Fixed { pt: 1.0 })
+                    producer_studio.theme.neutral_icon_btn(mut v, "edl_add", .Plus, 22.0, 12.5, p.muted, .AddTimelineClip, v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(p.hover), radius: 6.0 }))
+                }
+            }
+            producer_studio.theme.divider_h(mut v, "edl_d", p)
+            v.scroll("edl_sc", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                v.col("edl_list", ui.Box { w: .Fill, gap: 2.0, pad: ui.Insets { top: 4.0, right: 0.0, bottom: 10.0, left: 0.0 } }) { mut v =>
+                    if s.editor_view == .MotionGraph {
+                        for i in 0..curves.len() {
+                            let cv = curves[i].clone()
+                            let act = s.fcurve_name == cv
+                            v.button_box("edcv_$i", cv, .Fill, .Hug, v.style(producer_studio.theme.nav_item_style(p, act)), .SelectFCurve { curve: cv.clone() })
+                        }
+                    } else if s.editor_view == .LipSync {
+                        for i in 0..s.film_doc.scenes.len() {
+                            let sc = s.film_doc.scenes[i]
+                            let act = i == s.scene_idx
+                            v.button_box("edls_$i", "SC${sc.number} · ${sc.slugline}", .Fill, .Hug, v.style(producer_studio.theme.nav_item_style(p, act)), .SelectScene { idx: i })
+                        }
+                    } else {
+                        for i in 0..s.store.timeline_clips.len() {
+                            let cl = s.store.timeline_clips[i]
+                            let act = i == s.clip_idx
+                            let st = v.style(ui.Style {
+                                bg: .Some(if act { p.accent_soft } else { ui.Color.clear() })
+                                hover_bg: .Some(if act { p.accent_soft } else { p.hover })
+                                radius: 7.5
+                                pad: ui.Insets.xy(8.0, 6.5)
+                            })
+                            let lbl = if cl.label.len() > 20 { "${cl.label[0..19]}…" } else { cl.label.clone() }
+                            v.row("edc_$i", ui.Box { w: .Fill, align: .Center, gap: 7.0, style: st }) { mut v =>
+                                v.on_click(.SelectClip { idx: i })
+                                producer_studio.theme.badge_pill_filled(mut v, "edt_$i", cl.track, p.accent_text, p.accent_soft)
+                                v.text("edn_$i", lbl, v.style(ui.Style { color: .Some(if act { p.fg } else { p.body }), font: if act { producer_studio.theme.font_strong(11.5) } else { producer_studio.theme.font_body(11.5) } }))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        producer_studio.theme.divider_v(mut v, "ed_lrv", p)
+    }
+}
+
+priv fn draw_scopes_left_rail(
+    s: producer_studio.state.AppState,
+    p: producer_studio.theme.Palette,
+    mut v: ui.View<producer_studio.state.Msg>
+) {
+    let stocks = bloodshot_core.cinema.film_stocks()
+    let rail_st = v.style(ui.Style { bg: .Some(p.canvas), pad: ui.Insets.xy(10.0, 10.0) })
+    v.row("sc_lrail_w", ui.Box { w: .Fixed { pt: 240.0 }, h: .Fill }) { mut v =>
+        v.col("sc_lrail", ui.Box { w: .Fill, h: .Fill, gap: 6.0, style: rail_st }) { mut v =>
+            v.col("scl_h", ui.Box { pad: ui.Insets.xy(6.0, 4.0) }) { mut v =>
+                v.text("scl_ht", "Signals & Stocks", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.5) }))
+            }
+            producer_studio.theme.divider_h(mut v, "scl_d", p)
+            v.col("scl_sig", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                v.button_box("sp_l75", "75% RGB Bars", .Fill, .Hug, v.style(producer_studio.theme.nav_item_style(p, s.scope_pattern == .RgbBars75)), .SetScopePattern { pattern: .RgbBars75 })
+                v.button_box("sp_lsm", "SMPTE Bars", .Fill, .Hug, v.style(producer_studio.theme.nav_item_style(p, s.scope_pattern == .SmpteBars)), .SetScopePattern { pattern: .SmpteBars })
+                v.button_box("sp_lcm", "Studio Camera", .Fill, .Hug, v.style(producer_studio.theme.nav_item_style(p, s.scope_pattern == .StudioCam)), .SetScopePattern { pattern: .StudioCam })
+            }
+            producer_studio.theme.divider_h(mut v, "scl_d2", p)
+            v.text("scl_sh", "Film Stocks", v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_strong(11.0) }))
+            v.scroll("scl_sc", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                v.col("scl_stk", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                    for i in 0..stocks.len() {
+                        v.button_box("lsk_$i", stocks[i].label, .Fill, .Hug, v.style(producer_studio.theme.nav_item_style(p, i == s.stock_idx)), .SelectStock { idx: i })
+                    }
+                }
+            }
+        }
+        producer_studio.theme.divider_v(mut v, "sc_lrv", p)
+    }
+}
+
+priv fn draw_assets_left_rail(
+    s: producer_studio.state.AppState,
+    p: producer_studio.theme.Palette,
+    mut v: ui.View<producer_studio.state.Msg>
+) {
+    let rail_st = v.style(ui.Style { bg: .Some(p.canvas), pad: ui.Insets.xy(10.0, 10.0) })
+    v.row("as_lrail_w", ui.Box { w: .Fixed { pt: 240.0 }, h: .Fill }) { mut v =>
+        v.col("as_lrail", ui.Box { w: .Fill, h: .Fill, gap: 5.0, style: rail_st }) { mut v =>
+            v.col("asl_h", ui.Box { pad: ui.Insets.xy(6.0, 4.0) }) { mut v =>
+                v.text("asl_ht", "Project Assets", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.5) }))
+            }
+            producer_studio.theme.divider_h(mut v, "asl_d", p)
+            v.button_box("asl_lib", "Media Library (${s.store.library.len()})", .Fill, .Hug, v.style(producer_studio.theme.nav_item_style(p, !s.assets_art_view)), .SetAssetsSubView { is_art: false })
+            v.button_box("asl_art", "Vector Art (Opening Card)", .Fill, .Hug, v.style(producer_studio.theme.nav_item_style(p, s.assets_art_view)), .SetAssetsSubView { is_art: true })
+            producer_studio.theme.divider_h(mut v, "asl_d2", p)
+            v.button_box("asl_sc", "Open Scene Editor →", .Fill, .Hug, v.style(producer_studio.theme.subtle_btn_style(p)), .SetProjectTab { tab: .SceneEditor })
+        }
+        producer_studio.theme.divider_v(mut v, "as_lrv", p)
+    }
+}
+
+priv fn draw_live_left_rail(
+    s: producer_studio.state.AppState,
+    p: producer_studio.theme.Palette,
+    mut v: ui.View<producer_studio.state.Msg>
+) {
+    let rail_st = v.style(ui.Style { bg: .Some(p.canvas), pad: ui.Insets.xy(10.0, 10.0) })
+    let si = producer_studio.state.active_scene_index(s)
+    v.row("lv_lrail_w", ui.Box { w: .Fixed { pt: 240.0 }, h: .Fill }) { mut v =>
+        v.col("lv_lrail", ui.Box { w: .Fill, h: .Fill, gap: 4.0, style: rail_st }) { mut v =>
+            v.row("lvl_h", ui.Box { w: .Fill, align: .Center, pad: ui.Insets.xy(6.0, 4.0) }) { mut v =>
+                v.text("lvl_ht", "Live Scenes (${s.store.scenes.len()})", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.5) }))
+                v.spacer("lvl_sp", .Fill, .Fixed { pt: 1.0 })
+                producer_studio.theme.neutral_icon_btn(mut v, "lvl_add", .Plus, 22.0, 12.5, p.muted, .AddObsScene, v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(p.hover), radius: 6.0 }))
+            }
+            producer_studio.theme.divider_h(mut v, "lvl_d", p)
+            for i in 0..s.store.scenes.len() {
+                let sc = s.store.scenes[i]
+                let act = i == si
+                v.button_box("lvl_s_$i", sc.name, .Fill, .Hug, v.style(producer_studio.theme.nav_item_style(p, act)), .SelectObsScene { idx: i })
+            }
+            producer_studio.theme.divider_h(mut v, "lvl_d2", p)
+            v.button_box("lvl_go", "Edit active scene", .Fill, .Hug, v.style(producer_studio.theme.accent_btn_style(p)), .SetLiveTab { tab: .SceneEditor })
+        }
+        producer_studio.theme.divider_v(mut v, "lv_lrv", p)
+    }
+}
+
+priv fn draw_center_pane(
+    s: producer_studio.state.AppState,
+    p: producer_studio.theme.Palette,
+    vw: f32,
+    center_w: f32,
+    mut v: ui.View<producer_studio.state.Msg>
+) {
+    match s.mode {
+        .Settings => producer_studio.views_hubs_settings.draw_settings(s, p, center_w, mut v)
+        .LiveStreaming => {
+            match s.live_tab {
+                .SceneEditor => producer_studio.views_scene_editor.draw_scene_canvas(s, p, vw, mut v)
+                .Scopes => producer_studio.views_live_scopes.draw_scopes(s, p, center_w, mut v)
+                .ControlRoom | .AudioMixer => producer_studio.views_live_scopes.draw_live(s, p, center_w, mut v)
+            }
+        }
+        .Projects => {
+            if s.projects_grid_open {
+                producer_studio.views_hubs_settings.draw_framer_projects_grid(s, p, center_w, mut v)
+            } else {
+                match s.project_tab {
+                    .SceneEditor => producer_studio.views_scene_editor.draw_scene_canvas(s, p, vw, mut v)
+                    .Editor => producer_studio.views_creative.draw_timeline(s, p, center_w, mut v)
+                    .Film => producer_studio.views_creative.draw_film(s, p, center_w, mut v)
+                    .Studio3D => producer_studio.views_workflows.draw_workflows(s, p, center_w, mut v)
+                    .Scopes => producer_studio.views_live_scopes.draw_scopes(s, p, center_w, mut v)
+                    .Assets => {
+                        if s.assets_art_view {
+                            producer_studio.views_creative.draw_art(s, p, center_w, mut v)
+                        } else {
+                            producer_studio.views_hubs_settings.draw_library(s, p, mut v)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn draw(s: producer_studio.state.AppState, mut v: ui.View<producer_studio.state.Msg>) {
+    let p = producer_studio.state.palette(s)
+    let vw = v.vp().w
+    let narrow = producer_studio.theme.is_narrow(vw)
+    let show_left = !narrow && !s.cinema_mode
+    let show_right = !narrow && !s.cinema_mode && s.mode != .Settings && !s.projects_grid_open && s.right_panel_open
+    let left_w: f32 = if show_left { 240.0 } else { 0.0 }
+    let right_w: f32 = if show_right { 284.0 } else { 0.0 }
+    let center_w = std.num.max<f32>(320.0, vw - left_w - right_w)
+    let shell_st = v.style(ui.Style { bg: .Some(p.canvas) })
+    let body_st = v.style(ui.Style { bg: .Some(p.sheet) })
+
+    // Global keyboard shortcuts
+    v.key(ui.KeyIn.Char { ch: '1' }, ui.Mods { cmd: true }, .SetMode { mode: .LiveStreaming })
+    v.key(ui.KeyIn.Char { ch: '2' }, ui.Mods { cmd: true }, .SetMode { mode: .Projects })
+    v.key(ui.KeyIn.Char { ch: '3' }, ui.Mods { cmd: true }, .SetMode { mode: .Settings })
+    v.key(ui.KeyIn.Char { ch: 't' }, ui.Mods { cmd: true }, .ToggleTheme)
+    v.key(ui.KeyIn.Char { ch: 'f' }, ui.Mods { cmd: true }, .ToggleCinema)
+    v.key(ui.KeyIn.Char { ch: 's' }, ui.Mods { cmd: true }, if s.project_tab == .Studio3D { .SaveWorkflow } else { .SaveFilm })
+    v.key(ui.KeyIn.Char { ch: 'z' }, ui.Mods { cmd: true }, .UndoLastCard)
+
+    v.stack("app_root", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        // Layer 0: Full Framer 3-pane desktop shell
+        v.col("framer_shell", ui.Box { w: .Fill, h: .Fill, style: shell_st }) { mut v =>
+            if !s.cinema_mode {
+                producer_studio.chrome.draw_framer_topbar(s, p, narrow, mut v)
+            }
+            if narrow && !s.cinema_mode {
+                producer_studio.chrome.draw_narrow_nav(s, p, mut v)
+            }
+            if s.teleprompter_open {
+                producer_studio.chrome.draw_teleprompter(s, p, mut v)
+            }
+            if s.toast.len() > 0 {
+                let tc = if s.toast_is_err { p.danger } else { p.ok }
+                let tbg = if s.toast_is_err { p.danger_bg } else { p.ok_bg }
+                v.row("toast", ui.Box {
+                    w: .Fill
+                    align: .Center
+                    style: v.style(ui.Style { bg: .Some(tbg), border: .Some(tc), border_w: 1.0, pad: ui.Insets.xy(14.0, 5.0) })
+                }) { mut v =>
+                    v.text("tm", s.toast, v.style(ui.Style { color: .Some(tc), font: producer_studio.theme.font_strong(11.5) }))
+                    v.spacer("tsp", .Fill, .Fixed { pt: 1.0 })
+                    v.button_box("tx", "Dismiss", .Hug, .Hug, v.style(producer_studio.theme.quiet_btn_style(p)), .DismissToast)
+                }
+            }
+
+            v.row("pane_body", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                if show_left {
+                    match s.mode {
+                        .Settings => {
+                            v.row("set_lrw", ui.Box { w: .Fixed { pt: 240.0 }, h: .Fill }) { mut v =>
+                                producer_studio.views_hubs_settings.draw_settings_sidebar(s, p, mut v)
+                                producer_studio.theme.divider_v(mut v, "set_lrv", p)
+                            }
+                        }
+                        .LiveStreaming => {
+                            if s.live_tab == .SceneEditor {
+                                producer_studio.views_scene_editor.draw_scene_left_rail(s, p, mut v)
+                            } else {
+                                draw_live_left_rail(s, p, mut v)
+                            }
+                        }
+                        .Projects => {
+                            if s.projects_grid_open {
+                                v.row("pg_lrw", ui.Box { w: .Fixed { pt: 240.0 }, h: .Fill }) { mut v =>
+                                    producer_studio.views_hubs_settings.draw_framer_projects_rail(s, p, mut v)
+                                    producer_studio.theme.divider_v(mut v, "pg_lrv", p)
+                                }
+                            } else {
+                                match s.project_tab {
+                                    .SceneEditor => producer_studio.views_scene_editor.draw_scene_left_rail(s, p, mut v)
+                                    .Editor => draw_editor_left_rail(s, p, mut v)
+                                    .Film => draw_film_left_rail(s, p, mut v)
+                                    .Studio3D => draw_workflows_left_rail(s, p, mut v)
+                                    .Scopes => draw_scopes_left_rail(s, p, mut v)
+                                    .Assets => draw_assets_left_rail(s, p, mut v)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                v.col("center_pane", ui.Box { w: .Fill, h: .Fill, style: body_st }) { mut v =>
+                    draw_center_pane(s, p, vw, center_w, mut v)
+                }
+
+                if show_right {
+                    producer_studio.views_agent_inspector.draw_right_panel(s, p, mut v)
+                }
+            }
+
+            if !s.cinema_mode {
+                producer_studio.chrome.draw_statusbar(s, p, narrow, mut v)
+            }
+        }
+
+        // Layer 1: Top-left 3-item mode dropdown overlay (ONLY Live Streaming | Projects | Settings)
+        if s.mode_menu_open {
+            producer_studio.chrome.draw_mode_dropdown_overlay(s, p, mut v)
+        }
+    }
+}
+
+priv fn sync_textures(mut s: producer_studio.state.AppState, mut r: ui.app.Runner<ui.app.Main, producer_studio.state.Msg>) needs { ui.WindowHost, obs_bridge.media.NativeWin, std.sys.Fs } {
+    if !r.is_open(ui.app.MAIN) { return }
+    let stocks = bloodshot_core.cinema.film_stocks()
+    let sid = stocks[s.stock_idx % stocks.len()].id
+    let sd = s.state_dir.clone()
+    let pat = s.scope_pattern
+    let ev = s.exposure_ev
+    let need_heroes = !s.tex.uploaded
+    let need_mon = s.tex.monitor_dirty
+    if !need_heroes && !need_mon { return }
+    let _ = r.with_window(ui.app.MAIN, |mut w| {
+        if need_heroes {
+            producer_studio.textures.upload_heroes(mut s.tex, mut w, sd)
+        }
+        if need_mon {
+            producer_studio.textures.refresh_monitor(mut s.tex, mut w, pat, sid, ev, 0)
+        }
+    })
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    provide { std.Unsafe, obs_bridge.obs.ObsWin, obs_bridge.media.NativeWin, std.sys.Host, ui.WindowHost } {
+        let opts = producer_studio.state.parse_launch_opts()
+        let w = opts.width
+        let h = opts.height
+        let s = producer_studio.state.init_state(opts, true)
+
+        let r = ui.app.Runner.open<ui.app.Main, producer_studio.state.Msg>()
+        defer r.close()
+        let opened = false
+        let clean = true
+        defer { if !clean { r.abort_turn() } }
+
+        while !r.should_exit() {
+            clean = false
+            r.sh.clear()
+            r.sh.window(ui.app.MAIN, "Producer", w, h)
+            r.reconcile_windows()
+            if !opened {
+                if !r.is_open(ui.app.MAIN) { clean = true; return 2u8 }
+                opened = true
+                sync_textures(mut s, mut r)
+            }
+            let pump = r.begin_pre_shell()
+            loop {
+                match move pump {
+                    .Done => {
+                        if r.is_post_route() { break }
+                        if r.check_quit_after_step() { clean = true; return 0u8 }
+                        let qp = r.maybe_queue_quit()
+                        if !(qp is .Done) {
+                            pump = move qp
+                            continue
+                        }
+                        r.reconcile_wakes()
+                        r.begin_post_route()
+                        pump = r.poll_and_begin_route()
+                    }
+                    .Draw { slot } => {
+                        sync_textures(mut s, mut r)
+                        let leased = r.take_slot(slot)
+                        if move leased is .Some(lw) {
+                            defer r.restore_slot(slot, move lw)
+                            draw(s, mut lw.session.scene.draft)
+                        }
+                        pump = r.after_draw()
+                    }
+                    .On { slot, msg } => {
+                        let sink = r.begin_on_any(slot)
+                        producer_studio.state.update_state(mut s, move msg)
+                        pump = r.end_on_any(slot, move sink)
+                    }
+                    .ShellChange { .. } => {
+                        pump = .Done
+                    }
+                }
+            }
+            clean = true
+        }
+        0u8
+    }
+}
+
+test "framer_layout_dropdown_tabs_scene_editor_and_agent" {
+    provide { std.Unsafe, obs_bridge.obs.ObsWin, obs_bridge.media.NativeWin, std.sys.Host } {
+        let td = std.r#test.TempDir.with_prefix("producer-framer-") catch { _ => {
+            assert false
+            return
+        } }
+        defer { td.close() catch { _ => {} } }
+        let opts = producer_studio.state.LaunchOpts {
+            mode: .Projects
+            project_tab: .SceneEditor
+            live_tab: .ControlRoom
+            projects_grid: false
+            left_tab: .Layers
+            right_tab: .Agent
+            right_open: true
+            menu_open: false
+            room: .Live
+            theme: .Dark
+            accent: .Cobalt
+            film_view: .Script
+            editor_view: .Timeline
+            scene_aspect: "16:9"
+            run_qc: false
+            wf_tab: .Pipeline
+            settings_tab: .Tooling
+            split_chat: false
+            width: 1440.0
+            height: 900.0
+            state_dir: .Some(td.path().clone())
+            mock_tooling: true
+        }
+        let s = producer_studio.state.init_state(opts, false)
+        let scene = ui.Scene.open<producer_studio.state.Msg>(256, 1440.0, 900.0)
+        let sh = ui.FakeShell {}
+
+        // Top-left dropdown toggle & close
+        producer_studio.state.update_state(mut s, .ToggleModeMenu)
+        assert s.mode_menu_open
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+        producer_studio.state.update_state(mut s, .SetMode { mode: .LiveStreaming })
+        assert s.mode == .LiveStreaming && !s.mode_menu_open
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+        producer_studio.state.update_state(mut s, .SetMode { mode: .Settings })
+        assert s.mode == .Settings
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+        producer_studio.state.update_state(mut s, .SetMode { mode: .Projects })
+        assert s.mode == .Projects
+
+        // All 6 Project major tabs + Projects dashboard grid
+        let ptabs: [producer_studio.state.ProjectTab; 6] = [.SceneEditor, .Editor, .Film, .Studio3D, .Scopes, .Assets]
+        for tb in ptabs {
+            producer_studio.state.update_state(mut s, .SetProjectTab { tab: tb })
+            let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+        }
+        producer_studio.state.update_state(mut s, .ToggleProjectsGrid)
+        assert s.projects_grid_open
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+        producer_studio.state.update_state(mut s, .OpenProject { idx: 0 })
+        assert !s.projects_grid_open && s.project_tab == .SceneEditor
+
+        // Scene Editor full CRUD + transforms + alignment + undo
+        let init_len = s.store.scenes[0].sources.len()
+        producer_studio.state.update_state(mut s, .AddSceneSource { kind: "text", name: "Host Name" })
+        assert s.store.scenes[0].sources.len() == init_len + 1
+        producer_studio.state.update_state(mut s, .AlignSceneSource { edge: "center_h" })
+        assert s.store.scenes[0].sources[s.scene_source_idx].x > 500.0
+        producer_studio.state.update_state(mut s, .NudgeSourcePos { dx: 20.0, dy: -20.0 })
+        producer_studio.state.update_state(mut s, .StepSourceScale { delta: 0.1 })
+        producer_studio.state.update_state(mut s, .StepSourceCrop { delta: 8 })
+        producer_studio.state.update_state(mut s, .ToggleSourceVisible { idx: s.scene_source_idx })
+        producer_studio.state.update_state(mut s, .ToggleSourceFilter { idx: s.scene_source_idx })
+        producer_studio.state.update_state(mut s, .DuplicateSceneSource { idx: s.scene_source_idx })
+        assert s.store.scenes[0].sources.len() == init_len + 2
+        producer_studio.state.update_state(mut s, .DeleteSceneSource { idx: s.scene_source_idx })
+        assert s.store.scenes[0].sources.len() == init_len + 1
+        producer_studio.state.update_state(mut s, .UndoSceneEdit)
+        assert s.store.scenes[0].sources.len() == init_len + 2
+
+        // Right Inspector tab render + Framer Agent prompt editing Scene Editor
+        producer_studio.state.update_state(mut s, .SetRightPaneTab { tab: .Inspector })
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+        s.cmd_field.set("add lower third")
+        producer_studio.state.update_state(mut s, .RunCommand)
+        assert s.right_pane_tab == .Agent && s.project_tab == .SceneEditor
+
+        // Existing safety invariants: workflow secret block, rubric unreviewed block, tooling & MCP
+        producer_studio.state.update_state(mut s, .SetProjectTab { tab: .Studio3D })
+        s.stage_prompt_field.set("api_key=sk-1234567890abcdef")
+        producer_studio.state.update_state(mut s, .SaveWorkflow)
+        assert s.wf_validation_err.len() > 0
+        producer_studio.state.update_state(mut s, .MarkRubricPass)
+        assert s.toast_is_err
+        assert s.tooling.tools.len() == 14
+        producer_studio.state.update_state(mut s, .ToolInstallOrUpdate { tool_id: "ffmpeg", is_update: false })
+        assert s.toast.contains("FFmpeg")
+        assert !s.store.prefs.workflows_shared && !s.store.prefs.film_shared
+        let _ = obs_bridge.studio_store.append_proposal(s.state_dir, "Claude", "studio_film", "Edit sc2", "scene:2", "Slow push in.", s.store.revision)
+        producer_studio.state.update_state(mut s, .SetMode { mode: .Settings })
+        producer_studio.state.update_state(mut s, .SetSettingsTab { tab: .ConnectedApps })
+        assert s.proposals.len() == 1
+        producer_studio.state.update_state(mut s, .ApproveProposal { idx: 0 })
+        assert s.proposals[0].status == "approved"
+
+        // v10 studio pipeline: Shot Pipeline, Dailies, QC, Motion Graph, Lip-Sync, Matte & Interchange
+        producer_studio.state.update_state(mut s, .SetMode { mode: .Projects })
+        producer_studio.state.update_state(mut s, .SetProjectTab { tab: .SceneEditor })
+        producer_studio.state.update_state(mut s, .SetSceneAspect { aspect: "2.39:1" })
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+        producer_studio.state.update_state(mut s, .ExportUsd)
+        assert s.last_export_path.contains(".usda")
+        producer_studio.state.update_state(mut s, .SetProjectTab { tab: .Editor })
+        producer_studio.state.update_state(mut s, .SetEditorView { view: .MotionGraph })
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+        producer_studio.state.update_state(mut s, .SetEditorView { view: .LipSync })
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+        producer_studio.state.update_state(mut s, .ExportOtio)
+        assert s.last_export_path.contains(".otio")
+        producer_studio.state.update_state(mut s, .ExportEdl)
+        assert s.last_export_path.contains(".edl")
+        producer_studio.state.update_state(mut s, .ExportSrt)
+        assert s.last_export_path.contains(".srt")
+        producer_studio.state.update_state(mut s, .SetProjectTab { tab: .Film })
+        producer_studio.state.update_state(mut s, .SetFilmView { view: .ShotPipeline })
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+        let sh_n = s.shot_board.shots.len()
+        producer_studio.state.update_state(mut s, .AddShot)
+        assert s.shot_board.shots.len() == sh_n + 1
+        producer_studio.state.update_state(mut s, .CycleShotDept { idx: 0, dept: "comp" })
+        producer_studio.state.update_state(mut s, .SetFilmView { view: .Dailies })
+        producer_studio.state.update_state(mut s, .RunDeliveryQc)
+        assert s.last_qc is .Some(q) && q.passed && q.gates.len() == 6
+        s.dailies_note_field.set("Check lantern flare falloff.")
+        producer_studio.state.update_state(mut s, .AddDailiesNote)
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+    }
+}

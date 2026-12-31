@@ -1,0 +1,28 @@
+Package {
+    name: "obs_bridge"
+    version: "0.2.0"
+    caps: [.Env, .Fs, .Process, .Stdio]
+    deps: [
+        Dep { name: "bloodshot_core", source: .Path { path: "../bloodshot-core" } }
+    ]
+    ffi: Ffi {
+        symbols: [
+            "producer_obs_probe",
+            "producer_obs_live_start",
+            "producer_obs_live_stop",
+            "producer_obs_live_is_active",
+            "producer_obs_live_copy_frame",
+            "producer_obs_meter_step",
+            "producer_process_running",
+            "producer_wic_decode_rgba",
+            "producer_wic_encode_png",
+            "producer_job_run",
+            "producer_dialog_open_file",
+            "producer_dialog_save_file"
+        ]
+        windows: Link {
+            c_sources: ["obs_probe.c", "obs_native.c", "wic_media.c"]
+            libs: ["kernel32", "user32", "ole32", "windowscodecs", "comdlg32"]
+        }
+    }
+}

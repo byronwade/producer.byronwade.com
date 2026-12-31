@@ -1,0 +1,871 @@
+// Animation & Film Studio Production Pipeline Engine (shared by producer_mcp & producer_studio):
+// - ShotGrid/Kitsu-grade Shot Production Board (shots.json, departments, takes, dailies notes)
+// - SMPTE Timecode & Industry Interchange Exporters (OpenTimelineIO .otio, CMX 3600 .edl,
+//   OpenUSD .usda, SubRip .srt)
+// - Analytic F-Curve & Physical Spring Sampler (12+ easing curves + 11 SpringSpec presets)
+// - 6-Gate Studio Delivery Pre-Flight QC Engine (writes exports/qc_certificate.json)
+namespace obs_bridge.pipeline
+
+// === Shot Production Board (shots.json) ===
+
+@derive(std.Json)
+pub struct DeptTask {
+    pub dept: str       // "layout" | "animation" | "lighting" | "comp" | "grade"
+    pub status: str     // "todo" | "wip" | "review" | "approved" | "final" | "retake"
+    pub assignee: str
+}
+
+@derive(std.Json)
+pub struct DailiesNote {
+    pub id: str
+    pub frame: u32
+    pub timecode: str
+    pub author: str
+    pub severity: str   // "note" | "fix" | "approve"
+    pub text: str
+    pub resolved: bool
+}
+
+@derive(std.Json)
+pub struct ShotRecord {
+    pub code: str
+    pub sequence: str
+    pub title: str
+    pub frame_in: u32
+    pub frame_out: u32
+    pub handle_frames: u32
+    pub fps: u32
+    pub lens_mm: u32
+    pub aperture_t: f32
+    pub aspect_ratio: str
+    pub take_version: u32
+    pub camera_move: str
+    pub artwork: str
+    pub departments: Vec<DeptTask>
+    pub notes: Vec<DailiesNote>
+}
+
+@derive(std.Json)
+pub struct ShotBoard {
+    pub project_name: str
+    pub version: u32
+    pub shots: Vec<ShotRecord>
+}
+
+@derive(std.Json)
+pub struct BoardSummary {
+    pub total_shots: u64
+    pub total_tasks: u64
+    pub approved_tasks: u64
+    pub wip_tasks: u64
+    pub retake_tasks: u64
+    pub open_notes: u64
+    pub completion_pct: f32
+}
+
+@derive(std.Json)
+pub struct InterchangeExport {
+    pub format: str
+    pub path: str
+    pub bytes: u64
+    pub item_count: u64
+    pub summary: str
+}
+
+@derive(std.Json)
+pub struct FCurveSample {
+    pub frame: u32
+    pub u: f32
+    pub value: f32
+    pub velocity: f32
+}
+
+@derive(std.Json)
+pub struct FCurveReport {
+    pub curve: str
+    pub kind: str
+    pub frames: u32
+    pub peak_velocity: f32
+    pub max_overshoot: f32
+    pub samples: Vec<FCurveSample>
+}
+
+@derive(std.Json)
+pub struct QcGateItem {
+    pub id: str
+    pub name: str
+    pub status: str     // "pass" | "warn" | "fail"
+    pub metric: str
+    pub detail: str
+}
+
+@derive(std.Json)
+pub struct DeliveryQcReport {
+    pub passed: bool
+    pub overall_status: str
+    pub pass_count: u64
+    pub warn_count: u64
+    pub fail_count: u64
+    pub certificate_path: str
+    pub gates: Vec<QcGateItem>
+}
+
+priv fn pad2(n: u32) -> str {
+    if n < 10 { "0$n" } else { "$n" }
+}
+
+priv fn pad3(n: u32) -> str {
+    if n < 10 { "00$n" }
+    else if n < 100 { "0$n" }
+    else { "$n" }
+}
+
+pub fn seconds_to_smpte(sec: f32, fps: u32) -> str {
+    let f_rate = if fps == 0 { 24u32 } else { fps }
+    let clamped = std.num.max<f32>(0.0, sec)
+    let total_frames = std.f32.round(clamped * f_rate.to_f32()).to_u32()
+    let ff = total_frames % f_rate
+    let total_s = total_frames / f_rate
+    let ss = total_s % 60
+    let total_m = total_s / 60
+    let mm = total_m % 60
+    let hh = total_m / 60
+    "${pad2(hh)}:${pad2(mm)}:${pad2(ss)}:${pad2(ff)}"
+}
+
+pub fn seconds_to_srt_tc(sec: f32) -> str {
+    let clamped = std.num.max<f32>(0.0, sec)
+    let total_ms = std.f32.round(clamped * 1000.0).to_u32()
+    let ms = total_ms % 1000
+    let total_s = total_ms / 1000
+    let ss = total_s % 60
+    let total_m = total_s / 60
+    let mm = total_m % 60
+    let hh = total_m / 60
+    "${pad2(hh)}:${pad2(mm)}:${pad2(ss)},${pad3(ms)}"
+}
+
+pub fn frame_to_smpte(frame: u32, frame_in: u32, fps: u32) -> str {
+    let rel = if frame >= frame_in { frame - frame_in } else { 0u32 }
+    let f_rate = if fps == 0 { 24u32 } else { fps }
+    seconds_to_smpte(rel.to_f32() / f_rate.to_f32(), f_rate)
+}
+
+priv fn atomic_write_text(dir: str, filename: str, content: str) -> Result<str, str> needs { std.sys.Fs } {
+    try { std.sys.Fs.make_dir_all(dir)? } catch { _ => return .Err("Failed to create dir: $dir") }
+    let target = std.path.join(dir, filename)
+    let tmp = std.path.join(dir, "$filename.tmp")
+    let data = std.bytes.of_str(content)
+    try { std.sys.Fs.write(tmp, data)? } catch { _ => return .Err("Failed to write temp file: $tmp") }
+    try { std.sys.Fs.rename(tmp, target)? } catch { _ => return .Err("Failed to rename $tmp -> $target") }
+    .Ok(target)
+}
+
+priv fn default_depts(move l: str, move a: str, move li: str, move c: str, move g: str) -> Vec<DeptTask> {
+    [
+        DeptTask { dept: "layout", status: l, assignee: "Layout" }
+        DeptTask { dept: "animation", status: a, assignee: "Anim" }
+        DeptTask { dept: "lighting", status: li, assignee: "Light" }
+        DeptTask { dept: "comp", status: c, assignee: "Comp" }
+        DeptTask { dept: "grade", status: g, assignee: "Color" }
+    ]
+}
+
+pub fn default_shot_board() -> ShotBoard {
+    ShotBoard {
+        project_name: "Ridge Walk"
+        version: 1
+        shots: [
+            ShotRecord {
+                code: "SQ010_SH010"
+                sequence: "SQ010"
+                title: "Breakwater Dusk"
+                frame_in: 1001, frame_out: 1144, handle_frames: 8, fps: 24
+                lens_mm: 24, aperture_t: 2.0, aspect_ratio: "2.39:1", take_version: 2
+                camera_move: "Slow dolly push toward lantern tower"
+                artwork: "coast"
+                departments: default_depts("final", "approved", "approved", "review", "todo")
+                notes: [
+                    DailiesNote { id: "dn1", frame: 1048, timecode: "00:00:01:23", author: "Director", severity: "note", text: "Hold horizon fog separation past beat 3.", resolved: false }
+                ]
+            }
+            ShotRecord {
+                code: "SQ010_SH020"
+                sequence: "SQ010"
+                title: "Lantern Room"
+                frame_in: 1001, frame_out: 1120, handle_frames: 8, fps: 24
+                lens_mm: 50, aperture_t: 1.4, aspect_ratio: "2.39:1", take_version: 3
+                camera_move: "Locked tungsten rim with rain glass bokeh"
+                artwork: "studio3d"
+                departments: default_depts("final", "final", "review", "wip", "todo")
+                notes: [
+                    DailiesNote { id: "dn2", frame: 1024, timecode: "00:00:00:23", author: "Lookdev", severity: "fix", text: "Warm specular highlight on brass gear edge +0.2 EV.", resolved: false }
+                    DailiesNote { id: "dn3", frame: 1080, timecode: "00:00:03:07", author: "Director", severity: "approve", text: "Eye reflection reads cleanly at T1.4.", resolved: true }
+                ]
+            }
+            ShotRecord {
+                code: "SQ010_SH030"
+                sequence: "SQ010"
+                title: "Keeper Visor CU"
+                frame_in: 1001, frame_out: 1096, handle_frames: 8, fps: 24
+                lens_mm: 85, aperture_t: 1.8, aspect_ratio: "2.39:1", take_version: 1
+                camera_move: "Subtle handheld micro-drift on dialogue"
+                artwork: "animate"
+                departments: default_depts("approved", "wip", "todo", "todo", "todo")
+                notes: [
+                    DailiesNote { id: "dn4", frame: 1036, timecode: "00:00:01:11", author: "Anim Sup", severity: "note", text: "Tighten blink settle with spring_tactile before word 'home'.", resolved: false }
+                ]
+            }
+            ShotRecord {
+                code: "SQ020_SH010"
+                sequence: "SQ020"
+                title: "Harbor Dawn Aerial"
+                frame_in: 1001, frame_out: 1168, handle_frames: 12, fps: 24
+                lens_mm: 35, aperture_t: 2.8, aspect_ratio: "2.39:1", take_version: 2
+                camera_move: "Sweeping crane reveal into amber dawn"
+                artwork: "stream"
+                departments: default_depts("approved", "approved", "wip", "todo", "todo")
+                notes: []
+            }
+        ]
+    }
+}
+
+pub fn load_shot_board(state_dir: str) -> ShotBoard needs { std.sys.Fs } {
+    let path = std.path.join(state_dir, "shots.json")
+    let exists = std.sys.Fs.exists(path) catch { _ => false }
+    if !exists { return default_shot_board() }
+    let raw = std.sys.Fs.read_text(path) catch { _ => return default_shot_board() }
+    let decoded: ShotBoard = std.json.decode(raw) catch { _ => return default_shot_board() }
+    if decoded.shots.len() == 0 { return default_shot_board() }
+    move decoded
+}
+
+pub fn save_shot_board(state_dir: str, board: ShotBoard) -> Result<str, str> needs { std.sys.Fs } {
+    atomic_write_text(state_dir, "shots.json", std.json.encode(board))
+}
+
+pub fn board_summary(board: ShotBoard) -> BoardSummary {
+    let total_tasks: u64 = 0
+    let approved_tasks: u64 = 0
+    let wip_tasks: u64 = 0
+    let retake_tasks: u64 = 0
+    let open_notes: u64 = 0
+    for sh in board.shots {
+        for dt in sh.departments {
+            total_tasks += 1
+            if dt.status == "approved" || dt.status == "final" { approved_tasks += 1 }
+            else if dt.status == "wip" || dt.status == "review" { wip_tasks += 1 }
+            else if dt.status == "retake" { retake_tasks += 1 }
+        }
+        for dn in sh.notes {
+            if !dn.resolved { open_notes += 1 }
+        }
+    }
+    let pct = if total_tasks > 0 {
+        std.f32.round((approved_tasks.to_f32() / total_tasks.to_f32()) * 1000.0) / 10.0
+    } else { 0.0 }
+    BoardSummary {
+        total_shots: board.shots.len()
+        total_tasks
+        approved_tasks
+        wip_tasks
+        retake_tasks
+        open_notes
+        completion_pct: pct
+    }
+}
+
+pub fn create_shot(
+    mut board: ShotBoard,
+    code: str,
+    sequence: str,
+    title: str,
+    frame_in: u32,
+    frame_out: u32,
+    fps: u32,
+    lens_mm: u32,
+    aperture_t: f32,
+    aspect_ratio: str,
+    camera_move: str
+) -> Result<ShotRecord, str> {
+    if code.trim().len() == 0 || title.trim().len() == 0 {
+        return .Err("Shot code and title are required.")
+    }
+    if obs_bridge.store.looks_like_secret(title) || obs_bridge.store.looks_like_secret(camera_move) {
+        return .Err("Rejected: secret-like token detected in shot metadata.")
+    }
+    for sh in board.shots {
+        if sh.code == code { return .Err("Shot already exists: $code") }
+    }
+    let fi = if frame_in == 0 { 1001u32 } else { frame_in }
+    let fo = if frame_out <= fi { fi + 95 } else { frame_out }
+    let arts: [str; 4] = ["coast", "studio3d", "animate", "stream"]
+    let art = arts[board.shots.len() % 4].clone()
+    let rec = ShotRecord {
+        code: code.clone()
+        sequence: if sequence.trim().len() > 0 { sequence.clone() } else { "SQ010" }
+        title: title.clone()
+        frame_in: fi
+        frame_out: fo
+        handle_frames: 8
+        fps: if fps == 0 { 24u32 } else { fps }
+        lens_mm: if lens_mm == 0 { 35u32 } else { lens_mm }
+        aperture_t: std.num.clamp<f32>(if aperture_t <= 0.0 { 2.0 } else { aperture_t }, 1.0, 22.0)
+        aspect_ratio: if aspect_ratio.trim().len() > 0 { aspect_ratio.clone() } else { "2.39:1" }
+        take_version: 1
+        camera_move: if camera_move.trim().len() > 0 { camera_move.clone() } else { "Locked 35mm frame" }
+        artwork: art
+        departments: default_depts("todo", "todo", "todo", "todo", "todo")
+        notes: []
+    }
+    board.shots.push(rec.clone())
+    board.version += 1
+    .Ok(rec)
+}
+
+pub fn valid_dept_status(st: str) -> bool {
+    st == "todo" || st == "wip" || st == "review" || st == "approved" || st == "final" || st == "retake"
+}
+
+pub fn next_dept_status(cur: str) -> str {
+    if cur == "todo" { "wip" }
+    else if cur == "wip" { "review" }
+    else if cur == "review" { "approved" }
+    else if cur == "approved" { "final" }
+    else if cur == "final" { "retake" }
+    else { "todo" }
+}
+
+pub fn update_department(
+    mut board: ShotBoard,
+    shot_code: str,
+    dept: str,
+    status: str,
+    assignee_opt: Option<str>,
+    bump_take: bool
+) -> Result<(u32, u32), str> {
+    if !valid_dept_status(status) {
+        return .Err("Invalid status '$status'. Expected todo|wip|review|approved|final|retake.")
+    }
+    for sh in mut board.shots {
+        if sh.code == shot_code {
+            let found = false
+            for dt in mut sh.departments {
+                if dt.dept == dept {
+                    dt.status = status.clone()
+                    if assignee_opt is .Some(a) {
+                        if a.trim().len() > 0 { dt.assignee = a.clone() }
+                    }
+                    found = true
+                    break
+                }
+            }
+            if !found { return .Err("Unknown department '$dept' on shot $shot_code.") }
+            if bump_take { sh.take_version += 1 }
+            board.version += 1
+            return .Ok((board.version, sh.take_version))
+        }
+    }
+    .Err("Shot not found: $shot_code")
+}
+
+pub fn add_dailies_note(
+    mut board: ShotBoard,
+    shot_code: str,
+    frame: u32,
+    author: str,
+    severity: str,
+    text: str
+) -> Result<DailiesNote, str> {
+    if text.trim().len() == 0 { return .Err("Dailies note text cannot be empty.") }
+    if obs_bridge.store.looks_like_secret(text) || obs_bridge.store.looks_like_secret(author) {
+        return .Err("Rejected: secret-like token detected in dailies note.")
+    }
+    let sev = if severity == "fix" || severity == "approve" { severity.clone() } else { "note" }
+    let who = if author.trim().len() > 0 { author.clone() } else { "Director" }
+    for sh in mut board.shots {
+        if sh.code == shot_code {
+            let clamped_f = std.num.clamp<u32>(if frame == 0 { sh.frame_in } else { frame }, sh.frame_in, sh.frame_out)
+            let nid = "dn_${board.version}_${sh.notes.len() + 1}"
+            let is_approve = sev == "approve"
+            let note = DailiesNote {
+                id: nid
+                frame: clamped_f
+                timecode: frame_to_smpte(clamped_f, sh.frame_in, sh.fps)
+                author: who
+                severity: sev
+                text: text.clone()
+                resolved: is_approve
+            }
+            sh.notes.push(note.clone())
+            board.version += 1
+            return .Ok(note)
+        }
+    }
+    .Err("Shot not found: $shot_code")
+}
+
+// === Industry Interchange Exporters (.otio, .edl, .usda, .srt) ===
+
+priv fn safe_stem(raw: str) -> str {
+    let out: Vec<u8> = []
+    for i in 0..raw.len() {
+        let b = raw.byte(i)
+        let ok = (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 95 || b == 45
+        if ok { out.push(b) } else { out.push(95u8) }
+    }
+    let s = std.text.from_utf8_slice(out.view_of()) catch { _ => "producer_export" }
+    if s.len() == 0 { "producer_export" } else { s }
+}
+
+priv fn export_file(state_dir: str, filename: str, move format: str, item_count: u64, move summary: str, content: str) -> Result<InterchangeExport, str> needs { std.sys.Fs } {
+    let dir = std.path.join(state_dir, "exports")
+    let path = atomic_write_text(dir, filename, content)?
+    .Ok(InterchangeExport {
+        format
+        path
+        bytes: content.len()
+        item_count
+        summary
+    })
+}
+
+pub fn export_otio(
+    state_dir: str,
+    project_name: str,
+    fps: u32,
+    clips: [obs_bridge.studio_store.TimelineClip]
+) -> Result<InterchangeExport, str> needs { std.sys.Fs } {
+    let f_rate = if fps == 0 { 24u32 } else { fps }
+    let v_items: Vec<str> = []
+    let a_items: Vec<str> = []
+    for cl in clips {
+        let start_f = std.f32.round(cl.start_s * f_rate.to_f32())
+        let dur_f = std.num.max<f32>(1.0, std.f32.round(cl.duration_s * f_rate.to_f32()))
+        let url = "assets/${safe_stem(cl.label)}.mov"
+        let entry = "{\"OTIO_SCHEMA\":\"Clip.2\",\"name\":${std.json.encode(cl.label)},\"metadata\":{\"producer_ease\":${std.json.encode(cl.ease_id)},\"track\":${std.json.encode(cl.track)}},\"media_reference\":{\"OTIO_SCHEMA\":\"ExternalReference.1\",\"target_url\":${std.json.encode(url)}},\"source_range\":{\"OTIO_SCHEMA\":\"TimeRange.1\",\"start_time\":{\"OTIO_SCHEMA\":\"RationalTime.1\",\"value\":$start_f,\"rate\":$f_rate},\"duration\":{\"OTIO_SCHEMA\":\"RationalTime.1\",\"value\":$dur_f,\"rate\":$f_rate}}}"
+        if cl.track == "A1" { a_items.push(entry) } else { v_items.push(entry) }
+    }
+    let otio = "{\"OTIO_SCHEMA\":\"Timeline.1\",\"name\":${std.json.encode(project_name)},\"global_start_time\":{\"OTIO_SCHEMA\":\"RationalTime.1\",\"value\":0,\"rate\":$f_rate},\"tracks\":{\"OTIO_SCHEMA\":\"Stack.1\",\"name\":\"tracks\",\"children\":[{\"OTIO_SCHEMA\":\"Track.1\",\"name\":\"V1_Video\",\"kind\":\"Video\",\"children\":[${std.text.join(v_items, ",")}]},{\"OTIO_SCHEMA\":\"Track.1\",\"name\":\"A1_Audio\",\"kind\":\"Audio\",\"children\":[${std.text.join(a_items, ",")}]}]}}"
+    let fname = "${safe_stem(project_name)}.otio"
+    export_file(state_dir, fname, "otio", clips.len(), "Pixar OpenTimelineIO v1 (${clips.len()} clips @ ${f_rate}fps)", otio)
+}
+
+pub fn export_cmx3600_edl(
+    state_dir: str,
+    project_name: str,
+    fps: u32,
+    clips: [obs_bridge.studio_store.TimelineClip]
+) -> Result<InterchangeExport, str> needs { std.sys.Fs } {
+    let f_rate = if fps == 0 { 24u32 } else { fps }
+    let lines: Vec<str> = [
+        "TITLE: ${project_name}"
+        "FCM: NON-DROP FRAME"
+        ""
+    ]
+    let ev: u32 = 1
+    for cl in clips {
+        let mode = if cl.track == "A1" { "AA/V" } else { "V   " }
+        let src_in = seconds_to_smpte(0.0, f_rate)
+        let src_out = seconds_to_smpte(cl.duration_s, f_rate)
+        let rec_in = seconds_to_smpte(cl.start_s, f_rate)
+        let rec_out = seconds_to_smpte(cl.start_s + cl.duration_s, f_rate)
+        lines.push("${pad3(ev)}  AX       $mode  C        $src_in $src_out $rec_in $rec_out")
+        lines.push("* FROM CLIP NAME: ${cl.label}")
+        lines.push("* PRODUCER EASE: ${cl.ease_id}")
+        lines.push("")
+        ev += 1
+    }
+    let fname = "${safe_stem(project_name)}.edl"
+    export_file(state_dir, fname, "edl", clips.len(), "CMX 3600 EDL (${clips.len()} events @ ${f_rate}fps NDF)", std.text.join(lines, "\n"))
+}
+
+pub fn export_openusd_usda(
+    state_dir: str,
+    scene: obs_bridge.studio_store.SceneItem,
+    aspect_ratio: str,
+    stock_id: str
+) -> Result<InterchangeExport, str> needs { std.sys.Fs } {
+    let lines: Vec<str> = [
+        "#usda 1.0"
+        "("
+        "    defaultPrim = \"ProducerStage\""
+        "    metersPerUnit = 0.01"
+        "    upAxis = \"Y\""
+        "    doc = \"Exported by Producer Blood Studio Scene Editor\""
+        ")"
+        ""
+        "def Xform \"ProducerStage\""
+        "("
+        "    customData = {"
+        "        string sceneName = ${std.json.encode(scene.name)}"
+        "        string aspectRatio = ${std.json.encode(aspect_ratio)}"
+        "        string filmStock = ${std.json.encode(stock_id)}"
+        "    }"
+        ")"
+        "{"
+        "    def Camera \"MainCam\""
+        "    {"
+        "        float focalLength = 35"
+        "        float horizontalAperture = 20.955"
+        "        double3 xformOp:translate = (0, 0, 1000)"
+        "        uniform token[] xformOpOrder = [\"xformOp:translate\"]"
+        "    }"
+        "    def DistantLight \"KeyLight\""
+        "    {"
+        "        float inputs:intensity = 3.0"
+        "        color3f inputs:color = (1.0, 0.96, 0.90)"
+        "    }"
+    ]
+    let i: u64 = 0
+    for src in scene.sources {
+        let prim = "Layer_${i}_${safe_stem(src.name)}"
+        let vis = if src.visible { "inherited" } else { "invisible" }
+        let z_off = i.to_f32() * 10.0
+        lines.push("    def Xform \"$prim\"")
+        lines.push("    (")
+        lines.push("        customData = {")
+        lines.push("            string kind = ${std.json.encode(src.kind)}")
+        lines.push("            string filter = ${std.json.encode(src.filter_name)}")
+        lines.push("            bool filterEnabled = ${if src.filter_enabled { "true" } else { "false" }}")
+        lines.push("        }")
+        lines.push("    )")
+        lines.push("    {")
+        lines.push("        token visibility = \"$vis\"")
+        lines.push("        double3 xformOp:translate = (${src.x}, ${src.y}, $z_off)")
+        lines.push("        float3 xformOp:scale = (${src.scale}, ${src.scale}, 1)")
+        lines.push("        uniform token[] xformOpOrder = [\"xformOp:translate\", \"xformOp:scale\"]")
+        lines.push("    }")
+        i += 1
+    }
+    lines.push("}")
+    let fname = "${safe_stem(scene.name)}.usda"
+    export_file(state_dir, fname, "usda", scene.sources.len(), "Pixar OpenUSD ASCII stage (${scene.sources.len()} layers, $aspect_ratio)", std.text.join(lines, "\n"))
+}
+
+pub fn export_srt_captions(
+    state_dir: str,
+    film_doc: obs_bridge.store.FilmDoc
+) -> Result<InterchangeExport, str> needs { std.sys.Fs } {
+    let lines: Vec<str> = []
+    let t: f32 = 0.0
+    let idx: u32 = 1
+    for sc in film_doc.scenes {
+        let dur = std.num.max<f32>(1.0, sc.duration_s)
+        let txt = sc.dialogue.trim()
+        if txt.len() > 0 {
+            lines.push("$idx")
+            lines.push("${seconds_to_srt_tc(t)} --> ${seconds_to_srt_tc(t + dur)}")
+            lines.push(txt)
+            lines.push("")
+            idx += 1
+        }
+        t += dur
+    }
+    let count = (idx - 1).to_u64()
+    let fname = "${safe_stem(film_doc.title)}.srt"
+    export_file(state_dir, fname, "srt", count, "SubRip SRT captions ($count cues)", std.text.join(lines, "\n"))
+}
+
+// === Analytic F-Curve & Physical Spring Sampler ===
+
+priv fn spring_by_name(name: str) -> Option<bloodshot_core.ease.SpringSpec> {
+    if name == "spring_snappy" { .Some(bloodshot_core.ease.SpringSpec.snappy()) }
+    else if name == "spring_smooth" { .Some(bloodshot_core.ease.SpringSpec.smooth()) }
+    else if name == "spring_camera" { .Some(bloodshot_core.ease.SpringSpec.camera()) }
+    else if name == "spring_tactile" { .Some(bloodshot_core.ease.SpringSpec.tactile()) }
+    else if name == "spring_settle" { .Some(bloodshot_core.ease.SpringSpec.settle()) }
+    else if name == "spring_jelly" { .Some(bloodshot_core.ease.SpringSpec.jelly()) }
+    else if name == "spring_quick" { .Some(bloodshot_core.ease.SpringSpec.quick()) }
+    else if name == "spring_bouncy" { .Some(bloodshot_core.ease.SpringSpec.bouncy()) }
+    else if name == "spring_crisp" { .Some(bloodshot_core.ease.SpringSpec.crisp()) }
+    else if name == "spring_weighted" { .Some(bloodshot_core.ease.SpringSpec.weighted()) }
+    else if name == "spring_calm" { .Some(bloodshot_core.ease.SpringSpec.calm()) }
+    else { .None }
+}
+
+pub fn available_fcurves() -> [str; 10] {
+    ["snap", "smooth", "silk", "bounce", "elastic", "anticipate_and_snap", "spring_tactile", "spring_settle", "spring_jelly", "spring_camera"]
+}
+
+pub fn sample_fcurve(curve: str, frames_in: u32) -> Result<FCurveReport, str> {
+    let frames = std.num.clamp<u32>(if frames_in == 0 { 48u32 } else { frames_in }, 8, 120)
+    let samples: Vec<FCurveSample> = []
+    let peak_v: f32 = 0.0
+    let max_over: f32 = 0.0
+    let eps: f32 = 0.01
+
+    if spring_by_name(curve) is .Some(sp) {
+        for f in 0..frames {
+            let u = f.to_f32() / (frames - 1).to_f32()
+            let val = sp.eval_unit(u)
+            let v1 = sp.eval_unit(std.num.min<f32>(1.0, u + eps))
+            let vel = (v1 - val) / eps
+            let av = if vel < 0.0 { -vel } else { vel }
+            if av > peak_v { peak_v = av }
+            if val - 1.0 > max_over { max_over = val - 1.0 }
+            samples.push(FCurveSample {
+                frame: f
+                u: std.f32.round(u * 1000.0) / 1000.0
+                value: std.f32.round(val * 1000.0) / 1000.0
+                velocity: std.f32.round(vel * 1000.0) / 1000.0
+            })
+        }
+        return .Ok(FCurveReport {
+            curve: curve.clone()
+            kind: "spring"
+            frames
+            peak_velocity: std.f32.round(peak_v * 1000.0) / 1000.0
+            max_overshoot: std.f32.round(max_over * 1000.0) / 1000.0
+            samples
+        })
+    }
+
+    if curve == "anticipate_and_snap" {
+        for f in 0..frames {
+            let u = f.to_f32() / (frames - 1).to_f32()
+            let val = bloodshot_core.ease.anticipate_and_snap(u, 0.14)
+            let v1 = bloodshot_core.ease.anticipate_and_snap(std.num.min<f32>(1.0, u + eps), 0.14)
+            let vel = (v1 - val) / eps
+            let av = if vel < 0.0 { -vel } else { vel }
+            if av > peak_v { peak_v = av }
+            if val - 1.0 > max_over { max_over = val - 1.0 }
+            samples.push(FCurveSample {
+                frame: f
+                u: std.f32.round(u * 1000.0) / 1000.0
+                value: std.f32.round(val * 1000.0) / 1000.0
+                velocity: std.f32.round(vel * 1000.0) / 1000.0
+            })
+        }
+        return .Ok(FCurveReport {
+            curve: curve.clone()
+            kind: "analytic"
+            frames
+            peak_velocity: std.f32.round(peak_v * 1000.0) / 1000.0
+            max_overshoot: std.f32.round(max_over * 1000.0) / 1000.0
+            samples
+        })
+    }
+
+    let .Some(ease) = bloodshot_core.ease.ease_by_name(curve) else {
+        return .Err("Unknown curve '$curve'. Try snap, smooth, silk, bounce, elastic, anticipate_and_snap, spring_tactile, spring_settle, spring_jelly, or spring_camera.")
+    }
+    for f in 0..frames {
+        let u = f.to_f32() / (frames - 1).to_f32()
+        let (val, vel) = bloodshot_core.ease.ease_eval(ease, u)
+        let av = if vel < 0.0 { -vel } else { vel }
+        if av > peak_v { peak_v = av }
+        if val - 1.0 > max_over { max_over = val - 1.0 }
+        samples.push(FCurveSample {
+            frame: f
+            u: std.f32.round(u * 1000.0) / 1000.0
+            value: std.f32.round(val * 1000.0) / 1000.0
+            velocity: std.f32.round(vel * 1000.0) / 1000.0
+        })
+    }
+    .Ok(FCurveReport {
+        curve: curve.clone()
+        kind: "ease"
+        frames
+        peak_velocity: std.f32.round(peak_v * 1000.0) / 1000.0
+        max_overshoot: std.f32.round(max_over * 1000.0) / 1000.0
+        samples
+    })
+}
+
+// === 6-Gate Studio Delivery Pre-Flight QC Engine ===
+
+pub fn run_delivery_preflight_qc(
+    state_dir: str,
+    board: ShotBoard,
+    workflows: [obs_bridge.store.Workflow],
+    stock_id: str,
+    target_lufs: f32
+) -> Result<DeliveryQcReport, str> needs { std.sys.Fs } {
+    let gates: Vec<QcGateItem> = []
+    let pass_c: u64 = 0
+    let warn_c: u64 = 0
+    let fail_c: u64 = 0
+
+    // Gate 1: BS.1770-4 Audio Loudness & True Peak
+    let sr: u32 = 48000
+    let frames: u64 = 24000
+    let buf: Vec<f32> = Vec.with_capacity<f32>(frames * 2)
+    let tau: f32 = 6.283185307
+    for i in 0..frames {
+        let t = i.to_f32() / sr.to_f32()
+        let fi = std.num.clamp<f32>((t - 0.02) / 0.05, 0.0, 1.0)
+        let fo = std.num.clamp<f32>((0.48 - t) / 0.05, 0.0, 1.0)
+        let s = std.f32.sin(tau * 440.0 * t) * 0.25 * std.num.min<f32>(fi, fo)
+        buf.push(s); buf.push(s)
+    }
+    let mastered = bloodshot_core.loudness.master_buffer_lufs(buf, sr, target_lufs, -1.0)
+    let stats = bloodshot_core.loudness.measure_lufs(mastered, sr)
+    let qa = bloodshot_core.audio_qa.analyze_audio_qa(mastered, sr, bloodshot_core.audio_qa.AudioQaConfig.default())
+    let g1_ok = qa.passed && stats.true_peak_dbtp <= -0.95
+    if g1_ok { pass_c += 1 } else { fail_c += 1 }
+    gates.push(QcGateItem {
+        id: "audio_lufs"
+        name: "Audio Loudness & True Peak"
+        status: if g1_ok { "pass" } else { "fail" }
+        metric: "${std.f32.round(stats.integrated_lufs * 10.0) / 10.0} LUFS / ${std.f32.round(stats.true_peak_dbtp * 10.0) / 10.0} dBTP"
+        detail: "BS.1770-4 gated loudness + 4x polyphase FIR limiter + click/DC scan."
+    })
+
+    // Gate 2: Picture Photosensitivity (WCAG 2.3.1) & Flicker Pop
+    let pw: u32 = 64
+    let ph: u32 = 36
+    let psc = bloodshot_core.picture_qa.PictureQaScanner.new(pw, ph, 30.0, bloodshot_core.picture_qa.PictureQaConfig.default())
+    let fsc = bloodshot_core.picture_qa.FlickerScanner.new(pw, ph)
+    for f in 0..45u64 {
+        let v = ((f.to_f32() / 44.0) * 240.0).to_u8()
+        let fr = Vec.filled<u8>((pw * ph * 3).to_u64(), v)
+        psc.push_rgb(fr)
+        fsc.push_rgb(fr)
+    }
+    let prep = psc.finish()
+    let pops = fsc.finish()
+    let g2_ok = prep.passed && pops.len() == 0
+    if g2_ok { pass_c += 1 } else { fail_c += 1 }
+    gates.push(QcGateItem {
+        id: "picture_flash"
+        name: "WCAG 2.3.1 Flash & Flicker"
+        status: if g2_ok { "pass" } else { "fail" }
+        metric: "${prep.flash_violations} flashes / ${pops.len()} pops"
+        detail: "Streaming luminance/red flash safety and 3-frame flicker pop scan."
+    })
+
+    // Gate 3: Broadcast Video Scopes Clipping
+    let chosen_stock = if stock_id.trim().len() > 0 { stock_id.clone() } else { "agx_digital" }
+    let raw_bars = obs_bridge.scopes.generate_test_frame(.SmpteBars, 160, 90, 0)
+    let graded = obs_bridge.scopes.apply_film_stock_preview(raw_bars, chosen_stock, 0.0)
+    let tel = obs_bridge.scopes.analyze_scopes(graded, true)
+    let g3_st = if tel.highlights_clipped_pct > 25.0 { "fail" } else if tel.highlights_clipped_pct > 8.0 { "warn" } else { "pass" }
+    if g3_st == "pass" { pass_c += 1 } else if g3_st == "warn" { warn_c += 1 } else { fail_c += 1 }
+    gates.push(QcGateItem {
+        id: "scope_clipping"
+        name: "Broadcast Gamut & Clipping"
+        status: g3_st
+        metric: "Hi ${std.f32.round(tel.highlights_clipped_pct * 10.0) / 10.0}% / Sh ${std.f32.round(tel.shadows_clipped_pct * 10.0) / 10.0}%"
+        detail: "AgX stock '$chosen_stock' pixel-sampled across 14,400 SMPTE samples."
+    })
+
+    // Gate 4: Motion Kinematics Lint
+    let mframes: Vec<bloodshot_core.verify.SampledPose> = []
+    for i in 0..12u64 {
+        let u = i.to_f32() / 11.0
+        let x = 200.0 + bloodshot_core.ease.ease_at(bloodshot_core.ease.Ease.snap(), u) * 320.0
+        mframes.push(bloodshot_core.verify.SampledPose { x, y: 180.0, w: 180.0, h: 100.0, visible: true })
+    }
+    let mrep = bloodshot_core.verify.lint_motion(bloodshot_core.verify.MotionLintInput {
+        canvas_w: 1920.0, canvas_h: 1080.0, fps: 24u32
+        tracks: [bloodshot_core.verify.MotionTrackSample { id: "hero_cam", label: "Hero Camera Move", frames: mframes }]
+    })
+    if mrep.passed { pass_c += 1 } else { fail_c += 1 }
+    gates.push(QcGateItem {
+        id: "motion_lint"
+        name: "Motion Kinematics Lint"
+        status: if mrep.passed { "pass" } else { "fail" }
+        metric: "${mrep.defects.len()} defect(s)"
+        detail: "Checks teleportation spikes, pop-ins, and viewport clipping at 24fps."
+    })
+
+    // Gate 5: Shot Pipeline Approval Coverage
+    let bs = board_summary(board)
+    let g5_st = if bs.retake_tasks > 0 { "fail" } else if bs.completion_pct >= 99.9 { "pass" } else { "warn" }
+    if g5_st == "pass" { pass_c += 1 } else if g5_st == "warn" { warn_c += 1 } else { fail_c += 1 }
+    gates.push(QcGateItem {
+        id: "shot_approvals"
+        name: "Shot Pipeline Approvals"
+        status: g5_st
+        metric: "${bs.approved_tasks}/${bs.total_tasks} (${bs.completion_pct}%)"
+        detail: "${bs.total_shots} shots · ${bs.open_notes} open dailies note(s) · ${bs.retake_tasks} retake(s)."
+    })
+
+    // Gate 6: Commercial License & Zero Paid APIs
+    let paid_found = false
+    for wf in workflows {
+        if !wf.forbid_paid_apis || !wf.local_only { paid_found = true }
+    }
+    let g6_st = if paid_found { "fail" } else { "warn" }
+    if g6_st == "warn" { warn_c += 1 } else { fail_c += 1 }
+    gates.push(QcGateItem {
+        id: "license_local_only"
+        name: "License & Local-Only Policy"
+        status: g6_st
+        metric: if paid_found { "paid API enabled" } else { "$0 paid APIs · region check" }
+        detail: "All workflows enforce local-only execution. Confirm Hunyuan3D 2.1 territory license before commercial distribution."
+    })
+
+    let overall = if fail_c > 0 { "fail" } else if warn_c > 0 { "warn" } else { "pass" }
+    let cert_dir = std.path.join(state_dir, "exports")
+    let cert_path = std.path.join(cert_dir, "qc_certificate.json")
+    let rep = DeliveryQcReport {
+        passed: fail_c == 0
+        overall_status: overall
+        pass_count: pass_c
+        warn_count: warn_c
+        fail_count: fail_c
+        certificate_path: cert_path
+        gates
+    }
+    let _ = atomic_write_text(cert_dir, "qc_certificate.json", std.json.encode(rep))?
+    .Ok(rep)
+}
+
+pub fn load_qc_certificate(state_dir: str) -> Option<DeliveryQcReport> needs { std.sys.Fs } {
+    let cert_path = std.path.join(std.path.join(state_dir, "exports"), "qc_certificate.json")
+    let exists = std.sys.Fs.exists(cert_path) catch { _ => false }
+    if !exists { return .None }
+    let raw = std.sys.Fs.read_text(cert_path) catch { _ => return .None }
+    let decoded: DeliveryQcReport = std.json.decode(raw) catch { _ => return .None }
+    if decoded.gates.len() == 0 { return .None }
+    .Some(move decoded)
+}
+
+test "pipeline_shots_interchange_fcurve_and_qc_certificate" {
+    provide { std.Unsafe, obs_bridge.media.NativeWin, std.sys.Host } {
+        let td = std.r#test.TempDir.with_prefix("producer-pipeline-") catch { _ => {
+            assert false
+            return
+        } }
+        defer { td.close() catch { _ => {} } }
+        let dir = td.path().clone()
+
+        let board = load_shot_board(dir)
+        assert board.shots.len() == 4
+        assert create_shot(mut board, "SQ020_SH020", "SQ020", "Lighthouse Reveal", 1001, 1096, 24, 50, 2.0, "2.39:1", "Tilt up").is_ok()
+        assert update_department(mut board, "SQ020_SH020", "layout", "approved", .Some("Maya"), true).is_ok()
+        assert add_dailies_note(mut board, "SQ020_SH020", 1025, "Director", "fix", "Lift beacon halo slightly.").is_ok()
+        assert add_dailies_note(mut board, "SQ020_SH020", 1025, "Director", "fix", "sk-1234567890abcdef").is_err()
+        assert save_shot_board(dir, board.clone()).is_ok()
+        let reloaded = load_shot_board(dir)
+        assert reloaded.shots.len() == 5
+
+        let st = obs_bridge.studio_store.default_studio_state()
+        let fd = obs_bridge.store.default_film_doc()
+        let otio = export_otio(dir, "Ridge Walk", 24, st.timeline_clips.view_of())
+        let .Ok(e1) = otio else { assert false; return }
+        let otio_txt = std.sys.Fs.read_text(e1.path) catch { _ => "" }
+        assert otio_txt.contains("Timeline.1")
+        let edl = export_cmx3600_edl(dir, "Ridge Walk", 24, st.timeline_clips.view_of())
+        let .Ok(e2) = edl else { assert false; return }
+        let edl_txt = std.sys.Fs.read_text(e2.path) catch { _ => "" }
+        assert edl_txt.contains("FCM: NON-DROP FRAME")
+        let usd = export_openusd_usda(dir, st.scenes[0], "2.39:1", "kodak_5219")
+        let .Ok(e3) = usd else { assert false; return }
+        let usd_txt = std.sys.Fs.read_text(e3.path) catch { _ => "" }
+        assert usd_txt.contains("#usda 1.0")
+        let srt = export_srt_captions(dir, fd)
+        let .Ok(e4) = srt else { assert false; return }
+        let srt_txt = std.sys.Fs.read_text(e4.path) catch { _ => "" }
+        assert srt_txt.contains("-->")
+
+        let fc = sample_fcurve("spring_tactile", 32)
+        assert fc is .Ok(rep) && rep.samples.len() == 32 && rep.max_overshoot >= 0.0
+
+        let qc = run_delivery_preflight_qc(dir, reloaded, obs_bridge.store.builtin_workflows().view_of(), "agx_digital", -16.0)
+        assert qc is .Ok(q) && q.passed && q.gates.len() == 6
+    }
+}

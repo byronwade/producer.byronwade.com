@@ -1,0 +1,304 @@
+// Full-parity Studio, Live OBS, Film, Illustration, Production, Library, Workspace,
+// Timeline, Tooling (read-only), Video Scopes, and --studio operator-reviewed MCP tools.
+namespace producer_mcp.tools_studio
+
+priv fn json_esc(s: str) -> str { std.json.encode(s) }
+priv fn tool_ok(structured_json: str) -> str {
+    "{\"content\":[{\"type\":\"text\",\"text\":${json_esc(structured_json)}}],\"structuredContent\":$structured_json,\"isError\":false}"
+}
+priv fn tool_err(message: str) -> str {
+    "{\"content\":[{\"type\":\"text\",\"text\":${json_esc(message)}}],\"isError\":true}"
+}
+
+pub fn extra_tool_defs() -> Vec<str> {
+    [
+        // === Extended Live/Studio OBS (4) ===
+        "{\"name\":\"obs_set_transition\",\"title\":\"Set Scene Transition\",\"description\":\"Set transition type (Cut, Fade, Stinger) and duration_ms (0..5000).\",\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"name\",\"duration_ms\"],\"properties\":{\"name\":{\"type\":\"string\"},\"duration_ms\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":5000}}}}",
+        "{\"name\":\"obs_set_audio_tracks\",\"title\":\"Set Audio Mixer Channel\",\"description\":\"Update volume in dB (-60..6), mute flag, sync_ms, or tracks mask (1..63) on a Studio audio channel.\",\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"channel_id\"],\"properties\":{\"channel_id\":{\"type\":\"string\"},\"db\":{\"type\":\"number\",\"minimum\":-60,\"maximum\":6},\"muted\":{\"type\":\"boolean\"},\"sync_ms\":{\"type\":\"integer\",\"minimum\":-500,\"maximum\":500},\"tracks\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":63}}}}",
+        "{\"name\":\"obs_get_stats\",\"title\":\"Get Studio Telemetry Stats\",\"description\":\"Return scene count, active transition, recording/streaming flags, audio channels, and OBS live safety status.\",\"annotations\":{\"readOnlyHint\":true,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{}}}",
+        "{\"name\":\"obs_export_scene_collection\",\"title\":\"Export OBS Scene Collection\",\"description\":\"Export the persistent Studio scenes, sources, transforms, and filters as OBS-compatible JSON.\",\"annotations\":{\"readOnlyHint\":true,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{}}}",
+        // === Productions, Library, Workspaces, Timeline & Read-Only Tooling (9) ===
+        "{\"name\":\"producer_production_list\",\"title\":\"List Productions\",\"description\":\"List all Studio productions and which one is active.\",\"annotations\":{\"readOnlyHint\":true,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{}}}",
+        "{\"name\":\"producer_production_create\",\"title\":\"Create Production\",\"description\":\"Create a new production (film, live, animation, or 3d) and persist to studio_state.json.\",\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false,\"idempotentHint\":false,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"name\",\"kind\"],\"properties\":{\"name\":{\"type\":\"string\",\"minLength\":1},\"kind\":{\"type\":\"string\",\"enum\":[\"film\",\"live\",\"animation\",\"3d\"]}}}}",
+        "{\"name\":\"producer_library_list\",\"title\":\"List Media Library\",\"description\":\"List indexed library items with optional kind filter (footage, audio, images, 3d, luts, renders).\",\"annotations\":{\"readOnlyHint\":true,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{\"kind\":{\"type\":\"string\"}}}}",
+        "{\"name\":\"producer_workspace_list\",\"title\":\"List Workspaces\",\"description\":\"List workspaces, persistent instructions, and Approved/Draft memory notes.\",\"annotations\":{\"readOnlyHint\":true,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{}}}",
+        "{\"name\":\"producer_workspace_memory\",\"title\":\"Add or Review Workspace Memory\",\"description\":\"Add a draft note or approve/reject an existing note in a workspace. Only Approved notes are included in AI context.\",\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false,\"idempotentHint\":false,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"workspace_id\",\"op\"],\"properties\":{\"workspace_id\":{\"type\":\"string\"},\"op\":{\"type\":\"string\",\"enum\":[\"add\",\"approve\",\"reject\"]},\"text\":{\"type\":\"string\"},\"note_id\":{\"type\":\"string\"}}}}",
+        "{\"name\":\"producer_illustration_list\",\"title\":\"List Vector Illustrations\",\"description\":\"List layered vector illustration documents and their layers.\",\"annotations\":{\"readOnlyHint\":true,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{}}}",
+        "{\"name\":\"producer_illustration_add_layer\",\"title\":\"Add Illustration Layer\",\"description\":\"Add a rect, circle, text, or path layer to a vector illustration and persist to studio_state.json.\",\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false,\"idempotentHint\":false,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"illustration_id\",\"name\",\"kind\"],\"properties\":{\"illustration_id\":{\"type\":\"string\"},\"name\":{\"type\":\"string\"},\"kind\":{\"type\":\"string\",\"enum\":[\"rect\",\"circle\",\"text\",\"path\"]},\"color\":{\"type\":\"string\"},\"text\":{\"type\":\"string\"},\"x\":{\"type\":\"number\"},\"y\":{\"type\":\"number\"},\"w\":{\"type\":\"number\"},\"h\":{\"type\":\"number\"}}}}",
+        "{\"name\":\"producer_illustration_export_svg\",\"title\":\"Export Illustration SVG\",\"description\":\"Export a vector illustration document as real SVG under <state_dir>/exports/.\",\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"illustration_id\"],\"properties\":{\"illustration_id\":{\"type\":\"string\"}}}}",
+        "{\"name\":\"producer_timeline_get\",\"title\":\"Get NLE Timeline\",\"description\":\"Read NLE timeline clips, fps, playhead, and attached ease curves.\",\"annotations\":{\"readOnlyHint\":true,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{}}}",
+        "{\"name\":\"producer_tooling_status\",\"title\":\"Read-Only Tooling & Updates Status\",\"description\":\"Return read-only status for all 14 Core + 3D Studio tools, versions, updates available, and commercial license warnings. Never installs or downloads software.\",\"annotations\":{\"readOnlyHint\":true,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{}}}",
+        "{\"name\":\"bloodshot_video_scopes\",\"title\":\"Analyze Broadcast Video Scopes\",\"description\":\"Compute real pixel-sampled Waveform, RGB Parade, Vectorscope, Histogram, and shadow/highlight clipping telemetry on a test signal or graded preview.\",\"annotations\":{\"readOnlyHint\":true,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{\"pattern\":{\"type\":\"string\",\"enum\":[\"bars75\",\"smpte\",\"ramp\",\"cam\"]},\"stock_id\":{\"type\":\"string\"},\"full_range\":{\"type\":\"boolean\"}}}}",
+        // === Connected Studio Operator-Reviewed Mode (11) ===
+        "{\"name\":\"studio_connect\",\"title\":\"Connect to Producer Studio\",\"description\":\"Check operator-shared privacy gates (workflowsShared, filmShared) and current Studio revision.\",\"annotations\":{\"readOnlyHint\":true,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{}}}",
+        "{\"name\":\"studio_inspect\",\"title\":\"Inspect Open Studio State\",\"description\":\"Inspect revision, active scene, productions, and open illustrations (respecting privacy switches).\",\"annotations\":{\"readOnlyHint\":true,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{}}}",
+        "{\"name\":\"studio_workflows\",\"title\":\"Read Shared AI Workflows\",\"description\":\"Read workflows only when the operator enabled workflowsShared in Settings -> Connected apps.\",\"annotations\":{\"readOnlyHint\":true,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{\"workflow_id\":{\"type\":\"string\"},\"stage_id\":{\"type\":\"string\"}}}}",
+        "{\"name\":\"studio_workflow\",\"title\":\"Propose Workflow Edit\",\"description\":\"Queue an operator-reviewed workflow stage edit proposal (requires human Approve in Producer Studio).\",\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false,\"idempotentHint\":false,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"workflow_id\",\"stage_id\",\"prompt_template\",\"expected_revision\"],\"properties\":{\"workflow_id\":{\"type\":\"string\"},\"stage_id\":{\"type\":\"string\"},\"prompt_template\":{\"type\":\"string\"},\"expected_revision\":{\"type\":\"integer\",\"minimum\":1}}}}",
+        "{\"name\":\"studio_script\",\"title\":\"Read Shared Film Screenplay\",\"description\":\"Read the unified screenplay only when the operator enabled filmShared in Settings -> Connected apps.\",\"annotations\":{\"readOnlyHint\":true,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{}}}",
+        "{\"name\":\"studio_film\",\"title\":\"Propose Screenplay Edit\",\"description\":\"Queue an operator-reviewed screenplay scene edit proposal for human approval in Producer Studio.\",\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false,\"idempotentHint\":false,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"scene_number\",\"summary\",\"action\",\"expected_revision\"],\"properties\":{\"scene_number\":{\"type\":\"integer\",\"minimum\":1},\"summary\":{\"type\":\"string\"},\"action\":{\"type\":\"string\"},\"expected_revision\":{\"type\":\"integer\",\"minimum\":1}}}}",
+        "{\"name\":\"studio_compose\",\"title\":\"Propose Scene Switch\",\"description\":\"Queue an operator-reviewed scene composition or switch proposal.\",\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false,\"idempotentHint\":false,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"summary\",\"scene_id\",\"expected_revision\"],\"properties\":{\"summary\":{\"type\":\"string\"},\"scene_id\":{\"type\":\"string\"},\"expected_revision\":{\"type\":\"integer\",\"minimum\":1}}}}",
+        "{\"name\":\"studio_layer\",\"title\":\"Propose Illustration Layer Edit\",\"description\":\"Queue an operator-reviewed vector illustration layer proposal.\",\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false,\"idempotentHint\":false,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"summary\",\"illustration_id\",\"payload_text\",\"expected_revision\"],\"properties\":{\"summary\":{\"type\":\"string\"},\"illustration_id\":{\"type\":\"string\"},\"payload_text\":{\"type\":\"string\"},\"expected_revision\":{\"type\":\"integer\",\"minimum\":1}}}}",
+        "{\"name\":\"studio_grade\",\"title\":\"Propose Film Stock Grade\",\"description\":\"Queue an operator-reviewed AgX film stock grade proposal.\",\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false,\"idempotentHint\":false,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"stock_id\",\"expected_revision\"],\"properties\":{\"stock_id\":{\"type\":\"string\"},\"expected_revision\":{\"type\":\"integer\",\"minimum\":1}}}}",
+        "{\"name\":\"studio_motion\",\"title\":\"Propose Timeline Motion Edit\",\"description\":\"Queue an operator-reviewed timeline easing/motion edit proposal.\",\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false,\"idempotentHint\":false,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"clip_id\",\"ease_id\",\"expected_revision\"],\"properties\":{\"clip_id\":{\"type\":\"string\"},\"ease_id\":{\"type\":\"string\"},\"expected_revision\":{\"type\":\"integer\",\"minimum\":1}}}}",
+        "{\"name\":\"studio_undo\",\"title\":\"Check Proposal Queue Status\",\"description\":\"Return pending/approved/declined Connected Apps MCP proposals (operator executes Undo in Studio).\",\"annotations\":{\"readOnlyHint\":true,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{}}}",
+    ]
+}
+
+pub fn dispatch_extra(
+    state_dir: str,
+    mut st: obs_bridge.studio_store.StudioState,
+    workflows: Vec<obs_bridge.store.Workflow>,
+    film_doc: obs_bridge.store.FilmDoc,
+    name: str,
+    args: std.json.Cursor
+) -> Option<str> needs { obs_bridge.media.NativeWin, obs_bridge.obs.ObsWin, std.sys.Env, std.sys.Fs, std.sys.Process } {
+    match name {
+        "obs_set_transition" => {
+            let tname = (args.opt_str("name") catch { _ => return .Some(tool_err("Invalid name.")) }) ?? "Fade"
+            let dms = ((args.opt_u64("duration_ms") catch { _ => .None }) ?? 300).to_u32()
+            st.transition_name = tname.clone()
+            st.transition_ms = std.num.clamp<u32>(dms, 0, 5000)
+            st.revision += 1
+            let _ = obs_bridge.studio_store.save_studio_state(state_dir, st.clone())
+            .Some(tool_ok("{\"transition\":${json_esc(st.transition_name)},\"duration_ms\":${st.transition_ms},\"revision\":${st.revision}}"))
+        }
+        "obs_set_audio_tracks" => {
+            let cid = (args.opt_str("channel_id") catch { _ => .None }) ?? ""
+            let db_opt = args.opt_f64("db") catch { _ => .None }
+            let mute_opt = args.opt_bool("muted") catch { _ => .None }
+            let sync_opt = args.opt_i64("sync_ms") catch { _ => .None }
+            let tr_opt = args.opt_u64("tracks") catch { _ => .None }
+            let found = false
+            for ch in mut st.audio_channels {
+                if ch.id == cid {
+                    if db_opt is .Some(d) { ch.db = std.num.clamp<f32>(d.to_f32(), -60.0, 6.0) }
+                    if mute_opt is .Some(m) { ch.muted = m }
+                    if sync_opt is .Some(sm) { ch.sync_ms = std.num.clamp<i32>(sm.to_i32(), -500, 500) }
+                    if tr_opt is .Some(tm) { ch.tracks = std.num.clamp<u32>(tm.to_u32(), 1, 63) }
+                    found = true
+                    break
+                }
+            }
+            if !found { return .Some(tool_err("Audio channel not found: $cid")) }
+            st.revision += 1
+            let _ = obs_bridge.studio_store.save_studio_state(state_dir, st.clone())
+            .Some(tool_ok("{\"channel_id\":${json_esc(cid)},\"revision\":${st.revision},\"persisted\":true}"))
+        }
+        "obs_get_stats" => {
+            let obs_running = obs_bridge.media.is_obs_desktop_running()
+            let obs_live = obs_bridge.media.obs_live_is_active()
+            .Some(tool_ok("{\"revision\":${st.revision},\"scene_count\":${st.scenes.len()},\"active_scene_id\":${json_esc(st.active_scene_id)},\"transition\":${json_esc(st.transition_name)},\"transition_ms\":${st.transition_ms},\"recording\":${if st.recording { "true" } else { "false" }},\"streaming\":${if st.streaming { "true" } else { "false" }},\"obs64_running\":${if obs_running { "true" } else { "false" }},\"obs_live_active\":${if obs_live { "true" } else { "false" }}}"))
+        }
+        "obs_export_scene_collection" => {
+            .Some(tool_ok("{\"name\":\"Producer Blood Collection\",\"current_scene\":${json_esc(st.active_scene_id)},\"scenes\":${std.json.encode(st.scenes)}}"))
+        }
+        "producer_production_list" => {
+            .Some(tool_ok("{\"active_id\":${json_esc(st.active_production_id)},\"productions\":${std.json.encode(st.productions)}}"))
+        }
+        "producer_production_create" => {
+            let nm = (args.opt_str("name") catch { _ => .None }) ?? ""
+            let kind = (args.opt_str("kind") catch { _ => .None }) ?? "film"
+            if nm.trim().len() == 0 { return .Some(tool_err("Production name is required.")) }
+            if obs_bridge.store.looks_like_secret(nm) { return .Some(tool_err("Secrets are not allowed in production names.")) }
+            let pid = "p_${st.productions.len() + 1}"
+            let art = if kind == "live" { "stream" } else if kind == "animation" { "animate" } else if kind == "3d" { "studio3d" } else { "coast" }
+            st.productions.push(obs_bridge.studio_store.Production {
+                id: pid.clone()
+                name: nm.clone()
+                kind: kind.clone()
+                subtitle: "$kind · 1 scene · local only"
+                scene_count: 1
+                artwork: art
+            })
+            st.active_production_id = pid.clone()
+            st.revision += 1
+            let _ = obs_bridge.studio_store.save_studio_state(state_dir, st.clone())
+            .Some(tool_ok("{\"id\":${json_esc(pid)},\"name\":${json_esc(nm)},\"revision\":${st.revision}}"))
+        }
+        "producer_library_list" => {
+            let kind_f = args.opt_str("kind") catch { _ => .None }
+            let items: Vec<obs_bridge.studio_store.LibraryItem> = []
+            for it in st.library {
+                match kind_f {
+                    .Some(kf) if kf.len() > 0 && kf != "all" => { if it.kind == kf { items.push(it.clone()) } }
+                    _ => { items.push(it.clone()) }
+                }
+            }
+            .Some(tool_ok("{\"count\":${items.len()},\"items\":${std.json.encode(items)}}"))
+        }
+        "producer_workspace_list" => {
+            .Some(tool_ok("{\"active_id\":${json_esc(st.active_workspace_id)},\"workspaces\":${std.json.encode(st.workspaces)}}"))
+        }
+        "producer_workspace_memory" => {
+            let wid = (args.opt_str("workspace_id") catch { _ => .None }) ?? ""
+            let op = (args.opt_str("op") catch { _ => .None }) ?? ""
+            let txt = (args.opt_str("text") catch { _ => .None }) ?? ""
+            let nid = (args.opt_str("note_id") catch { _ => .None }) ?? ""
+            if obs_bridge.store.looks_like_secret(txt) { return .Some(tool_err("Secrets are not allowed in workspace memory.")) }
+            let found = false
+            for ws in mut st.workspaces {
+                if ws.id == wid {
+                    if op == "add" {
+                        if txt.trim().len() == 0 { return .Some(tool_err("text required for add.")) }
+                        ws.memories.push(obs_bridge.studio_store.MemoryNote { id: "m_${ws.memories.len() + 1}", text: txt.clone(), status: "Draft" })
+                        found = true
+                    } else {
+                        for m in mut ws.memories {
+                            if m.id == nid {
+                                m.status = if op == "approve" { "Approved" } else { "Rejected" }
+                                found = true
+                                break
+                            }
+                        }
+                    }
+                    break
+                }
+            }
+            if !found { return .Some(tool_err("Workspace or memory note not found.")) }
+            st.revision += 1
+            let _ = obs_bridge.studio_store.save_studio_state(state_dir, st.clone())
+            .Some(tool_ok("{\"updated\":true,\"revision\":${st.revision}}"))
+        }
+        "producer_illustration_list" => {
+            .Some(tool_ok("{\"illustrations\":${std.json.encode(st.illustrations)}}"))
+        }
+        "producer_illustration_add_layer" => {
+            let iid = (args.opt_str("illustration_id") catch { _ => .None }) ?? ""
+            let lname = (args.opt_str("name") catch { _ => .None }) ?? ""
+            let lkind = (args.opt_str("kind") catch { _ => .None }) ?? "rect"
+            let lcol = (args.opt_str("color") catch { _ => .None }) ?? "#2f6df6"
+            let ltxt = (args.opt_str("text") catch { _ => .None }) ?? lname
+            let lx = ((args.opt_f64("x") catch { _ => .None }) ?? 80.0).to_f32()
+            let ly = ((args.opt_f64("y") catch { _ => .None }) ?? 80.0).to_f32()
+            let lw = ((args.opt_f64("w") catch { _ => .None }) ?? 120.0).to_f32()
+            let lh = ((args.opt_f64("h") catch { _ => .None }) ?? 80.0).to_f32()
+            if obs_bridge.store.looks_like_secret(ltxt) { return .Some(tool_err("Secrets not allowed in layers.")) }
+            let added = false
+            for art in mut st.illustrations {
+                if art.id == iid {
+                    art.layers.push(obs_bridge.studio_store.ArtLayer {
+                        id: "l_${art.layers.len() + 1}"
+                        name: lname.clone()
+                        kind: lkind.clone()
+                        x: lx, y: ly, w: lw, h: lh
+                        color: lcol.clone()
+                        text: ltxt.clone()
+                        visible: true
+                    })
+                    art.version += 1
+                    added = true
+                    break
+                }
+            }
+            if !added { return .Some(tool_err("Illustration not found: $iid")) }
+            st.revision += 1
+            let _ = obs_bridge.studio_store.save_studio_state(state_dir, st.clone())
+            .Some(tool_ok("{\"added\":true,\"illustration_id\":${json_esc(iid)},\"revision\":${st.revision}}"))
+        }
+        "producer_illustration_export_svg" => {
+            let iid = (args.opt_str("illustration_id") catch { _ => .None }) ?? ""
+            for art in st.illustrations {
+                if art.id == iid {
+                    match obs_bridge.studio_store.export_illustration_svg(state_dir, art) {
+                        .Ok(path) => return .Some(tool_ok("{\"path\":${json_esc(path)},\"format\":\"svg\"}"))
+                        .Err(e) => return .Some(tool_err(e))
+                    }
+                }
+            }
+            .Some(tool_err("Illustration not found: $iid"))
+        }
+        "producer_timeline_get" => {
+            .Some(tool_ok("{\"fps\":${st.timeline_fps},\"playhead_s\":${st.timeline_playhead_s},\"clips\":${std.json.encode(st.timeline_clips)}}"))
+        }
+        "producer_tooling_status" => {
+            let hw = obs_bridge.hardware.probe_hardware(.None)
+            let rep = obs_bridge.tooling.probe_tooling(state_dir, hw, false)
+            .Some(tool_ok(std.json.encode(rep)))
+        }
+        "bloodshot_video_scopes" => {
+            let pat = (args.opt_str("pattern") catch { _ => .None }) ?? "bars75"
+            let stock = (args.opt_str("stock_id") catch { _ => .None }) ?? ""
+            let full = (args.opt_bool("full_range") catch { _ => .None }) ?? true
+            let raw = obs_bridge.scopes.generate_test_frame(obs_bridge.scopes.pattern_by_id(pat), 160, 90, 0)
+            let frame = if stock.len() > 0 { obs_bridge.scopes.apply_film_stock_preview(raw, stock, 0.0) } else { move raw }
+            let tel = obs_bridge.scopes.analyze_scopes(frame, full)
+            .Some(tool_ok("{\"pattern\":${json_esc(pat)},\"width\":${tel.width},\"height\":${tel.height},\"pixels_sampled\":${tel.pixels_sampled},\"shadows_clipped_pct\":${tel.shadows_clipped_pct},\"highlights_clipped_pct\":${tel.highlights_clipped_pct},\"histogram_bins\":${tel.histogram.len()}}"))
+        }
+        // === Connected Studio Operator-Reviewed Mode ===
+        "studio_connect" => {
+            .Some(tool_ok("{\"connected\":true,\"revision\":${st.revision},\"workflowsShared\":${if st.prefs.workflows_shared { "true" } else { "false" }},\"filmShared\":${if st.prefs.film_shared { "true" } else { "false" }},\"note\":\"Edits queued by studio_* require operator approval inside Producer Studio -> Settings -> Connected apps.\"}"))
+        }
+        "studio_inspect" => {
+            .Some(tool_ok("{\"revision\":${st.revision},\"active_scene_id\":${json_esc(st.active_scene_id)},\"workflowsShared\":${if st.prefs.workflows_shared { "true" } else { "false" }},\"filmShared\":${if st.prefs.film_shared { "true" } else { "false" }},\"production_count\":${st.productions.len()},\"illustration_count\":${st.illustrations.len()}}"))
+        }
+        "studio_workflows" => {
+            if !st.prefs.workflows_shared {
+                return .Some(tool_err("Workflow sharing is disabled. Enable Settings -> Connected apps -> Share AI workflows in Producer Studio."))
+            }
+            let wid_opt = args.opt_str("workflow_id") catch { _ => .None }
+            if wid_opt is .Some(wid) {
+                for wf in workflows {
+                    if wf.id == wid { return .Some(tool_ok(std.json.encode(wf))) }
+                }
+                return .Some(tool_err("Workflow not found."))
+            }
+            .Some(tool_ok("{\"workflows\":${std.json.encode(workflows)}}"))
+        }
+        "studio_workflow" => {
+            if !st.prefs.workflows_shared {
+                return .Some(tool_err("Workflow sharing is disabled. Enable it in Producer Studio -> Settings -> Connected apps."))
+            }
+            let wid = (args.opt_str("workflow_id") catch { _ => .None }) ?? ""
+            let stid = (args.opt_str("stage_id") catch { _ => .None }) ?? ""
+            let prompt = (args.opt_str("prompt_template") catch { _ => .None }) ?? ""
+            let exp = ((args.opt_u64("expected_revision") catch { _ => .None }) ?? 0).to_u32()
+            if exp != st.revision {
+                return .Some(tool_err("Revision conflict: expected $exp, current is ${st.revision}. Call studio_inspect first."))
+            }
+            match obs_bridge.studio_store.append_proposal(state_dir, "MCP Client", "studio_workflow", "Edit $wid/$stid", "$wid/$stid", prompt, exp) {
+                .Ok(p) => .Some(tool_ok("{\"queued\":true,\"proposal\":${std.json.encode(p)}}"))
+                .Err(e) => .Some(tool_err(e))
+            }
+        }
+        "studio_script" => {
+            if !st.prefs.film_shared {
+                return .Some(tool_err("Screenplay sharing is disabled. Enable Settings -> Connected apps -> Share film screenplay in Producer Studio."))
+            }
+            .Some(tool_ok(std.json.encode(film_doc)))
+        }
+        "studio_film" => {
+            if !st.prefs.film_shared {
+                return .Some(tool_err("Screenplay sharing is disabled. Enable it in Producer Studio -> Settings -> Connected apps."))
+            }
+            let num = ((args.opt_u64("scene_number") catch { _ => .None }) ?? 1).to_u32()
+            let sum = (args.opt_str("summary") catch { _ => .None }) ?? "Edit scene $num"
+            let act = (args.opt_str("action") catch { _ => .None }) ?? ""
+            let exp = ((args.opt_u64("expected_revision") catch { _ => .None }) ?? 0).to_u32()
+            if exp != st.revision {
+                return .Some(tool_err("Revision conflict: expected $exp, current is ${st.revision}."))
+            }
+            match obs_bridge.studio_store.append_proposal(state_dir, "MCP Client", "studio_film", sum, "scene:$num", act, exp) {
+                .Ok(p) => .Some(tool_ok("{\"queued\":true,\"proposal\":${std.json.encode(p)}}"))
+                .Err(e) => .Some(tool_err(e))
+            }
+        }
+        "studio_compose" | "studio_layer" | "studio_grade" | "studio_motion" => {
+            let exp = ((args.opt_u64("expected_revision") catch { _ => .None }) ?? 0).to_u32()
+            if exp != st.revision {
+                return .Some(tool_err("Revision conflict: expected $exp, current is ${st.revision}."))
+            }
+            let sum = (args.opt_str("summary") catch { _ => .None }) ?? "Studio proposal ($name)"
+            let tid = (args.opt_str("scene_id") catch { _ => .None }) ?? (args.opt_str("illustration_id") catch { _ => .None }) ?? (args.opt_str("clip_id") catch { _ => .None }) ?? "studio"
+            let pay = (args.opt_str("payload_text") catch { _ => .None }) ?? (args.opt_str("stock_id") catch { _ => .None }) ?? (args.opt_str("ease_id") catch { _ => .None }) ?? sum
+            match obs_bridge.studio_store.append_proposal(state_dir, "MCP Client", name, sum, tid, pay, exp) {
+                .Ok(p) => .Some(tool_ok("{\"queued\":true,\"proposal\":${std.json.encode(p)}}"))
+                .Err(e) => .Some(tool_err(e))
+            }
+        }
+        "studio_undo" => {
+            let props = obs_bridge.studio_store.load_proposals(state_dir)
+            .Some(tool_ok("{\"proposals\":${std.json.encode(props)},\"note\":\"Operator executes Undo inside Producer Studio.\"}"))
+        }
+        _ => .None
+    }
+}

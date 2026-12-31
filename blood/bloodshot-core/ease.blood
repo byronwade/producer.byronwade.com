@@ -1,0 +1,421 @@
+// Exact analytic easing curves, Bezier solver, anticipate_and_snap, and
+// 2nd-order analytical spring presets ported from crates/bloodshot-core/src/ease.rs.
+namespace bloodshot_core.ease
+
+pub const EASE_SLOPE_MAX: f32 = 64.0
+pub const BACK_OVERSHOOT: f32 = 1.25
+pub const EXPO_RATE: f32 = 6.931472
+pub const EXPO_NORM: f32 = 1.0009775
+pub const EXPO_FLOOR: f32 = 0.0009765625
+pub const ANTICIPATE_WINDUP: f32 = 0.22
+pub const ANTICIPATE_PULLBACK: f32 = 0.15
+
+@derive(Copy, Eq)
+pub enum Ease {
+    Linear
+    Smoothstep
+    CubicIn
+    CubicOut
+    CubicInOut
+    QuadOut
+    QuadInOut
+    QuartOut
+    QuartInOut
+    QuintOut
+    QuintInOut
+    ExpoIn
+    ExpoOut
+    ExpoInOut
+    CircOut
+    CircInOut
+    BackOut
+    Bezier { x1: f32, y1: f32, x2: f32, y2: f32 }
+}
+
+pub fn Ease.snap() -> Ease { Ease.Bezier { x1: 0.16, y1: 1.0, x2: 0.3, y2: 1.0 } }
+pub fn Ease.whip() -> Ease { Ease.Bezier { x1: 0.83, y1: 0.0, x2: 0.17, y2: 1.0 } }
+pub fn Ease.glide() -> Ease { Ease.QuintOut }
+pub fn Ease.crisp() -> Ease { Ease.CircOut }
+pub fn Ease.exit() -> Ease { Ease.Bezier { x1: 0.70, y1: 0.0, x2: 0.84, y2: 0.0 } }
+
+@derive(Copy, Eq)
+pub struct SpringSpec {
+    pub duration: f32
+    pub bounce: f32
+}
+
+pub fn SpringSpec.snappy() -> SpringSpec { SpringSpec { duration: 0.34, bounce: 0.0 } }
+pub fn SpringSpec.smooth() -> SpringSpec { SpringSpec { duration: 0.48, bounce: 0.0 } }
+pub fn SpringSpec.camera() -> SpringSpec { SpringSpec { duration: 0.56, bounce: 0.0 } }
+pub fn SpringSpec.tactile() -> SpringSpec { SpringSpec { duration: 0.36, bounce: 0.14 } }
+pub fn SpringSpec.settle() -> SpringSpec { SpringSpec { duration: 0.30, bounce: 0.20 } }
+pub fn SpringSpec.jelly() -> SpringSpec { SpringSpec { duration: 0.28, bounce: 0.62 } }
+pub fn SpringSpec.quick() -> SpringSpec { SpringSpec { duration: 0.24, bounce: 0.08 } }
+pub fn SpringSpec.bouncy() -> SpringSpec { SpringSpec { duration: 0.34, bounce: 0.16 } }
+pub fn SpringSpec.crisp() -> SpringSpec { SpringSpec { duration: 0.20, bounce: 0.0 } }
+pub fn SpringSpec.weighted() -> SpringSpec { SpringSpec { duration: 0.44, bounce: 0.04 } }
+pub fn SpringSpec.calm() -> SpringSpec { SpringSpec { duration: 0.50, bounce: 0.0 } }
+
+priv fn step_response(t: f64, omega_n: f64, zeta: f64) -> f64 {
+    if zeta < 1.0 - 0.000001 {
+        let wd = omega_n * std.f64.sqrt(1.0 - zeta * zeta)
+        let decay = std.f64.exp(-zeta * omega_n * t)
+        1.0 - decay * (std.f64.cos(wd * t) + (zeta * omega_n / wd) * std.f64.sin(wd * t))
+    } else if zeta > 1.0 + 0.000001 {
+        let root = std.f64.sqrt(zeta * zeta - 1.0)
+        let r1 = -omega_n * (zeta - root)
+        let r2 = -omega_n * (zeta + root)
+        1.0 - (r2 * std.f64.exp(r1 * t) - r1 * std.f64.exp(r2 * t)) / (r2 - r1)
+    } else {
+        let decay = std.f64.exp(-omega_n * t)
+        1.0 - decay * (1.0 + omega_n * t)
+    }
+}
+
+pub fn SpringSpec.eval_unit(sp: SpringSpec, u: f32) -> f32 {
+    if !(u > 0.0) {
+        return 0.0
+    }
+    if u >= 1.0 {
+        return 1.0
+    }
+    let duration = std.f32.max(sp.duration, 0.05).to_f64()
+    let zeta = std.f64.clamp(1.0 - sp.bounce.to_f64(), 0.05, 2.0)
+    let omega_n = 2.0 * std.f64.PI / duration
+    let settle_t = if zeta < 1.0 {
+        std.f64.max(6.9 / (zeta * omega_n), duration)
+    } else {
+        std.f64.max(9.2 / omega_n, duration)
+    }
+    let t = u.to_f64() * settle_t
+    let raw = step_response(t, omega_n, zeta)
+    let end = step_response(settle_t, omega_n, zeta)
+    (raw + (1.0 - end) * u.to_f64()).to_f32()
+}
+
+priv fn ease_ratio(num: f64, den: f64) -> f32 {
+    let cap = EASE_SLOPE_MAX.to_f64()
+    if den * cap <= std.f64.abs(num) {
+        if num < 0.0 { -EASE_SLOPE_MAX } else { EASE_SLOPE_MAX }
+    } else {
+        (num / den).to_f32()
+    }
+}
+
+priv fn bezier_coord(t: f64, p1: f64, p2: f64) -> f64 {
+    let c = 3.0 * p1
+    let b = 3.0 * (p2 - p1) - c
+    let a = 1.0 - c - b
+    ((a * t + b) * t + c) * t
+}
+
+priv fn bezier_rate(t: f64, p1: f64, p2: f64) -> f64 {
+    let c = 3.0 * p1
+    let b = 3.0 * (p2 - p1) - c
+    let a = 1.0 - c - b
+    (3.0 * a * t + 2.0 * b) * t + c
+}
+
+priv fn bezier_solve(u: f64, x1: f64, x2: f64) -> f64 {
+    let t = loop (i: u64 = 0, cur: f64 = u) {
+        if i >= 8 { break cur }
+        let miss = bezier_coord(cur, x1, x2) - u
+        if std.f64.abs(miss) < 0.0000000001 { break cur }
+        let rate = bezier_rate(cur, x1, x2)
+        if std.f64.abs(rate) < 0.000001 { break cur }
+        continue(i + 1, cur - miss / rate)
+    }
+    if t >= 0.0 && t <= 1.0 && std.f64.abs(bezier_coord(t, x1, x2) - u) < 0.00000001 {
+        return t
+    }
+    loop (i: u64 = 0, lo: f64 = 0.0, hi: f64 = 1.0) {
+        let mid = 0.5 * (lo + hi)
+        if i >= 52 { break mid }
+        if bezier_coord(mid, x1, x2) < u {
+            continue(i + 1, mid, hi)
+        } else {
+            continue(i + 1, lo, mid)
+        }
+    }
+}
+
+priv fn bezier_end_slope(dx: f64, dy: f64, dx2: f64, dy2: f64) -> f32 {
+    if dx > 0.000000001 || std.f64.abs(dy) > 0.000000001 {
+        ease_ratio(dy, dx)
+    } else if dx2 > 0.000000001 || std.f64.abs(dy2) > 0.000000001 {
+        ease_ratio(dy2, dx2)
+    } else {
+        1.0
+    }
+}
+
+priv fn bezier_eval(u: f32, x1: f32, y1: f32, x2: f32, y2: f32) -> (f32, f32) {
+    let ax = std.f32.clamp(x1, 0.0, 1.0).to_f64()
+    let bx = std.f32.clamp(x2, 0.0, 1.0).to_f64()
+    let ay = y1.to_f64()
+    let by = y2.to_f64()
+    let t = bezier_solve(u.to_f64(), ax, bx)
+    let rate_x = bezier_rate(t, ax, bx)
+    let rate_y = bezier_rate(t, ay, by)
+    let slope = if std.f64.abs(rate_x) < 0.000000001 && std.f64.abs(rate_y) < 0.000000001 {
+        1.0
+    } else {
+        ease_ratio(rate_y, std.f64.max(rate_x, 0.0))
+    }
+    (bezier_coord(t, ay, by).to_f32(), slope)
+}
+
+priv fn expo_in(u: f32) -> (f32, f32) {
+    let p = std.f32.pow(2.0, 10.0 * u - 10.0)
+    ((p - EXPO_FLOOR) * EXPO_NORM, EXPO_RATE * p * EXPO_NORM)
+}
+
+priv fn expo_out(u: f32) -> (f32, f32) {
+    let p = std.f32.pow(2.0, -10.0 * u)
+    ((1.0 - p) * EXPO_NORM, EXPO_RATE * p * EXPO_NORM)
+}
+
+priv fn circ_arc(gap: f32) -> (f32, f32) {
+    let w = 1.0 - gap
+    let s = std.f32.sqrt(std.f32.max(gap * (1.0 + w), 0.0))
+    (s, ease_ratio(w.to_f64(), s.to_f64()))
+}
+
+priv fn ease_slope_start(e: Ease) -> f32 {
+    match e {
+        .Linear => 1.0
+        .Smoothstep | .CubicIn | .CubicInOut | .QuadInOut | .QuartInOut | .QuintInOut | .CircInOut => 0.0
+        .QuadOut => 2.0
+        .CubicOut => 3.0
+        .QuartOut => 4.0
+        .QuintOut => 5.0
+        .ExpoOut => EXPO_RATE * EXPO_NORM
+        .ExpoIn | .ExpoInOut => EXPO_RATE * EXPO_FLOOR * EXPO_NORM
+        .CircOut => EASE_SLOPE_MAX
+        .BackOut => 3.0 + BACK_OVERSHOOT
+        .Bezier { x1, y1, x2, y2 } => {
+            bezier_end_slope(
+                std.f32.clamp(x1, 0.0, 1.0).to_f64(),
+                y1.to_f64(),
+                std.f32.clamp(x2, 0.0, 1.0).to_f64(),
+                y2.to_f64(),
+            )
+        }
+    }
+}
+
+priv fn ease_slope_end(e: Ease) -> f32 {
+    match e {
+        .Linear => 1.0
+        .Smoothstep | .CubicOut | .CubicInOut | .QuadOut | .QuadInOut | .QuartOut | .QuartInOut | .QuintOut | .QuintInOut | .CircOut | .CircInOut | .BackOut => 0.0
+        .CubicIn => 3.0
+        .ExpoOut | .ExpoInOut => EXPO_RATE * EXPO_FLOOR * EXPO_NORM
+        .ExpoIn => EXPO_RATE * EXPO_NORM
+        .Bezier { x1, y1, x2, y2 } => {
+            bezier_end_slope(
+                1.0 - std.f32.clamp(x2, 0.0, 1.0).to_f64(),
+                1.0 - y2.to_f64(),
+                1.0 - std.f32.clamp(x1, 0.0, 1.0).to_f64(),
+                1.0 - y1.to_f64(),
+            )
+        }
+    }
+}
+
+pub fn ease_eval(e: Ease, u: f32) -> (f32, f32) {
+    if !(u > 0.0) {
+        return (0.0, ease_slope_start(e))
+    }
+    if u >= 1.0 {
+        return (1.0, ease_slope_end(e))
+    }
+    let w = 1.0 - u
+    match e {
+        .Linear => (u, 1.0)
+        .Smoothstep => (u * u * (3.0 - 2.0 * u), 6.0 * u * w)
+        .CubicIn => (u * u * u, 3.0 * u * u)
+        .CubicOut => (1.0 - w * w * w, 3.0 * w * w)
+        .CubicInOut => {
+            if u < 0.5 {
+                (4.0 * u * u * u, 12.0 * u * u)
+            } else {
+                let k = 2.0 * w
+                (1.0 - 0.5 * k * k * k, 3.0 * k * k)
+            }
+        }
+        .QuadOut => (1.0 - w * w, 2.0 * w)
+        .QuadInOut => {
+            if u < 0.5 {
+                (2.0 * u * u, 4.0 * u)
+            } else {
+                let k = 2.0 * w
+                (1.0 - 0.5 * k * k, 2.0 * k)
+            }
+        }
+        .QuartOut => {
+            let w2 = w * w
+            (1.0 - w2 * w2, 4.0 * w2 * w)
+        }
+        .QuartInOut => {
+            if u < 0.5 {
+                let u2 = u * u
+                (8.0 * u2 * u2, 32.0 * u2 * u)
+            } else {
+                let k = 2.0 * w
+                let k2 = k * k
+                (1.0 - 0.5 * k2 * k2, 4.0 * k2 * k)
+            }
+        }
+        .QuintOut => {
+            let w2 = w * w
+            let w4 = w2 * w2
+            (1.0 - w4 * w, 5.0 * w4)
+        }
+        .QuintInOut => {
+            if u < 0.5 {
+                let u2 = u * u
+                let u4 = u2 * u2
+                (16.0 * u4 * u, 80.0 * u4)
+            } else {
+                let k = 2.0 * w
+                let k2 = k * k
+                let k4 = k2 * k2
+                (1.0 - 0.5 * k4 * k, 5.0 * k4)
+            }
+        }
+        .ExpoOut => expo_out(u)
+        .ExpoIn => expo_in(u)
+        .ExpoInOut => {
+            if u < 0.5 {
+                let (v, d) = expo_in(2.0 * u)
+                (0.5 * v, d)
+            } else {
+                let (v, d) = expo_out(2.0 * u - 1.0)
+                (0.5 + 0.5 * v, d)
+            }
+        }
+        .CircOut => circ_arc(u)
+        .CircInOut => {
+            if u < 0.5 {
+                let (s, d) = circ_arc(2.0 * u)
+                (0.5 * (1.0 - s), -d)
+            } else {
+                let (s, d) = circ_arc(2.0 * (u - 0.5))
+                (0.5 + 0.5 * s, d)
+            }
+        }
+        .BackOut => {
+            let s = BACK_OVERSHOOT
+            let k = u - 1.0
+            let v = 1.0 + (s + 1.0) * k * k * k + s * k * k
+            let d = 3.0 * (s + 1.0) * k * k + 2.0 * s * k
+            (v, d)
+        }
+        .Bezier { x1, y1, x2, y2 } => bezier_eval(u, x1, y1, x2, y2)
+    }
+}
+
+pub fn ease_at(e: Ease, u: f32) -> f32 {
+    let (v, _) = ease_eval(e, u)
+    v
+}
+
+pub fn anticipate_and_snap(u: f32, pullback: f32) -> f32 {
+    if !(u > 0.0) {
+        return 0.0
+    }
+    if u >= 1.0 {
+        return 1.0
+    }
+    let p = std.f32.max(pullback, 0.0)
+    if u < ANTICIPATE_WINDUP {
+        let w = u / ANTICIPATE_WINDUP
+        return -p * w * w * (3.0 - 2.0 * w)
+    }
+    let v = (u - ANTICIPATE_WINDUP) / (1.0 - ANTICIPATE_WINDUP)
+    let snap = (1.0 - std.f32.pow(2.0, -10.0 * v)) / (1.0 - EXPO_FLOOR)
+    (1.0 + p) * snap - p
+}
+
+pub fn ease_by_name(name: str) -> Option<Ease> {
+    match name {
+        "linear" => .Some(.Linear)
+        "smooth" | "smoothstep" => .Some(.Smoothstep)
+        "in" | "cubic_in" => .Some(.CubicIn)
+        "out" | "cubic_out" => .Some(.CubicOut)
+        "cubic_in_out" => .Some(.CubicInOut)
+        "quad_out" => .Some(.QuadOut)
+        "quad_in_out" => .Some(.QuadInOut)
+        "quart_out" => .Some(.QuartOut)
+        "quart_in_out" => .Some(.QuartInOut)
+        "glide" | "quint_out" => .Some(Ease.glide())
+        "quint_in_out" => .Some(.QuintInOut)
+        "expo_in" => .Some(.ExpoIn)
+        "expo_out" => .Some(.ExpoOut)
+        "expo_in_out" => .Some(.ExpoInOut)
+        "crisp" | "circ_out" => .Some(Ease.crisp())
+        "circ_in_out" => .Some(.CircInOut)
+        "back_out" => .Some(.BackOut)
+        "snap" => .Some(Ease.snap())
+        "whip" => .Some(Ease.whip())
+        "exit" => .Some(Ease.exit())
+        _ => .None
+    }
+}
+
+test "all_eases_hit_exact_endpoints_and_finite_slopes" {
+    let curves: Vec<Ease> = [
+        .Linear, .Smoothstep, .CubicIn, .CubicOut, .CubicInOut,
+        .QuadOut, .QuadInOut, .QuartOut, .QuartInOut, .QuintOut,
+        .QuintInOut, .ExpoIn, .ExpoOut, .ExpoInOut, .CircOut,
+        .CircInOut, .BackOut, Ease.snap(), Ease.whip(),
+        Ease.glide(), Ease.crisp(), Ease.exit(),
+    ]
+    for c in curves {
+        let (v0, d0) = ease_eval(c, 0.0)
+        let (v1, d1) = ease_eval(c, 1.0)
+        assert v0 == 0.0
+        assert v1 == 1.0
+        assert std.f32.is_finite(d0) && std.f32.is_finite(d1)
+        let (vm, dm) = ease_eval(c, 0.5)
+        assert std.f32.is_finite(vm) && std.f32.is_finite(dm)
+    }
+    let peak = loop (i: u64 = 0, mx: f32 = 0.0) {
+        if i > 100 { break mx }
+        let v = ease_at(.BackOut, i.to_f32() / 100.0)
+        continue(i + 1, std.f32.max(mx, v))
+    }
+    assert peak > 1.05 && peak < 1.07
+}
+
+test "anticipate_pulls_back_then_snaps_to_one" {
+    assert anticipate_and_snap(0.0, ANTICIPATE_PULLBACK) == 0.0
+    assert anticipate_and_snap(1.0, ANTICIPATE_PULLBACK) == 1.0
+    let bottom = anticipate_and_snap(ANTICIPATE_WINDUP, ANTICIPATE_PULLBACK)
+    assert std.f32.abs(bottom + ANTICIPATE_PULLBACK) < 0.0001
+    assert anticipate_and_snap(0.64, ANTICIPATE_PULLBACK) > 0.96
+}
+
+test "springs_settle_cleanly_and_jelly_overshoots" {
+    let presets: Vec<SpringSpec> = [
+        SpringSpec.snappy(), SpringSpec.smooth(), SpringSpec.camera(),
+        SpringSpec.tactile(), SpringSpec.settle(), SpringSpec.jelly(),
+        SpringSpec.quick(), SpringSpec.bouncy(), SpringSpec.crisp(),
+        SpringSpec.weighted(), SpringSpec.calm(),
+    ]
+    for sp in presets {
+        assert sp.eval_unit(0.0) == 0.0
+        assert sp.eval_unit(1.0) == 1.0
+        assert std.f32.is_finite(sp.eval_unit(0.35))
+    }
+    let jelly_peak = loop (i: u64 = 0, mx: f32 = 0.0) {
+        if i > 100 { break mx }
+        continue(i + 1, std.f32.max(mx, SpringSpec.jelly().eval_unit(i.to_f32() / 100.0)))
+    }
+    assert jelly_peak > 1.15
+    let snappy_peak = loop (i: u64 = 0, mx: f32 = 0.0) {
+        if i > 100 { break mx }
+        continue(i + 1, std.f32.max(mx, SpringSpec.snappy().eval_unit(i.to_f32() / 100.0)))
+    }
+    assert snappy_peak <= 1.001
+}

@@ -1,0 +1,151 @@
+// Deterministic local AI Director Harness (zero paid APIs!).
+// Routes natural-language prompts and slash commands into real edits, persistent tool cards,
+// and instant undoable workspace transitions.
+namespace producer_studio.director
+
+priv fn push_exchange(mut s: producer_studio.state.AppState, user_text: str, reply: str, card_title: str, card_detail: str, undoable: bool) {
+    if s.store.threads.len() == 0 {
+        s.store.threads.push(obs_bridge.studio_store.ChatThread { id: "th1", title: user_text.clone(), subtitle: card_detail.clone(), messages: [] })
+        s.store.active_thread_id = "th1"
+    }
+    let last = s.store.threads.len() - 1
+    s.store.threads[last].subtitle = card_detail.clone()
+    s.store.threads[last].messages.push(obs_bridge.studio_store.ChatMessage { role: "user", text: user_text.clone(), cards: [] })
+    s.store.threads[last].messages.push(obs_bridge.studio_store.ChatMessage {
+        role: "assistant"
+        text: reply.clone()
+        cards: [obs_bridge.studio_store.ToolCard { title: card_title.clone(), detail: card_detail.clone(), undoable }]
+    })
+}
+
+pub fn run_director_prompt(mut s: producer_studio.state.AppState, text: str) needs { obs_bridge.obs.ObsWin, obs_bridge.media.NativeWin, std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let low = std.text.ascii_lower_str(text)
+    s.right_pane_tab = .Agent
+    s.right_panel_open = true
+    if low.contains("export usd") || low.contains("openusd") || low.contains("usda") {
+        producer_studio.state.update_state(mut s, .ExportUsd)
+        push_exchange(mut s, text, "Exported active Scene Editor frame as a Pixar OpenUSD (.usda) stage under exports/.", "Export .usda", "OpenUSD ASCII stage", false)
+    } else if low.contains("export otio") || low.contains("opentimelineio") {
+        producer_studio.state.update_state(mut s, .ExportOtio)
+        push_exchange(mut s, text, "Exported NLE timeline as Pixar OpenTimelineIO (.otio) under exports/.", "Export .otio", "Timeline.1 interchange", false)
+    } else if low.contains("export edl") || low.contains("cmx") {
+        producer_studio.state.update_state(mut s, .ExportEdl)
+        push_exchange(mut s, text, "Exported NLE timeline as CMX 3600 NDF EDL (.edl) under exports/.", "Export .edl", "CMX 3600 SMPTE", false)
+    } else if low.contains("export srt") || low.contains("caption") || low.contains("subtitle") {
+        producer_studio.state.update_state(mut s, .ExportSrt)
+        push_exchange(mut s, text, "Exported Film Desk dialogue as SubRip captions (.srt) under exports/.", "Export .srt", "SubRip captions", false)
+    } else if low.contains("run qc") || low.contains("preflight") || low.contains("delivery qc") || low == "qc" {
+        s.mode = .Projects; s.projects_grid_open = false; s.project_tab = .Film; s.film_view = .Dailies; s.room = .Film
+        producer_studio.state.update_state(mut s, .RunDeliveryQc)
+        push_exchange(mut s, text, "Executed 6-Gate Studio Delivery Pre-Flight QC and wrote exports/qc_certificate.json.", "Run Delivery QC", "6-gate certificate", false)
+    } else if low.contains("lipsync") || low.contains("lip-sync") || low.contains("viseme") || low.contains("dope sheet") {
+        s.mode = .Projects; s.projects_grid_open = false; s.project_tab = .Editor; s.editor_view = .LipSync; s.room = .Timeline
+        push_exchange(mut s, text, "Opened the 12-viseme Preston-Blair / Aardman Lip-Sync Dope Sheet.", "Open Lip-Sync", "Visemes + blinks", false)
+    } else if low.contains("motion graph") || low.contains("f-curve") || low.contains("fcurve") || low.contains("spring") {
+        s.mode = .Projects; s.projects_grid_open = false; s.project_tab = .Editor; s.editor_view = .MotionGraph; s.room = .Timeline
+        push_exchange(mut s, text, "Opened the analytic F-Curve & Physical Spring Motion Graph.", "Open Motion Graph", "36-frame GPU curve", false)
+    } else if low.contains("shot pipeline") || low.contains("shot list") || low.contains("shotgrid") || low.contains("kitsu") {
+        s.mode = .Projects; s.projects_grid_open = false; s.project_tab = .Film; s.film_view = .ShotPipeline; s.room = .Film
+        push_exchange(mut s, text, "Opened the ShotGrid/Kitsu-style Shot Pipeline board.", "Open Shot Pipeline", "shots.json board", false)
+    } else if low.contains("dailies") {
+        s.mode = .Projects; s.projects_grid_open = false; s.project_tab = .Film; s.film_view = .Dailies; s.room = .Film
+        push_exchange(mut s, text, "Opened Timecoded Dailies Review & 6-Gate Delivery QC.", "Open Dailies", "SMPTE notes + QC", false)
+    } else if low.contains("2.39") || low.contains("scope matte") || low.contains("anamorphic") {
+        s.mode = .Projects; s.projects_grid_open = false; s.project_tab = .SceneEditor; s.scene_aspect = "2.39:1"
+        push_exchange(mut s, text, "Applied 2.39:1 anamorphic cinema matte guides on the Scene Editor artboard.", "Set 2.39:1 Matte", "Scene Editor", false)
+    } else if low.contains("1.85") || low.contains("theatrical") {
+        s.mode = .Projects; s.projects_grid_open = false; s.project_tab = .SceneEditor; s.scene_aspect = "1.85:1"
+        push_exchange(mut s, text, "Applied 1.85:1 theatrical matte guides on the Scene Editor artboard.", "Set 1.85:1 Matte", "Scene Editor", false)
+    } else if low.contains("9:16") || low.contains("vertical") {
+        s.mode = .Projects; s.projects_grid_open = false; s.project_tab = .SceneEditor; s.scene_aspect = "9:16"
+        push_exchange(mut s, text, "Applied 9:16 vertical social crop guides on the Scene Editor artboard.", "Set 9:16 Matte", "Scene Editor", false)
+    } else if low.contains("16:9") {
+        s.mode = .Projects; s.projects_grid_open = false; s.project_tab = .SceneEditor; s.scene_aspect = "16:9"
+        push_exchange(mut s, text, "Cleared cinema matte back to full 16:9 frame.", "Set 16:9 Frame", "Scene Editor", false)
+    } else if low.contains("lower third") || low.contains("text") || low.contains("title") {
+        s.mode = .Projects; s.projects_grid_open = false; s.project_tab = .SceneEditor
+        producer_studio.state.update_state(mut s, .AddSceneSource { kind: "text", name: "Lower Third Title" })
+        push_exchange(mut s, text, "Added a Lower Third text layer to the active scene and selected it in the Scene Editor.", "Add text layer", "Scene Editor · Undoable", true)
+    } else if low.contains("pip") || low.contains("webcam") || low.contains("camera") || low.contains("cam") {
+        s.mode = .Projects; s.projects_grid_open = false; s.project_tab = .SceneEditor
+        producer_studio.state.update_state(mut s, .AddSceneSource { kind: "camera", name: "Guest PiP Cam" })
+        push_exchange(mut s, text, "Placed a camera layer on the 1920×1080 Scene Editor canvas.", "Add camera layer", "Scene Editor · Undoable", true)
+    } else if low.contains("shape") || low.contains("frame") || low.contains("card") || low.contains("box") {
+        s.mode = .Projects; s.projects_grid_open = false; s.project_tab = .SceneEditor
+        producer_studio.state.update_state(mut s, .AddSceneSource { kind: "shape", name: "Callout Frame" })
+        push_exchange(mut s, text, "Added a shape frame layer to the active scene.", "Add shape layer", "Scene Editor · Undoable", true)
+    } else if low.contains("center") || low.contains("align") {
+        s.mode = .Projects; s.projects_grid_open = false; s.project_tab = .SceneEditor
+        producer_studio.state.update_state(mut s, .AlignSceneSource { edge: "center_h" })
+        producer_studio.state.update_state(mut s, .AlignSceneSource { edge: "center_v" })
+        push_exchange(mut s, text, "Centered the selected layer on the 1920×1080 frame.", "Center layer", "Scene Editor · Undoable", true)
+    } else if low.contains("bigger") || low.contains("scale up") || low.contains("zoom in") {
+        producer_studio.state.update_state(mut s, .StepSourceScale { delta: 0.1 })
+        push_exchange(mut s, text, "Scaled selected layer up by +10%.", "Scale +10%", "Scene Editor · Undoable", true)
+    } else if low.contains("smaller") || low.contains("scale down") {
+        producer_studio.state.update_state(mut s, .StepSourceScale { delta: -0.1 })
+        push_exchange(mut s, text, "Scaled selected layer down by -10%.", "Scale -10%", "Scene Editor · Undoable", true)
+    } else if low.contains("chroma") || low.contains("filter") || low.contains("key") {
+        let idx = s.scene_source_idx
+        producer_studio.state.update_state(mut s, .ToggleSourceFilter { idx })
+        push_exchange(mut s, text, "Toggled the active filter on the selected layer.", "Toggle filter", "Scene Editor · Undoable", true)
+    } else if low.contains("scope") || low.contains("waveform") || low.contains("vectorscope") || low.contains("lut") || low.contains("color") {
+        s.mode = .Projects; s.projects_grid_open = false; s.project_tab = .Scopes; s.room = .Scopes; s.tex.monitor_dirty = true
+        if low.contains("lut") {
+            producer_studio.state.update_state(mut s, .ExportLut)
+            push_exchange(mut s, text, "Exported real Adobe .cube 3D LUT and opened Video Scopes.", "Export .cube LUT", "Saved under exports/", false)
+        } else {
+            push_exchange(mut s, text, "Opened Broadcast Video Scopes (Waveform, RGB Parade, Vectorscope, Histogram).", "Open Scopes", "640x360 pixel telemetry", false)
+        }
+    } else if low.contains("layer") || low.contains("circle") || low.contains("illustrat") || low.contains("art") || low.contains("asset") {
+        s.mode = .Projects; s.projects_grid_open = false; s.project_tab = .Assets; s.assets_art_view = true; s.room = .Art
+        if low.contains("circle") || low.contains("rect") || low.contains("layer") {
+            producer_studio.state.update_state(mut s, .AddArtLayer { kind: if low.contains("rect") { "rect" } else { "circle" } })
+            push_exchange(mut s, text, "Added a vector layer to Opening Card in Assets.", "Add art layer", "Opening Card canvas", true)
+        } else {
+            push_exchange(mut s, text, "Opened Project Assets & Vector Art.", "Open Assets", "Library + Opening Card", false)
+        }
+    } else if low.contains("film") || low.contains("script") || low.contains("storyboard") || (low.contains("add") && low.contains("scene")) {
+        s.mode = .Projects; s.projects_grid_open = false; s.project_tab = .Film; s.room = .Film
+        if low.contains("add") {
+            producer_studio.state.update_state(mut s, .AddScene)
+            push_exchange(mut s, text, "Added a unified scene across Script, Storyboard, and Shots.", "Add film scene", "film_doc.json updated", true)
+        } else {
+            push_exchange(mut s, text, "Opened the unified Film Desk.", "Open Film", "Script · Storyboard · Shots", false)
+        }
+    } else if low.contains("3d") || low.contains("workflow") || low.contains("blender") || low.contains("character") {
+        s.mode = .Projects; s.projects_grid_open = false; s.project_tab = .Studio3D; s.room = .Workflows
+        push_exchange(mut s, text, "Opened Local Cinematic 3D Studio (8 stages, local only, $0 paid APIs).", "Open 3D Studio", "cinematic-3d-studio", false)
+    } else if low.contains("editor") || low.contains("timeline") || low.contains("clip") || low.contains("cut") {
+        s.mode = .Projects; s.projects_grid_open = false; s.project_tab = .Editor; s.room = .Timeline
+        if low.contains("add clip") {
+            producer_studio.state.update_state(mut s, .AddTimelineClip)
+            push_exchange(mut s, text, "Added a clip to V2 at the current playhead.", "Add clip", "Timeline · 24 fps", true)
+        } else {
+            push_exchange(mut s, text, "Opened the multi-track NLE Editor Timeline.", "Open Editor", "24 fps sequence", false)
+        }
+    } else if low.contains("tool") || low.contains("update") || low.contains("install") || low.contains("setting") {
+        s.mode = .Settings; s.room = .Settings; s.settings_tab = .Tooling
+        push_exchange(mut s, text, "Opened Settings → Tooling & updates (${s.tooling.updates_available} updates available).", "Inspect tooling", "Click-only installs", false)
+    } else if low.contains("live") || low.contains("stream") || low.contains("obs") || low.contains("mix") {
+        s.mode = .LiveStreaming; s.room = .Live; s.tex.monitor_dirty = true
+        s.live_tab = if low.contains("mix") { .AudioMixer } else { .ControlRoom }
+        push_exchange(mut s, text, "Switched to Live Streaming (${s.obs_live_status}).", "Open Live Streaming", "OBS safe mode", false)
+    } else {
+        push_exchange(mut s, text, "Noted in Agent thread. Try: add lower third, center layer, add pip cam, toggle chroma key, open editor, open film, open 3d, or open scopes.", "Agent ready", "Local AI · $0 paid APIs", false)
+    }
+}
+
+pub fn run_quick_action(mut s: producer_studio.state.AppState, action: str) needs { obs_bridge.obs.ObsWin, obs_bridge.media.NativeWin, std.sys.Env, std.sys.Fs, std.sys.Process } {
+    if action == "live_show" { s.mode = .LiveStreaming; s.live_tab = .ControlRoom; s.room = .Live }
+    else if action == "live_mixer" { s.mode = .LiveStreaming; s.live_tab = .AudioMixer; s.room = .Live }
+    else if action == "scene_editor" { s.mode = .Projects; s.projects_grid_open = false; s.project_tab = .SceneEditor }
+    else if action == "art_illustrate" { s.mode = .Projects; s.projects_grid_open = false; s.project_tab = .Assets; s.assets_art_view = true; s.room = .Art }
+    else if action == "film_storyboard" { s.mode = .Projects; s.projects_grid_open = false; s.project_tab = .Film; s.film_view = .Storyboard; s.room = .Film }
+    else if action == "film_timeline" { s.mode = .Projects; s.projects_grid_open = false; s.project_tab = .Editor; s.room = .Timeline }
+    else if action == "wf_3d_scene" { s.mode = .Projects; s.projects_grid_open = false; s.project_tab = .Studio3D; s.wf_tab = .Runs; s.room = .Workflows }
+    else if action == "wf_ai_workflows" { s.mode = .Projects; s.projects_grid_open = false; s.project_tab = .Studio3D; s.wf_tab = .Pipeline; s.room = .Workflows }
+    else if action == "open_scopes" { s.mode = .Projects; s.projects_grid_open = false; s.project_tab = .Scopes; s.room = .Scopes; s.tex.monitor_dirty = true }
+    else if action == "open_tooling" { s.mode = .Settings; s.settings_tab = .Tooling; s.room = .Settings }
+    else if action == "open_mcp" { s.mode = .Settings; s.settings_tab = .ConnectedApps; s.room = .Settings }
+}

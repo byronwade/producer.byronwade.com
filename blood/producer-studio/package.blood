@@ -1,0 +1,15 @@
+Package {
+    name: "producer_studio"
+    version: "0.1.0"
+    entry: "producer_studio.main"
+    caps: [.Env, .Fs, .Process, .Stdio]
+    deps: [
+        Dep { name: "bloodshot_core", source: .Path { path: "../bloodshot-core" } }
+        Dep { name: "obs_bridge", source: .Path { path: "../obs-bridge" }, caps: [.Env, .Fs, .Process, .Stdio], allow_ffi: true }
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "ui.app", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "motion", source: .Blood }
+        Dep { name: "ui.tokens", source: .Blood }
+    ]
+    ffi: Ffi {}
+}

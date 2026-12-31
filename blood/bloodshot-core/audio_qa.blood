@@ -1,0 +1,505 @@
+// Pure-Blood signal-level stereo audio QA engine.
+// Checks DC offset, click discontinuities, L/R correlation, <120 Hz side energy,
+// SOF/EOF hard-chop edges, and quiet-frame HF noise-floor steps.
+namespace bloodshot_core.audio_qa
+
+const TAU: f64 = 6.28318530717958647692
+const MAX_REPORTED_CLICKS: u64 = 64
+
+@derive(Copy, std.Json)
+pub struct AudioQaConfig {
+    pub max_dc_offset: f32 = 0.005
+    pub max_clicks: u64 = 0
+    pub min_stereo_corr: f32 = 0.15
+    pub max_sub_side_db: f32 = 0.0
+    pub is_loop: bool = false
+    pub max_seam_delta: f32 = 0.05
+    pub allow_sof_hard_cut: bool = false
+    pub allow_eof_hard_cut: bool = false
+    pub edge_window_ms: u32 = 20
+    pub edge_max_rms_dbfs: f32 = -45.0
+    pub edge_max_peak_dbfs: f32 = -45.0
+    pub hf_window_ms: u32 = 100
+    pub hf_cutoff_hz: f32 = 4000.0
+    pub hf_quiet_max_rms_dbfs: f32 = -30.0
+    pub hf_floor_min_dbfs: f32 = -55.0
+    pub hf_max_step_db: f32 = 6.0
+    pub hf_min_quiet_windows: u32 = 2
+    pub hf_steady_spread_db: f32 = 4.0
+}
+
+pub fn AudioQaConfig.default() -> AudioQaConfig {
+    AudioQaConfig {
+        max_dc_offset: 0.005
+        max_clicks: 0
+        min_stereo_corr: 0.15
+        max_sub_side_db: 0.0
+        is_loop: false
+        max_seam_delta: 0.05
+        allow_sof_hard_cut: false
+        allow_eof_hard_cut: false
+        edge_window_ms: 20
+        edge_max_rms_dbfs: -45.0
+        edge_max_peak_dbfs: -45.0
+        hf_window_ms: 100
+        hf_cutoff_hz: 4000.0
+        hf_quiet_max_rms_dbfs: -30.0
+        hf_floor_min_dbfs: -55.0
+        hf_max_step_db: 6.0
+        hf_min_quiet_windows: 2
+        hf_steady_spread_db: 4.0
+    }
+}
+
+@derive(Copy, std.Json)
+pub struct HfFloorStep {
+    pub at_ms: u64
+    pub from_dbfs: f32
+    pub to_dbfs: f32
+    pub step_db: f32
+}
+
+@derive(std.Json)
+pub struct AudioQaReport {
+    pub frames: u64
+    pub sample_rate: u32
+    pub finite: bool
+    pub rms_dbfs: f32
+    pub peak_dbfs: f32
+    pub dc_offset_l: f32
+    pub dc_offset_r: f32
+    pub stereo_corr: f32
+    pub sub_side_dbfs: f32
+    pub seam_delta: f32
+    pub sof_rms_dbfs: f32
+    pub sof_peak_dbfs: f32
+    pub sof_chop: bool
+    pub eof_rms_dbfs: f32
+    pub eof_peak_dbfs: f32
+    pub eof_chop: bool
+    pub click_count: u64
+    pub click_times_ms: Vec<f32>
+    pub hf_floor_steps: Vec<HfFloorStep>
+    pub max_hf_step_db: f32
+    pub dc_ok: bool
+    pub clicks_ok: bool
+    pub corr_ok: bool
+    pub sub_side_ok: bool
+    pub seam_ok: bool
+    pub sof_chop_ok: bool
+    pub eof_chop_ok: bool
+    pub hf_floor_ok: bool
+    pub passed: bool
+}
+
+priv fn linear_to_db(x: f64) -> f32 {
+    if !(x > 0.000001) {
+        -120.0
+    } else {
+        std.num.max<f64>(-120.0, 20.0 * std.f64.log10(x)).to_f32()
+    }
+}
+
+@derive(Copy)
+priv struct QuietWin {
+    at_ms: u64
+    hf_db: f32
+    quiet: bool
+}
+
+priv fn measure_edge_window(samples: [f32], start_f: u64, end_f: u64) -> (f32, f32) {
+    let total = samples.len() / 2
+    let lo = std.num.min<u64>(start_f, total)
+    let hi = std.num.min<u64>(end_f, total)
+    if hi <= lo { return (-120.0, -120.0) }
+    let sum_sq: f64 = 0.0
+    let peak: f64 = 0.0
+    for fi in lo..hi {
+        let l = samples[fi * 2].to_f64()
+        let r = samples[fi * 2 + 1].to_f64()
+        sum_sq += 0.5 * (l * l + r * r)
+        let al = std.f64.abs(l)
+        let ar = std.f64.abs(r)
+        if al > peak { peak = al }
+        if ar > peak { peak = ar }
+    }
+    (linear_to_db(std.f64.sqrt(sum_sq / (hi - lo).to_f64())), linear_to_db(peak))
+}
+
+priv fn smooth_quiet_ramp_step(wins: [QuietWin], from_idx: u64, to_idx: u64, rising: bool, cfg: AudioQaConfig) -> Option<f32> {
+    if to_idx <= from_idx { return .None }
+    let max_adj: f32 = 0.0
+    for m in from_idx..to_idx {
+        let a = wins[m]
+        let b = wins[m + 1]
+        if !a.quiet || !b.quiet { return .None }
+        if std.num.max<f32>(a.hf_db, b.hf_db) <= cfg.hf_floor_min_dbfs { continue }
+        let step = b.hf_db - a.hf_db
+        if (rising && step < 0.0) || (!rising && step > 0.0) { return .None }
+        let mag = std.f32.abs(step)
+        if mag > cfg.hf_max_step_db { return .None }
+        if mag > max_adj { max_adj = mag }
+    }
+    .Some(max_adj)
+}
+
+priv fn smooth_fade_out_after_loud(wins: [QuietWin], from_idx: u64, to_idx: u64, prev_floor: f32, cfg: AudioQaConfig) -> Option<f32> {
+    if to_idx <= from_idx { return .None }
+    let has_loud = false
+    for m in from_idx..=to_idx {
+        if !wins[m].quiet { has_loud = true }
+    }
+    if !has_loud { return .None }
+    let tail_drop = prev_floor - wins[to_idx].hf_db
+    if wins[to_idx].hf_db <= cfg.hf_floor_min_dbfs && tail_drop <= cfg.hf_max_step_db {
+        return .Some(std.num.max<f32>(tail_drop, 0.0))
+    }
+    let max_adj: f32 = 0.0
+    let m = to_idx
+    while m > from_idx {
+        let a = wins[m - 1]
+        let b = wins[m]
+        if std.num.max<f32>(a.hf_db, b.hf_db) > cfg.hf_floor_min_dbfs {
+            let step = b.hf_db - a.hf_db
+            if step > 0.0 || -step > cfg.hf_max_step_db { return .None }
+            if -step > max_adj { max_adj = -step }
+        }
+        let entry_drop = prev_floor - a.hf_db
+        if entry_drop <= cfg.hf_max_step_db {
+            return .Some(std.num.max<f32>(max_adj, entry_drop))
+        }
+        m -= 1
+    }
+    .None
+}
+
+priv fn detect_hf_floor_steps(samples: [f32], sr: u32, cfg: AudioQaConfig) -> (Vec<HfFloorStep>, f32) {
+    let steps: Vec<HfFloorStep> = []
+    let frames = samples.len() / 2
+    let sr_u = sr.to_u64()
+    if frames == 0 || sr_u == 0 || cfg.hf_window_ms == 0 {
+        return (move steps, 0.0)
+    }
+    let win_f = (sr_u * cfg.hf_window_ms.to_u64()) / 1000
+    if win_f < 8 || frames < win_f * 2 {
+        return (move steps, 0.0)
+    }
+    let sr_f = sr.to_f64()
+    let fc = std.num.clamp<f64>(cfg.hf_cutoff_hz.to_f64(), 10.0, sr_f * 0.49)
+    let rc = 1.0 / (TAU * fc)
+    let dt = 1.0 / sr_f
+    let alpha = rc / (rc + dt)
+    let n_wins = frames / win_f
+    let wins: Vec<QuietWin> = Vec.with_capacity<QuietWin>(n_wins)
+    let prev_xl: f64 = 0.0
+    let prev_xr: f64 = 0.0
+    let prev_yl: f64 = 0.0
+    let prev_yr: f64 = 0.0
+    let inv_w = 1.0 / win_f.to_f64()
+    let sub_f = std.num.max<u64>(64, sr_u / 200)
+    let use_sub = win_f >= sub_f * 2
+    let inv_sub = 1.0 / sub_f.to_f64()
+    let max_floor_crest_db: f32 = 18.0
+
+    for wi in 0..n_wins {
+        let base = wi * win_f
+        let bb_sq: f64 = 0.0
+        let bb_peak: f64 = 0.0
+        let hf_sq: f64 = 0.0
+        let sub_hf_sq: f64 = 0.0
+        let sub_count: u64 = 0
+        let has_min_sub = false
+        let min_sub_hf_ms: f64 = 0.0
+        for j in 0..win_f {
+            let idx = (base + j) * 2
+            let xl = samples[idx].to_f64()
+            let xr = samples[idx + 1].to_f64()
+            let yl = alpha * (prev_yl + xl - prev_xl)
+            let yr = alpha * (prev_yr + xr - prev_xr)
+            prev_xl = xl
+            prev_xr = xr
+            prev_yl = yl
+            prev_yr = yr
+            let axl = std.f64.abs(xl)
+            let axr = std.f64.abs(xr)
+            if axl > bb_peak { bb_peak = axl }
+            if axr > bb_peak { bb_peak = axr }
+            let hf_e = 0.5 * (yl * yl + yr * yr)
+            bb_sq += 0.5 * (xl * xl + xr * xr)
+            hf_sq += hf_e
+            if use_sub {
+                sub_hf_sq += hf_e
+                sub_count += 1
+                if sub_count == sub_f {
+                    let cur = sub_hf_sq * inv_sub
+                    if !has_min_sub || cur < min_sub_hf_ms {
+                        min_sub_hf_ms = cur
+                        has_min_sub = true
+                    }
+                    sub_hf_sq = 0.0
+                    sub_count = 0
+                }
+            }
+        }
+        let bb_db = linear_to_db(std.f64.sqrt(bb_sq * inv_w))
+        let peak_db = linear_to_db(bb_peak)
+        let hf_ms = if use_sub && has_min_sub && std.f64.is_finite(min_sub_hf_ms) { min_sub_hf_ms } else { hf_sq * inv_w }
+        let hf_db = linear_to_db(std.f64.sqrt(hf_ms))
+        let impulsive = bb_db > cfg.hf_floor_min_dbfs && (peak_db - bb_db) > max_floor_crest_db
+        wins.push(QuietWin {
+            at_ms: (base * 1000) / sr_u
+            hf_db
+            quiet: bb_db <= cfg.hf_quiet_max_rms_dbfs && !impulsive
+        })
+    }
+
+    let k = std.num.max<u64>(1, cfg.hf_min_quiet_windows.to_u64())
+    if n_wins < k { return (move steps, 0.0) }
+    let has_prev = false
+    let prev_i: u64 = 0
+    let prev_floor: f32 = -120.0
+    let max_step: f32 = 0.0
+    for i in 0..=(n_wins - k) {
+        let all_quiet = true
+        let lo: f32 = 120.0
+        let hi: f32 = -120.0
+        let sum: f64 = 0.0
+        for j in 0..k {
+            let w = wins[i + j]
+            if !w.quiet {
+                all_quiet = false
+                break
+            }
+            if w.hf_db < lo { lo = w.hf_db }
+            if w.hf_db > hi { hi = w.hf_db }
+            sum += w.hf_db.to_f64()
+        }
+        if !all_quiet { continue }
+        if !(hi <= cfg.hf_floor_min_dbfs || (hi - lo) <= cfg.hf_steady_spread_db) { continue }
+        let floor_db = (sum / k.to_f64()).to_f32()
+        if has_prev && std.num.max<f32>(floor_db, prev_floor) > cfg.hf_floor_min_dbfs {
+            let raw_delta = std.f32.abs(floor_db - prev_floor)
+            let delta = raw_delta
+            if raw_delta > cfg.hf_max_step_db {
+                let from_idx = prev_i + k - 1
+                let rising = floor_db > prev_floor
+                let ramp = smooth_quiet_ramp_step(wins, from_idx, i, rising, cfg)
+                if ramp is .Some(rv) {
+                    delta = rv
+                } else if !rising {
+                    let fade = smooth_fade_out_after_loud(wins, from_idx, i, prev_floor, cfg)
+                    if fade is .Some(fv) { delta = fv }
+                }
+            }
+            if delta > max_step { max_step = delta }
+            if delta > cfg.hf_max_step_db {
+                steps.push(HfFloorStep {
+                    at_ms: wins[i].at_ms
+                    from_dbfs: prev_floor
+                    to_dbfs: floor_db
+                    step_db: floor_db - prev_floor
+                })
+            }
+        }
+        prev_i = i
+        prev_floor = floor_db
+        has_prev = true
+    }
+    (move steps, max_step)
+}
+
+pub fn analyze_audio_qa(samples: [f32], sample_rate: u32, cfg: AudioQaConfig) -> AudioQaReport {
+    let sr: u32 = if sample_rate < 1 { 1 } else { sample_rate }
+    let frames = samples.len() / 2
+    if frames == 0 {
+        return AudioQaReport {
+            frames: 0, sample_rate: sr, finite: true, rms_dbfs: -120.0, peak_dbfs: -120.0,
+            dc_offset_l: 0.0, dc_offset_r: 0.0, stereo_corr: 1.0, sub_side_dbfs: -120.0,
+            seam_delta: 0.0, sof_rms_dbfs: -120.0, sof_peak_dbfs: -120.0, sof_chop: false,
+            eof_rms_dbfs: -120.0, eof_peak_dbfs: -120.0, eof_chop: false,
+            click_count: 0, click_times_ms: [], hf_floor_steps: [], max_hf_step_db: 0.0,
+            dc_ok: true, clicks_ok: true, corr_ok: true, sub_side_ok: true,
+            seam_ok: true, sof_chop_ok: true, eof_chop_ok: true, hf_floor_ok: true, passed: true
+        }
+    }
+
+    let finite = true
+    let sum_l: f64 = 0.0
+    let sum_r: f64 = 0.0
+    let sum_sq: f64 = 0.0
+    let peak: f64 = 0.0
+    let sq_l: f64 = 0.0
+    let sq_r: f64 = 0.0
+    let lr: f64 = 0.0
+    let rc_sub = 1.0 / (TAU * 120.0)
+    let dt = 1.0 / sr.to_f64()
+    let alpha_sub = dt / (rc_sub + dt)
+    let sub_side_lp: f64 = 0.0
+    let sub_side_sq: f64 = 0.0
+    let slope_sq: f64 = 0.0025
+    let click_count: u64 = 0
+    let click_times_ms: Vec<f32> = []
+
+    for fi in 0..frames {
+        let l = samples[fi * 2].to_f64()
+        let r = samples[fi * 2 + 1].to_f64()
+        if !std.f64.is_finite(l) || !std.f64.is_finite(r) {
+            finite = false
+            continue
+        }
+        sum_l += l
+        sum_r += r
+        sum_sq += 0.5 * (l * l + r * r)
+        let al = std.f64.abs(l)
+        let ar = std.f64.abs(r)
+        if al > peak { peak = al }
+        if ar > peak { peak = ar }
+        sq_l += l * l
+        sq_r += r * r
+        lr += l * r
+        let side = 0.5 * (l - r)
+        sub_side_lp += alpha_sub * (side - sub_side_lp)
+        sub_side_sq += sub_side_lp * sub_side_lp
+        if fi > 0 {
+            let dl = std.f64.abs(l - samples[(fi - 1) * 2].to_f64())
+            let dr = std.f64.abs(r - samples[(fi - 1) * 2 + 1].to_f64())
+            let step = std.num.max<f64>(dl, dr)
+            let is_click = step > 0.42 && step * step > 196.0 * slope_sq
+            slope_sq = slope_sq * 0.985 + step * step * 0.015
+            if is_click {
+                click_count += 1
+                if click_times_ms.len() < MAX_REPORTED_CLICKS {
+                    click_times_ms.push((fi.to_f64() * 1000.0 / sr.to_f64()).to_f32())
+                }
+            }
+        }
+    }
+
+    let inv_n = 1.0 / frames.to_f64()
+    let dc_l = (sum_l * inv_n).to_f32()
+    let dc_r = (sum_r * inv_n).to_f32()
+    let rms_dbfs = linear_to_db(std.f64.sqrt(sum_sq * inv_n))
+    let peak_dbfs = linear_to_db(peak)
+    let sub_side_dbfs = linear_to_db(std.f64.sqrt(sub_side_sq * inv_n))
+    let corr_den = std.f64.sqrt(sq_l * sq_r)
+    let stereo_corr: f32 = if corr_den > 0.000000000001 {
+        std.num.clamp<f64>(lr / corr_den, -1.0, 1.0).to_f32()
+    } else {
+        1.0
+    }
+    let last = (frames - 1) * 2
+    let seam_delta: f32 = if frames >= 2 {
+        std.num.max<f32>(std.f32.abs(samples[0] - samples[last]), std.f32.abs(samples[1] - samples[last + 1]))
+    } else {
+        0.0
+    }
+    if cfg.is_loop && seam_delta.to_f64() > 0.42 && (seam_delta.to_f64() * seam_delta.to_f64()) > 196.0 * slope_sq {
+        click_count += 1
+        if click_times_ms.len() < MAX_REPORTED_CLICKS {
+            click_times_ms.push((frames.to_f64() * 1000.0 / sr.to_f64()).to_f32())
+        }
+    }
+
+    let edge_f = std.num.clamp<u64>((sr.to_u64() * cfg.edge_window_ms.to_u64()) / 1000, 1, frames)
+    let (sof_rms_dbfs, sof_peak_dbfs) = measure_edge_window(samples, 0, edge_f)
+    let (eof_rms_dbfs, eof_peak_dbfs) = measure_edge_window(samples, frames - edge_f, frames)
+    let sof_chop = !cfg.is_loop && !cfg.allow_sof_hard_cut && cfg.edge_window_ms > 0
+        && (sof_rms_dbfs > cfg.edge_max_rms_dbfs || sof_peak_dbfs > cfg.edge_max_peak_dbfs)
+    let eof_chop = !cfg.is_loop && !cfg.allow_eof_hard_cut && cfg.edge_window_ms > 0
+        && (eof_rms_dbfs > cfg.edge_max_rms_dbfs || eof_peak_dbfs > cfg.edge_max_peak_dbfs)
+
+    let (hf_floor_steps, max_hf_step_db) = detect_hf_floor_steps(samples, sr, cfg)
+
+    let dc_ok = finite && std.f32.abs(dc_l) <= cfg.max_dc_offset && std.f32.abs(dc_r) <= cfg.max_dc_offset
+    let clicks_ok = click_count <= cfg.max_clicks
+    let corr_ok = rms_dbfs <= -90.0 || stereo_corr >= cfg.min_stereo_corr
+    let sub_side_ok = cfg.max_sub_side_db >= 0.0 || sub_side_dbfs <= cfg.max_sub_side_db
+    let seam_ok = !cfg.is_loop || seam_delta <= cfg.max_seam_delta
+    let sof_chop_ok = !sof_chop
+    let eof_chop_ok = !eof_chop
+    let hf_floor_ok = hf_floor_steps.len() == 0
+    let passed = finite && dc_ok && clicks_ok && corr_ok && sub_side_ok && seam_ok && sof_chop_ok && eof_chop_ok && hf_floor_ok
+
+    AudioQaReport {
+        frames: frames
+        sample_rate: sr
+        finite
+        rms_dbfs
+        peak_dbfs
+        dc_offset_l: dc_l
+        dc_offset_r: dc_r
+        stereo_corr
+        sub_side_dbfs
+        seam_delta
+        sof_rms_dbfs
+        sof_peak_dbfs
+        sof_chop
+        eof_rms_dbfs
+        eof_peak_dbfs
+        eof_chop
+        click_count
+        click_times_ms: move click_times_ms
+        hf_floor_steps: move hf_floor_steps
+        max_hf_step_db
+        dc_ok
+        clicks_ok
+        corr_ok
+        sub_side_ok
+        seam_ok
+        sof_chop_ok
+        eof_chop_ok
+        hf_floor_ok
+        passed
+    }
+}
+
+test "clean_faded_sine_passes_all_audio_qa_checks" {
+    let sr: u32 = 48000
+    let frames = sr.to_u64()
+    let pcm: Vec<f32> = Vec.with_capacity<f32>(frames * 2)
+    for i in 0..frames {
+        let t = i.to_f32() / sr.to_f32()
+        let fade_in = std.num.clamp<f32>((t - 0.025) / 0.08, 0.0, 1.0)
+        let fade_out = std.num.clamp<f32>((0.975 - t) / 0.08, 0.0, 1.0)
+        let env = std.num.min<f32>(fade_in, fade_out)
+        let s = std.f32.sin(TAU.to_f32() * 440.0 * t) * 0.25 * env
+        pcm.push(s)
+        pcm.push(s)
+    }
+    let rep = analyze_audio_qa(pcm, sr, AudioQaConfig.default())
+    assert rep.passed
+}
+
+test "detects_dc_click_phase_inversion_sof_chop_and_hf_step" {
+    let sr: u32 = 48000
+    let frames = sr.to_u64()
+    let pcm: Vec<f32> = Vec.with_capacity<f32>(frames * 2)
+    let seed: u32 = 1
+    for i in 0..frames {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223)
+        let n = ((seed >> 8).to_f32() / 16777216.0) * 2.0 - 1.0
+        let amp: f32 = if i < frames / 2 { 0.002 } else { 0.02 }
+        let s = 0.05 + n * amp
+        pcm.push(s)
+        pcm.push(-s)
+    }
+    pcm[sr.to_u64()] = 0.9
+    pcm[sr.to_u64() + 1] = -0.9
+    let rep = analyze_audio_qa(pcm, sr, AudioQaConfig.default())
+    assert !rep.passed
+    assert !rep.dc_ok
+    assert !rep.clicks_ok
+    assert !rep.corr_ok
+    assert !rep.sof_chop_ok
+
+    let floor_pcm: Vec<f32> = Vec.with_capacity<f32>(frames * 2)
+    for i in 0..frames {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223)
+        let n = ((seed >> 8).to_f32() / 16777216.0) * 2.0 - 1.0
+        let amp: f32 = if i < frames / 2 { 0.002 } else { 0.02 }
+        floor_pcm.push(n * amp)
+        floor_pcm.push(n * amp)
+    }
+    let frep = analyze_audio_qa(floor_pcm, sr, AudioQaConfig.default())
+    assert !frep.hf_floor_ok
+}

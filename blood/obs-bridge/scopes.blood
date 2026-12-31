@@ -1,0 +1,255 @@
+// Pixel-exact synthetic broadcast test signal generator, Cinema AgX preview shader,
+// and real Waveform / RGB Parade / Vectorscope / Histogram analyzer.
+namespace obs_bridge.scopes
+
+@derive(Copy, Eq)
+pub enum TestPattern {
+    RgbBars75
+    SmpteBars
+    LumaRamp
+    StudioCam
+}
+
+pub fn pattern_label(p: TestPattern) -> str {
+    match p {
+        .RgbBars75 => "75% RGB color bars"
+        .SmpteBars => "SMPTE RP 219 bars"
+        .LumaRamp => "Luma ramp + skin"
+        .StudioCam => "Studio Cam + Key"
+    }
+}
+
+pub fn pattern_by_id(id: str) -> TestPattern {
+    if id == "smpte" { .SmpteBars }
+    else if id == "ramp" { .LumaRamp }
+    else if id == "cam" { .StudioCam }
+    else { .RgbBars75 }
+}
+
+priv fn bar_color_75(idx: u32) -> (u8, u8, u8) {
+    match idx {
+        0 => (191u8, 191u8, 191u8) // White 75%
+        1 => (191u8, 191u8, 0u8)   // Yellow 75%
+        2 => (0u8, 191u8, 191u8)   // Cyan 75%
+        3 => (0u8, 191u8, 0u8)     // Green 75%
+        4 => (191u8, 0u8, 191u8)   // Magenta 75%
+        5 => (191u8, 0u8, 0u8)     // Red 75%
+        6 => (0u8, 0u8, 191u8)     // Blue 75%
+        _ => (0u8, 0u8, 0u8)       // Black 0%
+    }
+}
+
+pub fn generate_test_frame(pattern: TestPattern, w: u32, h: u32, tick: u32) -> obs_bridge.media.RgbaImage {
+    let rgba: Vec<u8> = Vec.with_capacity<u8>((w * h * 4).to_u64())
+    let phase = (tick.to_f32() * 0.08)
+    for y in 0..h {
+        let ny = y.to_f32() / h.to_f32()
+        for x in 0..w {
+            let nx = x.to_f32() / w.to_f32()
+            let r: u8 = 0
+            let g: u8 = 0
+            let b: u8 = 0
+            match pattern {
+                .RgbBars75 => {
+                    let bi = std.num.clamp<u32>((x * 8) / w, 0, 7)
+                    let (cr, cg, cb) = bar_color_75(bi)
+                    r = cr; g = cg; b = cb
+                }
+                .SmpteBars => {
+                    if ny < 0.67 {
+                        let bi = std.num.clamp<u32>((x * 7) / w, 0, 6)
+                        let (cr, cg, cb) = bar_color_75(bi)
+                        r = cr; g = cg; b = cb
+                    } else if ny < 0.78 {
+                        let bi = std.num.clamp<u32>((x * 7) / w, 0, 6)
+                        let m = if bi == 0 { (0u8, 0u8, 191u8) } else if bi == 2 { (191u8, 0u8, 191u8) } else if bi == 4 { (0u8, 191u8, 191u8) } else if bi == 6 { (191u8, 191u8, 191u8) } else { (19u8, 19u8, 19u8) }
+                        r = m.0; g = m.1; b = m.2
+                    } else {
+                        let seg = (x * 6) / w
+                        if seg == 0 { r = 0; g = 33; b = 76 }
+                        else if seg == 1 { r = 255; g = 255; b = 255 }
+                        else if seg == 2 { r = 50; g = 0; b = 106 }
+                        else { r = 19; g = 19; b = 19 }
+                    }
+                }
+                .LumaRamp => {
+                    if ny > 0.68 && nx > 0.35 && nx < 0.65 {
+                        // Skin-tone reference patch (I-line ~123 deg)
+                        r = 204u8; g = 148u8; b = 118u8
+                    } else {
+                        let v = std.f32.round(std.num.clamp<f32>(nx, 0.0, 1.0) * 255.0).to_u8()
+                        r = v; g = v; b = v
+                    }
+                }
+                .StudioCam => {
+                    // Stylized dark studio desk + soft rim key + floating green-screen badge
+                    let cx = 0.5 + std.f32.sin(phase) * 0.03
+                    let cy = 0.48
+                    let d2 = (nx - cx) * (nx - cx) * 1.4 + (ny - cy) * (ny - cy)
+                    let key = std.f32.exp(-d2 * 6.5)
+                    let rim_l = std.f32.exp(-((nx - 0.14) * (nx - 0.14) + (ny - 0.32) * (ny - 0.32)) * 10.0)
+                    let rim_r = std.f32.exp(-((nx - 0.86) * (nx - 0.86) + (ny - 0.38) * (ny - 0.38)) * 9.0)
+                    let rr = 0.06 + key * 0.52 + rim_l * 0.72 + rim_r * 0.12
+                    let gg = 0.08 + key * 0.39 + rim_l * 0.25 + rim_r * 0.48
+                    let bb = 0.12 + key * 0.30 + rim_l * 0.14 + rim_r * 0.74
+                    // Studio subject silhouette head & shoulders
+                    let head = ((nx - cx) * (nx - cx) * 2.5 + (ny - 0.39) * (ny - 0.39)) < 0.015
+                    let body = ((nx - cx) * (nx - cx) * 1.15 + (ny - 0.84) * (ny - 0.84)) < 0.085
+                    if head {
+                        r = std.f32.round(std.num.clamp<f32>(0.58 + key * 0.26, 0.0, 1.0) * 255.0).to_u8()
+                        g = std.f32.round(std.num.clamp<f32>(0.42 + key * 0.20, 0.0, 1.0) * 255.0).to_u8()
+                        b = std.f32.round(std.num.clamp<f32>(0.34 + key * 0.16, 0.0, 1.0) * 255.0).to_u8()
+                    } else if body {
+                        r = 28u8; g = 34u8; b = 46u8
+                    } else {
+                        r = std.f32.round(std.num.clamp<f32>(rr, 0.0, 1.0) * 255.0).to_u8()
+                        g = std.f32.round(std.num.clamp<f32>(gg, 0.0, 1.0) * 255.0).to_u8()
+                        b = std.f32.round(std.num.clamp<f32>(bb, 0.0, 1.0) * 255.0).to_u8()
+                    }
+                }
+            }
+            rgba.push(r)
+            rgba.push(g)
+            rgba.push(b)
+            rgba.push(255u8)
+        }
+    }
+    obs_bridge.media.RgbaImage { w, h, rgba: move rgba }
+}
+
+pub fn apply_film_stock_preview(
+    img: obs_bridge.media.RgbaImage,
+    stock_id: str,
+    exposure_ev: f32
+) -> obs_bridge.media.RgbaImage {
+    let base_stock = bloodshot_core.cinema.stock_by_id(stock_id) ?? bloodshot_core.cinema.film_stocks()[0].clone()
+    let stock = bloodshot_core.cinema.FilmStock {
+        exposure_ev: exposure_ev.to_f64()
+        ..base_stock
+    }
+    let out: Vec<u8> = Vec.with_capacity<u8>(img.rgba.len())
+    let count = img.rgba.len() / 4
+    for i in 0..count {
+        let idx = i * 4
+        let c = bloodshot_core.cinema.apply_stock_srgb(
+            stock,
+            bloodshot_core.cinema.Vec3 {
+                x: img.rgba[idx].to_f64() / 255.0
+                y: img.rgba[idx + 1].to_f64() / 255.0
+                z: img.rgba[idx + 2].to_f64() / 255.0
+            }
+        )
+        out.push(std.f64.round(std.num.clamp<f64>(c.x, 0.0, 1.0) * 255.0).to_u8())
+        out.push(std.f64.round(std.num.clamp<f64>(c.y, 0.0, 1.0) * 255.0).to_u8())
+        out.push(std.f64.round(std.num.clamp<f64>(c.z, 0.0, 1.0) * 255.0).to_u8())
+        out.push(img.rgba[idx + 3])
+    }
+    obs_bridge.media.RgbaImage { w: img.w, h: img.h, rgba: move out }
+}
+
+@derive(std.Json)
+pub struct ScopeTelemetry {
+    pub width: u32
+    pub height: u32
+    pub pixels_sampled: u64
+    pub shadows_clipped_pct: f32
+    pub highlights_clipped_pct: f32
+    pub waveform_cols: Vec<u32>   // 64 cols x 24 rows packed? Keep compact 64x24 flattened hits
+    pub parade_r: Vec<u32>        // 32 cols x 24 rows
+    pub parade_g: Vec<u32>
+    pub parade_b: Vec<u32>
+    pub vector_grid: Vec<u32>     // 32 x 32 Cb/Cr hits
+    pub histogram: Vec<u32>       // 64 luma bins
+}
+
+pub fn analyze_scopes(img: obs_bridge.media.RgbaImage, full_range: bool) -> ScopeTelemetry {
+    let wf_w: u64 = 64
+    let wf_h: u64 = 24
+    let p_w: u64 = 32
+    let p_h: u64 = 24
+    let v_sz: u64 = 32
+    let waveform = Vec.filled<u32>(wf_w * wf_h, 0)
+    let pr = Vec.filled<u32>(p_w * p_h, 0)
+    let pg = Vec.filled<u32>(p_w * p_h, 0)
+    let pb = Vec.filled<u32>(p_w * p_h, 0)
+    let vgrid = Vec.filled<u32>(v_sz * v_sz, 0)
+    let hist = Vec.filled<u32>(64, 0)
+
+    let total: u64 = img.w.to_u64() * img.h.to_u64()
+    let shadows: u64 = 0
+    let highlights: u64 = 0
+    // Sample every 2nd pixel across large frames for snappy UI latency while reporting exact sampled count.
+    let stride_px: u64 = if total > 100000 { 2 } else { 1 }
+    let sampled: u64 = 0
+    let w64 = img.w.to_u64()
+    let h64 = img.h.to_u64()
+
+    let y: u64 = 0
+    while y < h64 {
+        let x: u64 = 0
+        while x < w64 {
+            let off = (y * w64 + x) * 4
+            let rr = img.rgba[off].to_f32() / 255.0
+            let gg = img.rgba[off + 1].to_f32() / 255.0
+            let bb = img.rgba[off + 2].to_f32() / 255.0
+            if !full_range {
+                rr = std.num.clamp<f32>((rr - 0.0627) / 0.8588, 0.0, 1.0)
+                gg = std.num.clamp<f32>((gg - 0.0627) / 0.8588, 0.0, 1.0)
+                bb = std.num.clamp<f32>((bb - 0.0627) / 0.8588, 0.0, 1.0)
+            }
+            let luma = std.num.clamp<f32>(0.2126 * rr + 0.7152 * gg + 0.0722 * bb, 0.0, 1.0)
+            if rr <= 0.005 || gg <= 0.005 || bb <= 0.005 { shadows += 1 }
+            if rr >= 0.995 || gg >= 0.995 || bb >= 0.995 { highlights += 1 }
+
+            let wx = std.num.min<u64>((x * wf_w) / std.num.max<u64>(1, w64), wf_w - 1)
+            let wy = std.num.min<u64>((luma * (wf_h - 1).to_f32()).to_u64(), wf_h - 1)
+            waveform[wy * wf_w + wx] += 1
+
+            let px = std.num.min<u64>((x * p_w) / std.num.max<u64>(1, w64), p_w - 1)
+            let yr = std.num.min<u64>((rr * (p_h - 1).to_f32()).to_u64(), p_h - 1)
+            let yg = std.num.min<u64>((gg * (p_h - 1).to_f32()).to_u64(), p_h - 1)
+            let yb = std.num.min<u64>((bb * (p_h - 1).to_f32()).to_u64(), p_h - 1)
+            pr[yr * p_w + px] += 1
+            pg[yg * p_w + px] += 1
+            pb[yb * p_w + px] += 1
+
+            let cb = -0.1146 * rr - 0.3854 * gg + 0.5000 * bb
+            let cr =  0.5000 * rr - 0.4542 * gg - 0.0458 * bb
+            let vx = std.num.clamp<u64>(((cb + 0.5) * (v_sz - 1).to_f32()).to_u64(), 0, v_sz - 1)
+            let vy = std.num.clamp<u64>(((0.5 - cr) * (v_sz - 1).to_f32()).to_u64(), 0, v_sz - 1)
+            vgrid[vy * v_sz + vx] += 1
+
+            let hb = std.num.min<u64>((luma * 63.0).to_u64(), 63)
+            hist[hb] += 1
+            sampled += 1
+            x += stride_px
+        }
+        y += stride_px
+    }
+
+    let denom = if sampled > 0 { sampled.to_f32() } else { 1.0 }
+    ScopeTelemetry {
+        width: img.w
+        height: img.h
+        pixels_sampled: sampled
+        shadows_clipped_pct: (shadows.to_f32() / denom) * 100.0
+        highlights_clipped_pct: (highlights.to_f32() / denom) * 100.0
+        waveform_cols: move waveform
+        parade_r: move pr
+        parade_g: move pg
+        parade_b: move pb
+        vector_grid: move vgrid
+        histogram: move hist
+    }
+}
+
+test "rgb_bars_75_scopes_match_expected_clipping_and_bins" {
+    let bars = generate_test_frame(.RgbBars75, 160, 90, 0)
+    let tel = analyze_scopes(bars, true)
+    assert tel.pixels_sampled == 14400
+    // 7 of 8 bars contain at least one 0 channel (87.5%) and none hit 255 (0.0%).
+    assert tel.shadows_clipped_pct > 86.0 && tel.shadows_clipped_pct < 89.0
+    assert tel.highlights_clipped_pct < 0.01
+    let graded = apply_film_stock_preview(bars, "kodak_5219", 0.0)
+    assert graded.rgba.len() == bars.rgba.len()
+}

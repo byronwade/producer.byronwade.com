@@ -1,7 +1,7 @@
 //! Discover a compatible editor without changing the user's installation.
 //! A private optional companion is downloaded only by an explicit UI action.
 //! This path never accepts an address, archive or digest from the webview.
-use super::{checkpoint, command, plain_file, run_child, safe_dir, save, Task};
+use super::{plain_file, safe_dir, save, Task};
 use crate::StudioResult as Result;
 use reqwest::blocking::Client;
 use serde_json::{json, Value};
@@ -10,9 +10,11 @@ use std::{
     fs::{self, File},
     io::{Read, Write},
     path::{Path, PathBuf},
+    sync::atomic::{AtomicBool, Ordering},
     time::Duration,
 };
 
+pub(crate) const PINNED_VERSION: &str = VERSION;
 const VERSION: &str = "5.2.6";
 const LIMIT: u64 = 800 * 1024 * 1024;
 const MAX_EXTRACT_SECONDS: u64 = 480;
@@ -79,10 +81,35 @@ fn system_blender() -> Option<PathBuf> {
     paths.into_iter().find(|p| p.is_file())
 }
 
-pub(super) fn locate(storage: &Path) -> Option<PathBuf> {
-    if let Some(system) = system_blender() {
-        return Some(system);
-    }
+fn parse_ver_tuple(text: &str) -> Option<(u64, u64, u64)> {
+    let trimmed = text.trim();
+    let tail = trimmed
+        .strip_prefix("Blender ")
+        .or_else(|| trimmed.strip_prefix("blender-"))
+        .unwrap_or(trimmed);
+    let core: String = tail
+        .chars()
+        .take_while(|c| c.is_ascii_digit() || *c == '.')
+        .collect();
+    let mut parts = core.split('.').filter(|s| !s.is_empty());
+    let major = parts.next()?.parse::<u64>().ok()?;
+    let minor = parts.next().and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
+    let patch = parts.next().and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
+    Some((major, minor, patch))
+}
+
+fn system_blender_version(path: &Path) -> Option<(u64, u64, u64)> {
+    path.parent()
+        .and_then(|p| p.file_name())
+        .and_then(|p| p.to_str())
+        .and_then(parse_ver_tuple)
+}
+
+pub(crate) fn companion_available() -> bool {
+    TARGET.is_some()
+}
+
+pub(crate) fn owned_blender(storage: &Path) -> Option<PathBuf> {
     let companion = owned(storage);
     let path = companion.join(exe());
     plain_file(&companion, exe()).ok()?;
@@ -94,6 +121,26 @@ pub(super) fn locate(storage: &Path) -> Option<PathBuf> {
         Some(path)
     } else {
         None
+    }
+}
+
+pub(super) fn locate(storage: &Path) -> Option<PathBuf> {
+    let system = system_blender();
+    let owned = owned_blender(storage);
+    match (system, owned) {
+        (Some(sys), Some(comp)) => {
+            let pinned = parse_ver_tuple(VERSION);
+            let sys_ver = system_blender_version(&sys);
+            if let (Some(sv), Some(pv)) = (sys_ver, pinned) {
+                if pv > sv {
+                    return Some(comp);
+                }
+            }
+            Some(sys)
+        }
+        (Some(sys), None) => Some(sys),
+        (None, Some(comp)) => Some(comp),
+        (None, None) => None,
     }
 }
 pub(super) fn capabilities(storage: &Path) -> Value {
@@ -149,14 +196,23 @@ fn verify_package(computed: &str, expected: &str, size: u64) -> Result<()> {
 
 /// Only extract a digest-matched archive, in a fresh private directory. Move
 /// the verified subdirectory into place using one rename on the same volume.
-pub(super) fn download(task: &Task) -> Result<()> {
+pub(crate) fn download_with_progress(
+    storage: &Path,
+    work_dir: &Path,
+    cancel: &AtomicBool,
+    allow_upgrade_over_older_system: bool,
+    on_progress: &mut dyn FnMut(&str, u8),
+) -> Result<()> {
     let (suffix, expected) = TARGET.ok_or("Install Blender 5 through its official installer.")?;
-    if locate(&task.storage).is_some() {
+    if owned_blender(storage).is_some() {
+        return Err("The verified Blender companion is already installed.".into());
+    }
+    if !allow_upgrade_over_older_system && locate(storage).is_some() {
         return Err("A Blender installation is already available.".into());
     }
     let tar = unpacker()?;
-    let target = owned(&task.storage);
-    let parent = safe_dir(&task.storage, "companions")?
+    let target = owned(storage);
+    let parent = safe_dir(storage, "companions")?
         .canonicalize()
         .map_err(|_| "Missing companion directory.")?;
     if target.exists() {
@@ -173,14 +229,17 @@ pub(super) fn download(task: &Task) -> Result<()> {
         .content_length()
         .filter(|n| (1..=LIMIT).contains(n))
         .ok_or(error)?;
-    let archive = task.dir.join(&name);
+    let archive = work_dir.join(&name);
     let mut file = File::create_new(&archive).map_err(|_| error)?;
     let mut buf = vec![0u8; 128 * 1024];
     let mut digest = Sha256::new();
-    let mut progress = 0;
+    let mut progress = 0u8;
     let mut size = 0u64;
+    on_progress("Downloading", 0);
     loop {
-        checkpoint(task)?;
+        if cancel.load(Ordering::Acquire) {
+            return Err("Download canceled.".into());
+        }
         let n = response.read(&mut buf).map_err(|_| error)?;
         if n == 0 {
             break;
@@ -191,35 +250,57 @@ pub(super) fn download(task: &Task) -> Result<()> {
         }
         file.write_all(&buf[..n]).map_err(|_| error)?;
         digest.update(&buf[..n]);
-        let next = size * 100 / total;
+        let next = (size * 100 / total).min(100) as u8;
         if next != progress {
             progress = next;
-            save(
-                &task.dir,
-                "progress.json",
-                &json!({"stage":"Downloading","frame":progress,"frames":100}),
-            )?;
+            on_progress("Downloading", progress);
         }
     }
     file.sync_all().map_err(|_| error)?;
     drop(file);
     verify_package(&format!("{:x}", digest.finalize()), expected, size)?;
-    checkpoint(task)?;
-    save(
-        &task.dir,
-        "progress.json",
-        &json!({"stage":"Unpacking","frame":100,"frames":100}),
-    )?;
-    let scratch = safe_dir(&task.dir, "unpack")?;
-    let mut extract = command(tar);
-    extract.arg("-xf").arg(&archive).arg("-C").arg(&scratch);
-    run_child(
-        task,
+    if cancel.load(Ordering::Acquire) {
+        return Err("Download canceled.".into());
+    }
+    on_progress("Unpacking", 100);
+    let scratch = safe_dir(work_dir, "unpack")?;
+    let mut extract = super::command(tar);
+    extract
+        .arg("-xf")
+        .arg(&archive)
+        .arg("-C")
+        .arg(&scratch)
+        .current_dir(work_dir);
+    let (mut child, job) = crate::process_job::ProcessJob::spawn(
         &mut extract,
-        MAX_EXTRACT_SECONDS,
         "Could not unpack Blender. Check available space.",
     )?;
-    checkpoint(task)?;
+    let start = std::time::Instant::now();
+    loop {
+        let exit = child.try_wait();
+        if exit.is_err()
+            || cancel.load(Ordering::Acquire)
+            || start.elapsed() > Duration::from_secs(MAX_EXTRACT_SECONDS)
+        {
+            job.terminate();
+            let _ = child.kill();
+            let _ = child.wait();
+            if cancel.load(Ordering::Acquire) {
+                return Err("Download canceled.".into());
+            }
+            return Err("Could not unpack Blender. Check available space.".into());
+        }
+        if let Ok(Some(status)) = exit {
+            if !status.success() {
+                return Err("Could not unpack Blender. Check available space.".into());
+            }
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(88));
+    }
+    if cancel.load(Ordering::Acquire) {
+        return Err("Download canceled.".into());
+    }
     let extracted = name.trim_end_matches(".zip").trim_end_matches(".tar.xz");
     let base = scratch.join(extracted);
     let _ = plain_file(&base, exe())?;
@@ -234,6 +315,24 @@ pub(super) fn download(task: &Task) -> Result<()> {
     // One temporary, digest-matched archive created for this completed task.
     let _ = fs::remove_file(archive);
     Ok(())
+}
+
+pub(super) fn download(task: &Task) -> Result<()> {
+    let dir = task.dir.clone();
+    let mut progress = |stage: &str, pct: u8| {
+        let _ = save(
+            &dir,
+            "progress.json",
+            &json!({"stage": stage, "frame": pct, "frames": 100}),
+        );
+    };
+    download_with_progress(
+        &task.storage,
+        &task.dir,
+        &task.cancel,
+        false,
+        &mut progress,
+    )
 }
 
 #[cfg(test)]

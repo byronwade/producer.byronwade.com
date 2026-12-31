@@ -1,0 +1,252 @@
+// Bounded read-only hardware and local tooling readiness probe for Producer Blood.
+// Never downloads, installs, updates, or executes arbitrary commands.
+namespace obs_bridge.hardware
+
+@derive(std.Json)
+pub struct GpuInfo {
+    pub detected: bool
+    pub name: str
+    pub vram_mb: u32
+    pub vram_gb: f32
+    pub driver_version: str
+}
+
+@derive(std.Json)
+pub struct ToolStatus {
+    pub id: str
+    pub name: str
+    pub category: str
+    pub installed: bool
+    pub version: str
+    pub readiness: str
+    pub min_vram_gb: f32
+    pub commercial_status: str
+    pub note: str
+}
+
+@derive(std.Json)
+pub struct HardwareReport {
+    pub gpu: GpuInfo
+    pub wsl2_available: bool
+    pub obs: obs_bridge.obs.ObsRuntimeReport
+    pub tools: Vec<ToolStatus>
+    pub cinematic_3d_readiness: str
+    pub paid_apis_allowed: bool
+}
+
+priv fn run_bounded(program: str, args: [str], timeout_ms: u64) -> Option<str> needs { std.sys.Process } {
+    let cmd = std.sys.command(program)
+    for a in args {
+        std.sys.arg(mut cmd, a)
+    }
+    cmd.stdout = .Capture
+    cmd.stderr = .Null
+    std.sys.timeout(mut cmd, timeout_ms * 1000000)
+    let out = std.sys.Process.run_status(cmd) catch { _ => return .None }
+    if out.timed_out { return .None }
+    match out.status {
+        .Code { code } if code == 0 => {
+            let trimmed = out.stdout.trim()
+            if trimmed.len() > 0 { .Some(trimmed.clone()) } else { .None }
+        }
+        _ => .None
+    }
+}
+
+priv fn first_line(s: str) -> str {
+    let lines = s.lines()
+    if lines.len() > 0 { lines[0].trim().clone() } else { s.trim().clone() }
+}
+
+priv fn parse_leading_u32(s: str) -> u32 {
+    let t = s.trim()
+    let acc: u64 = 0
+    let found = false
+    for i in 0..t.len() {
+        let b = t.byte(i)
+        if b >= 48 && b <= 57 {
+            acc = acc * 10 + (b - 48).to_u64()
+            found = true
+        } else if found {
+            break
+        }
+    }
+    if acc > 4294967295 { 4294967295 } else { acc.to_u32() }
+}
+
+pub fn probe_gpu() -> GpuInfo needs { std.sys.Process } {
+    let res = run_bounded("nvidia-smi", ["--query-gpu=name,memory.total,driver_version", "--format=csv,noheader"], 2500)
+    let .Some(text) = res else {
+        return GpuInfo { detected: false, name: "No NVIDIA GPU detected", vram_mb: 0, vram_gb: 0.0, driver_version: "" }
+    }
+    let line = first_line(text)
+    let parts = line.split(",")
+    let name = if parts.len() >= 1 { parts[0].trim().clone() } else { "NVIDIA GPU" }
+    let vram_mb = if parts.len() >= 2 { parse_leading_u32(parts[1]) } else { 0 }
+    let driver = if parts.len() >= 3 { parts[2].trim().clone() } else { "" }
+    let vram_gb = (vram_mb.to_f32() / 1024.0)
+    GpuInfo { detected: true, name, vram_mb, vram_gb, driver_version: driver }
+}
+
+priv fn probe_blender() -> (bool, str) needs { std.sys.Fs, std.sys.Process } {
+    let paths: [str; 2] = [
+        "C:\\Program Files\\Blender Foundation\\Blender 5.2\\blender.exe"
+        "C:\\Program Files\\Blender Foundation\\Blender 5.0\\blender.exe"
+    ]
+    for p in paths {
+        let ok = std.sys.Fs.exists(p) catch { _ => false }
+        if ok {
+            let ver = run_bounded(p, ["--version"], 3000)
+            let vstr = match ver {
+                .Some(out) => first_line(out)
+                .None => "Installed (version unreadable)"
+            }
+            return (true, vstr)
+        }
+    }
+    let path_ver = run_bounded("blender", ["--version"], 2500)
+    match path_ver {
+        .Some(out) => (true, first_line(out))
+        .None => (false, "")
+    }
+}
+
+priv fn probe_wsl2() -> bool needs { std.sys.Process } {
+    let res = run_bounded("wsl", ["--status"], 2000)
+    res.is_some()
+}
+
+pub fn probe_hardware(obs_path_override: Option<str>) -> HardwareReport needs { obs_bridge.obs.ObsWin, std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let gpu = probe_gpu()
+    let wsl2 = probe_wsl2()
+    let obs = obs_bridge.obs.probe_obs_runtime(obs_path_override)
+    let (blender_ok, blender_ver) = probe_blender()
+    let ff_ver = run_bounded("ffmpeg", ["-version"], 2000)
+    let ff_ok = ff_ver.is_some()
+    let ff_line = match ff_ver { .Some(s) => first_line(s), .None => "" }
+    let py_ver = run_bounded("python", ["--version"], 2000)
+    let py_ok = py_ver.is_some()
+    let py_line = match py_ver { .Some(s) => first_line(s), .None => "" }
+    let vram = gpu.vram_gb
+
+    let tools: Vec<ToolStatus> = [
+        ToolStatus {
+            id: "obs"
+            name: "OBS Studio Runtime"
+            category: "core"
+            installed: obs.found
+            version: if obs.found { "OBS ${obs.version_string} (${obs.resolved_symbols}/${obs.total_checked_symbols} symbols)" } else { "" }
+            readiness: if obs.found && obs.resolved_symbols == obs.total_checked_symbols { "ready" } else if obs.found { "partial" } else { "missing" }
+            min_vram_gb: 0.0
+            commercial_status: "allowed"
+            note: "Read-only LoadLibraryExW probe; never starts obs_startup."
+        }
+        ToolStatus {
+            id: "blender"
+            name: "Blender"
+            category: "core"
+            installed: blender_ok
+            version: blender_ver
+            readiness: if blender_ok { "ready" } else { "missing" }
+            min_vram_gb: 4.0
+            commercial_status: "allowed"
+            note: "Master modeling, sculpting, Rigify, and Cycles rendering."
+        }
+        ToolStatus {
+            id: "ffmpeg"
+            name: "FFmpeg"
+            category: "core"
+            installed: ff_ok
+            version: ff_line
+            readiness: if ff_ok { "ready" } else { "missing" }
+            min_vram_gb: 0.0
+            commercial_status: "allowed"
+            note: "Media transcoding, probing, and delivery."
+        }
+        ToolStatus {
+            id: "python"
+            name: "Python"
+            category: "core"
+            installed: py_ok
+            version: py_line
+            readiness: if py_ok { "ready" } else { "missing" }
+            min_vram_gb: 0.0
+            commercial_status: "allowed"
+            note: "Isolated venv host for ComfyUI and verification scripts."
+        }
+        ToolStatus {
+            id: "trellis_studio"
+            name: "TRELLIS Studio"
+            category: "cinematic_3d"
+            installed: false
+            version: ""
+            readiness: if vram >= 12.0 { "installable" } else { "vram_limited" }
+            min_vram_gb: 12.0
+            commercial_status: "allowed"
+            note: "Community Windows 3D generator (~12 GB VRAM target; WSL2 for rigging)."
+        }
+        ToolStatus {
+            id: "trellis_2"
+            name: "Microsoft TRELLIS.2"
+            category: "cinematic_3d"
+            installed: false
+            version: ""
+            readiness: if vram >= 24.0 && wsl2 { "installable" } else { "vram_limited" }
+            min_vram_gb: 24.0
+            commercial_status: "allowed"
+            note: "Reference Linux/WSL2 pipeline (24 GB+ NVIDIA VRAM required)."
+        }
+        ToolStatus {
+            id: "hunyuan3d"
+            name: "Hunyuan3D 2.1"
+            category: "cinematic_3d"
+            installed: false
+            version: ""
+            readiness: if vram >= 21.0 { "license_review" } else { "vram_and_license" }
+            min_vram_gb: 10.0
+            commercial_status: "restricted_territorial"
+            note: "10 GB geo / 21 GB texture / 29 GB combined; territorial license restriction."
+        }
+        ToolStatus {
+            id: "comfyui"
+            name: "ComfyUI"
+            category: "cinematic_3d"
+            installed: false
+            version: ""
+            readiness: if vram >= 8.0 { "installable" } else { "vram_limited" }
+            min_vram_gb: 8.0
+            commercial_status: "allowed"
+            note: "Local character turnaround concept references (zero paid APIs)."
+        }
+    ]
+
+    let c3d = if blender_ok && vram >= 12.0 && wsl2 {
+        "ready_base"
+    } else if blender_ok && vram >= 8.0 {
+        "partial"
+    } else {
+        "limited"
+    }
+
+    HardwareReport {
+        gpu
+        wsl2_available: wsl2
+        obs
+        tools: move tools
+        cinematic_3d_readiness: c3d
+        paid_apis_allowed: false
+    }
+}
+
+test "hardware_probe_returns_structured_report" {
+    provide { std.Unsafe, obs_bridge.obs.ObsWin, std.sys.Host } {
+        let rep = probe_hardware(.None)
+        assert rep.tools.len() == 8
+        assert !rep.paid_apis_allowed
+        assert rep.cinematic_3d_readiness.len() > 0
+        if rep.gpu.detected {
+            assert rep.gpu.vram_mb > 0
+            assert rep.gpu.name.len() > 0
+        }
+    }
+}

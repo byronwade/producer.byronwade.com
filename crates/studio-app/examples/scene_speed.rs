@@ -7,7 +7,7 @@
 //! them set PRODUCER_MOCK_OBS=1. It writes only to PRODUCER_ARTIFACT_DIR.
 use serde_json::{json, Value};
 use std::{
-    collections::{hash_map::DefaultHasher, HashMap},
+    collections::{hash_map::DefaultHasher, HashMap, HashSet},
     hash::{Hash, Hasher},
     io::{BufRead, BufReader, Read, Write},
     net::TcpStream,
@@ -110,17 +110,45 @@ struct Show {
     names: Vec<String>,
     at: usize,
     pictures: Option<Pictures>,
-    /// How each scene looks in the monitor, and how often it looked different.
+    /// How each scene looks in the monitor once nothing changes any more.
     looks: HashMap<usize, u64>,
+    /// How often the monitor came to the scene on air only later, or never.
+    late: usize,
     wrong: usize,
 }
 impl Show {
+    /// Shows each scene until its picture stays the same for 300 ms.
+    fn learn(&mut self) -> Result<(), Failure> {
+        for _ in 0..self.ids.len() {
+            let before = self.picture();
+            self.cut(json!({}))?;
+            let end = Instant::now() + Duration::from_secs(4);
+            let (mut last, mut since) = (before, Instant::now());
+            while Instant::now() < end && (last == before || since.elapsed() < Duration::from_millis(300)) {
+                sleep(Duration::from_millis(2));
+                if self.picture() != last {
+                    (last, since) = (self.picture(), Instant::now());
+                }
+            }
+            self.looks.insert(self.at, last.filter(|_| last != before).ok_or("A scene never reached the monitor.")?);
+        }
+        Ok(())
+    }
     /// The monitor has to end on the scene that is on air, whatever came before.
     fn check(&mut self) {
-        let Some(picture) = self.picture() else { return };
-        if *self.looks.entry(self.at).or_insert(picture) != picture {
-            self.wrong += 1;
+        let Some(look) = self.looks.get(&self.at).copied() else { return };
+        if self.picture() == Some(look) {
+            return;
         }
+        let end = Instant::now() + Duration::from_millis(1500);
+        while Instant::now() < end {
+            if self.picture() == Some(look) {
+                self.late += 1;
+                return;
+            }
+            sleep(Duration::from_millis(2));
+        }
+        self.wrong += 1;
     }
     fn next(&self) -> usize {
         (self.at + 1) % self.ids.len()
@@ -150,12 +178,20 @@ impl Show {
     fn picture(&self) -> Option<u64> {
         self.pictures.as_ref()?.lock().unwrap().last().map(|p| p.1)
     }
+    /// From the press to the first picture of the new scene in the monitor.
+    fn cut_seen(&self, pressed: Instant) -> Option<f64> {
+        let look = *self.looks.get(&self.at)?;
+        self.first(pressed, |hash| hash == look)
+    }
     /// From the press to the first different picture in the monitor.
     fn seen(&self, pressed: Instant, before: Option<u64>) -> Option<f64> {
+        self.first(pressed, |hash| Some(hash) != before)
+    }
+    fn first(&self, pressed: Instant, fits: impl Fn(u64) -> bool) -> Option<f64> {
         let pictures = self.pictures.as_ref()?;
         let end = pressed + Duration::from_millis(1500);
         while Instant::now() < end {
-            let found = pictures.lock().unwrap().iter().find(|(at, hash)| *at > pressed && Some(*hash) != before).copied();
+            let found = pictures.lock().unwrap().iter().find(|(at, hash)| *at > pressed && fits(*hash)).copied();
             if let Some((at, _)) = found {
                 return Some(ms(at - pressed));
             }
@@ -213,9 +249,14 @@ fn measure(studio: &StudioState, app: Phase6) -> Result<Value, Failure> {
     let live = studio.live_preview_frame()?;
     let stop = Arc::new(AtomicBool::new(false));
     let pictures = live["preview_url"].as_str().map(|url| watch(url, stop.clone())).transpose()?;
-    let mut show = Show { app, ids, names, at: 0, pictures, looks: HashMap::new(), wrong: 0 };
+    let mut show = Show { app, ids, names, at: 0, pictures, looks: HashMap::new(), late: 0, wrong: 0 };
     sleep(Duration::from_millis(700));
     let mut out = json!({"engine":live["obs_mode"],"scenes":SCENES,"layers_each":LAYERS});
+    if show.pictures.is_some() {
+        show.learn()?;
+        let looks: HashSet<u64> = show.looks.values().copied().collect();
+        out["scenes_told_apart"] = json!(looks.len());
+    }
 
     // What one request of the page costs the engine thread.
     for op in ["preview", "bootstrap"] {
@@ -264,10 +305,9 @@ fn measure(studio: &StudioState, app: Phase6) -> Result<Value, Failure> {
                 sleep(Duration::from_millis(90));
                 show.check();
                 show.forget();
-                let before = show.picture();
                 let pressed = Instant::now();
                 show.cut(json!({}))?;
-                match show.seen(pressed, before) {
+                match show.cut_seen(pressed) {
                     Some(t) => times.push(t),
                     None => missing += 1,
                 }
@@ -322,6 +362,12 @@ fn measure(studio: &StudioState, app: Phase6) -> Result<Value, Failure> {
     }
     out["cut_ms"]["after_a_fade"] = summary(times);
     if show.pictures.is_some() {
+        // What the monitor says about itself: how often it draws, and how long one picture takes.
+        let live = studio.live_preview_frame()?;
+        for key in ["fps", "frame_time_p99_ms", "avg_encode_ms", "p95_encode_ms", "preview_overwritten_frames"] {
+            out["monitor"][key] = live[key].clone();
+        }
+        out["late_pictures"] = json!(show.late);
         out["wrong_pictures"] = json!(show.wrong);
     }
     stop.store(true, Ordering::Relaxed);

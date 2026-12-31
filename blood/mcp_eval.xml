@@ -1,0 +1,42 @@
+<evaluation>
+  <qa_pair>
+    <question>Using studio_health_audit, how many total shots are tracked on the default ShotGrid/Kitsu production board?</question>
+    <answer>4</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>Call shot_list filtered by sequence SQ010 and department lighting with status review. What is the shot code?</question>
+    <answer>SQ010_SH020</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>Use scene_list_layers on the active scene. What is the filter_name on layer src1 (Main Camera OBS)?</question>
+    <answer>Chroma Key</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>Query bloodshot_film_stocks. How many photochemical AgX film stocks are included in Producer Blood?</question>
+    <answer>6</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>Call animation_sample_fcurve with curve spring_tactile and 32 frames. What is the reported curve kind?</question>
+    <answer>spring</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>Call studio_search_tools with domain interchange. How many industry interchange export tools match?</question>
+    <answer>4</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>Call studio_search_tools with no filter. How many total tools are indexed in producer-mcp-blood v1.0.0?</question>
+    <answer>72</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>Call workflow_check_compatibility for cinematic-3d-studio with vram_gb=10 and wsl2_available=true. What is overall_readiness?</question>
+    <answer>partial</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>Call bloodshot_picture_qa with mode flicker_pop. What is flicker_pop_count?</question>
+    <answer>1</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>Call studio_connect on a fresh state directory. Are workflowsShared and filmShared enabled by default? Answer true or false.</question>
+    <answer>false</answer>
+  </qa_pair>
+</evaluation>

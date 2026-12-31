@@ -1,0 +1,529 @@
+// Studio-grade Animation & Film Pipeline Views (v10):
+// 1. ShotGrid / Kitsu-grade Shot Production Board (department pills, takes, frame ranges)
+// 2. Timecoded Director Dailies & 6-Gate Delivery Pre-Flight QC Certificate
+// 3. Analytic F-Curve & Physical Spring Motion Graph (GPU canvas <= 90 strokes)
+// 4. 12-Viseme Preston-Blair / Aardman Lip-Sync & Blink Dope Sheet (GPU canvas <= 120 strokes)
+namespace producer_studio.views_pipeline
+
+priv fn cv_fill_rect(mut c: ui.canvas.Ctx, x: f32, y: f32, w: f32, h: f32, ink: ui.Color) {
+    let p0 = ui.canvas.Pt { x, y }
+    let p1 = ui.canvas.Pt { x: x + w, y }
+    let p2 = ui.canvas.Pt { x: x + w, y: y + h }
+    let p3 = ui.canvas.Pt { x, y: y + h }
+    c.tri_solid(p0, p1, p2, ink, 0u32)
+    c.tri_solid(p0, p2, p3, ink, 0u32)
+}
+
+priv fn status_fg(st: str, p: producer_studio.theme.Palette) -> ui.Color {
+    if st == "final" || st == "approved" || st == "pass" { p.ok }
+    else if st == "review" || st == "warn" { p.warn }
+    else if st == "wip" { p.accent_text }
+    else if st == "retake" || st == "fail" { p.danger }
+    else { p.muted }
+}
+
+priv fn status_bg(st: str, p: producer_studio.theme.Palette) -> ui.Color {
+    if st == "final" || st == "approved" || st == "pass" { p.ok_bg }
+    else if st == "review" || st == "warn" { p.warn_bg }
+    else if st == "wip" { p.accent_soft }
+    else if st == "retake" || st == "fail" { p.danger_bg }
+    else { p.neutral_pill_bg }
+}
+
+priv fn dept_short(dept: str) -> str {
+    if dept == "layout" { "LAY" }
+    else if dept == "animation" { "ANI" }
+    else if dept == "lighting" { "LGT" }
+    else if dept == "comp" { "CMP" }
+    else { "GRD" }
+}
+
+priv fn kpi_box(
+    key: str,
+    label: str,
+    value: str,
+    val_col: ui.Color,
+    p: producer_studio.theme.Palette,
+    mut v: ui.View<producer_studio.state.Msg>
+) {
+    let st = v.style(ui.Style {
+        bg: .Some(p.panel_raised)
+        border: .Some(p.border)
+        border_w: 1.0
+        radius: 10.0
+        pad: ui.Insets.xy(14.0, 10.0)
+    })
+    v.col(key, ui.Box { w: .Fill, gap: 3.0, style: st }) { mut v =>
+        v.text("${key}_l", label, v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_strong(10.5) }))
+        v.text("${key}_v", value, v.style(ui.Style { color: .Some(val_col), font: producer_studio.theme.font_num(18.0, true) }))
+    }
+}
+
+pub fn draw_shot_pipeline(
+    s: producer_studio.state.AppState,
+    p: producer_studio.theme.Palette,
+    vw: f32,
+    mut v: ui.View<producer_studio.state.Msg>
+) {
+    let narrow = producer_studio.theme.is_narrow(vw)
+    let quiet = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.0) })
+    let mono = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_mono(11.0) })
+    let faint = v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_strong(10.5) })
+    let pri = v.style(producer_studio.theme.commit_btn_style(p))
+    let subtle = v.style(producer_studio.theme.subtle_btn_style(p))
+    let group_st = v.style(producer_studio.theme.group_card_style(p))
+    let sum = obs_bridge.pipeline.board_summary(s.shot_board)
+
+    // Summary KPI strip
+    v.row("sp_kpis", ui.Box { w: .Fill, gap: 10.0 }) { mut v =>
+        kpi_box("sk_tot", "Total Shots", "${sum.total_shots}", p.fg, p, mut v)
+        kpi_box("sk_app", "Dept Approved", "${sum.completion_pct}%", p.ok, p, mut v)
+        kpi_box("sk_wip", "WIP / Review", "${sum.wip_tasks}", p.accent_text, p, mut v)
+        kpi_box("sk_nts", "Open Notes", "${sum.open_notes}", if sum.open_notes > 0 { p.warn } else { p.ok }, p, mut v)
+    }
+
+    // Action row
+    v.row("sp_bar", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
+        v.text("sp_bt", "ShotGrid / Kitsu board · Click any department badge to cycle status", quiet)
+        v.spacer("sp_bsp", .Fill, .Fixed { pt: 1.0 })
+        v.button_box("sp_qc", "Run Delivery QC", .Hug, .Hug, subtle, .RunDeliveryQc)
+        v.button_box("sp_add", "+ Add shot", .Hug, .Hug, pri, .AddShot)
+    }
+
+    // Shot production table
+    v.col("sp_tbl", ui.Box { w: .Fill, style: group_st }) { mut v =>
+        if !narrow {
+            v.row("sp_hdr", ui.Box { w: .Fill, align: .Center, gap: 10.0, pad: ui.Insets.xy(14.0, 9.0), style: v.style(ui.Style { bg: .Some(p.field) }) }) { mut v =>
+                v.row("sph0", ui.Box { w: .Fixed { pt: 64.0 } }) { mut v => v.text("spht0", "Frame", faint) }
+                v.row("sph1", ui.Box { w: .Fixed { pt: 196.0 } }) { mut v => v.text("spht1", "Shot & Camera", faint) }
+                v.row("sph2", ui.Box { w: .Fill }) { mut v => v.text("spht2", "Departments (LAY · ANI · LGT · CMP · GRD)", faint) }
+                v.row("sph3", ui.Box { w: .Fixed { pt: 92.0 }, justify: .End }) { mut v => v.text("spht3", "Take / Notes", faint) }
+            }
+        }
+        for i in 0..s.shot_board.shots.len() {
+            if i > 0 || !narrow { producer_studio.theme.divider_h(mut v, "spd_$i", p) }
+            let sh = s.shot_board.shots[i]
+            let sel = i == s.shot_idx
+            let r_st = v.style(ui.Style {
+                bg: .Some(if sel { p.selected } else { ui.Color.clear() })
+                hover_bg: .Some(if sel { p.selected } else { p.hover })
+                pad: ui.Insets.xy(14.0, 11.0)
+            })
+            let open_c: u64 = 0
+            for dn in sh.notes { if !dn.resolved { open_c += 1 } }
+            let img = producer_studio.textures.hero_id(s.tex, sh.artwork)
+            let row_gap: f32 = if narrow { 8.0 } else { 10.0 }
+            v.row("spr_$i", ui.Box { w: .Fill, align: .Center, gap: row_gap, style: r_st }) { mut v =>
+                v.on_click(.SelectShot { idx: i })
+                if !narrow {
+                    if !img.is_none() {
+                        v.image_styled("spth_$i", ui.Size { w: 64.0, h: 36.0 }, img, v.style(ui.Style { radius: 5.0, border: .Some(p.border), border_w: 1.0 }))
+                    } else {
+                        v.rect("spthp_$i", ui.Box { w: .Fixed { pt: 64.0 }, h: .Fixed { pt: 36.0 }, style: v.style(ui.Style { bg: .Some(p.field), radius: 5.0 }) })
+                    }
+                }
+                v.col("spm_$i", ui.Box { w: if narrow { .Fill } else { .Fixed { pt: 196.0 } }, gap: 2.0 }) { mut v =>
+                    v.row("spmh_$i", ui.Box { w: .Fill, align: .Center, gap: 6.0 }) { mut v =>
+                        v.text("spc_$i", sh.code, v.style(ui.Style { color: .Some(p.accent_text), font: producer_studio.theme.font_mono(11.0) }))
+                        v.text("spt_$i", sh.title, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.2) }))
+                    }
+                    v.text("spcam_$i", "${sh.frame_in}–${sh.frame_out} · ${sh.lens_mm}mm T${std.f32.round(sh.aperture_t * 10.0) / 10.0} · ${sh.aspect_ratio}", mono)
+                }
+                if !narrow {
+                    v.row("spdp_$i", ui.Box { w: .Fill, align: .Center, gap: 5.0 }) { mut v =>
+                        for di in 0..sh.departments.len() {
+                            let dt = sh.departments[di]
+                            let d_st = v.style(ui.Style {
+                                bg: .Some(status_bg(dt.status, p))
+                                hover_bg: .Some(p.hover)
+                                border: .Some(status_fg(dt.status, p))
+                                border_w: 0.8
+                                radius: 6.0
+                                pad: ui.Insets.xy(7.0, 4.0)
+                                color: .Some(status_fg(dt.status, p))
+                                font: producer_studio.theme.font_center(10.0, true)
+                            })
+                            v.button_box("spb_${i}_$di", "${dept_short(dt.dept)} · ${dt.status}", .Hug, .Hug, d_st, .CycleShotDept { idx: i, dept: dt.dept.clone() })
+                        }
+                    }
+                }
+                v.row("spact_$i", ui.Box { w: if narrow { .Hug } else { .Fixed { pt: 92.0 } }, align: .Center, justify: .End, gap: 5.0 }) { mut v =>
+                    producer_studio.theme.badge_pill_filled(mut v, "sptk_$i", "v${sh.take_version}", p.fg, p.neutral_pill_bg)
+                    if open_c > 0 {
+                        producer_studio.theme.badge_pill_filled(mut v, "spnt_$i", "$open_c", p.warn, p.warn_bg)
+                    }
+                }
+            }
+        }
+    }
+
+    // Selected shot detail strip
+    if s.shot_board.shots.len() > 0 {
+        let si = if s.shot_idx < s.shot_board.shots.len() { s.shot_idx } else { 0 }
+        let sh = s.shot_board.shots[si]
+        v.row("sp_sel", ui.Box { w: .Fill, align: .Center, gap: 12.0, style: v.style(producer_studio.theme.surface_card(p, 14.0)) }) { mut v =>
+            v.col("spsl_m", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
+                v.text("spsl_t", "${sh.code} · ${sh.title} (Take v${sh.take_version})", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.5) }))
+                v.text("spsl_c", "Camera: ${sh.camera_move} · Handles +${sh.handle_frames}f @ ${sh.fps}fps", quiet)
+            }
+            v.button_box("spsl_tk", "+ Bump Take", .Hug, .Hug, subtle, .BumpShotTake { idx: si })
+            v.button_box("spsl_dl", "Open Dailies →", .Hug, .Hug, pri, .SetFilmView { view: .Dailies })
+        }
+    }
+}
+
+pub fn draw_dailies_review(
+    s: producer_studio.state.AppState,
+    p: producer_studio.theme.Palette,
+    vw: f32,
+    mut v: ui.View<producer_studio.state.Msg>
+) {
+    let narrow = producer_studio.theme.is_narrow(vw)
+    let quiet = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.0) })
+    let mono = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_mono(11.0) })
+    let pri = v.style(producer_studio.theme.commit_btn_style(p))
+    let subtle = v.style(producer_studio.theme.subtle_btn_style(p))
+    let card = v.style(producer_studio.theme.surface_card(p, 16.0))
+    let group_st = v.style(producer_studio.theme.group_card_style(p))
+
+    if s.shot_board.shots.len() == 0 { return }
+    let si = if s.shot_idx < s.shot_board.shots.len() { s.shot_idx } else { 0 }
+    let sh = s.shot_board.shots[si]
+    let img = producer_studio.textures.hero_id(s.tex, sh.artwork)
+    let fw: f32 = if narrow { vw - 64.0 } else { 320.0 }
+    let fh = std.f32.round(fw * 0.5625)
+
+    // Selected shot Dailies header card
+    v.row("dl_hdr", ui.Box { w: .Fill, align: .Center, gap: 18.0, style: card }) { mut v =>
+        if !narrow && !img.is_none() {
+            v.stack("dl_fr", ui.Box { w: .Fixed { pt: fw }, h: .Fixed { pt: fh }, style: v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x090A0Eu32, 1.0)), radius: 8.0, clip_children: true }) }) { mut v =>
+                v.image_styled("dl_im", ui.Size { w: fw, h: fh }, img, v.style(ui.Style { radius: 8.0 }))
+                // 2.39:1 cinema matte bars on dailies plate
+                v.canvas_static("dl_matte", ui.Size { w: fw, h: fh }) { mut c =>
+                    let bar_h = std.num.max<f32>(0.0, (fh - (fw / 2.39)) * 0.5)
+                    if bar_h > 2.0 {
+                        cv_fill_rect(mut c, 0.0, 0.0, fw, bar_h, ui.Color.from_rgb(0x050507u32, 1.0))
+                        cv_fill_rect(mut c, 0.0, fh - bar_h, fw, bar_h, ui.Color.from_rgb(0x050507u32, 1.0))
+                    }
+                }
+            }
+        }
+        v.col("dl_meta", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+            v.row("dl_mt", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
+                producer_studio.theme.badge_pill_filled(mut v, "dl_cd", sh.code, p.accent_text, p.accent_soft)
+                producer_studio.theme.badge_pill_filled(mut v, "dl_tk", "Take v${sh.take_version}", p.fg, p.neutral_pill_bg)
+                producer_studio.theme.badge_pill_filled(mut v, "dl_ar", sh.aspect_ratio, p.muted, p.neutral_pill_bg)
+            }
+            v.text("dl_ti", sh.title, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(19.0) }))
+            v.text("dl_cm", "${sh.lens_mm}mm T${std.f32.round(sh.aperture_t * 10.0) / 10.0} · ${sh.frame_in}–${sh.frame_out} (${sh.fps}fps) · ${sh.camera_move}", mono)
+            v.row("dl_btns", ui.Box { gap: 8.0, pad: ui.Insets { top: 4.0, right: 0.0, bottom: 0.0, left: 0.0 } }) { mut v =>
+                v.button_box("dl_btk", "+ Bump Take", .Hug, .Hug, subtle, .BumpShotTake { idx: si })
+                v.button_box("dl_rqc", "Run 6-Gate Delivery QC", .Hug, .Hug, pri, .RunDeliveryQc)
+            }
+        }
+    }
+
+    // 6-Gate Delivery Pre-Flight QC Certificate
+    v.col("qc_card", ui.Box { w: .Fill, gap: 10.0, style: card }) { mut v =>
+        v.row("qc_top", ui.Box { w: .Fill, align: .Center, gap: 10.0 }) { mut v =>
+            v.text("qc_ht", "6-Gate Studio Delivery Pre-Flight QC", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(15.0) }))
+            v.spacer("qc_sp", .Fill, .Fixed { pt: 1.0 })
+            match s.last_qc {
+                .Some(rep) => {
+                    producer_studio.theme.badge_pill_filled(
+                        mut v,
+                        "qc_ov",
+                        "${rep.overall_status} · ${rep.pass_count}P/${rep.warn_count}W/${rep.fail_count}F",
+                        status_fg(rep.overall_status, p),
+                        status_bg(rep.overall_status, p)
+                    )
+                }
+                .None => {
+                    producer_studio.theme.badge_pill_filled(mut v, "qc_ov0", "Ready to run", p.muted, p.neutral_pill_bg)
+                }
+            }
+        }
+        match s.last_qc {
+            .None => {
+                v.text("qc_empty", "Checks BS.1770-4 loudness, WCAG 2.3.1 flash/flicker, SMPTE gamut, motion lint, shot approvals, and local-only licensing. Writes exports/qc_certificate.json.", quiet)
+            }
+            .Some(rep) => {
+                v.col("qc_list", ui.Box { w: .Fill, style: group_st }) { mut v =>
+                    for gi in 0..rep.gates.len() {
+                        if gi > 0 { producer_studio.theme.divider_h(mut v, "qcd_$gi", p) }
+                        let g = rep.gates[gi]
+                        v.row("qcg_$gi", ui.Box { w: .Fill, align: .Center, gap: 10.0, pad: ui.Insets.xy(14.0, 9.0) }) { mut v =>
+                            producer_studio.theme.badge_pill_filled(mut v, "qcb_$gi", g.status, status_fg(g.status, p), status_bg(g.status, p))
+                            v.col("qcm_$gi", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
+                                v.text("qcn_$gi", g.name, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.2) }))
+                                v.text("qcdl_$gi", g.detail, quiet)
+                            }
+                            v.text("qcmt_$gi", g.metric, mono)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Timecoded Dailies Notes feed + Add note
+    v.col("dn_sec", ui.Box { w: .Fill, gap: 10.0, style: card }) { mut v =>
+        v.text("dn_ht", "Timecoded Dailies Notes (${sh.notes.len()})", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(15.0) }))
+        v.row("dn_add", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
+            producer_studio.theme.inset_text_field(mut v, "dn_in", "Add a frame-accurate note at ${sh.frame_in + 24}...", s.dailies_note_field, 32.0, p, |move change| .DailiesNoteChange { change })
+            v.button_box("dn_go", "Add note", .Hug, .Hug, pri, .AddDailiesNote)
+        }
+        if sh.notes.len() == 0 {
+            v.text("dn_emp", "No dailies notes yet on ${sh.code}.", quiet)
+        } else {
+            v.col("dn_list", ui.Box { w: .Fill, style: group_st }) { mut v =>
+                for ni in 0..sh.notes.len() {
+                    if ni > 0 { producer_studio.theme.divider_h(mut v, "dnd_$ni", p) }
+                    let n = sh.notes[ni]
+                    v.row("dnr_$ni", ui.Box { w: .Fill, align: .Center, gap: 10.0, pad: ui.Insets.xy(14.0, 10.0) }) { mut v =>
+                        producer_studio.theme.badge_pill_filled(mut v, "dntc_$ni", n.timecode, p.accent_text, p.accent_soft)
+                        producer_studio.theme.badge_pill_filled(
+                            mut v,
+                            "dnsv_$ni",
+                            n.severity,
+                            if n.severity == "fix" { p.warn } else if n.severity == "approve" { p.ok } else { p.muted },
+                            if n.severity == "fix" { p.warn_bg } else if n.severity == "approve" { p.ok_bg } else { p.neutral_pill_bg }
+                        )
+                        v.col("dnm_$ni", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
+                            v.text("dntx_$ni", n.text, v.style(ui.Style { color: .Some(if n.resolved { p.muted } else { p.fg }), font: producer_studio.theme.font_body(12.2) }))
+                            v.text("dna_$ni", "f${n.frame} · ${n.author}", mono)
+                        }
+                        v.button_box("dnrs_$ni", if n.resolved { "Reopen" } else { "Resolve" }, .Hug, .Hug, subtle, .ToggleDailiesResolved { shot_idx: si, note_idx: ni })
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn draw_motion_graph(
+    s: producer_studio.state.AppState,
+    p: producer_studio.theme.Palette,
+    vw: f32,
+    mut v: ui.View<producer_studio.state.Msg>
+) {
+    let quiet = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.0) })
+    let mono = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_mono(11.0) })
+    let card = v.style(producer_studio.theme.surface_card(p, 16.0))
+    let curves = obs_bridge.pipeline.available_fcurves()
+    let rep = match obs_bridge.pipeline.sample_fcurve(s.fcurve_name, 36) {
+        .Ok(r) => r
+        .Err(_) => obs_bridge.pipeline.FCurveReport { curve: s.fcurve_name.clone(), kind: "error", frames: 0, peak_velocity: 0.0, max_overshoot: 0.0, samples: [] }
+    }
+    let gw = std.num.clamp<f32>(vw - 96.0, 260.0, 820.0)
+    let gh: f32 = 240.0
+
+    // Curve metrics strip
+    v.row("mg_kpis", ui.Box { w: .Fill, gap: 10.0 }) { mut v =>
+        kpi_box("mg_k1", "Active Curve", rep.curve, p.accent_text, p, mut v)
+        kpi_box("mg_k2", "Solver Kind", rep.kind, p.fg, p, mut v)
+        kpi_box("mg_k3", "Peak Velocity", "${rep.peak_velocity}/u", p.ok, p, mut v)
+        kpi_box("mg_k4", "Max Overshoot", "${std.f32.round(rep.max_overshoot * 1000.0) / 10.0}%", if rep.max_overshoot > 0.001 { p.warn } else { p.muted }, p, mut v)
+    }
+
+    // Curve picker pills (two clean rows of 5 so nothing overflows)
+    v.col("mg_pick", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+        v.row("mg_pr1", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+            for i in 0..5u64 {
+                let cv = curves[i].clone()
+                v.button_box("mgc_$i", cv, .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.fcurve_name == cv)), .SelectFCurve { curve: cv.clone() })
+            }
+        }
+        v.row("mg_pr2", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+            for i in 5..10u64 {
+                let cv = curves[i].clone()
+                v.button_box("mgc_$i", cv, .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.fcurve_name == cv)), .SelectFCurve { curve: cv.clone() })
+            }
+        }
+    }
+
+    // GPU Canvas F-Curve plot (<= 80 strokes total, safe below CTX_STROKES = 256)
+    v.col("mg_deck", ui.Box { w: .Fill, gap: 10.0, style: card }) { mut v =>
+        v.row("mg_leg", ui.Box { w: .Fill, align: .Center, gap: 14.0 }) { mut v =>
+            v.text("mg_lt", "F-Curve Position & Velocity Graph (36 sampled frames)", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.5) }))
+            v.spacer("mg_lsp", .Fill, .Fixed { pt: 1.0 })
+            v.row("mg_l1", ui.Box { align: .Center, gap: 5.0 }) { mut v =>
+                producer_studio.icons.draw_dot(mut v, "mg_ld1", 8.0, p.accent)
+                v.text("mg_lt1", "Value", quiet)
+            }
+            v.row("mg_l2", ui.Box { align: .Center, gap: 5.0 }) { mut v =>
+                producer_studio.icons.draw_dot(mut v, "mg_ld2", 8.0, p.ok)
+                v.text("mg_lt2", "Velocity", quiet)
+            }
+        }
+        let bg_st = v.style(ui.Style { bg: .Some(p.field), border: .Some(p.border), border_w: 1.0, radius: 10.0 })
+        v.canvas_static_styled("mg_cv", ui.Size { w: gw, h: gh }, bg_st) { mut c =>
+            let pad_x: f32 = 24.0
+            let plot_w = gw - pad_x * 2.0
+            let y0 = gh * 0.78      // value = 0.0
+            let y1 = gh * 0.24      // value = 1.0
+            let span_y = y0 - y1
+            let grid_st = ui.canvas.StrokeStyle { width: 1.0, ink: p.border }
+            let ref_st = ui.canvas.StrokeStyle { width: 1.2, ink: p.rim_strong }
+            c.line(ui.canvas.Pt { x: pad_x, y: y0 }, ui.canvas.Pt { x: pad_x + plot_w, y: y0 }, ref_st)
+            c.line(ui.canvas.Pt { x: pad_x, y: y1 }, ui.canvas.Pt { x: pad_x + plot_w, y: y1 }, ref_st)
+            c.line(ui.canvas.Pt { x: pad_x, y: (y0 + y1) * 0.5 }, ui.canvas.Pt { x: pad_x + plot_w, y: (y0 + y1) * 0.5 }, grid_st)
+            for gi in 0..5u64 {
+                let gx = pad_x + (gi.to_f32() / 4.0) * plot_w
+                c.line(ui.canvas.Pt { x: gx, y: 16.0 }, ui.canvas.Pt { x: gx, y: gh - 16.0 }, grid_st)
+            }
+            let n = rep.samples.len()
+            let v_scale = if rep.peak_velocity > 0.5 { rep.peak_velocity * 1.15 } else { 2.0 }
+            let val_st = ui.canvas.StrokeStyle { width: 2.6, ink: p.accent }
+            let vel_st = ui.canvas.StrokeStyle { width: 1.6, ink: p.ok }
+            if n > 1 {
+                for i in 1..n {
+                    let s0 = rep.samples[i - 1]
+                    let s1 = rep.samples[i]
+                    let x0 = pad_x + s0.u * plot_w
+                    let x1 = pad_x + s1.u * plot_w
+                    let vy0 = y0 - (s0.velocity / v_scale) * (span_y * 0.72)
+                    let vy1 = y0 - (s1.velocity / v_scale) * (span_y * 0.72)
+                    c.line(ui.canvas.Pt { x: x0, y: std.num.clamp<f32>(vy0, 12.0, gh - 12.0) }, ui.canvas.Pt { x: x1, y: std.num.clamp<f32>(vy1, 12.0, gh - 12.0) }, vel_st)
+                    let py0 = y0 - s0.value * span_y
+                    let py1 = y0 - s1.value * span_y
+                    c.line(ui.canvas.Pt { x: x0, y: std.num.clamp<f32>(py0, 10.0, gh - 10.0) }, ui.canvas.Pt { x: x1, y: std.num.clamp<f32>(py1, 10.0, gh - 10.0) }, val_st)
+                }
+            }
+        }
+        if rep.samples.len() >= 5 {
+            v.row("mg_ro", ui.Box { w: .Fill, gap: 12.0 }) { mut v =>
+                let picks: [u64; 5] = [0, 8, 17, 26, rep.samples.len() - 1]
+                for pi in 0..5u64 {
+                    let sp = rep.samples[picks[pi]]
+                    v.text("mgro_$pi", "f${sp.frame}: val=${sp.value} vel=${sp.velocity}", mono)
+                    if pi < 4 { v.spacer("mgsp_$pi", .Fill, .Fixed { pt: 1.0 }) }
+                }
+            }
+        }
+    }
+}
+
+priv fn viseme_color(vv: bloodshot_core.viseme.Viseme) -> ui.Color {
+    match vv {
+        .Rest => ui.Color.from_rgb(0x2D313Cu32, 1.0)
+        .Mm => ui.Color.from_rgb(0xEF4444u32, 1.0)
+        .Fv | .Th => ui.Color.from_rgb(0xF59E0Bu32, 1.0)
+        .Dd | .Ch => ui.Color.from_rgb(0x3B82F6u32, 1.0)
+        .Ee | .Eh => ui.Color.from_rgb(0x10B981u32, 1.0)
+        .Ah => ui.Color.from_rgb(0x0099FFu32, 1.0)
+        .Oh | .Ooh => ui.Color.from_rgb(0xA855F7u32, 1.0)
+        .Aside => ui.Color.from_rgb(0xEC4899u32, 1.0)
+    }
+}
+
+pub fn draw_lipsync_dopesheet(
+    s: producer_studio.state.AppState,
+    p: producer_studio.theme.Palette,
+    vw: f32,
+    mut v: ui.View<producer_studio.state.Msg>
+) {
+    let quiet = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.0) })
+    let mono = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_mono(11.0) })
+    let card = v.style(producer_studio.theme.surface_card(p, 16.0))
+    let group_st = v.style(producer_studio.theme.group_card_style(p))
+
+    let raw_dlg = if s.film_doc.scenes.len() > 0 && s.scene_idx < s.film_doc.scenes.len() {
+        s.film_doc.scenes[s.scene_idx].dialogue.trim().clone()
+    } else { "" }
+    let line = if raw_dlg.len() > 0 { raw_dlg } else { "Hello mom, welcome home to the harbor beacon!" }
+    let fps: u32 = if s.store.timeline_fps == 0 { 24u32 } else { s.store.timeline_fps }
+    let dur_s: f32 = 4.0
+    let words = bloodshot_core.viseme.words_from_script(line, 0.15, dur_s - 0.2)
+    let track = bloodshot_core.viseme.build_track(words.view_of(), dur_s, fps, bloodshot_core.viseme.Options.default())
+    let total_frames = (dur_s * fps.to_f32()).to_u32()
+    let fkeys = bloodshot_core.viseme.to_studio_face_keys(track.clone(), fps, total_frames, 32)
+    let dw = std.num.clamp<f32>(vw - 96.0, 260.0, 820.0)
+    let dh: f32 = 176.0
+
+    v.row("ls_kpis", ui.Box { w: .Fill, gap: 10.0 }) { mut v =>
+        kpi_box("lsk1", "Words Timed", "${words.len()}", p.fg, p, mut v)
+        kpi_box("lsk2", "Viseme Keys", "${track.keys.len()}", p.accent_text, p, mut v)
+        kpi_box("lsk3", "Blink Events", "${track.blinks.len()}", p.warn, p, mut v)
+        kpi_box("lsk4", "StudioFaceKeys", "${fkeys.len()}", p.ok, p, mut v)
+    }
+
+    v.col("ls_deck", ui.Box { w: .Fill, gap: 10.0, style: card }) { mut v =>
+        v.text("ls_dlg", "Dialogue: \"$line\"", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.0) }))
+        v.text("ls_sub", "Preston-Blair / Aardman 12-viseme lip-sync dope sheet (top: phoneme lane · middle: jaw open · bottom: blink lane)", quiet)
+        let bg_st = v.style(ui.Style { bg: .Some(p.field), border: .Some(p.border), border_w: 1.0, radius: 10.0 })
+        v.canvas_static_styled("ls_cv", ui.Size { w: dw, h: dh }, bg_st) { mut c =>
+            let n = track.cues.len()
+            if n > 0 {
+                // Bucket across 26 full-width columns (26 * 4 = 104 tris + <= 8 blink tris <= 116 tris total).
+                let cols: u64 = 26
+                let cw = dw / cols.to_f32()
+                for k in 0..cols {
+                    let start_i = (k * n) / cols
+                    let end_raw = ((k + 1) * n) / cols
+                    let end_i = if end_raw > start_i { end_raw } else { std.num.min<u64>(n, start_i + 1) }
+                    let mid_i = std.num.min<u64>(n - 1, (start_i + end_i) / 2)
+                    let cue = track.cues[mid_i]
+                    let has_blink = false
+                    for bi in start_i..end_i {
+                        if track.cues[bi].blink { has_blink = true }
+                    }
+                    let x = k.to_f32() * cw
+                    cv_fill_rect(mut c, x + 0.5, 16.0, std.num.max<f32>(2.0, cw - 1.0), 54.0, viseme_color(cue.viseme))
+                    let open_v: f32 = match cue.viseme {
+                        .Ah => 0.85
+                        .Oh => 0.68
+                        .Eh => 0.52
+                        .Ooh => 0.38
+                        .Ee => 0.34
+                        .Dd | .Ch => 0.25
+                        .Fv | .Th => 0.18
+                        _ => 0.05
+                    }
+                    let bh = open_v * 44.0
+                    cv_fill_rect(mut c, x + 0.5, 128.0 - bh, std.num.max<f32>(2.0, cw - 1.0), bh, p.accent)
+                    if has_blink {
+                        cv_fill_rect(mut c, x + 0.5, 140.0, std.num.max<f32>(3.0, cw - 1.0), 20.0, p.warn)
+                    }
+                }
+            }
+            let sep = ui.canvas.StrokeStyle { width: 1.0, ink: p.border }
+            c.line(ui.canvas.Pt { x: 0.0, y: 78.0 }, ui.canvas.Pt { x: dw, y: 78.0 }, sep)
+            c.line(ui.canvas.Pt { x: 0.0, y: 134.0 }, ui.canvas.Pt { x: dw, y: 134.0 }, sep)
+            let phx = (std.num.clamp<f32>(s.store.timeline_playhead_s / dur_s, 0.0, 1.0)) * dw
+            c.line(ui.canvas.Pt { x: phx, y: 0.0 }, ui.canvas.Pt { x: phx, y: dh }, ui.canvas.StrokeStyle { width: 2.0, ink: p.rec })
+        }
+
+        // First 6 timed words
+        v.row("ls_wds", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+            let max_w = std.num.min<u64>(words.len(), 6)
+            for wi in 0..max_w {
+                let wd = words[wi]
+                producer_studio.theme.badge_pill_filled(mut v, "lsw_$wi", "${wd.text} (${std.f32.round(wd.start_s * 10.0) / 10.0}s)", p.body, p.neutral_pill_bg)
+            }
+        }
+    }
+
+    // StudioFaceKey sample table
+    v.col("ls_tbl", ui.Box { w: .Fill, style: group_st }) { mut v =>
+        let show_n = std.num.min<u64>(fkeys.len(), 8)
+        for ki in 0..show_n {
+            if ki > 0 { producer_studio.theme.divider_h(mut v, "lsd_$ki", p) }
+            let fk = fkeys[ki]
+            v.row("lsr_$ki", ui.Box { w: .Fill, align: .Center, gap: 12.0, pad: ui.Insets.xy(14.0, 8.0) }) { mut v =>
+                producer_studio.theme.badge_pill_filled(mut v, "lsf_$ki", "f${fk.frame}", p.accent_text, p.accent_soft)
+                v.text("lsj_$ki", "open=${std.f32.round(fk.open * 100.0) / 100.0}", mono)
+                v.text("lssm_$ki", "smile=${std.f32.round(fk.smile * 100.0) / 100.0}", mono)
+                v.text("lsrn_$ki", "round=${std.f32.round(fk.round * 100.0) / 100.0}", mono)
+                v.spacer("lssp_$ki", .Fill, .Fixed { pt: 1.0 })
+                producer_studio.theme.badge_pill_filled(
+                    mut v,
+                    "lsb_$ki",
+                    if fk.blink > 0.5 { "BLINK" } else { "eyes open" },
+                    if fk.blink > 0.5 { p.warn } else { p.muted },
+                    if fk.blink > 0.5 { p.warn_bg } else { p.neutral_pill_bg }
+                )
+            }
+        }
+    }
+}

@@ -1,0 +1,503 @@
+// Creative rooms (v8 — complete all-views polish):
+// 1. Vector Illustration Canvas (matching 02-split-illustration-dark.png: explicit segmented
+//    dashed Cobalt selection box, centered artboard, reverse z-order layer stack, DirectWrite text)
+// 2. Unified Film Desk (Script | Storyboard 2-col GPU grid | Shots Linear table)
+// 3. Multi-track NLE Timeline (timecode ruler + track headers + GPU canvas + hairline Clips list)
+namespace producer_studio.views_creative
+
+priv fn hex_to_color(hex: str) -> ui.Color {
+    if hex == "#2f6df6" { ui.Color.from_rgb(0x2F6DF6u32, 1.0) }
+    else if hex == "#e6b88a" { ui.Color.from_rgb(0xE6B88Au32, 1.0) }
+    else if hex == "#1d212b" { ui.Color.from_rgb(0x1D212Bu32, 1.0) }
+    else if hex == "#f59e0b" { ui.Color.from_rgb(0xF59E0Bu32, 1.0) }
+    else if hex == "#34d399" || hex == "#10b981" { ui.Color.from_rgb(0x10B981u32, 1.0) }
+    else if hex == "#3b82f6" { ui.Color.from_rgb(0x3B82F6u32, 1.0) }
+    else if hex == "#a855f7" { ui.Color.from_rgb(0xA855F7u32, 1.0) }
+    else if hex == "#22c55e" { ui.Color.from_rgb(0x22C55Eu32, 1.0) }
+    else if hex == "#f97316" { ui.Color.from_rgb(0xF97316u32, 1.0) }
+    else { ui.Color.from_rgb(0xF3F4F6u32, 1.0) }
+}
+
+priv fn kind_icon(kind: str) -> producer_studio.icons.IconKind {
+    if kind == "rect" { .RectShape }
+    else if kind == "circle" { .CircleShape }
+    else if kind == "path" { .PathShape }
+    else { .TextShape }
+}
+
+priv fn cv_fill_rect(mut c: ui.canvas.Ctx, x: f32, y: f32, w: f32, h: f32, ink: ui.Color) {
+    let p0 = ui.canvas.Pt { x, y }
+    let p1 = ui.canvas.Pt { x: x + w, y }
+    let p2 = ui.canvas.Pt { x: x + w, y: y + h }
+    let p3 = ui.canvas.Pt { x, y: y + h }
+    c.tri_solid(p0, p1, p2, ink, 0u32)
+    c.tri_solid(p0, p2, p3, ink, 0u32)
+}
+
+priv fn cv_stroke_rect(mut c: ui.canvas.Ctx, x: f32, y: f32, w: f32, h: f32, lw: f32, ink: ui.Color) {
+    let st = ui.canvas.StrokeStyle { width: lw, ink }
+    c.line(ui.canvas.Pt { x, y }, ui.canvas.Pt { x: x + w, y }, st)
+    c.line(ui.canvas.Pt { x: x + w, y }, ui.canvas.Pt { x: x + w, y: y + h }, st)
+    c.line(ui.canvas.Pt { x: x + w, y: y + h }, ui.canvas.Pt { x, y: y + h }, st)
+    c.line(ui.canvas.Pt { x, y: y + h }, ui.canvas.Pt { x, y }, st)
+}
+
+priv fn cv_dashed_line(mut c: ui.canvas.Ctx, a: ui.canvas.Pt, b: ui.canvas.Pt, segs: u64, st: ui.canvas.StrokeStyle) {
+    if segs == 0 { return }
+    let n = segs.to_f32()
+    for i in 0..segs {
+        let t0 = i.to_f32() / n
+        let t1 = (i.to_f32() + 0.56) / n
+        c.line(
+            ui.canvas.Pt { x: a.x + (b.x - a.x) * t0, y: a.y + (b.y - a.y) * t0 },
+            ui.canvas.Pt { x: a.x + (b.x - a.x) * t1, y: a.y + (b.y - a.y) * t1 },
+            st
+        )
+    }
+}
+
+priv fn cv_stroke_rect_dashed(mut c: ui.canvas.Ctx, x: f32, y: f32, w: f32, h: f32, lw: f32, ink: ui.Color) {
+    let st = ui.canvas.StrokeStyle { width: lw, ink }
+    let hx: u64 = if w > 180.0 { 12u64 } else { 7u64 }
+    let vy: u64 = if h > 90.0 { 6u64 } else { 4u64 }
+    cv_dashed_line(mut c, ui.canvas.Pt { x, y }, ui.canvas.Pt { x: x + w, y }, hx, st)
+    cv_dashed_line(mut c, ui.canvas.Pt { x: x + w, y }, ui.canvas.Pt { x: x + w, y: y + h }, vy, st)
+    cv_dashed_line(mut c, ui.canvas.Pt { x: x + w, y: y + h }, ui.canvas.Pt { x, y: y + h }, hx, st)
+    cv_dashed_line(mut c, ui.canvas.Pt { x, y: y + h }, ui.canvas.Pt { x, y }, vy, st)
+}
+
+priv fn creator_btn(
+    key: str,
+    icon: producer_studio.icons.IconKind,
+    label: str,
+    kind: str,
+    p: producer_studio.theme.Palette,
+    mut v: ui.View<producer_studio.state.Msg>
+) {
+    let st = v.style(ui.Style {
+        bg: .Some(p.panel_raised)
+        hover_bg: .Some(p.selected)
+        border: .Some(p.rim)
+        border_w: 1.0
+        radius: 9.0
+        pad: ui.Insets.xy(12.0, 8.5)
+    })
+    v.row(key, ui.Box { w: .Fill, align: .Center, justify: .Center, gap: 7.0, style: st }) { mut v =>
+        v.on_click(.AddArtLayer { kind: kind.clone() })
+        producer_studio.icons.draw_icon(mut v, "${key}_ic", icon, 14.0, p.muted)
+        v.text("${key}_tx", label, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.5) }))
+    }
+}
+
+pub fn draw_art(
+    s: producer_studio.state.AppState,
+    p: producer_studio.theme.Palette,
+    vw: f32,
+    mut v: ui.View<producer_studio.state.Msg>
+) {
+    let narrow = producer_studio.theme.is_narrow(vw)
+    let quiet = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.5) })
+    let quiet_btn = v.style(producer_studio.theme.quiet_btn_style(p))
+    let subtle = v.style(producer_studio.theme.subtle_btn_style(p))
+    let ic_btn = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(p.hover), radius: 6.0 })
+    let art = s.store.illustrations[0]
+    let avail = if narrow { vw - 36.0 } else { vw - 52.0 }
+    let cw = std.num.clamp<f32>(avail, 280.0, 720.0)
+    let ch = std.f32.round(cw * 0.44)
+
+    v.scroll("art_sc", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.col("art_wrap", ui.Box { w: .Fill, gap: 0.0 }) { mut v =>
+            v.row("art_hdr", ui.Box { w: .Fill, align: .Center, gap: 10.0, pad: ui.Insets.xy(18.0, 11.0) }) { mut v =>
+                v.text("art_k", "Vector illustration", quiet)
+                v.text("art_t", art.name, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.5) }))
+                v.spacer("art_sp", .Fill, .Fixed { pt: 1.0 })
+                v.text("art_v", "v${art.version}", v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_num(12.0, false) }))
+            }
+            v.row("art_bar", ui.Box { w: .Fill, align: .Center, gap: 6.0, pad: ui.Insets { top: 0.0, right: 18.0, bottom: 12.0, left: 18.0 } }) { mut v =>
+                v.button_box("art_un", "Undo", .Hug, .Hug, quiet_btn, .UndoLastCard)
+                v.button_box("art_svg", "Export SVG", .Hug, .Hug, quiet_btn, .ExportArtSvg)
+                v.button_box("art_png", "Export PNG", .Hug, .Hug, subtle, .ExportArtPng)
+            }
+            producer_studio.theme.divider_h(mut v, "art_d1", p)
+
+            let stage_bg = v.style(ui.Style { bg: .Some(p.art_bg) })
+            let sx = cw / 640.0
+            let sy = ch / 360.0
+            // Symmetrically center the 496px artboard inside the dotted viewport
+            let ox = (cw - 496.0 * sx) * 0.5
+            let oy = (ch - 318.0 * sy) * 0.5
+            v.col("art_stage", ui.Box { w: .Fill, align: .Center, pad: ui.Insets.xy(20.0, 26.0), style: stage_bg }) { mut v =>
+                v.stack("art_canvas_stack", ui.Box { w: .Fixed { pt: cw }, h: .Fixed { pt: ch } }) { mut v =>
+                    v.canvas_static_styled("art_cv", ui.Size { w: cw, h: ch }, v.style(ui.Style { bg: .Some(p.art_bg), border: .Some(p.rim), border_w: 1.0, radius: 10.0 })) { mut c =>
+                        let dot_st = ui.canvas.StrokeStyle { width: 1.6, ink: if p.light { ui.Color.from_rgb(0xD8D3C9u32, 1.0) } else { ui.Color.from_rgb(0x25272Eu32, 1.0) } }
+                        let gx: f32 = 28.0
+                        while gx < cw {
+                            let gy: f32 = 24.0
+                            while gy < ch {
+                                c.line(ui.canvas.Pt { x: gx, y: gy }, ui.canvas.Pt { x: gx + 1.2, y: gy }, dot_st)
+                                gy += 36.0
+                            }
+                            gx += 42.0
+                        }
+                        for i in 0..art.layers.len() {
+                            let l = art.layers[i]
+                            if !l.visible { continue }
+                            let col = hex_to_color(l.color)
+                            let rx = ox + l.x * sx
+                            let ry = oy + l.y * sy
+                            let rw = l.w * sx
+                            let rh = l.h * sy
+                            if l.kind == "rect" {
+                                cv_fill_rect(mut c, rx, ry, rw, rh, col)
+                                cv_stroke_rect(mut c, rx, ry, rw, rh, 1.0, if p.light { ui.Color.from_rgb(0xD6D1C7u32, 1.0) } else { ui.Color.from_rgb(0x2C303Du32, 1.0) })
+                            } else if l.kind == "circle" {
+                                let rad = std.num.min<f32>(rw, rh) * 0.5
+                                c.arc(ui.canvas.Pt { x: rx + rw * 0.5, y: ry + rh * 0.5 }, rad * 0.5, 0.0, 6.283185, ui.canvas.StrokeStyle { width: rad, ink: col })
+                            } else if l.kind == "path" {
+                                let pst = ui.canvas.StrokeStyle { width: 3.0, ink: col }
+                                c.line(ui.canvas.Pt { x: rx, y: ry + rh }, ui.canvas.Pt { x: rx + rw * 0.5, y: ry }, pst)
+                                c.line(ui.canvas.Pt { x: rx + rw * 0.5, y: ry }, ui.canvas.Pt { x: rx + rw, y: ry + rh }, pst)
+                            }
+                            if i == s.art_layer_idx {
+                                cv_stroke_rect_dashed(mut c, rx - 5.0, ry - 5.0, rw + 10.0, rh + 10.0, 1.25, p.accent_text)
+                            }
+                        }
+                    }
+                    for i in 0..art.layers.len() {
+                        let l = art.layers[i]
+                        if !l.visible || l.kind != "text" { continue }
+                        let rx = ox + l.x * sx
+                        let ry = oy + l.y * sy
+                        let t_txt = if l.text.len() > 0 { l.text.clone() } else { l.name.clone() }
+                        let fpt: f32 = if i >= 4 { 17.0 } else { 19.0 }
+                        v.col("art_txt_pos_$i", ui.Box {
+                            w: .Fill
+                            h: .Fill
+                            pad: ui.Insets { top: ry, right: 0.0, bottom: 0.0, left: rx }
+                        }) { mut v =>
+                            v.text("art_txt_$i", t_txt, v.style(ui.Style { color: .Some(hex_to_color(l.color)), font: producer_studio.theme.font_strong(fpt) }))
+                        }
+                    }
+                }
+            }
+            producer_studio.theme.divider_h(mut v, "art_d2", p)
+
+            v.col("layers_sec", ui.Box { w: .Fill, pad: ui.Insets.xy(20.0, 16.0), gap: 10.0 }) { mut v =>
+                v.text("l_hdr", "Layers", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.5) }))
+                v.row("l_g1", ui.Box { w: .Fill, gap: 10.0 }) { mut v =>
+                    creator_btn("add_rect", .RectShape, "Rectangle", "rect", p, mut v)
+                    creator_btn("add_circ", .CircleShape, "Circle", "circle", p, mut v)
+                }
+                v.row("l_g2", ui.Box { w: .Fill, gap: 10.0 }) { mut v =>
+                    creator_btn("add_txt", .TextShape, "Text", "text", p, mut v)
+                    creator_btn("add_path", .PathShape, "Path", "path", p, mut v)
+                }
+                v.spacer("l_gap", .Fixed { pt: 1.0 }, .Fixed { pt: 4.0 })
+                let total_l = art.layers.len()
+                for ri in 0..total_l {
+                    let i = total_l - 1 - ri
+                    let l = art.layers[i]
+                    let sel = i == s.art_layer_idx
+                    let row_st = v.style(ui.Style {
+                        bg: .Some(if sel { p.selected } else { ui.Color.clear() })
+                        hover_bg: .Some(if sel { p.selected } else { p.hover })
+                        radius: 8.0
+                        pad: ui.Insets.xy(10.0, 7.0)
+                    })
+                    v.row("lr_$i", ui.Box { w: .Fill, align: .Center, gap: 9.0, style: row_st }) { mut v =>
+                        v.on_click(.SelectArtLayer { idx: i })
+                        producer_studio.icons.draw_icon(mut v, "lri_$i", kind_icon(l.kind), 14.0, if sel { p.accent_text } else { p.muted })
+                        v.text("lrn_$i", l.name, v.style(ui.Style { color: .Some(if l.visible { p.fg } else { p.faint }), font: if sel { producer_studio.theme.font_strong(12.5) } else { producer_studio.theme.font_body(12.5) } }))
+                        v.spacer("lrsp_$i", .Fill, .Fixed { pt: 1.0 })
+                        producer_studio.theme.neutral_icon_btn(mut v, "lv_$i", if l.visible { .Eye } else { .EyeOff }, 24.0, 13.5, p.muted, .ToggleArtLayerVisible { idx: i }, ic_btn)
+                        producer_studio.theme.neutral_icon_btn(mut v, "lu_$i", .ArrowUp, 24.0, 12.5, p.muted, .MoveArtLayerUp { idx: i }, ic_btn)
+                        producer_studio.theme.neutral_icon_btn(mut v, "ld_$i", .Trash, 24.0, 12.5, p.muted, .DeleteArtLayer { idx: i }, ic_btn)
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn scene_preview_img(s: producer_studio.state.AppState, i: u64) -> ui.ImageId {
+    let m = i % 4
+    if m == 0 { s.tex.film }
+    else if m == 1 { s.tex.studio3d }
+    else if m == 2 { s.tex.animate }
+    else { s.tex.stream }
+}
+
+priv fn draw_storyboard_card(
+    i: u64,
+    sc: obs_bridge.store.FilmScene,
+    sel: bool,
+    img_id: ui.ImageId,
+    cw: f32,
+    p: producer_studio.theme.Palette,
+    mut v: ui.View<producer_studio.state.Msg>
+) {
+    let ih = std.f32.round(cw * 0.44)
+    let card_st = v.style(ui.Style {
+        bg: .Some(p.panel_raised)
+        border: .Some(if sel { p.accent_border } else { p.border })
+        border_w: 1.0
+        radius: 12.0
+        clip_children: true
+    })
+    v.col("sbc_$i", ui.Box { w: .Fill, style: card_st }) { mut v =>
+        v.on_click(.SelectScene { idx: i })
+        if !img_id.is_none() {
+            v.image_styled("sbi_$i", ui.Size { w: cw, h: ih }, img_id, v.style(ui.Style { radius: 0.0 }))
+        } else {
+            v.rect("sbp_$i", ui.Box { w: .Fill, h: .Fixed { pt: ih }, style: v.style(ui.Style { bg: .Some(p.field) }) })
+        }
+        v.col("sbm_$i", ui.Box { w: .Fill, gap: 5.0, pad: ui.Insets.all(14.0) }) { mut v =>
+            v.row("sbh_$i", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
+                producer_studio.theme.badge_pill_filled(mut v, "sbn_$i", "SC${sc.number}", p.accent_text, p.accent_soft)
+                v.text("sbs_$i", sc.slugline, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.0) }))
+            }
+            v.text("sbf_$i", sc.framing, v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_mono(11.0) }))
+            v.text("sba_$i", sc.action, v.style(ui.Style { color: .Some(p.body), font: producer_studio.theme.font_body(12.0) }))
+        }
+    }
+}
+
+pub fn draw_film(
+    s: producer_studio.state.AppState,
+    p: producer_studio.theme.Palette,
+    vw: f32,
+    mut v: ui.View<producer_studio.state.Msg>
+) {
+    let narrow = producer_studio.theme.is_narrow(vw)
+    let h1 = v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(22.0) })
+    let quiet = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.5) })
+    let faint = v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_strong(11.0) })
+    let lbl = v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.0) })
+    let mono = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_mono(11.5) })
+    let pri = v.style(producer_studio.theme.commit_btn_style(p))
+    let subtle = v.style(producer_studio.theme.subtle_btn_style(p))
+    let group_st = v.style(producer_studio.theme.group_card_style(p))
+
+    v.scroll("film_sc", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.col("film_wrap", ui.Box { w: .Fill, pad: ui.Insets.xy(24.0, 20.0), gap: 16.0 }) { mut v =>
+            v.col("f_top_w", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
+                v.row("f_top", ui.Box { w: .Fill, align: .Center, gap: 10.0 }) { mut v =>
+                    v.text("f_h", "${s.film_doc.title}  ·  v${s.film_doc.version}", h1)
+                    v.spacer("f_tsp", .Fill, .Fixed { pt: 1.0 })
+                    v.button_box("fv_add", "+ Add scene", .Hug, .Hug, pri, .AddScene)
+                }
+                v.row("f_sub_r", ui.Box { w: .Fill, align: .Center, gap: 10.0 }) { mut v =>
+                    v.text("f_sub", "Script, Storyboard, Shot Pipeline & Dailies.", quiet)
+                    v.spacer("f_ssp", .Fill, .Fixed { pt: 1.0 })
+                    v.row("f_views", ui.Box { w: .Hug, gap: 4.0 }) { mut v =>
+                        v.button_box("fv_sc", "Script", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.film_view == .Script)), .SetFilmView { view: .Script })
+                        v.button_box("fv_bd", "Storyboard", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.film_view == .Storyboard)), .SetFilmView { view: .Storyboard })
+                        v.button_box("fv_sh", "Shot Pipeline", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.film_view == .ShotPipeline)), .SetFilmView { view: .ShotPipeline })
+                        v.button_box("fv_dl", "Dailies", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.film_view == .Dailies)), .SetFilmView { view: .Dailies })
+                    }
+                }
+            }
+            producer_studio.theme.divider_h(mut v, "f_div", p)
+
+            match s.film_view {
+                .Script => {
+                    v.row("f_body", ui.Box { w: .Fill, gap: 20.0 }) { mut v =>
+                        v.col("f_ed", ui.Box { w: .Fill, max_w: 760.0, gap: 12.0 }) { mut v =>
+                            v.text("fe_h", "Slugline", lbl)
+                            producer_studio.theme.inset_text_field(mut v, "in_slug", "EXT. LOCATION - TIME", s.slug_field, 32.0, p, |move change| .SlugChange { change })
+                            v.text("fe_f", "Framing & camera", lbl)
+                            producer_studio.theme.inset_text_field(mut v, "in_frame", "Lens and camera direction", s.framing_field, 32.0, p, |move change| .FramingChange { change })
+                            v.text("fe_a", "Action", lbl)
+                            producer_studio.theme.inset_text_field(mut v, "in_act", "Visual action beat", s.action_field, 48.0, p, |move change| .ActionChange { change })
+                            v.text("fe_d", "Dialogue", lbl)
+                            producer_studio.theme.inset_text_field(mut v, "in_dial", "Character dialogue", s.dialogue_field, 48.0, p, |move change| .DialogueChange { change })
+                            v.row("fe_btns", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
+                                v.button_box("f_save", if s.film_dirty { "Save *" } else { "Save scene" }, .Hug, .Hug, pri, .SaveFilm)
+                                v.button_box("f_undo", "Undo", .Hug, .Hug, subtle, .UndoFilm)
+                                v.button_box("f_ppm", "Export .ppm", .Hug, .Hug, subtle, .ExportContactSheet)
+                                if s.confirm_delete_scene {
+                                    v.button_box("f_del_y", "Confirm delete", .Hug, .Hug, v.style(ui.Style { bg: .Some(p.rec), color: .Some(ui.Color.from_rgb(0xFFFFFFu32, 1.0)), radius: 8.0, pad: ui.Insets.xy(12.0, 6.5), font: producer_studio.theme.font_center(12.0, true) }), .ConfirmDeleteScene)
+                                    v.button_box("f_del_n", "Cancel", .Hug, .Hug, subtle, .CancelDeleteScene)
+                                } else {
+                                    v.button_box("f_del", "Delete scene", .Hug, .Hug, v.style(producer_studio.theme.quiet_btn_style(p)), .AskDeleteScene)
+                                }
+                            }
+                        }
+                    }
+                }
+                .Storyboard => {
+                    let avail = if narrow { vw - 40.0 } else { vw - 48.0 }
+                    let cw = if narrow { avail } else { std.num.max<f32>(220.0, (avail - 16.0) * 0.5) }
+                    let n = s.film_doc.scenes.len()
+                    let i: u64 = 0
+                    while i < n {
+                        v.row("sbr_$i", ui.Box { w: .Fill, gap: 16.0 }) { mut v =>
+                            draw_storyboard_card(i, s.film_doc.scenes[i], i == s.scene_idx, scene_preview_img(s, i), cw, p, mut v)
+                            if !narrow && i + 1 < n {
+                                draw_storyboard_card(i + 1, s.film_doc.scenes[i + 1], (i + 1) == s.scene_idx, scene_preview_img(s, i + 1), cw, p, mut v)
+                            } else if !narrow {
+                                v.spacer("sb_pad_$i", .Fill, .Fixed { pt: 1.0 })
+                            }
+                        }
+                        i += if narrow { 1u64 } else { 2u64 }
+                    }
+                }
+                .ShotPipeline => {
+                    producer_studio.views_pipeline.draw_shot_pipeline(s, p, vw, mut v)
+                }
+                .Dailies => {
+                    producer_studio.views_pipeline.draw_dailies_review(s, p, vw, mut v)
+                }
+            }
+        }
+    }
+}
+
+pub fn draw_timeline(
+    s: producer_studio.state.AppState,
+    p: producer_studio.theme.Palette,
+    vw: f32,
+    mut v: ui.View<producer_studio.state.Msg>
+) {
+    let narrow = producer_studio.theme.is_narrow(vw)
+    let h1 = v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(22.0) })
+    let quiet = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.5) })
+    let faint = v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_num(10.5, false) })
+    let mono = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_mono(11.5) })
+    let subtle = v.style(producer_studio.theme.subtle_btn_style(p))
+    let pri = v.style(producer_studio.theme.commit_btn_style(p))
+    let group_st = v.style(producer_studio.theme.group_card_style(p))
+    let tw = std.num.clamp<f32>(vw - (if narrow { 96.0 } else { 142.0 }), 220.0, 820.0)
+    let eases = producer_studio.state.ease_names()
+
+    v.scroll("tl_sc", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.col("tl_wrap", ui.Box { w: .Fill, pad: ui.Insets.xy(24.0, 20.0), gap: 14.0 }) { mut v =>
+            v.col("tl_top_w", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
+                v.row("tl_top", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
+                    v.col("tl_hl", ui.Box { gap: 2.0 }) { mut v =>
+                        v.text("tl_h", "Editor  ·  ${s.store.timeline_fps} fps", h1)
+                        v.text("tl_s", "Playhead ${s.store.timeline_playhead_s}s · BPM ${s.bpm} · ${s.store.timeline_clips.len()} clips", quiet)
+                    }
+                    v.spacer("tl_tsp", .Fill, .Fixed { pt: 1.0 })
+                    v.row("tl_views", ui.Box { w: .Hug, gap: 4.0 }) { mut v =>
+                        v.button_box("ev_tl", "Timeline", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.editor_view == .Timeline)), .SetEditorView { view: .Timeline })
+                        v.button_box("ev_mg", "Motion Graph", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.editor_view == .MotionGraph)), .SetEditorView { view: .MotionGraph })
+                        v.button_box("ev_ls", "Lip-Sync", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.editor_view == .LipSync)), .SetEditorView { view: .LipSync })
+                    }
+                }
+                v.row("tl_btns", ui.Box { w: .Fill, align: .Center, gap: 6.0 }) { mut v =>
+                    v.button_box("ph_l", "−0.5s", .Hug, .Hug, subtle, .StepPlayhead { delta: -0.5 })
+                    v.button_box("ph_r", "+0.5s", .Hug, .Hug, subtle, .StepPlayhead { delta: 0.5 })
+                    v.button_box("tl_sp", "Split", .Hug, .Hug, subtle, .SplitClipAtPlayhead)
+                    v.button_box("tl_add", "+ Add clip", .Hug, .Hug, pri, .AddTimelineClip)
+                    v.spacer("tl_exsp", .Fill, .Fixed { pt: 1.0 })
+                    v.button_box("ex_otio", ".otio", .Hug, .Hug, subtle, .ExportOtio)
+                    v.button_box("ex_edl", ".edl", .Hug, .Hug, subtle, .ExportEdl)
+                    v.button_box("ex_srt", ".srt", .Hug, .Hug, subtle, .ExportSrt)
+                }
+            }
+            producer_studio.theme.divider_h(mut v, "tl_hdiv", p)
+
+            if s.editor_view == .MotionGraph {
+                producer_studio.views_pipeline.draw_motion_graph(s, p, vw, mut v)
+                return
+            }
+            if s.editor_view == .LipSync {
+                producer_studio.views_pipeline.draw_lipsync_dopesheet(s, p, vw, mut v)
+                return
+            }
+
+            // Timecode ruler + track headers + GPU canvas
+            v.col("tl_deck", ui.Box { w: .Fill, style: group_st }) { mut v =>
+                v.row("tl_ruler", ui.Box { w: .Fill, align: .Center, pad: ui.Insets.xy(12.0, 7.0), style: v.style(ui.Style { bg: .Some(p.field) }) }) { mut v =>
+                    v.spacer("tlr_l", .Fixed { pt: 62.0 }, .Fixed { pt: 1.0 })
+                    v.row("tlr_tc", ui.Box { w: .Fixed { pt: tw }, align: .Center }) { mut v =>
+                        let marks: [str; 6] = ["00:00", "00:04", "00:08", "00:12", "00:16", "00:20"]
+                        for mi in 0..6u64 {
+                            if mi > 0 { v.spacer("tms_$mi", .Fill, .Fixed { pt: 1.0 }) }
+                            v.text("tm_$mi", marks[mi], faint)
+                        }
+                    }
+                }
+                producer_studio.theme.divider_h(mut v, "tl_rd", p)
+                v.row("tl_lane_r", ui.Box { w: .Fill, align: .Center, pad: ui.Insets.xy(12.0, 8.0) }) { mut v =>
+                    v.col("tl_hdrs", ui.Box { w: .Fixed { pt: 62.0 }, h: .Fixed { pt: 192.0 }, pad: ui.Insets { top: 20.0, right: 8.0, bottom: 16.0, left: 0.0 } }) { mut v =>
+                        v.text("th_v1", "V1", v.style(ui.Style { color: .Some(p.accent_text), font: producer_studio.theme.font_strong(11.5) }))
+                        v.spacer("ths1", .Fixed { pt: 1.0 }, .Fill)
+                        v.text("th_v2", "V2", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(11.5) }))
+                        v.spacer("ths2", .Fixed { pt: 1.0 }, .Fill)
+                        v.text("th_a1", "A1", v.style(ui.Style { color: .Some(p.ok), font: producer_studio.theme.font_strong(11.5) }))
+                        v.spacer("ths3", .Fixed { pt: 1.0 }, .Fill)
+                        v.text("th_cp", "Captions", v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_strong(11.5) }))
+                    }
+                    let tl_bg = v.style(ui.Style { bg: .Some(p.field), border: .Some(p.border), border_w: 1.0, radius: 8.0 })
+                    v.canvas_static_styled("tl_cv", ui.Size { w: tw, h: 192.0 }, tl_bg) { mut c =>
+                        let grid_st = ui.canvas.StrokeStyle { width: 1.0, ink: p.border }
+                        let total_s: f32 = 20.0
+                        let sec_w = tw / total_s
+                        let bs: f32 = 0.0
+                        while bs <= total_s {
+                            let gx = bs * sec_w
+                            c.line(ui.canvas.Pt { x: gx, y: 0.0 }, ui.canvas.Pt { x: gx, y: 192.0 }, grid_st)
+                            bs += 2.0
+                        }
+                        for li in 0..4u64 {
+                            let ly = 18.0 + li.to_f32() * 42.0
+                            c.line(ui.canvas.Pt { x: 0.0, y: ly + 34.0 }, ui.canvas.Pt { x: tw, y: ly + 34.0 }, grid_st)
+                        }
+                        for ci in 0..s.store.timeline_clips.len() {
+                            let cl = s.store.timeline_clips[ci]
+                            let lane: f32 = if cl.track == "V1" { 0.0 } else if cl.track == "V2" { 1.0 } else if cl.track == "A1" { 2.0 } else { 3.0 }
+                            let cx = cl.start_s * sec_w
+                            let cw = std.num.max<f32>(16.0, cl.duration_s * sec_w)
+                            let cy = 20.0 + lane * 42.0
+                            let col = hex_to_color(cl.color)
+                            cv_fill_rect(mut c, cx, cy, cw, 28.0, col)
+                            if ci == s.clip_idx {
+                                cv_stroke_rect(mut c, cx, cy, cw, 28.0, 1.5, p.fg)
+                            }
+                        }
+                        let phx = s.store.timeline_playhead_s * sec_w
+                        c.line(ui.canvas.Pt { x: phx, y: 0.0 }, ui.canvas.Pt { x: phx, y: 192.0 }, ui.canvas.StrokeStyle { width: 2.0, ink: p.rec })
+                    }
+                }
+            }
+
+            v.row("tl_ease_row", ui.Box { w: .Fill, align: .Center, gap: 6.0 }) { mut v =>
+                v.text("e_lbl", "Ease:", quiet)
+                for i in 0..6u64 {
+                    v.button_box("ez_$i", eases[i], .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, i == s.ease_idx)), .SelectEase { idx: i })
+                }
+                v.spacer("bpm_sp", .Fill, .Fixed { pt: 1.0 })
+                v.text("bpm_t", "${s.bpm} BPM", mono)
+                v.button_box("bpm_m", "−4", .Hug, .Hug, subtle, .StepBpm { delta: -4 })
+                v.button_box("bpm_p", "+4", .Hug, .Hug, subtle, .StepBpm { delta: 4 })
+            }
+
+            // Hairline Clips table
+            v.text("tl_ch", "Clips (${s.store.timeline_clips.len()})", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(14.0) }))
+            v.col("tl_clips", ui.Box { w: .Fill, style: group_st }) { mut v =>
+                for i in 0..s.store.timeline_clips.len() {
+                    if i > 0 { producer_studio.theme.divider_h(mut v, "cldiv_$i", p) }
+                    let cl = s.store.timeline_clips[i]
+                    let sel = i == s.clip_idx
+                    let end_s = cl.start_s + cl.duration_s
+                    let row_st = v.style(ui.Style {
+                        bg: .Some(if sel { p.selected } else { ui.Color.clear() })
+                        hover_bg: .Some(p.hover)
+                        pad: ui.Insets.xy(16.0, 10.0)
+                    })
+                    v.row("clr_$i", ui.Box { w: .Fill, align: .Center, gap: 12.0, style: row_st }) { mut v =>
+                        v.on_click(.SelectClip { idx: i })
+                        producer_studio.icons.draw_dot(mut v, "cld_$i", 8.0, hex_to_color(cl.color))
+                        producer_studio.theme.badge_pill_filled(mut v, "clt_$i", cl.track, p.fg, p.neutral_pill_bg)
+                        v.text("cln_$i", cl.label, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.5) }))
+                        v.spacer("clsp_$i", .Fill, .Fixed { pt: 1.0 })
+                        v.text("cltm_$i", "${cl.start_s}s → ${end_s}s", mono)
+                        producer_studio.theme.badge_pill_filled(mut v, "cle_$i", cl.ease_id, p.accent_text, p.accent_soft)
+                    }
+                }
+            }
+        }
+    }
+}

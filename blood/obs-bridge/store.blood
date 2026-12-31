@@ -1,0 +1,586 @@
+// Canonical shared schema, validation, atomic disk persistence, and real asset exporters
+// used by both `producer_mcp` and `producer_studio` (single source of truth).
+namespace obs_bridge.store
+
+// === Editable AI Workflows ===
+
+@derive(std.Json)
+pub struct Stage {
+    pub id: str
+    pub order: u32
+    pub title: str
+    pub role: str
+    pub prompt_template: str
+    pub enabled: bool
+    pub vram_budget_gb: f32
+}
+
+@derive(std.Json)
+pub struct WorkflowSummary {
+    pub id: str
+    pub name: str
+    pub tagline: str
+    pub version: u32
+    pub stage_count: u64
+    pub enabled_stage_count: u64
+    pub local_only: bool
+}
+
+@derive(std.Json)
+pub struct Workflow {
+    pub id: str
+    pub name: str
+    pub tagline: str
+    pub version: u32
+    pub local_only: bool
+    pub forbid_paid_apis: bool
+    pub stages: Vec<Stage>
+}
+
+@derive(std.Json)
+pub struct CompatReport {
+    pub workflow_id: str
+    pub vram_gb: f32
+    pub wsl2_available: bool
+    pub overall_readiness: str
+    pub warnings: Vec<str>
+    pub recommendations: Vec<str>
+}
+
+pub fn builtin_workflows() -> Vec<Workflow> {
+    [
+        Workflow {
+            id: "cinematic-3d-studio"
+            name: "Local Cinematic 3D Studio"
+            tagline: "End-to-end local character production in Blender, ComfyUI, TRELLIS, and Cycles."
+            version: 1
+            local_only: true
+            forbid_paid_apis: true
+            stages: [
+                Stage { id: "character_concept", order: 1, title: "Character concept", role: "Concept Director", prompt_template: "Generate consistent turnaround references for {target} locally via ComfyUI.", enabled: true, vram_budget_gb: 8.0 }
+                Stage { id: "geometry_gen", order: 2, title: "3D generation", role: "3D Generator", prompt_template: "Compare local TRELLIS Studio candidates for {target}.", enabled: true, vram_budget_gb: 12.0 }
+                Stage { id: "high_poly_sculpt", order: 3, title: "High-poly sculpt", role: "Character Sculptor", prompt_template: "Refine anatomy and proportions for {target} in Blender.", enabled: true, vram_budget_gb: 4.0 }
+                Stage { id: "retopology_uvs", order: 4, title: "Retopology & UVs", role: "Topology Artist", prompt_template: "Build animation-friendly topology and UVs for {target}.", enabled: true, vram_budget_gb: 2.0 }
+                Stage { id: "materials_grooming", order: 5, title: "Materials & grooming", role: "Lookdev Artist", prompt_template: "Author PBR skin, eye, hair, and cloth shaders for {target}.", enabled: true, vram_budget_gb: 6.0 }
+                Stage { id: "rigging", order: 6, title: "Character rigging", role: "Rigger", prompt_template: "Rig {target} with Rigify/UniRig and verify deformation.", enabled: true, vram_budget_gb: 4.0 }
+                Stage { id: "visual_critique", order: 7, title: "Visual critique", role: "Supervisor", prompt_template: "Render front, 3/4, side, and back angles for {target} and score.", enabled: true, vram_budget_gb: 6.0 }
+                Stage { id: "cinematic_render", order: 8, title: "Cinematic render", role: "Lighting Artist", prompt_template: "Render final Cycles frames for {target}.", enabled: true, vram_budget_gb: 8.0 }
+            ]
+        }
+        Workflow {
+            id: "animated-character-shot"
+            name: "Animated Character Shot"
+            tagline: "Block, animate, light, and render a local character take in Blender."
+            version: 1
+            local_only: true
+            forbid_paid_apis: true
+            stages: [
+                Stage { id: "blocking", order: 1, title: "Pose blocking", role: "Animator", prompt_template: "Block key silhouettes for {target}.", enabled: true, vram_budget_gb: 2.0 }
+                Stage { id: "polish", order: 2, title: "Motion polish", role: "Animator", prompt_template: "Refine arcs and ease curves for {target}.", enabled: true, vram_budget_gb: 2.0 }
+                Stage { id: "render", order: 3, title: "Final render", role: "Lighting Artist", prompt_template: "Render {target} with Cycles or Eevee.", enabled: true, vram_budget_gb: 6.0 }
+            ]
+        }
+        Workflow {
+            id: "film-rough-cut"
+            name: "Film Rough Cut"
+            tagline: "Script-to-timeline assembly with local media checks and pacing notes."
+            version: 1
+            local_only: true
+            forbid_paid_apis: true
+            stages: [
+                Stage { id: "script_breakdown", order: 1, title: "Script breakdown", role: "Assistant Director", prompt_template: "Break {target} into scenes and shot beats.", enabled: true, vram_budget_gb: 0.0 }
+                Stage { id: "assembly", order: 2, title: "Rough assembly", role: "Editor", prompt_template: "Assemble selects and dialogue timing for {target}.", enabled: true, vram_budget_gb: 0.0 }
+                Stage { id: "qc_pass", order: 3, title: "QC & continuity", role: "QC Supervisor", prompt_template: "Audit pacing, contrast, and loudness for {target}.", enabled: true, vram_budget_gb: 0.0 }
+            ]
+        }
+        Workflow {
+            id: "live-show-director"
+            name: "Live Show Director"
+            tagline: "Prepare scenes, audio routing, and graphics safely before going live."
+            version: 1
+            local_only: true
+            forbid_paid_apis: true
+            stages: [
+                Stage { id: "scene_check", order: 1, title: "Scene check", role: "Stage Manager", prompt_template: "Verify camera, graphics, and lower thirds for {target}.", enabled: true, vram_budget_gb: 2.0 }
+                Stage { id: "audio_check", order: 2, title: "Audio check", role: "Audio Engineer", prompt_template: "Confirm mic levels and 6-track routing for {target}.", enabled: true, vram_budget_gb: 0.0 }
+            ]
+        }
+    ]
+}
+
+pub fn looks_like_secret(text: str) -> bool {
+    let low = std.text.ascii_lower_str(text)
+    if low.contains("sk-") || low.contains("sk_") || low.contains("pk_") || low.contains("ghp_") || low.contains("gho_") || low.contains("github_pat_") || low.contains("aiza") || low.contains("akia") || low.contains("hf_") || low.contains("glpat-") || low.contains("xai-") {
+        return true
+    }
+    if low.contains("password:") || low.contains("password=") || low.contains("bearer ") || low.contains("api_key=") || low.contains("api_key:") || low.contains("secret=") || low.contains("secret:") || low.contains("token=") || low.contains("token:") {
+        return true
+    }
+    false
+}
+
+pub fn has_unsafe_path(text: str) -> bool {
+    let low = std.text.ascii_lower_str(text)
+    text.contains("..") || low.contains("file://") || text.contains("\\\\") || (text.len() >= 3 && text.byte(1) == 58 && (text.byte(2) == 92 || text.byte(2) == 47))
+}
+
+pub fn is_safe_slug(s: str) -> bool {
+    if s.len() == 0 || s.len() > 64 { return false }
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        let ok = (b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 95 || b == 45
+        if !ok { return false }
+    }
+    true
+}
+
+pub fn summarize(wf: Workflow) -> WorkflowSummary {
+    let enabled: u64 = 0
+    for st in wf.stages {
+        if st.enabled { enabled += 1 }
+    }
+    WorkflowSummary {
+        id: wf.id.clone()
+        name: wf.name.clone()
+        tagline: wf.tagline.clone()
+        version: wf.version
+        stage_count: wf.stages.len()
+        enabled_stage_count: enabled
+        local_only: wf.local_only
+    }
+}
+
+pub fn check_compatibility(wf: Workflow, vram_gb: f32, wsl2_available: bool) -> CompatReport {
+    let warnings: Vec<str> = []
+    let recs: Vec<str> = []
+    if wf.id == "cinematic-3d-studio" {
+        if vram_gb < 12.0 {
+            warnings.push("Detected VRAM is below 12 GB; TRELLIS Studio needs ~12 GB VRAM and may require offloading or smaller scenes.")
+        }
+        if vram_gb < 24.0 {
+            warnings.push("Microsoft TRELLIS.2 targets Linux/WSL2 with 24 GB+ NVIDIA VRAM.")
+        }
+        if !wsl2_available {
+            warnings.push("WSL2 is not detected; Linux-only rigging/generation stages cannot run on Windows host directly.")
+        }
+        warnings.push("Hunyuan3D 2.1 carries territorial commercial-use license restrictions (confirm distribution region).")
+        recs.push("Keep local-only mode enabled and zero paid generation APIs.")
+        recs.push("Use isolated Python/CUDA venvs per 3D Studio tool.")
+    } else if vram_gb < 4.0 {
+        recs.push("Keep preview resolution modest on low-VRAM GPUs.")
+    }
+    let readiness = if wf.id == "cinematic-3d-studio" && (vram_gb < 12.0 || !wsl2_available) {
+        "partial"
+    } else if warnings.len() > 0 {
+        "license_review_required"
+    } else {
+        "ready"
+    }
+    CompatReport {
+        workflow_id: wf.id.clone()
+        vram_gb
+        wsl2_available
+        overall_readiness: readiness
+        warnings: move warnings
+        recommendations: move recs
+    }
+}
+
+pub fn render_orchestrator_prompt(wf: Workflow, target: str) -> str {
+    let safe_target = if target.trim().len() > 0 { target.trim().clone() } else { "Hero Asset" }
+    let lines: Vec<str> = [
+        "# ${wf.name} (v${wf.version})"
+        "Target: $safe_target"
+        "Constraints: local_only=${wf.local_only}, forbid_paid_apis=${wf.forbid_paid_apis}"
+        ""
+    ]
+    for st in wf.stages {
+        if st.enabled {
+            let expanded = st.prompt_template.replace("{target}", safe_target)
+            lines.push("## ${st.order}. ${st.title} (${st.role}, ~${st.vram_budget_gb} GB VRAM)")
+            lines.push(expanded)
+            lines.push("")
+        }
+    }
+    std.text.join(lines, "\n")
+}
+
+pub fn apply_stage_update(
+    mut workflows: Vec<Workflow>,
+    wf_id: str,
+    st_id: str,
+    prompt_opt: Option<str>,
+    enabled_opt: Option<bool>
+) -> Result<(u32, bool), str> {
+    if wf_id.len() == 0 || st_id.len() == 0 {
+        return .Err("Both workflow_id and stage_id are required.")
+    }
+    if prompt_opt is .Some(p) {
+        if looks_like_secret(p) {
+            return .Err("Do not store keys, tokens, or passwords in AI workflows.")
+        }
+        if has_unsafe_path(p) {
+            return .Err("Do not store OS paths or traversal sequences in stage prompts.")
+        }
+    }
+    for wf in mut workflows {
+        if wf.id == wf_id {
+            for st in mut wf.stages {
+                if st.id == st_id {
+                    if prompt_opt is .Some(p) { st.prompt_template = p.clone() }
+                    if enabled_opt is .Some(en) { st.enabled = en }
+                    wf.version += 1
+                    return .Ok((wf.version, st.enabled))
+                }
+            }
+            return .Err("Stage not found in workflow.")
+        }
+    }
+    .Err("Workflow not found.")
+}
+
+// === Unified Film Desk ===
+
+@derive(std.Json)
+pub struct FilmScene {
+    pub number: u32
+    pub slugline: str
+    pub framing: str
+    pub action: str
+    pub dialogue: str
+    pub duration_s: f32
+}
+
+@derive(std.Json)
+pub struct FilmDoc {
+    pub title: str
+    pub version: u32
+    pub stock_id: str
+    pub bpm: f64
+    pub fps: u32
+    pub scenes: Vec<FilmScene>
+}
+
+pub fn default_film_doc() -> FilmDoc {
+    FilmDoc {
+        title: "Harbor Signal"
+        version: 1
+        stock_id: "kodak_5219"
+        bpm: 112.0
+        fps: 24
+        scenes: [
+            FilmScene {
+                number: 1
+                slugline: "EXT. BREAKWATER - DUSK"
+                framing: "Wide 24mm, slow push toward lantern tower"
+                action: "Atlantic fog rolls across wet granite as the signal lamp wakes."
+                dialogue: "KEEPER: Keep the beacon steady until the ferry clears the shoal."
+                duration_s: 6.0
+            }
+            FilmScene {
+                number: 2
+                slugline: "INT. LANTERN ROOM - NIGHT"
+                framing: "Medium close 50mm, warm tungsten rim against rain glass"
+                action: "Brass gears click forward. A warm reflection crosses the visor."
+                dialogue: "KEEPER: Just one more turn and the harbor opens."
+                duration_s: 5.0
+            }
+            FilmScene {
+                number: 3
+                slugline: "EXT. HARBOR CHANNEL - DAWN"
+                framing: "Aerial reveal, AgX shadow roll-off into amber horizon"
+                action: "The ferry cuts a silver wake past the quiet bell buoy."
+                dialogue: "DISPATCH: Signal received. Welcome home."
+                duration_s: 7.0
+            }
+        ]
+    }
+}
+
+pub fn edit_film_scene(
+    mut doc: FilmDoc,
+    scene_number: u32,
+    expected_version: Option<u32>,
+    slugline: Option<str>,
+    framing: Option<str>,
+    action: Option<str>,
+    dialogue: Option<str>,
+    duration_s: Option<f32>
+) -> Result<u32, str> {
+    if expected_version is .Some(ev) {
+        if ev != doc.version {
+            return .Err("Version conflict: expected v$ev, current document is v${doc.version}. Reload first.")
+        }
+    }
+    if slugline is .Some(s) {
+        if looks_like_secret(s) { return .Err("Secrets are not allowed in film documents.") }
+    }
+    if framing is .Some(s) {
+        if looks_like_secret(s) { return .Err("Secrets are not allowed in film documents.") }
+    }
+    if action is .Some(s) {
+        if looks_like_secret(s) { return .Err("Secrets are not allowed in film documents.") }
+    }
+    if dialogue is .Some(s) {
+        if looks_like_secret(s) { return .Err("Secrets are not allowed in film documents.") }
+    }
+    for sc in mut doc.scenes {
+        if sc.number == scene_number {
+            if slugline is .Some(s) { sc.slugline = s.clone() }
+            if framing is .Some(s) { sc.framing = s.clone() }
+            if action is .Some(s) { sc.action = s.clone() }
+            if dialogue is .Some(s) { sc.dialogue = s.clone() }
+            if duration_s is .Some(d) {
+                sc.duration_s = std.num.clamp<f32>(d, 0.5, 300.0)
+            }
+            doc.version += 1
+            return .Ok(doc.version)
+        }
+    }
+    .Err("Scene $scene_number not found.")
+}
+
+pub fn add_film_scene(mut doc: FilmDoc, slugline: str, framing: str, action: str, dialogue: str) -> u32 {
+    let next_num: u32 = 1
+    for sc in doc.scenes {
+        if sc.number >= next_num { next_num = sc.number + 1 }
+    }
+    doc.scenes.push(FilmScene {
+        number: next_num
+        slugline: if slugline.trim().len() > 0 { slugline.clone() } else { "EXT. NEW SCENE - DAY" }
+        framing: if framing.trim().len() > 0 { framing.clone() } else { "Medium 35mm, locked tripod" }
+        action: action.clone()
+        dialogue: dialogue.clone()
+        duration_s: 4.0
+    })
+    doc.version += 1
+    next_num
+}
+
+pub fn delete_film_scene(mut doc: FilmDoc, scene_number: u32) -> Result<u32, str> {
+    if doc.scenes.len() <= 1 {
+        return .Err("Cannot delete the last remaining scene.")
+    }
+    let kept: Vec<FilmScene> = []
+    let removed = false
+    for sc in doc.scenes {
+        if sc.number == scene_number {
+            removed = true
+        } else {
+            kept.push(sc.clone())
+        }
+    }
+    if !removed {
+        return .Err("Scene $scene_number not found.")
+    }
+    doc.scenes = move kept
+    doc.version += 1
+    .Ok(doc.version)
+}
+
+// === Atomic Persistence & Real Asset Exports ===
+
+pub fn resolve_state_dir(explicit: Option<str>) -> str needs { std.sys.Env } {
+    if explicit is .Some(p) {
+        let t = p.trim()
+        if t.len() > 0 { return t.clone() }
+    }
+    let env_dir = std.sys.Env.var("PRODUCER_BLOOD_STATE_DIR")
+    if env_dir is .Some(p) {
+        let t = p.trim()
+        if t.len() > 0 { return t.clone() }
+    }
+    let local_app = std.sys.Env.var("LOCALAPPDATA")
+    if local_app is .Some(la) {
+        let t = la.trim()
+        if t.len() > 0 {
+            return std.path.join(t, "ProducerBlood")
+        }
+    }
+    "producer-blood-state"
+}
+
+priv fn atomic_write_text(dir: str, filename: str, content: str) -> Result<str, str> needs { std.sys.Fs } {
+    try { std.sys.Fs.make_dir_all(dir)? } catch { _ => return .Err("Failed to create directory: $dir") }
+    let target = std.path.join(dir, filename)
+    let tmp = std.path.join(dir, "$filename.tmp")
+    let data = std.bytes.of_str(content)
+    try { std.sys.Fs.write(tmp, data)? } catch { _ => return .Err("Failed to write temp file: $tmp") }
+    try { std.sys.Fs.rename(tmp, target)? } catch { _ => return .Err("Failed to commit file: $target") }
+    .Ok(target)
+}
+
+priv fn atomic_write_bytes(dir: str, filename: str, bytes: Vec<u8>) -> Result<str, str> needs { std.sys.Fs } {
+    try { std.sys.Fs.make_dir_all(dir)? } catch { _ => return .Err("Failed to create directory: $dir") }
+    let target = std.path.join(dir, filename)
+    let tmp = std.path.join(dir, "$filename.tmp")
+    try { std.sys.Fs.write(tmp, bytes)? } catch { _ => return .Err("Failed to write temp file: $tmp") }
+    try { std.sys.Fs.rename(tmp, target)? } catch { _ => return .Err("Failed to commit file: $target") }
+    .Ok(target)
+}
+
+pub fn load_workflows(state_dir: str) -> Vec<Workflow> needs { std.sys.Fs } {
+    let path = std.path.join(state_dir, "workflows.json")
+    let exists = std.sys.Fs.exists(path) catch { _ => false }
+    if !exists { return builtin_workflows() }
+    let raw = std.sys.Fs.read_text(path) catch { _ => return builtin_workflows() }
+    let decoded: Vec<Workflow> = std.json.decode(raw) catch { _ => return builtin_workflows() }
+    if decoded.len() == 0 { return builtin_workflows() }
+    move decoded
+}
+
+pub fn save_workflows(state_dir: str, workflows: Vec<Workflow>) -> Result<str, str> needs { std.sys.Fs } {
+    let json = std.json.encode(workflows)
+    atomic_write_text(state_dir, "workflows.json", json)
+}
+
+pub fn load_film_doc(state_dir: str) -> FilmDoc needs { std.sys.Fs } {
+    let path = std.path.join(state_dir, "film_doc.json")
+    let exists = std.sys.Fs.exists(path) catch { _ => false }
+    if !exists { return default_film_doc() }
+    let raw = std.sys.Fs.read_text(path) catch { _ => return default_film_doc() }
+    let decoded: FilmDoc = std.json.decode(raw) catch { _ => return default_film_doc() }
+    if decoded.scenes.len() == 0 { return default_film_doc() }
+    move decoded
+}
+
+pub fn save_film_doc(state_dir: str, doc: FilmDoc) -> Result<str, str> needs { std.sys.Fs } {
+    let json = std.json.encode(doc)
+    atomic_write_text(state_dir, "film_doc.json", json)
+}
+
+@derive(std.Json)
+pub struct LutExportResult {
+    pub stock_id: str
+    pub size: u32
+    pub path: str
+    pub bytes: u64
+}
+
+pub fn export_stock_lut_cube(state_dir: str, stock_id: str, size: u32) -> Result<LutExportResult, str> needs { std.sys.Fs } {
+    if !is_safe_slug(stock_id) {
+        return .Err("Invalid stock_id.")
+    }
+    let clamped: u64 = std.num.clamp<u64>(size.to_u64(), 9, 33)
+    let .Some(stock) = bloodshot_core.cinema.stock_by_id(stock_id) else {
+        return .Err("Unknown film stock: $stock_id")
+    }
+    let cube = bloodshot_core.cinema.generate_stock_cube(stock, clamped)
+    let bytes = cube.len()
+    let exports_dir = std.path.join(state_dir, "exports")
+    let filename = "${stock_id}_${clamped}.cube"
+    let path = atomic_write_text(exports_dir, filename, cube)?
+    .Ok(LutExportResult { stock_id: stock_id.clone(), size: clamped.to_u32(), path, bytes })
+}
+
+@derive(std.Json)
+pub struct ContactSheetExportResult {
+    pub path: str
+    pub width: u32
+    pub height: u32
+    pub tile_count: u64
+    pub stock_id: str
+    pub bytes: u64
+}
+
+priv fn make_scene_tile_rgb(scene_idx: u64, tw: u64, th: u64, stock: bloodshot_core.cinema.FilmStock) -> Vec<u8> {
+    let buf: Vec<u8> = Vec.with_capacity<u8>(tw * th * 3)
+    let hue_shift = (scene_idx % 4).to_f32()
+    for y in 0..th {
+        let ny = y.to_f32() / th.to_f32()
+        for x in 0..tw {
+            let nx = x.to_f32() / tw.to_f32()
+            // Distinct cinematic gradient swatch per scene graded through AgX film stock.
+            let r_base: f32 = std.num.clamp<f32>(0.12 + nx * 0.65 + hue_shift * 0.08 * (1.0 - ny), 0.0, 1.0)
+            let g_base: f32 = std.num.clamp<f32>(0.14 + (1.0 - ny) * 0.48 + (if scene_idx % 2 == 1 { 0.10 } else { 0.0 }), 0.0, 1.0)
+            let b_base: f32 = std.num.clamp<f32>(0.18 + ny * 0.52 + (if scene_idx % 3 == 0 { 0.12 } else { 0.0 }), 0.0, 1.0)
+            // Soft warm key-light glow near frame upper-third.
+            let dx = nx - (0.35 + (scene_idx % 3).to_f32() * 0.15)
+            let dy = ny - 0.36
+            let glow = std.f32.exp(-(dx * dx + dy * dy) * 7.5) * 0.32
+            let out = bloodshot_core.cinema.apply_stock_srgb(
+                stock,
+                bloodshot_core.cinema.Vec3 {
+                    x: std.num.clamp<f32>(r_base + glow, 0.0, 1.0).to_f64()
+                    y: std.num.clamp<f32>(g_base + glow * 0.8, 0.0, 1.0).to_f64()
+                    z: std.num.clamp<f32>(b_base + glow * 0.55, 0.0, 1.0).to_f64()
+                }
+            )
+            buf.push(std.f64.round(std.num.clamp<f64>(out.x, 0.0, 1.0) * 255.0).to_u8())
+            buf.push(std.f64.round(std.num.clamp<f64>(out.y, 0.0, 1.0) * 255.0).to_u8())
+            buf.push(std.f64.round(std.num.clamp<f64>(out.z, 0.0, 1.0) * 255.0).to_u8())
+        }
+    }
+    move buf
+}
+
+pub fn export_film_contact_sheet(state_dir: str, doc: FilmDoc) -> Result<ContactSheetExportResult, str> needs { std.sys.Fs } {
+    let stock = bloodshot_core.cinema.stock_by_id(doc.stock_id) ?? bloodshot_core.cinema.film_stocks()[0].clone()
+    let tw: u64 = 160
+    let th: u64 = 90
+    let tiles: Vec<bloodshot_core.sheet.ContactTile> = []
+    for i in 0..doc.scenes.len() {
+        let sc = doc.scenes[i]
+        let label = "SC${sc.number} ${sc.duration_s}S"
+        tiles.push(bloodshot_core.sheet.ContactTile {
+            label
+            rgb: make_scene_tile_rgb(i, tw, th, stock)
+        })
+    }
+    let cols: u64 = if tiles.len() <= 2 { tiles.len() } else if tiles.len() <= 4 { 2 } else { 3 }
+    let cfg = bloodshot_core.sheet.SheetConfig.new(tw, th, std.num.max<u64>(1, cols), true)
+    let (cw, ch, rgb) = bloodshot_core.sheet.compose_contact_sheet(tiles, cfg)
+    let ppm = bloodshot_core.sheet.encode_ppm_p6(cw, ch, rgb)
+    let bytes = ppm.len()
+    let exports_dir = std.path.join(state_dir, "exports")
+    let path = atomic_write_bytes(exports_dir, "film-contact-sheet.ppm", ppm)?
+    .Ok(ContactSheetExportResult {
+        path
+        width: cw
+        height: ch
+        tile_count: doc.scenes.len()
+        stock_id: stock.id.clone()
+        bytes
+    })
+}
+
+test "store_persists_workflows_film_doc_lut_and_contact_sheet_hermetically" {
+    provide { std.sys.Host } {
+        let td = std.r#test.TempDir.with_prefix("producer-blood-store-") catch { _ => {
+            assert false
+            return
+        } }
+        defer { td.close() catch { _ => {} } }
+        let dir = td.path().clone()
+
+        let wfs = load_workflows(dir)
+        assert wfs.len() == 4
+        let bad = apply_stage_update(mut wfs, "cinematic-3d-studio", "high_poly_sculpt", .Some("api_key=sk-1234567890"), .None)
+        assert bad.is_err()
+        let ok = apply_stage_update(mut wfs, "cinematic-3d-studio", "high_poly_sculpt", .Some("Refine hero silhouette for {target}."), .Some(true))
+        assert ok.is_ok()
+        let saved_wf = save_workflows(dir, wfs)
+        assert saved_wf.is_ok()
+        let reloaded_wf = load_workflows(dir)
+        assert reloaded_wf[0].version == 2
+        assert reloaded_wf[0].stages[2].prompt_template == "Refine hero silhouette for {target}."
+
+        let doc = load_film_doc(dir)
+        assert doc.scenes.len() == 3
+        let conflict = edit_film_scene(mut doc, 2, .Some(99), .None, .None, .Some("stale"), .None, .None)
+        assert conflict.is_err()
+        let edited = edit_film_scene(mut doc, 2, .Some(1), .None, .None, .Some("Rain strikes the lantern glass."), .None, .None)
+        assert edited.is_ok()
+        assert save_film_doc(dir, doc).is_ok()
+        let doc2 = load_film_doc(dir)
+        assert doc2.version == 2
+        assert doc2.scenes[1].action == "Rain strikes the lantern glass."
+
+        let lut = export_stock_lut_cube(dir, "kodak_5219", 9)
+        assert lut.is_ok()
+        if lut is .Ok(lr) { assert lr.bytes > 1000 }
+        let sheet = export_film_contact_sheet(dir, doc2)
+        assert sheet.is_ok()
+        if sheet is .Ok(sr) { assert sr.width > 160 && sr.bytes > 10000 }
+    }
+}

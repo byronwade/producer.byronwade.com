@@ -1,0 +1,492 @@
+// Broadcast Video Scopes (v7 — matching 07-video-scopes-dark.png with vertical 100%/75/50/25/0
+// scales, Trace slider, dashed Skin I-line, Skin/R/Mg/B/Yl labels, Histogram vertical graticules)
+// and Live Studio Control Room with zero-bleed Program Monitor + opaque badge pills.
+namespace producer_studio.views_live_scopes
+
+priv fn cv_stroke_rect(mut c: ui.canvas.Ctx, x: f32, y: f32, w: f32, h: f32, lw: f32, ink: ui.Color) {
+    let st = ui.canvas.StrokeStyle { width: lw, ink }
+    c.line(ui.canvas.Pt { x, y }, ui.canvas.Pt { x: x + w, y }, st)
+    c.line(ui.canvas.Pt { x: x + w, y }, ui.canvas.Pt { x: x + w, y: y + h }, st)
+    c.line(ui.canvas.Pt { x: x + w, y: y + h }, ui.canvas.Pt { x, y: y + h }, st)
+    c.line(ui.canvas.Pt { x, y: y + h }, ui.canvas.Pt { x, y }, st)
+}
+
+priv fn cv_dashed_line(mut c: ui.canvas.Ctx, a: ui.canvas.Pt, b: ui.canvas.Pt, segs: u64, st: ui.canvas.StrokeStyle) {
+    if segs == 0 { return }
+    let n = segs.to_f32()
+    for i in 0..segs {
+        let t0 = i.to_f32() / n
+        let t1 = (i.to_f32() + 0.56) / n
+        c.line(
+            ui.canvas.Pt { x: a.x + (b.x - a.x) * t0, y: a.y + (b.y - a.y) * t0 },
+            ui.canvas.Pt { x: a.x + (b.x - a.x) * t1, y: a.y + (b.y - a.y) * t1 },
+            st
+        )
+    }
+}
+
+priv fn scope_pill(key: str, label: str, p: producer_studio.theme.Palette, mut v: ui.View<producer_studio.state.Msg>) {
+    let st = v.style(ui.Style {
+        bg: .Some(p.panel_raised)
+        border: .Some(p.rim)
+        border_w: 1.0
+        radius: 7.0
+        pad: ui.Insets.xy(8.0, 3.0)
+    })
+    v.row(key, ui.Box { w: .Hug, align: .Center, gap: 5.0, style: st }) { mut v =>
+        v.text("${key}_t", label, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(11.5) }))
+        producer_studio.icons.draw_icon(mut v, "${key}_c", .ChevronDown, 10.5, p.muted)
+    }
+}
+
+priv fn ire_scale_col(key: str, sh: f32, p: producer_studio.theme.Palette, mut v: ui.View<producer_studio.state.Msg>) {
+    let st = v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_num(10.0, false) })
+    v.col(key, ui.Box { w: .Fixed { pt: 30.0 }, h: .Fixed { pt: sh }, align: .End, pad: ui.Insets { top: 4.0, right: 4.0, bottom: 4.0, left: 0.0 } }) { mut v =>
+        v.text("${key}_100", "100%", st)
+        v.spacer("${key}_s1", .Fixed { pt: 1.0 }, .Fill)
+        v.text("${key}_75", "75", st)
+        v.spacer("${key}_s2", .Fixed { pt: 1.0 }, .Fill)
+        v.text("${key}_50", "50", st)
+        v.spacer("${key}_s3", .Fixed { pt: 1.0 }, .Fill)
+        v.text("${key}_25", "25", st)
+        v.spacer("${key}_s4", .Fixed { pt: 1.0 }, .Fill)
+        v.text("${key}_0", "0", st)
+    }
+}
+
+priv fn draw_waveform(tel: obs_bridge.scopes.ScopeTelemetry, sw: f32, sh: f32, p: producer_studio.theme.Palette, mut v: ui.View<producer_studio.state.Msg>) {
+    let bg = v.style(ui.Style { bg: .Some(p.sheet) })
+    let grat_ink = if p.light { ui.Color.from_rgb(0xE2DED6u32, 1.0) } else { ui.Color.from_rgb(0x282930u32, 1.0) }
+    let sig_ink = if p.light { ui.Color.from_rgb(0x211D18u32, 1.0) } else { ui.Color.from_rgb(0xF0F2F7u32, 1.0) }
+    let plot_w = std.num.max<f32>(160.0, sw - 34.0)
+    v.row("wf_plot_r", ui.Box { w: .Fill, align: .Center }) { mut v =>
+        ire_scale_col("wf_ire", sh, p, mut v)
+        v.canvas_static_styled("cv_wf", ui.Size { w: plot_w, h: sh }, bg) { mut c =>
+            let grat = ui.canvas.StrokeStyle { width: 1.0, ink: grat_ink }
+            for gi in 0..5u64 {
+                let gy = sh - 10.0 - (gi.to_f32() * 0.25) * (sh - 20.0)
+                c.line(ui.canvas.Pt { x: 0.0, y: gy }, ui.canvas.Pt { x: plot_w - 6.0, y: gy }, grat)
+            }
+            let wf_w: u64 = 64
+            let wf_h: u64 = 24
+            let cell_w = (plot_w - 6.0) / 32.0
+            let emitted: u64 = 0
+            let y: u64 = 0
+            while y < wf_h && emitted < 220 {
+                let py = sh - 10.0 - (y.to_f32() / (wf_h - 1).to_f32()) * (sh - 20.0)
+                let x: u64 = 0
+                while x < wf_w && emitted < 220 {
+                    let hits = tel.waveform_cols[y * wf_w + x]
+                    if hits > 0 {
+                        let px = (x / 2).to_f32() * cell_w
+                        c.line(ui.canvas.Pt { x: px, y: py }, ui.canvas.Pt { x: px + cell_w - 0.5, y: py }, ui.canvas.StrokeStyle { width: 2.3, ink: sig_ink })
+                        emitted += 1
+                    }
+                    x += 2
+                }
+                y += 1
+            }
+        }
+    }
+}
+
+priv fn draw_parade(tel: obs_bridge.scopes.ScopeTelemetry, sw: f32, sh: f32, p: producer_studio.theme.Palette, mut v: ui.View<producer_studio.state.Msg>) {
+    let bg = v.style(ui.Style { bg: .Some(p.sheet) })
+    let grat_ink = if p.light { ui.Color.from_rgb(0xE2DED6u32, 1.0) } else { ui.Color.from_rgb(0x282930u32, 1.0) }
+    let plot_w = std.num.max<f32>(160.0, sw - 34.0)
+    v.row("pa_plot_r", ui.Box { w: .Fill, align: .Center }) { mut v =>
+        ire_scale_col("pa_ire", sh, p, mut v)
+        v.canvas_static_styled("cv_par", ui.Size { w: plot_w, h: sh }, bg) { mut c =>
+            let grat = ui.canvas.StrokeStyle { width: 1.0, ink: grat_ink }
+            let seg_w = (plot_w - 14.0) / 3.0
+            for gi in 0..5u64 {
+                let gy = sh - 10.0 - (gi.to_f32() * 0.25) * (sh - 20.0)
+                c.line(ui.canvas.Pt { x: 0.0, y: gy }, ui.canvas.Pt { x: seg_w - 5.0, y: gy }, grat)
+                c.line(ui.canvas.Pt { x: seg_w + 2.0, y: gy }, ui.canvas.Pt { x: seg_w * 2.0 - 3.0, y: gy }, grat)
+                c.line(ui.canvas.Pt { x: seg_w * 2.0 + 4.0, y: gy }, ui.canvas.Pt { x: plot_w - 6.0, y: gy }, grat)
+            }
+            let pw: u64 = 32
+            let ph: u64 = 24
+            let cell_w = (seg_w - 8.0) / 16.0
+            let st_r = ui.canvas.StrokeStyle { width: 2.3, ink: ui.Color.from_rgb(0xEF6865u32, 1.0) }
+            let st_g = ui.canvas.StrokeStyle { width: 2.3, ink: ui.Color.from_rgb(0x5EC282u32, 1.0) }
+            let st_b = ui.canvas.StrokeStyle { width: 2.3, ink: ui.Color.from_rgb(0x6486FFu32, 1.0) }
+            let emitted: u64 = 0
+            let y: u64 = 0
+            while y < ph && emitted < 220 {
+                let py = sh - 10.0 - (y.to_f32() / (ph - 1).to_f32()) * (sh - 20.0)
+                let x: u64 = 0
+                while x < pw && emitted < 220 {
+                    let idx = y * pw + x
+                    let bx = (x / 2).to_f32() * cell_w
+                    if tel.parade_r[idx] > 0 && emitted < 220 {
+                        c.line(ui.canvas.Pt { x: bx, y: py }, ui.canvas.Pt { x: bx + cell_w - 0.5, y: py }, st_r)
+                        emitted += 1
+                    }
+                    if tel.parade_g[idx] > 0 && emitted < 220 {
+                        c.line(ui.canvas.Pt { x: seg_w + 2.0 + bx, y: py }, ui.canvas.Pt { x: seg_w + 2.0 + bx + cell_w - 0.5, y: py }, st_g)
+                        emitted += 1
+                    }
+                    if tel.parade_b[idx] > 0 && emitted < 220 {
+                        c.line(ui.canvas.Pt { x: seg_w * 2.0 + 4.0 + bx, y: py }, ui.canvas.Pt { x: seg_w * 2.0 + 4.0 + bx + cell_w - 0.5, y: py }, st_b)
+                        emitted += 1
+                    }
+                    x += 2
+                }
+                y += 1
+            }
+        }
+    }
+}
+
+priv fn draw_vectorscope(tel: obs_bridge.scopes.ScopeTelemetry, sw: f32, sh: f32, p: producer_studio.theme.Palette, mut v: ui.View<producer_studio.state.Msg>) {
+    let bg = v.style(ui.Style { bg: .Some(p.sheet) })
+    let ring_ink = if p.light { ui.Color.from_rgb(0xC9C4BAu32, 1.0) } else { ui.Color.from_rgb(0x363841u32, 1.0) }
+    let cross_ink = if p.light { ui.Color.from_rgb(0xE2DED6u32, 1.0) } else { ui.Color.from_rgb(0x282930u32, 1.0) }
+    let skin_ink = if p.light { ui.Color.from_rgb(0x8B8278u32, 1.0) } else { ui.Color.from_rgb(0x555863u32, 1.0) }
+    let lbl_st = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(10.0) })
+    let cx = sw * 0.5
+    let cy = sh * 0.5
+    let rad = std.num.min<f32>(sw, sh) * 0.43
+
+    v.stack("vec_stack", ui.Box { w: .Fixed { pt: sw }, h: .Fixed { pt: sh } }) { mut v =>
+        v.canvas_static_styled("cv_vec", ui.Size { w: sw, h: sh }, bg) { mut c =>
+            c.arc(ui.canvas.Pt { x: cx, y: cy }, rad, 0.0, 6.283185, ui.canvas.StrokeStyle { width: 1.0, ink: ring_ink })
+            c.arc(ui.canvas.Pt { x: cx, y: cy }, rad * 0.5, 0.0, 6.283185, ui.canvas.StrokeStyle { width: 1.0, ink: cross_ink })
+            let cross = ui.canvas.StrokeStyle { width: 1.0, ink: cross_ink }
+            c.line(ui.canvas.Pt { x: cx - rad, y: cy }, ui.canvas.Pt { x: cx + rad, y: cy }, cross)
+            c.line(ui.canvas.Pt { x: cx, y: cy - rad }, ui.canvas.Pt { x: cx, y: cy + rad }, cross)
+            // Explicit segmented dashed Skin I-line (D3D12 shader ignores dash_period)
+            cv_dashed_line(
+                mut c,
+                ui.canvas.Pt { x: cx, y: cy },
+                ui.canvas.Pt { x: cx - rad * 0.40, y: cy - rad * 0.78 },
+                8u64,
+                ui.canvas.StrokeStyle { width: 1.15, ink: skin_ink }
+            )
+            // Target boxes
+            cv_stroke_rect(mut c, cx - rad * 0.16, cy - rad * 0.76, 6.0, 6.0, 1.0, ui.Color.from_rgb(0x888B94u32, 1.0))
+            cv_stroke_rect(mut c, cx + rad * 0.40, cy - rad * 0.62, 6.0, 6.0, 1.0, ui.Color.from_rgb(0x888B94u32, 1.0))
+            cv_stroke_rect(mut c, cx + rad * 0.58, cy + rad * 0.10, 6.0, 6.0, 1.0, ui.Color.from_rgb(0x888B94u32, 1.0))
+            cv_stroke_rect(mut c, cx - rad * 0.64, cy + rad * 0.06, 6.0, 6.0, 1.0, ui.Color.from_rgb(0x888B94u32, 1.0))
+            let dot_st = ui.canvas.StrokeStyle { width: 3.4, ink: if p.light { ui.Color.from_rgb(0x211D18u32, 1.0) } else { ui.Color.from_rgb(0xF5F7FCu32, 1.0) } }
+            let vs: u64 = 32
+            let emitted: u64 = 0
+            let max_r = rad * 0.90
+            let y: u64 = 0
+            while y < vs && emitted < 110 {
+                let x: u64 = 0
+                while x < vs && emitted < 110 {
+                    if tel.vector_grid[y * vs + x] > 0 {
+                        let nx = (x.to_f32() / (vs - 1).to_f32()) * 2.0 - 1.0
+                        let ny = (y.to_f32() / (vs - 1).to_f32()) * 2.0 - 1.0
+                        let ox = nx * rad * 0.88
+                        let oy = ny * rad * 0.88
+                        let dist = std.f32.sqrt(ox * ox + oy * oy)
+                        let sc_clamp = if dist > max_r { max_r / dist } else { 1.0 }
+                        let dx = cx + ox * sc_clamp
+                        let dy = cy + oy * sc_clamp
+                        c.line(ui.canvas.Pt { x: dx - 1.2, y: dy }, ui.canvas.Pt { x: dx + 1.2, y: dy }, dot_st)
+                        emitted += 1
+                    }
+                    x += 1
+                }
+                y += 1
+            }
+            // Center reticle dot
+            c.line(ui.canvas.Pt { x: cx - 1.2, y: cy }, ui.canvas.Pt { x: cx + 1.2, y: cy }, dot_st)
+        }
+        v.col("vl_skin", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { top: cy - rad * 0.86, left: cx - rad * 0.62, right: 0.0, bottom: 0.0 } }) { mut v => v.text("vlt_skin", "Skin", lbl_st) }
+        v.col("vl_r", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { top: cy - rad * 0.93, left: cx - rad * 0.14, right: 0.0, bottom: 0.0 } }) { mut v => v.text("vlt_r", "R", lbl_st) }
+        v.col("vl_mg", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { top: cy - rad * 0.74, left: cx + rad * 0.50, right: 0.0, bottom: 0.0 } }) { mut v => v.text("vlt_mg", "Mg", lbl_st) }
+        v.col("vl_b", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { top: cy + rad * 0.19, left: cx + rad * 0.62, right: 0.0, bottom: 0.0 } }) { mut v => v.text("vlt_b", "B", lbl_st) }
+        v.col("vl_yl", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { top: cy - rad * 0.08, left: cx - rad * 0.80, right: 0.0, bottom: 0.0 } }) { mut v => v.text("vlt_yl", "Yl", lbl_st) }
+    }
+}
+
+priv fn draw_histogram(tel: obs_bridge.scopes.ScopeTelemetry, sw: f32, sh: f32, p: producer_studio.theme.Palette, mut v: ui.View<producer_studio.state.Msg>) {
+    let bg = v.style(ui.Style { bg: .Some(p.sheet) })
+    let bar_ink = if p.light { ui.Color.from_rgb(0x211D18u32, 1.0) } else { ui.Color.from_rgb(0xE8EAF0u32, 1.0) }
+    let axis_ink = if p.light { ui.Color.from_rgb(0xCFCAC0u32, 1.0) } else { ui.Color.from_rgb(0x363841u32, 1.0) }
+    let grat_ink = if p.light { ui.Color.from_rgb(0xEAE6DEu32, 1.0) } else { ui.Color.from_rgb(0x212228u32, 1.0) }
+    v.canvas_static_styled("cv_his", ui.Size { w: sw, h: sh }, bg) { mut c =>
+        let max_v: u32 = 1
+        for i in 0..tel.histogram.len() {
+            if tel.histogram[i] > max_v { max_v = tel.histogram[i] }
+        }
+        let span = sw - 24.0
+        let g_st = ui.canvas.StrokeStyle { width: 1.0, ink: grat_ink }
+        for qi in 1..4u64 {
+            let gx = 12.0 + span * (qi.to_f32() * 0.25)
+            c.line(ui.canvas.Pt { x: gx, y: 8.0 }, ui.canvas.Pt { x: gx, y: sh - 12.0 }, g_st)
+        }
+        let bw = span / 64.0
+        let ax = ui.canvas.StrokeStyle { width: 1.0, ink: axis_ink }
+        c.line(ui.canvas.Pt { x: 12.0, y: sh - 12.0 }, ui.canvas.Pt { x: sw - 12.0, y: sh - 12.0 }, ax)
+        c.line(ui.canvas.Pt { x: 12.0, y: 8.0 }, ui.canvas.Pt { x: 12.0, y: sh - 12.0 }, ax)
+        let bar_st = ui.canvas.StrokeStyle { width: std.num.max<f32>(2.0, bw - 0.5), ink: bar_ink }
+        for i in 0..tel.histogram.len() {
+            let h_frac = tel.histogram[i].to_f32() / max_v.to_f32()
+            let bh = h_frac * (sh - 24.0)
+            if bh > 1.0 {
+                let bx = 12.0 + i.to_f32() * bw + bw * 0.5
+                c.line(ui.canvas.Pt { x: bx, y: sh - 12.0 }, ui.canvas.Pt { x: bx, y: sh - 12.0 - bh }, bar_st)
+            }
+        }
+    }
+}
+
+pub fn draw_scopes(
+    s: producer_studio.state.AppState,
+    p: producer_studio.theme.Palette,
+    vw: f32,
+    mut v: ui.View<producer_studio.state.Msg>
+) {
+    let narrow = producer_studio.theme.is_narrow(vw)
+    let quiet = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.0) })
+    let faint = v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_num(10.5, false) })
+    let mono = v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_num(11.5, true) })
+    let subtle = v.style(producer_studio.theme.subtle_btn_style(p))
+    let active_accent_tab = v.style(ui.Style {
+        bg: .Some(p.accent_soft)
+        color: .Some(p.accent_text)
+        radius: 7.0
+        pad: ui.Insets.xy(10.0, 5.0)
+        font: producer_studio.theme.font_center(12.0, true)
+    })
+    let avail_w = if narrow { vw - 24.0 } else { vw - 20.0 }
+    let sw = if s.scope_layout == .One || narrow { std.num.max<f32>(240.0, avail_w - 28.0) } else { std.num.max<f32>(180.0, (avail_w - 40.0) * 0.5) }
+    let sh: f32 = if narrow { 196.0 } else { 216.0 }
+    let stocks = bloodshot_core.cinema.film_stocks()
+
+    v.col("sc_root", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.row("sc_top", ui.Box { w: .Fill, align: .Center, gap: 10.0, pad: ui.Insets.xy(16.0, 10.0) }) { mut v =>
+            v.text("sc_t", "Video scopes", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(14.0) }))
+            v.spacer("sc_sp1", .Fill, .Fixed { pt: 1.0 })
+            v.text("sc_v", "v2", faint)
+            if !narrow {
+                producer_studio.theme.badge_pill_filled(mut v, "sc_pat", "Test signal · ${obs_bridge.scopes.pattern_label(s.scope_pattern)}", p.muted, p.panel_raised)
+            }
+            v.row("sc_pats", ui.Box { gap: 4.0 }) { mut v =>
+                v.button_box("sp_75", "75% bars", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.scope_pattern == .RgbBars75)), .SetScopePattern { pattern: .RgbBars75 })
+                v.button_box("sp_sm", "SMPTE", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.scope_pattern == .SmpteBars)), .SetScopePattern { pattern: .SmpteBars })
+                v.button_box("sp_cm", "Cam", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.scope_pattern == .StudioCam)), .SetScopePattern { pattern: .StudioCam })
+            }
+        }
+        v.row("sc_ctrl", ui.Box { w: .Fill, align: .Center, gap: 6.0, pad: ui.Insets { top: 0.0, right: 16.0, bottom: 10.0, left: 16.0 } }) { mut v =>
+            v.button_box("sl_1", "One", .Hug, .Hug, if s.scope_layout == .One { active_accent_tab } else { v.style(producer_studio.theme.quiet_tab_style(p, false)) }, .SetScopeLayout { layout: .One })
+            v.button_box("sl_2", "Two", .Hug, .Hug, if s.scope_layout == .Two { active_accent_tab } else { v.style(producer_studio.theme.quiet_tab_style(p, false)) }, .SetScopeLayout { layout: .Two })
+            v.button_box("sl_4", "Four", .Hug, .Hug, if s.scope_layout == .Four { active_accent_tab } else { v.style(producer_studio.theme.quiet_tab_style(p, false)) }, .SetScopeLayout { layout: .Four })
+            v.button_box("sl_rg", if s.scope_full_range { "Full range (0–255)  ⌄" } else { "Legal (16–235)  ⌄" }, .Hug, .Hug, subtle, .ToggleScopeFullRange)
+            if !narrow {
+                v.spacer("tr_g", .Fixed { pt: 6.0 }, .Fixed { pt: 1.0 })
+                v.text("tr_l", "Trace", faint)
+                v.canvas_static("tr_sl", ui.Size { w: 72.0, h: 14.0 }) { mut c =>
+                    c.line(ui.canvas.Pt { x: 2.0, y: 7.0 }, ui.canvas.Pt { x: 70.0, y: 7.0 }, ui.canvas.StrokeStyle { width: 4.0, ink: p.selected })
+                    c.line(ui.canvas.Pt { x: 2.0, y: 7.0 }, ui.canvas.Pt { x: 32.0, y: 7.0 }, ui.canvas.StrokeStyle { width: 4.0, ink: p.accent })
+                    c.arc(ui.canvas.Pt { x: 32.0, y: 7.0 }, 3.2, 0.0, 6.283185, ui.canvas.StrokeStyle { width: 4.4, ink: ui.Color.from_rgb(0xFFFFFFu32, 1.0) })
+                }
+            }
+            v.spacer("sc_csp", .Fill, .Fixed { pt: 1.0 })
+            if !narrow {
+                v.text("sc_read", "What these read", faint)
+                v.spacer("sc_rsp", .Fixed { pt: 8.0 }, .Fixed { pt: 1.0 })
+                v.button_box("btn_lut", "Export .cube", .Hug, .Hug, subtle, .ExportLut)
+            }
+        }
+        producer_studio.theme.divider_h(mut v, "sc_dtop", p)
+
+        v.scroll("sc_scroll", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.col("sc_grid", ui.Box { w: .Fill }) { mut v =>
+                if s.scope_layout == .One || narrow {
+                    v.col("s_wf", ui.Box { w: .Fill, gap: 6.0, pad: ui.Insets.all(10.0) }) { mut v =>
+                        scope_pill("wfl", "Waveform", p, mut v)
+                        draw_waveform(s.scope_data, sw, sh, p, mut v)
+                    }
+                    producer_studio.theme.divider_h(mut v, "sd_m1", p)
+                    v.col("s_pa", ui.Box { w: .Fill, gap: 6.0, pad: ui.Insets.all(10.0) }) { mut v =>
+                        scope_pill("pal", "RGB parade", p, mut v)
+                        draw_parade(s.scope_data, sw, sh, p, mut v)
+                    }
+                } else {
+                    v.row("s_r1", ui.Box { w: .Fill }) { mut v =>
+                        v.col("s_wf", ui.Box { w: .Fill, gap: 6.0, pad: ui.Insets.xy(10.0, 8.0) }) { mut v =>
+                            scope_pill("wfl", "Waveform", p, mut v)
+                            draw_waveform(s.scope_data, sw, sh, p, mut v)
+                        }
+                        producer_studio.theme.divider_v(mut v, "sd_v1", p)
+                        v.col("s_pa", ui.Box { w: .Fill, gap: 6.0, pad: ui.Insets.xy(10.0, 8.0) }) { mut v =>
+                            v.row("pah", ui.Box { w: .Fill, align: .Center }) { mut v =>
+                                scope_pill("pal", "RGB parade", p, mut v)
+                                v.spacer("pal_sp0", .Fixed { pt: 16.0 }, .Fixed { pt: 1.0 })
+                                v.text("pa_r", "Red", faint)
+                                v.spacer("pal_sp1", .Fill, .Fixed { pt: 1.0 })
+                                v.text("pa_g", "Green", faint)
+                                v.spacer("pal_sp2", .Fill, .Fixed { pt: 1.0 })
+                                v.text("pa_b", "Blue", faint)
+                                v.spacer("pal_sp3", .Fixed { pt: 22.0 }, .Fixed { pt: 1.0 })
+                            }
+                            draw_parade(s.scope_data, sw, sh, p, mut v)
+                        }
+                    }
+                    if s.scope_layout == .Four {
+                        producer_studio.theme.divider_h(mut v, "sd_mid", p)
+                        v.row("s_r2", ui.Box { w: .Fill }) { mut v =>
+                            v.col("s_vc", ui.Box { w: .Fill, gap: 4.0, pad: ui.Insets.xy(10.0, 8.0) }) { mut v =>
+                                scope_pill("vcl", "Vectorscope", p, mut v)
+                                draw_vectorscope(s.scope_data, sw, sh, p, mut v)
+                            }
+                            producer_studio.theme.divider_v(mut v, "sd_v2", p)
+                            v.col("s_hs", ui.Box { w: .Fill, gap: 4.0, pad: ui.Insets.xy(10.0, 8.0) }) { mut v =>
+                                scope_pill("hsl", "Histogram", p, mut v)
+                                draw_histogram(s.scope_data, sw, sh, p, mut v)
+                                v.row("hs_axis", ui.Box { w: .Fill, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
+                                    v.text("ha_0", "0", faint)
+                                    v.spacer("has1", .Fill, .Fixed { pt: 1.0 })
+                                    v.text("ha_25", "25", faint)
+                                    v.spacer("has2", .Fill, .Fixed { pt: 1.0 })
+                                    v.text("ha_50", "50", faint)
+                                    v.spacer("has3", .Fill, .Fixed { pt: 1.0 })
+                                    v.text("ha_75", "75", faint)
+                                    v.spacer("has4", .Fill, .Fixed { pt: 1.0 })
+                                    v.text("ha_100", "100%", faint)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                producer_studio.theme.divider_h(mut v, "sc_dfoot", p)
+                let sh_pct = std.f32.round(s.scope_data.shadows_clipped_pct * 100.0) / 100.0
+                let hi_pct = std.f32.round(s.scope_data.highlights_clipped_pct * 100.0) / 100.0
+                v.row("sc_foot", ui.Box { w: .Fill, align: .Center, gap: 14.0, pad: ui.Insets.xy(16.0, 10.0) }) { mut v =>
+                    v.text("sc_c1", "Shadows clipped", quiet)
+                    v.text("sc_c2", "Any $sh_pct%", mono)
+                    v.text("sc_c3", "Highlights clipped", quiet)
+                    v.text("sc_c4", "Any $hi_pct%", mono)
+                    v.spacer("sc_fsp", .Fill, .Fixed { pt: 1.0 })
+                    v.text("sc_px", "${s.scope_data.width} × ${s.scope_data.height}, ${s.scope_data.pixels_sampled} pixels sampled", quiet)
+                }
+
+                producer_studio.theme.divider_h(mut v, "sc_dqa", p)
+                v.row("sc_qa_bar", ui.Box { w: .Fill, align: .Center, gap: 6.0, pad: ui.Insets.xy(16.0, 10.0) }) { mut v =>
+                    for i in 0..std.num.min<u64>(stocks.len(), 5) {
+                        v.button_box("stk_$i", stocks[i].id, .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, i == s.stock_idx)), .SelectStock { idx: i })
+                    }
+                    v.spacer("qa_sp", .Fill, .Fixed { pt: 1.0 })
+                    v.button_box("btn_aq", "Audio QA", .Hug, .Hug, subtle, .RunAudioQa)
+                    v.button_box("btn_pq", "Flash QA", .Hug, .Hug, subtle, .RunPictureQa)
+                }
+            }
+        }
+    }
+}
+
+pub fn draw_live(
+    s: producer_studio.state.AppState,
+    p: producer_studio.theme.Palette,
+    vw: f32,
+    mut v: ui.View<producer_studio.state.Msg>
+) {
+    let narrow = producer_studio.theme.is_narrow(vw)
+    let h1 = v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(19.0) })
+    let quiet = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.0) })
+    let lbl = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_strong(11.5) })
+    let mono = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_num(11.5, false) })
+    let meter_bg = v.style(ui.Style { bg: .Some(p.field), radius: 999.0 })
+    let subtle = v.style(producer_studio.theme.subtle_btn_style(p))
+    let pri = v.style(producer_studio.theme.commit_btn_style(p))
+
+    let avail = if narrow { vw - 36.0 } else { vw - 260.0 }
+    let mon_w = std.num.clamp<f32>(if narrow { avail } else { avail - 40.0 }, 280.0, 520.0)
+    let mon_h = std.f32.round(mon_w * 0.5625)
+    let active_sc = s.store.scenes[if s.obs_scene_idx < s.store.scenes.len() { s.obs_scene_idx } else { 0 }]
+
+    v.scroll("lv_sc", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.col("lv_wrap", ui.Box { w: .Fill, pad: ui.Insets.xy(20.0, 12.0), gap: 12.0 }) { mut v =>
+            v.row("lv_top", ui.Box { w: .Fill, align: .Center, gap: 10.0 }) { mut v =>
+                v.text("lv_h", "Live Control Room", h1)
+                producer_studio.theme.badge_pill_filled(
+                    mut v,
+                    "lv_mode",
+                    if s.obs_live_active { "Live OBS ${s.hw.obs.version_string}" } else { "Safe synthetic" },
+                    if s.obs_live_active { p.ok } else { p.warn },
+                    if s.obs_live_active { p.ok_bg } else { p.warn_bg }
+                )
+                v.spacer("lv_tsp", .Fill, .Fixed { pt: 1.0 })
+                v.button_box("lv_tr", "Transition: ${s.store.transition_name}", .Hug, .Hug, subtle, .CycleTransition)
+                v.button_box("lv_obs", if s.obs_live_active { "Stop Live OBS" } else { "Connect Live OBS" }, .Hug, .Hug, pri, .TryStartLiveObs)
+            }
+            producer_studio.theme.divider_h(mut v, "lv_d1", p)
+
+            v.row("lv_body", ui.Box { w: .Fill, gap: 22.0 }) { mut v =>
+                v.col("lv_mon", ui.Box { w: .Fixed { pt: mon_w }, gap: 10.0 }) { mut v =>
+                    v.text("lm_lbl", "Program monitor · ${active_sc.name}", lbl)
+                    if !s.tex.monitor.is_none() {
+                        v.image_styled("lm_img", ui.Size { w: mon_w, h: mon_h }, s.tex.monitor, v.style(ui.Style { radius: 10.0 }))
+                    }
+                    v.row("lv_pads", ui.Box { gap: 6.0 }) { mut v =>
+                        v.button_box("pad1", "Intro sting", .Hug, .Hug, subtle, .TriggerSoundPad { pad: "Intro Sting" })
+                        v.button_box("pad2", "Applause", .Hug, .Hug, subtle, .TriggerSoundPad { pad: "Applause" })
+                        v.button_box("pad3", "Bell cue", .Hug, .Hug, subtle, .TriggerSoundPad { pad: "Bell Cue" })
+                        v.button_box("pad4", "Scopes", .Hug, .Hug, subtle, .RunQuickAction { action: "open_scopes" })
+                    }
+                }
+                if !narrow {
+                    producer_studio.theme.divider_v(mut v, "lv_dv", p)
+                    v.col("lv_sc_col", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+                        v.row("lsc_h", ui.Box { w: .Fill, align: .Center }) { mut v =>
+                            v.text("lsc_t", "Scenes", lbl)
+                            v.spacer("lsc_sp0", .Fill, .Fixed { pt: 1.0 })
+                            v.button_box("lsc_add", "+ Add", .Hug, .Hug, subtle, .AddObsScene)
+                        }
+                        for i in 0..s.store.scenes.len() {
+                            let sc = s.store.scenes[i]
+                            v.button_box("osc_$i", sc.name, .Fill, .Hug, v.style(producer_studio.theme.nav_item_style(p, i == s.obs_scene_idx)), .SelectObsScene { idx: i })
+                        }
+                        v.spacer("lsc_sp", .Fixed { pt: 1.0 }, .Fixed { pt: 10.0 })
+                        v.text("lsr_t", "Sources & filters", lbl)
+                        for i in 0..active_sc.sources.len() {
+                            let src = active_sc.sources[i]
+                            v.row("src_$i", ui.Box { w: .Fill, align: .Center, gap: 6.0, pad: ui.Insets.xy(4.0, 5.0) }) { mut v =>
+                                v.text("srcn_$i", src.name, quiet)
+                                v.spacer("srcsp_$i", .Fill, .Fixed { pt: 1.0 })
+                                v.button_box("sv_$i", if src.visible { "On" } else { "Off" }, .Hug, .Hug, subtle, .ToggleSourceVisible { idx: i })
+                                v.button_box("sf_$i", src.filter_name, .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, src.filter_enabled)), .ToggleSourceFilter { idx: i })
+                            }
+                            producer_studio.theme.divider_h(mut v, "srcd_$i", p)
+                        }
+                    }
+                }
+            }
+
+            producer_studio.theme.divider_h(mut v, "lv_d2", p)
+            v.col("lv_mix", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+                v.text("mix_h", "Audio mixer · 6 tracks (1s peak hold · 12 dB/s decay)", lbl)
+                for i in 0..s.store.audio_channels.len() {
+                    let ch = s.store.audio_channels[i]
+                    let level_frac = if ch.muted { 0.0 } else { std.num.clamp<f32>((ch.base_level_db + ch.db + 60.0) / 66.0, 0.04, 1.0) }
+                    let bw: f32 = if narrow { 100.0 } else { std.num.clamp<f32>(vw - 440.0, 140.0, 320.0) }
+                    let fill_col = if ch.muted { p.faint } else if level_frac > 0.85 { p.danger } else if level_frac > 0.65 { p.warn } else { p.ok }
+                    v.row("ac_$i", ui.Box { w: .Fill, align: .Center, gap: 12.0 }) { mut v =>
+                        v.row("acn_box_$i", ui.Box { w: .Fixed { pt: 132.0 } }) { mut v =>
+                            v.text("acn_$i", ch.name, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.5) }))
+                        }
+                        v.canvas_static_styled("acv_$i", ui.Size { w: bw, h: 8.0 }, meter_bg) { mut c =>
+                            if level_frac > 0.01 {
+                                c.line(ui.canvas.Pt { x: 2.0, y: 4.0 }, ui.canvas.Pt { x: std.num.max<f32>(4.0, bw * level_frac - 2.0), y: 4.0 }, ui.canvas.StrokeStyle { width: 6.0, ink: fill_col })
+                            }
+                        }
+                        v.spacer("acsp_$i", .Fill, .Fixed { pt: 1.0 })
+                        v.row("acd_box_$i", ui.Box { w: .Fixed { pt: 64.0 } }) { mut v =>
+                            v.text("acd_$i", "${ch.db} dB", mono)
+                        }
+                        v.button_box("acm_$i", "−3", .Hug, .Hug, subtle, .AudioStepDb { idx: i, delta: -3.0 })
+                        v.button_box("acp_$i", "+3", .Hug, .Hug, subtle, .AudioStepDb { idx: i, delta: 3.0 })
+                        v.button_box("acu_$i", if ch.muted { "Muted" } else { "Mute" }, .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, ch.muted)), .AudioToggleMute { idx: i })
+                    }
+                }
+            }
+        }
+    }
+}

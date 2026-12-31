@@ -1,0 +1,773 @@
+// Hub rooms & Settings matching 03-library-hub-dark.png, 04-productions-hub-dark.png,
+// 05-workspaces-hub-dark.png, and native-settings-dark-1440.png pixel-for-pixel.
+namespace producer_studio.views_hubs_settings
+
+priv fn settings_nav_item(
+    key: str,
+    icon: producer_studio.icons.IconKind,
+    label: str,
+    tab: producer_studio.state.SettingsTab,
+    s: producer_studio.state.AppState,
+    p: producer_studio.theme.Palette,
+    mut v: ui.View<producer_studio.state.Msg>
+) {
+    let q = s.settings_search_field.value.trim()
+    if q.len() > 0 && !std.text.ascii_lower_str(label).contains(std.text.ascii_lower_str(q)) {
+        return
+    }
+    let active = s.settings_tab == tab
+    let st = v.style(producer_studio.theme.settings_nav_item_style(p, active))
+    let ink = if active { p.accent_text } else { p.muted }
+    v.row(key, ui.Box { w: .Fill, h: .Fixed { pt: 33.0 }, align: .Center, gap: 10.0, style: st }) { mut v =>
+        v.on_click(.SetSettingsTab { tab })
+        producer_studio.icons.draw_icon(mut v, "${key}_ic", icon, 15.0, ink)
+        v.text("${key}_tx", label, v.style(ui.Style { color: .Some(if active { p.fg } else { p.body }), font: if active { producer_studio.theme.font_strong(13.0) } else { producer_studio.theme.font_body(13.0) } }))
+    }
+}
+
+pub fn draw_settings_sidebar(
+    s: producer_studio.state.AppState,
+    p: producer_studio.theme.Palette,
+    mut v: ui.View<producer_studio.state.Msg>
+) {
+    let side_st = v.style(ui.Style {
+        bg: .Some(p.canvas)
+        pad: ui.Insets { top: 8.0, right: 10.0, bottom: 12.0, left: 10.0 }
+    })
+    let grp_st = v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_body(11.5) })
+    let srch_st = v.style(ui.Style {
+        bg: .Some(p.field)
+        border: .Some(p.accent_border)
+        border_w: 1.0
+        radius: 9.0
+        pad: ui.Insets.xy(10.0, 2.0)
+    })
+
+    v.col("set_nav", ui.Box { w: .Fixed { pt: 240.0 }, h: .Fill, gap: 2.0, style: side_st }) { mut v =>
+        v.col("st_hdr", ui.Box { w: .Fill, pad: ui.Insets.xy(10.0, 6.0) }) { mut v =>
+            v.text("st_ht", "Settings", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(14.5) }))
+        }
+
+        v.spacer("ss_top", .Fixed { pt: 1.0 }, .Fixed { pt: 6.0 })
+        v.row("st_srch", ui.Box { w: .Fill, align: .Center, gap: 7.0, style: srch_st }) { mut v =>
+            producer_studio.icons.draw_icon(mut v, "st_sic", .Search, 13.5, p.muted)
+            producer_studio.theme.borderless_text_field(
+                mut v,
+                "st_sin",
+                "Search settings",
+                s.settings_search_field,
+                28.0,
+                12.5,
+                p,
+                |move change| .SettingsSearchChange { change }
+            )
+        }
+
+        v.spacer("ss0", .Fixed { pt: 1.0 }, .Fixed { pt: 10.0 })
+        v.col("sg_app_b", ui.Box { pad: ui.Insets.xy(10.0, 2.0) }) { mut v => v.text("sg_app", "App", grp_st) }
+        settings_nav_item("sn_lk", .Palette, "Look", .Look, s, p, mut v)
+        settings_nav_item("sn_ly", .Layout, "Layout", .Layout, s, p, mut v)
+        settings_nav_item("sn_sh", .Keyboard, "Shortcuts", .Shortcuts, s, p, mut v)
+
+        v.spacer("ss_st", .Fixed { pt: 1.0 }, .Fixed { pt: 8.0 })
+        v.col("sg_st_b", ui.Box { pad: ui.Insets.xy(10.0, 2.0) }) { mut v => v.text("sg_st", "Studio", grp_st) }
+        settings_nav_item("sn_rc", .Radio, "Recording", .Recording, s, p, mut v)
+        settings_nav_item("sn_sr", .Broadcast, "Streaming", .Streaming, s, p, mut v)
+        settings_nav_item("sn_dv", .Video, "Devices", .Devices, s, p, mut v)
+
+        v.spacer("ss1", .Fixed { pt: 1.0 }, .Fixed { pt: 8.0 })
+        v.col("sg_ai_b", ui.Box { pad: ui.Insets.xy(10.0, 2.0) }) { mut v => v.text("sg_ai", "AI", grp_st) }
+        settings_nav_item("sn_ac", .User, "Account", .Account, s, p, mut v)
+        settings_nav_item("sn_ch", .ChatBubble, "Chat", .Chat, s, p, mut v)
+        settings_nav_item("sn_ca", .Link, "Connected apps", .ConnectedApps, s, p, mut v)
+
+        v.spacer("ss2", .Fixed { pt: 1.0 }, .Fixed { pt: 8.0 })
+        v.col("sg_pc_b", ui.Box { pad: ui.Insets.xy(10.0, 2.0) }) { mut v => v.text("sg_pc", "This PC", grp_st) }
+        settings_nav_item("sn_tl", .Download, "Tooling & updates", .Tooling, s, p, mut v)
+        settings_nav_item("sn_fl", .Folder, "Files", .Files, s, p, mut v)
+        settings_nav_item("sn_pr", .Shield, "Privacy", .Privacy, s, p, mut v)
+        settings_nav_item("sn_ab", .Info, "About", .About, s, p, mut v)
+    }
+}
+
+priv fn lib_kind_icon(kind: str) -> producer_studio.icons.IconKind {
+    if kind == "audio" { .AudioWave }
+    else if kind == "3d" { .Cube }
+    else if kind == "luts" { .Palette }
+    else if kind == "renders" { .Brush }
+    else { .Film }
+}
+
+pub fn draw_framer_projects_rail(
+    s: producer_studio.state.AppState,
+    p: producer_studio.theme.Palette,
+    mut v: ui.View<producer_studio.state.Msg>
+) {
+    let side_st = v.style(ui.Style {
+        bg: .Some(p.canvas)
+        pad: ui.Insets { top: 12.0, right: 10.0, bottom: 12.0, left: 10.0 }
+    })
+    let grp_st = v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_strong(11.0) })
+    v.col("fpr_rail", ui.Box { w: .Fixed { pt: 240.0 }, h: .Fill, gap: 3.0, style: side_st }) { mut v =>
+        v.col("fpr_h", ui.Box { pad: ui.Insets.xy(10.0, 4.0) }) { mut v => v.text("fpr_ht", "Projects", grp_st) }
+        v.row("fpr_all", ui.Box { w: .Fill, h: .Fixed { pt: 33.0 }, align: .Center, gap: 9.0, style: v.style(producer_studio.theme.nav_item_style(p, true)) }) { mut v =>
+            producer_studio.icons.draw_icon(mut v, "fpra_ic", .Grid, 14.0, p.accent_text)
+            v.text("fpra_tx", "All (${s.store.productions.len()})", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.5) }))
+        }
+        v.row("fpr_new", ui.Box { w: .Fill, h: .Fixed { pt: 33.0 }, align: .Center, gap: 9.0, style: v.style(producer_studio.theme.nav_item_style(p, false)) }) { mut v =>
+            v.on_click(.CreateProduction { kind: "film" })
+            producer_studio.icons.draw_icon(mut v, "fprn_ic", .Plus, 14.0, p.muted)
+            v.text("fprn_tx", "New project", v.style(ui.Style { color: .Some(p.body), font: producer_studio.theme.font_body(12.5) }))
+        }
+        v.spacer("fpr_g", .Fixed { pt: 1.0 }, .Fixed { pt: 12.0 })
+        v.col("fpr_vh", ui.Box { pad: ui.Insets.xy(10.0, 4.0) }) { mut v => v.text("fpr_vht", "Open active views", grp_st) }
+        v.row("fpr_v1", ui.Box { w: .Fill, h: .Fixed { pt: 31.0 }, align: .Center, gap: 8.0, style: v.style(producer_studio.theme.nav_item_style(p, false)) }) { mut v =>
+            v.on_click(.SetProjectTab { tab: .SceneEditor })
+            producer_studio.icons.draw_icon(mut v, "fv1_ic", .Layers, 13.5, p.muted)
+            v.text("fv1_tx", "Scene Editor", v.style(ui.Style { color: .Some(p.body), font: producer_studio.theme.font_body(12.0) }))
+        }
+        v.row("fpr_v2", ui.Box { w: .Fill, h: .Fixed { pt: 31.0 }, align: .Center, gap: 8.0, style: v.style(producer_studio.theme.nav_item_style(p, false)) }) { mut v =>
+            v.on_click(.SetProjectTab { tab: .Editor })
+            producer_studio.icons.draw_icon(mut v, "fv2_ic", .Timeline, 13.5, p.muted)
+            v.text("fv2_tx", "Editor", v.style(ui.Style { color: .Some(p.body), font: producer_studio.theme.font_body(12.0) }))
+        }
+        v.row("fpr_v3", ui.Box { w: .Fill, h: .Fixed { pt: 31.0 }, align: .Center, gap: 8.0, style: v.style(producer_studio.theme.nav_item_style(p, false)) }) { mut v =>
+            v.on_click(.SetProjectTab { tab: .Film })
+            producer_studio.icons.draw_icon(mut v, "fv3_ic", .Film, 13.5, p.muted)
+            v.text("fv3_tx", "Film", v.style(ui.Style { color: .Some(p.body), font: producer_studio.theme.font_body(12.0) }))
+        }
+        v.row("fpr_v4", ui.Box { w: .Fill, h: .Fixed { pt: 31.0 }, align: .Center, gap: 8.0, style: v.style(producer_studio.theme.nav_item_style(p, false)) }) { mut v =>
+            v.on_click(.SetProjectTab { tab: .Studio3D })
+            producer_studio.icons.draw_icon(mut v, "fv4_ic", .Cube, 13.5, p.muted)
+            v.text("fv4_tx", "3D Studio", v.style(ui.Style { color: .Some(p.body), font: producer_studio.theme.font_body(12.0) }))
+        }
+    }
+}
+
+pub fn draw_framer_projects_grid(
+    s: producer_studio.state.AppState,
+    p: producer_studio.theme.Palette,
+    vw: f32,
+    mut v: ui.View<producer_studio.state.Msg>
+) {
+    let narrow = producer_studio.theme.is_narrow(vw)
+    let h1 = v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(24.0) })
+    let quiet = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.0) })
+    let blue_btn = v.style(producer_studio.theme.accent_btn_style(p))
+    let subtle = v.style(producer_studio.theme.subtle_btn_style(p))
+    let avail = if narrow { vw - 36.0 } else { vw - 64.0 }
+    let card_w = if narrow { avail } else { std.num.clamp<f32>((avail - 20.0) * 0.5, 280.0, 480.0) }
+    let img_h = std.f32.round(card_w * 0.5625)
+
+    v.scroll("fpg_sc", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.col("fpg_wrap", ui.Box { w: .Fill, pad: ui.Insets.xy(if narrow { 18.0 } else { 32.0 }, 24.0), gap: 22.0 }) { mut v =>
+            v.row("fpg_top", ui.Box { w: .Fill, align: .Center, gap: 10.0 }) { mut v =>
+                v.text("fpg_h", "All", h1)
+                v.spacer("fpg_sp", .Fill, .Fixed { pt: 1.0 })
+                v.button_box("fpg_nf", "+ New Film", .Hug, .Hug, subtle, .CreateProduction { kind: "film" })
+                v.button_box("fpg_np", "+ New Project", .Hug, .Hug, blue_btn, .CreateProduction { kind: "3d" })
+            }
+            let n = s.store.productions.len()
+            let i: u64 = 0
+            while i < n {
+                v.row("fpg_r_$i", ui.Box { w: .Fill, gap: 20.0 }) { mut v =>
+                    for off in 0..2u64 {
+                        let idx = i + off
+                        if (narrow && off > 0) || idx >= n { continue }
+                        let pr = s.store.productions[idx]
+                        let is_act = pr.id == s.store.active_production_id
+                        let img = producer_studio.textures.hero_id(s.tex, pr.artwork)
+                        let card_st = v.style(ui.Style {
+                            bg: .Some(p.panel_raised)
+                            hover_bg: .Some(p.hover)
+                            border: .Some(if is_act { p.accent_border } else { p.border })
+                            border_w: 1.0
+                            radius: 12.0
+                            clip_children: true
+                        })
+                        v.col("fpc_$idx", ui.Box { w: .Fixed { pt: card_w }, style: card_st }) { mut v =>
+                            v.on_click(.OpenProject { idx })
+                            if !img.is_none() {
+                                v.image_styled("fpi_$idx", ui.Size { w: card_w, h: img_h }, img, v.style(ui.Style { radius: 0.0 }))
+                            } else {
+                                v.rect("fpp_$idx", ui.Box { w: .Fixed { pt: card_w }, h: .Fixed { pt: img_h }, style: v.style(ui.Style { bg: .Some(p.field) }) })
+                            }
+                            v.row("fpm_$idx", ui.Box { w: .Fill, align: .Center, gap: 8.0, pad: ui.Insets.xy(14.0, 11.0) }) { mut v =>
+                                v.col("fpmt_$idx", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                                    v.text("fpn_$idx", pr.name, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.5) }))
+                                    v.text("fps_$idx", pr.subtitle, quiet)
+                                }
+                                producer_studio.theme.badge_pill_filled(mut v, "fpb_$idx", pr.kind, if is_act { p.accent_text } else { p.muted }, if is_act { p.accent_soft } else { p.neutral_pill_bg })
+                            }
+                        }
+                    }
+                    if !narrow && i + 1 >= n {
+                        v.spacer("fpg_pad_$i", .Fill, .Fixed { pt: 1.0 })
+                    }
+                }
+                i += if narrow { 1u64 } else { 2u64 }
+            }
+        }
+    }
+}
+
+pub fn draw_productions(
+    s: producer_studio.state.AppState,
+    p: producer_studio.theme.Palette,
+    vw: f32,
+    mut v: ui.View<producer_studio.state.Msg>
+) {
+    let narrow = producer_studio.theme.is_narrow(vw)
+    let h1 = v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(28.0) })
+    let quiet = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.5) })
+    let pri = v.style(producer_studio.theme.commit_btn_style(p))
+    let subtle = v.style(producer_studio.theme.subtle_btn_style(p))
+
+    v.scroll("pr_sc", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.col("pr_wrap", ui.Box { w: .Fill, pad: ui.Insets.xy(if narrow { 18.0 } else { 32.0 }, 26.0), gap: 28.0 }) { mut v =>
+            v.row("pr_top", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
+                v.col("pr_hl", ui.Box { gap: 3.0 }) { mut v =>
+                    v.text("pr_h", "Productions", h1)
+                    v.text("pr_s", "Scenes, timelines and deliverables for each project.", quiet)
+                }
+                v.spacer("pr_tsp", .Fill, .Fixed { pt: 1.0 })
+                v.button_box("np_new", "+ New production", .Hug, .Hug, pri, .CreateProduction { kind: "film" })
+                if !narrow {
+                    v.row("np_f", ui.Box { w: .Hug, align: .Center, gap: 6.0, style: subtle }) { mut v =>
+                        v.on_click(.CreateProduction { kind: "film" })
+                        producer_studio.icons.draw_icon(mut v, "npf_i", .Film, 13.5, p.muted)
+                        v.text("npf_t", "Film", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.0) }))
+                    }
+                    v.row("np_l", ui.Box { w: .Hug, align: .Center, gap: 6.0, style: subtle }) { mut v =>
+                        v.on_click(.CreateProduction { kind: "live" })
+                        producer_studio.icons.draw_icon(mut v, "npl_i", .Broadcast, 13.5, p.muted)
+                        v.text("npl_t", "Live studio", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.0) }))
+                    }
+                    v.row("np_a", ui.Box { w: .Hug, align: .Center, gap: 6.0, style: subtle }) { mut v =>
+                        v.on_click(.CreateProduction { kind: "animation" })
+                        producer_studio.icons.draw_icon(mut v, "npa_i", .Brush, 13.5, p.muted)
+                        v.text("npa_t", "Animation", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.0) }))
+                    }
+                }
+            }
+
+            // Frameless editorial hero row matching 04-productions-hub-dark.png
+            for i in 0..s.store.productions.len() {
+                let pr = s.store.productions[i]
+                let img = producer_studio.textures.hero_id(s.tex, pr.artwork)
+                let iw: f32 = if narrow { 160.0 } else { 440.0 }
+                let ih = std.f32.round(iw * 0.56)
+                v.row("prc_$i", ui.Box { w: .Fill, align: .Center, gap: if narrow { 16.0 } else { 36.0 } }) { mut v =>
+                    if !img.is_none() {
+                        v.image_styled("pri_$i", ui.Size { w: iw, h: ih }, img, v.style(ui.Style { radius: 12.0, border: .Some(p.border), border_w: 1.0 }))
+                    }
+                    v.col("prm_$i", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
+                        v.text("prk_$i", pr.kind, quiet)
+                        v.text("prn_$i", pr.name, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(if narrow { 22.0 } else { 34.0 }) }))
+                        v.text("prs_$i", pr.subtitle, quiet)
+                        v.spacer("prg_$i", .Fixed { pt: 1.0 }, .Fixed { pt: 6.0 })
+                        v.row("pra_$i", ui.Box { gap: 8.0 }) { mut v =>
+                            v.button_box("pro_$i", "Open", .Hug, .Hug, pri, .SelectProduction { idx: i })
+                            v.button_box("prf_$i", "Film", .Hug, .Hug, subtle, .GoRoom { room: .Film })
+                            v.button_box("prt_$i", "Edit a clip", .Hug, .Hug, subtle, .GoRoom { room: .Timeline })
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn draw_library(
+    s: producer_studio.state.AppState,
+    p: producer_studio.theme.Palette,
+    mut v: ui.View<producer_studio.state.Msg>
+) {
+    let h1 = v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(28.0) })
+    let quiet = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.5) })
+    let pri = v.style(producer_studio.theme.commit_btn_style(p))
+    let subtle = v.style(producer_studio.theme.subtle_btn_style(p))
+    let srch_st = v.style(ui.Style {
+        bg: .Some(p.field)
+        border: .Some(p.accent_border)
+        border_w: 1.2
+        radius: 10.0
+        pad: ui.Insets.xy(12.0, 2.0)
+    })
+    let thumb_st = v.style(ui.Style {
+        bg: .Some(p.panel_raised)
+        border: .Some(p.border)
+        border_w: 1.0
+        radius: 10.0
+    })
+
+    v.scroll("lb_sc", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.col("lb_wrap", ui.Box { w: .Fill, pad: ui.Insets.xy(32.0, 26.0), gap: 16.0 }) { mut v =>
+            v.row("lb_top", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
+                v.col("lb_hl", ui.Box { gap: 3.0 }) { mut v =>
+                    v.text("lb_h", "Library", h1)
+                    v.text("lb_s", "Find recordings, artwork and renders on this computer.", quiet)
+                }
+                v.spacer("lb_tsp", .Fill, .Fixed { pt: 1.0 })
+                v.row("lb_scan", ui.Box { w: .Hug, align: .Center, gap: 6.0, style: subtle }) { mut v =>
+                    v.on_click(.ScanLibrary)
+                    producer_studio.icons.draw_icon(mut v, "lbs_i", .Refresh, 13.0, p.muted)
+                    v.text("lbs_t", "Scan library", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.0) }))
+                }
+                v.button_box("lb_dup", "Find duplicates", .Hug, .Hug, subtle, .FindDuplicates)
+                v.row("lb_imp", ui.Box { w: .Hug, align: .Center, gap: 6.0, style: pri }) { mut v =>
+                    v.on_click(.ImportMediaDialog)
+                    producer_studio.icons.draw_icon(mut v, "lbi_i", .Plus, 13.0, p.cta_fg)
+                    v.text("lbi_t", "Import media", v.style(ui.Style { color: .Some(p.cta_fg), font: producer_studio.theme.font_strong(12.0) }))
+                }
+            }
+
+            // Cobalt-rimmed search bar matching 03-library-hub-dark.png
+            v.row("lb_q_row", ui.Box { w: .Fill, gap: 10.0, align: .Center }) { mut v =>
+                v.row("lb_q_box", ui.Box { w: .Fill, align: .Center, gap: 8.0, style: srch_st }) { mut v =>
+                    producer_studio.icons.draw_icon(mut v, "lbq_ic", .Search, 14.0, p.muted)
+                    producer_studio.theme.borderless_text_field(mut v, "lb_q", "Search files, tags and transcripts", s.lib_search_field, 32.0, 13.0, p, |move change| .LibSearchChange { change })
+                }
+                v.row("lb_prov", ui.Box { w: .Hug, align: .Center, gap: 6.0, style: subtle }) { mut v =>
+                    v.text("lbp_t", "All provenance", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_body(12.0) }))
+                    producer_studio.icons.draw_icon(mut v, "lbp_c", .ChevronDown, 11.5, p.muted)
+                }
+            }
+
+            v.row("lb_flt", ui.Box { gap: 4.0 }) { mut v =>
+                let flts: [str; 6] = ["all", "footage", "audio", "3d", "luts", "renders"]
+                let lbls: [str; 6] = ["All", "Footage", "Audio", "3D", "LUTs", "Renders"]
+                for i in 0..6u64 {
+                    let f = flts[i].clone()
+                    v.button_box("lf_$i", lbls[i], .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.lib_filter == f)), .SetLibraryFilter { kind: f })
+                }
+            }
+            producer_studio.theme.divider_h(mut v, "lb_d0", p)
+
+            // Borderless rows with 36x36 rounded icon thumbnails matching 03-library-hub-dark.png
+            for i in 0..s.store.library.len() {
+                let it = s.store.library[i]
+                if s.lib_filter != "all" && it.kind != s.lib_filter { continue }
+                let q = s.lib_search_field.value.trim()
+                if q.len() > 0 && !std.text.ascii_lower_str(it.name).contains(std.text.ascii_lower_str(q)) { continue }
+                v.row("li_$i", ui.Box { w: .Fill, align: .Center, gap: 14.0, pad: ui.Insets.xy(4.0, 11.0) }) { mut v =>
+                    v.row("lith_$i", ui.Box { w: .Fixed { pt: 38.0 }, h: .Fixed { pt: 38.0 }, align: .Center, justify: .Center, style: thumb_st }) { mut v =>
+                        producer_studio.icons.draw_icon(mut v, "lit_$i", lib_kind_icon(it.kind), 17.0, if it.kind == "footage" { p.accent_text } else if it.kind == "audio" { p.ok } else { p.muted })
+                    }
+                    v.col("lim_$i", ui.Box { gap: 2.0 }) { mut v =>
+                        v.text("lin_$i", it.name, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.5) }))
+                        v.text("lid_$i", "${it.kind} · ${it.bytes} B${if it.duplicate_of.len() > 0 { " · dup of ${it.duplicate_of}" } else { "" }}", quiet)
+                    }
+                    v.spacer("lisp_$i", .Fill, .Fixed { pt: 1.0 })
+                    v.text("lip_$i", it.provenance, quiet)
+                }
+                producer_studio.theme.divider_h(mut v, "lidiv_$i", p)
+            }
+        }
+    }
+}
+
+pub fn draw_workspaces(
+    s: producer_studio.state.AppState,
+    p: producer_studio.theme.Palette,
+    mut v: ui.View<producer_studio.state.Msg>
+) {
+    let h1 = v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(28.0) })
+    let h2 = v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(20.0) })
+    let quiet = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.5) })
+    let pri = v.style(producer_studio.theme.commit_btn_style(p))
+    let subtle = v.style(producer_studio.theme.subtle_btn_style(p))
+    let accent_pill = v.style(ui.Style { bg: .Some(p.accent_soft), radius: 8.0, pad: ui.Insets.xy(11.0, 5.5), color: .Some(p.accent_text), font: producer_studio.theme.font_center(12.0, true) })
+    let ws = s.store.workspaces[if s.ws_idx < s.store.workspaces.len() { s.ws_idx } else { 0 }]
+
+    v.scroll("ws_sc", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.col("ws_wrap", ui.Box { w: .Fill, pad: ui.Insets.xy(32.0, 26.0), gap: 22.0 }) { mut v =>
+            v.row("ws_hdr", ui.Box { w: .Fill, align: .Center }) { mut v =>
+                v.col("ws_ht", ui.Box { gap: 3.0 }) { mut v =>
+                    v.text("ws_h", "Workspaces", h1)
+                    v.text("ws_s", "Set the instructions and approved notes Producer uses across projects.", quiet)
+                }
+                v.spacer("ws_hsp", .Fill, .Fixed { pt: 1.0 })
+                v.button_box("ws_new", "+ New workspace", .Hug, .Hug, pri, .SaveWsInstr)
+            }
+            v.row("ws_body", ui.Box { w: .Fill, gap: 28.0 }) { mut v =>
+                v.col("ws_list", ui.Box { w: .Fixed { pt: 280.0 }, gap: 8.0 }) { mut v =>
+                    for i in 0..s.store.workspaces.len() {
+                        let w_it = s.store.workspaces[i]
+                        let act = i == s.ws_idx
+                        let card_st = v.style(ui.Style {
+                            bg: .Some(if act { p.panel_raised } else { ui.Color.clear() })
+                            border: .Some(if act { p.rim } else { p.border })
+                            border_w: 1.0
+                            radius: 10.0
+                            pad: ui.Insets.xy(14.0, 12.0)
+                        })
+                        v.col("wsi_$i", ui.Box { w: .Fill, gap: 3.0, style: card_st }) { mut v =>
+                            v.on_click(.SelectWorkspace { idx: i })
+                            v.text("wsin_$i", w_it.name, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.5) }))
+                            v.text("wsim_$i", "${w_it.memories.len()} memory note(s) · local", quiet)
+                        }
+                    }
+                }
+                producer_studio.theme.divider_v(mut v, "ws_dv", p)
+                v.col("ws_ed", ui.Box { w: .Fill, gap: 14.0 }) { mut v =>
+                    v.text("wse_t", ws.name, h2)
+                    v.row("ws_act_b", ui.Box { w: .Hug, style: v.style(ui.Style { bg: .Some(p.accent_soft), border: .Some(p.accent_border), border_w: 1.0, radius: 8.0, pad: ui.Insets.xy(11.0, 5.0) }) }) { mut v =>
+                        v.text("ws_act_t", "Active workspace", v.style(ui.Style { color: .Some(p.accent_text), font: producer_studio.theme.font_strong(12.0) }))
+                    }
+                    v.text("wsi_l", "Persistent instructions", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.0) }))
+                    producer_studio.theme.inset_text_field(mut v, "ws_in", "Persistent workspace instructions", s.ws_instr_field, 64.0, p, |move change| .WsInstrChange { change })
+                    v.button_box("ws_sv", "Save instructions", .Hug, .Hug, subtle, .SaveWsInstr)
+                    v.text("ws_mh", "Memory", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(14.0) }))
+                    v.text("ws_ms", "Only approved notes are included in chat.", quiet)
+                    for i in 0..ws.memories.len() {
+                        let m = ws.memories[i]
+                        v.row("wm_$i", ui.Box { w: .Fill, align: .Center, gap: 10.0, style: v.style(producer_studio.theme.surface_inset(p, 10.0)) }) { mut v =>
+                            let m_fg = if m.status == "Approved" { p.ok } else if m.status == "Rejected" { p.danger } else { p.warn }
+                            let m_bg = if m.status == "Approved" { p.ok_bg } else if m.status == "Rejected" { p.danger_bg } else { p.warn_bg }
+                            producer_studio.theme.badge_pill_filled(mut v, "wmb_$i", m.status, m_fg, m_bg)
+                            v.text("wmt_$i", m.text, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_body(12.5) }))
+                            v.spacer("wmsp_$i", .Fill, .Fixed { pt: 1.0 })
+                            v.button_box("wma_$i", "Approve", .Hug, .Hug, accent_pill, .ReviewMemNote { idx: i, status: "Approved" })
+                            v.button_box("wmj_$i", "Reject", .Hug, .Hug, subtle, .ReviewMemNote { idx: i, status: "Rejected" })
+                        }
+                    }
+                    v.row("wm_add", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
+                        producer_studio.theme.inset_text_field(mut v, "wm_in", "Write a note for review...", s.mem_note_field, 32.0, p, |move change| .MemNoteChange { change })
+                        v.button_box("wm_go", "Add memory", .Hug, .Hug, subtle, .AddMemNote)
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn draw_activity(s: producer_studio.state.AppState, p: producer_studio.theme.Palette, mut v: ui.View<producer_studio.state.Msg>) {
+    let h1 = v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(28.0) })
+    let quiet = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.5) })
+    let group_st = v.style(producer_studio.theme.group_card_style(p))
+    let thumb_st = v.style(ui.Style { bg: .Some(p.field), radius: 8.0 })
+    v.scroll("ac_sc", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.col("ac_wrap", ui.Box { w: .Fill, pad: ui.Insets.xy(32.0, 26.0), gap: 16.0 }) { mut v =>
+            v.col("ac_hd", ui.Box { gap: 3.0 }) { mut v =>
+                v.text("ac_h", "Activity", h1)
+                v.text("ac_e", "Persisted local operations under ${s.state_dir}", quiet)
+            }
+            v.col("ac_list", ui.Box { w: .Fill, style: group_st }) { mut v =>
+                for i in 0..s.store.activity_log.len() {
+                    if i > 0 { producer_studio.theme.divider_h(mut v, "aldiv_$i", p) }
+                    v.row("alr_$i", ui.Box { w: .Fill, align: .Center, gap: 12.0, pad: ui.Insets.xy(16.0, 12.0) }) { mut v =>
+                        v.row("al_th_$i", ui.Box { w: .Fixed { pt: 30.0 }, h: .Fixed { pt: 30.0 }, align: .Center, justify: .Center, style: thumb_st }) { mut v =>
+                            producer_studio.icons.draw_icon(mut v, "ali_$i", .Activity, 14.0, p.accent_text)
+                        }
+                        v.text("al_$i", s.store.activity_log[i], v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_body(13.0) }))
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn theme_preview_card(
+    key: str,
+    label: str,
+    sub: str,
+    tk: producer_studio.theme.ThemeKind,
+    rail_hex: u32,
+    sheet_hex: u32,
+    active: bool,
+    p: producer_studio.theme.Palette,
+    mut v: ui.View<producer_studio.state.Msg>
+) {
+    let card_st = v.style(ui.Style {
+        bg: .Some(if active { p.accent_soft } else { p.field })
+        border: .Some(if active { p.accent_border } else { p.rim })
+        border_w: 1.2
+        radius: 10.0
+        pad: ui.Insets.all(10.0)
+    })
+    let rail_st = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(rail_hex, 1.0)), radius: 6.0, pad: ui.Insets.all(5.0) })
+    let sh_st = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(sheet_hex, 1.0)), radius: 4.0 })
+    v.col(key, ui.Box { w: .Fill, gap: 8.0, style: card_st }) { mut v =>
+        v.on_click(.SetThemeKind { kind: tk })
+        v.row("${key}_sw", ui.Box { w: .Fill, h: .Fixed { pt: 52.0 }, gap: 5.0, style: rail_st }) { mut v =>
+            v.rect("${key}_r", ui.Box { w: .Fixed { pt: 22.0 }, h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.from_rgb(rail_hex, 1.0)) }) })
+            v.rect("${key}_s", ui.Box { w: .Fill, h: .Fill, style: sh_st })
+        }
+        v.row("${key}_m", ui.Box { w: .Fill, align: .Center }) { mut v =>
+            v.col("${key}_tx", ui.Box { gap: 1.0 }) { mut v =>
+                v.text("${key}_l", label, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.5) }))
+                v.text("${key}_sb", sub, v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(10.5) }))
+            }
+            v.spacer("${key}_sp", .Fill, .Fixed { pt: 1.0 })
+            if active {
+                producer_studio.icons.draw_icon(mut v, "${key}_ck", .Check, 13.0, p.accent_text)
+            }
+        }
+    }
+}
+
+priv fn accent_swatch_btn(
+    key: str,
+    label: str,
+    ak: producer_studio.theme.AccentKind,
+    hex: u32,
+    active: bool,
+    p: producer_studio.theme.Palette,
+    mut v: ui.View<producer_studio.state.Msg>
+) {
+    let st = v.style(ui.Style {
+        bg: .Some(if active { p.selected } else { p.field })
+        border: .Some(if active { p.accent_border } else { p.border })
+        border_w: 1.0
+        radius: 8.0
+        pad: ui.Insets.xy(11.0, 6.5)
+    })
+    v.row(key, ui.Box { w: .Hug, align: .Center, gap: 7.0, style: st }) { mut v =>
+        v.on_click(.SetAccent { accent: ak })
+        producer_studio.icons.draw_dot(mut v, "${key}_d", 10.0, ui.Color.from_rgb(hex, 1.0))
+        v.text("${key}_t", label, v.style(ui.Style { color: .Some(p.fg), font: if active { producer_studio.theme.font_strong(12.0) } else { producer_studio.theme.font_body(12.0) } }))
+    }
+}
+
+priv fn human_isolation(raw: str) -> str {
+    if raw == "system_package" { "System install" }
+    else if raw == "os_feature" { "Windows feature" }
+    else if raw == "isolated_venv" { "Isolated venv" }
+    else { raw.clone() }
+}
+
+priv fn draw_tool_group(
+    key: str,
+    title: str,
+    subtitle: str,
+    category: str,
+    s: producer_studio.state.AppState,
+    p: producer_studio.theme.Palette,
+    mut v: ui.View<producer_studio.state.Msg>
+) {
+    let h2 = v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(16.0) })
+    let quiet = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.5) })
+    let mono = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_mono(11.0) })
+    let pri = v.style(producer_studio.theme.commit_btn_style(p))
+    let group_st = v.style(producer_studio.theme.group_card_style(p))
+
+    v.col("${key}_hdr", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
+        v.text("${key}_t", title, h2)
+        v.text("${key}_s", subtitle, quiet)
+    }
+    v.col(key, ui.Box { w: .Fill, style: group_st }) { mut v =>
+        let shown: u64 = 0
+        for i in 0..s.tooling.tools.len() {
+            let tr = s.tooling.tools[i]
+            if tr.spec.category != category { continue }
+            if shown > 0 { producer_studio.theme.divider_h(mut v, "tdiv_$i", p) }
+            shown += 1
+            let bcol = if tr.status == "up_to_date" { p.ok } else if tr.status == "update_available" { p.warn } else { p.muted }
+            let bbg = if tr.status == "up_to_date" { p.ok_bg } else if tr.status == "update_available" { p.warn_bg } else { p.neutral_pill_bg }
+            let blbl = if tr.status == "up_to_date" { "Up to date" } else if tr.status == "update_available" { "Update available" } else if tr.status == "unsupported_host" { "VRAM limited" } else { "Not installed" }
+            let iso = human_isolation(tr.spec.isolation)
+            v.row("trow_$i", ui.Box { w: .Fill, align: .Center, gap: 14.0, pad: ui.Insets.xy(18.0, 13.0) }) { mut v =>
+                v.col("tm_$i", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
+                    v.row("tnh_$i", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
+                        v.text("tn_$i", tr.spec.name, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.5) }))
+                        producer_studio.theme.badge_pill_filled(mut v, "tb_$i", blbl, bcol, bbg)
+                        if tr.spec.required {
+                            producer_studio.theme.badge_pill_filled(mut v, "treq_$i", "Required", p.muted, p.neutral_pill_bg)
+                        }
+                        if tr.spec.commercial_status != "allowed" {
+                            producer_studio.theme.badge_pill_filled(mut v, "tlc_$i", "License check", p.warn, p.warn_bg)
+                        }
+                    }
+                    v.text("td_$i", tr.spec.responsibility, quiet)
+                    let ver_txt = if tr.status == "update_available" {
+                        "v${tr.installed_version} → v${tr.spec.recommended_version}  ·  $iso  ·  ${tr.spec.license_spdx}"
+                    } else if tr.installed {
+                        "v${tr.installed_version}  ·  $iso  ·  ${tr.spec.license_spdx}"
+                    } else {
+                        "Target v${tr.spec.recommended_version}  ·  Not found  ·  ${tr.spec.license_spdx}"
+                    }
+                    v.text("tv_$i", ver_txt, mono)
+                }
+                if tr.status == "update_available" {
+                    v.button_box("tact_$i", "Update", .Hug, .Hug, pri, .ToolInstallOrUpdate { tool_id: tr.spec.id.clone(), is_update: true })
+                } else if !tr.installed {
+                    v.button_box("tact_$i", "Install", .Hug, .Hug, pri, .ToolInstallOrUpdate { tool_id: tr.spec.id.clone(), is_update: false })
+                }
+            }
+        }
+    }
+}
+
+pub fn draw_settings(
+    s: producer_studio.state.AppState,
+    p: producer_studio.theme.Palette,
+    vw: f32,
+    mut v: ui.View<producer_studio.state.Msg>
+) {
+    let narrow = producer_studio.theme.is_narrow(vw)
+    let h1 = v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(26.0) })
+    let h2 = v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(16.0) })
+    let quiet = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.5) })
+    let lbl = v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_strong(11.0) })
+    let mono = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_mono(11.5) })
+    let card = v.style(producer_studio.theme.surface_card(p, 18.0))
+    let inset = v.style(producer_studio.theme.surface_inset(p, 12.0))
+    let pri = v.style(producer_studio.theme.commit_btn_style(p))
+    let subtle = v.style(producer_studio.theme.subtle_btn_style(p))
+    let quiet_btn = v.style(producer_studio.theme.quiet_btn_style(p))
+
+    v.scroll("set_sc", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.row("set_ctr", ui.Box { w: .Fill }) { mut v =>
+            if !narrow { v.spacer("sc_l", .Fill, .Fixed { pt: 1.0 }) }
+            v.col("set_wrap", ui.Box {
+                w: if narrow { .Fill } else { .Fixed { pt: 820.0 } }
+                pad: ui.Insets.xy(if narrow { 16.0 } else { 24.0 }, 28.0)
+                gap: 18.0
+            }) { mut v =>
+                if narrow {
+                    v.row("sn_mob", ui.Box { gap: 4.0 }) { mut v =>
+                        v.button_box("sm_t", "Tooling", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.settings_tab == .Tooling)), .SetSettingsTab { tab: .Tooling })
+                        v.button_box("sm_c", "MCP", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.settings_tab == .ConnectedApps)), .SetSettingsTab { tab: .ConnectedApps })
+                        v.button_box("sm_l", "Look", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.settings_tab == .Look)), .SetSettingsTab { tab: .Look })
+                    }
+                }
+                match s.settings_tab {
+                    .Tooling => {
+                        let upd_n = s.tooling.updates_available
+                        let upd_head = if upd_n == 1 { "1 update available" } else { "$upd_n updates available" }
+                        v.text("tl_h", "Tooling & updates", h1)
+                        v.col("tl_sum", ui.Box { w: .Fill, gap: 10.0, style: card }) { mut v =>
+                            v.text("tls_n", upd_head, h2)
+                            v.text("tls_d", "${s.tooling.installed_count} of ${s.tooling.tools.len()} installed · ${s.tooling.missing_count} missing · ${if s.tooling.mock_mode { "Offline fixture" } else { "Live local probe" }}", quiet)
+                            v.row("tls_b", ui.Box { gap: 8.0 }) { mut v =>
+                                v.button_box("tl_chk", "Check for updates", .Hug, .Hug, quiet_btn, .RefreshTooling)
+                                v.button_box("tl_ua", "Update all ($upd_n)", .Hug, .Hug, pri, .ToolUpdateAll)
+                                v.button_box("tl_im", "Install missing (${s.tooling.missing_count})", .Hug, .Hug, v.style(ui.Style { bg: .Some(p.selected), hover_bg: .Some(p.hover), color: .Some(p.fg), radius: 9.0, pad: ui.Insets.xy(13.0, 7.0), font: producer_studio.theme.font_center(12.0, true) }), .ToolInstallMissing)
+                            }
+                        }
+                        draw_tool_group("tg_core", "Core Producer setup", "Blender, FFmpeg, Python, Git, Node.js, and WSL2 power rendering, encoding, and isolated AI workflows.", "core", s, p, mut v)
+                        draw_tool_group("tg_3d", "Local Cinematic 3D Studio", "Local character concepting, 3D generation, rigging, and Cycles rendering ($0 paid APIs).", "cinematic_3d", s, p, mut v)
+                    }
+                    .ConnectedApps => {
+                        v.text("ca_h", "Connected apps (MCP)", h1)
+                        v.text("ca_s", "External AI clients using producer-mcp-blood.exe stay read-gated until you opt in.", quiet)
+                        v.row("ca_srv", ui.Box { w: .Fill, align: .Center, gap: 12.0, style: card }) { mut v =>
+                            v.row("ca_icb", ui.Box { w: .Fixed { pt: 36.0 }, h: .Fixed { pt: 36.0 }, align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(p.accent_soft), radius: 10.0 }) }) { mut v =>
+                                producer_studio.icons.draw_icon(mut v, "ca_ic", .Link, 16.0, p.accent_text)
+                            }
+                            v.col("ca_sm", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
+                                v.text("ca_sn", "producer-mcp-blood.exe  ·  v1.0.0", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(14.0) }))
+                                v.text("ca_sd", "72 tools · 9 resources · 6 URI templates · 10 prompts · Local stdio", mono)
+                                v.row("ca_bgs", ui.Box { gap: 5.0, pad: ui.Insets { top: 2.0, right: 0.0, bottom: 0.0, left: 0.0 } }) { mut v =>
+                                    producer_studio.theme.badge_pill_filled(mut v, "cab_1", "MCP 2025-11-25", p.accent_text, p.accent_soft)
+                                    producer_studio.theme.badge_pill_filled(mut v, "cab_2", "Completions", p.ok, p.ok_bg)
+                                    producer_studio.theme.badge_pill_filled(mut v, "cab_3", "Batch RPC", p.body, p.neutral_pill_bg)
+                                    producer_studio.theme.badge_pill_filled(mut v, "cab_4", "OTIO/EDL/USD/SRT", p.warn, p.warn_bg)
+                                }
+                            }
+                            producer_studio.theme.badge_pill_filled(mut v, "ca_sb", "Ready", p.ok, p.ok_bg)
+                        }
+                        v.col("ca_priv", ui.Box { w: .Fill, gap: 12.0, style: card }) { mut v =>
+                            v.row("sw_wf_r", ui.Box { w: .Fill, align: .Center, gap: 10.0 }) { mut v =>
+                                v.text("sw_wfl", "Share AI workflows", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.0) }))
+                                producer_studio.theme.badge_pill_filled(
+                                    mut v,
+                                    "sw_wfb",
+                                    if s.store.prefs.workflows_shared { "Shared" } else { "Private (default)" },
+                                    if s.store.prefs.workflows_shared { p.ok } else { p.muted },
+                                    if s.store.prefs.workflows_shared { p.ok_bg } else { p.neutral_pill_bg }
+                                )
+                                v.spacer("sw_wfs_sp", .Fill, .Fixed { pt: 1.0 })
+                                producer_studio.theme.toggle_pill(mut v, "sw_wfs", s.store.prefs.workflows_shared, .ToggleWorkflowsShared, p)
+                            }
+                            producer_studio.theme.divider_h(mut v, "ca_dv", p)
+                            v.row("sw_fl_r", ui.Box { w: .Fill, align: .Center, gap: 10.0 }) { mut v =>
+                                v.text("sw_fll", "Share Film screenplay", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.0) }))
+                                producer_studio.theme.badge_pill_filled(
+                                    mut v,
+                                    "sw_flb",
+                                    if s.store.prefs.film_shared { "Shared" } else { "Private (default)" },
+                                    if s.store.prefs.film_shared { p.ok } else { p.muted },
+                                    if s.store.prefs.film_shared { p.ok_bg } else { p.neutral_pill_bg }
+                                )
+                                v.spacer("sw_fls_sp", .Fill, .Fixed { pt: 1.0 })
+                                producer_studio.theme.toggle_pill(mut v, "sw_fls", s.store.prefs.film_shared, .ToggleFilmShared, p)
+                            }
+                        }
+                        v.text("ca_q", "Operator review queue (${s.proposals.len()})", h2)
+                        if s.proposals.len() == 0 {
+                            v.text("ca_empty", "No pending MCP proposals. Run producer-mcp-blood.exe against this state_dir to queue edits.", quiet)
+                        } else {
+                            for i in 0..s.proposals.len() {
+                                let pr = s.proposals[i]
+                                v.row("mp_$i", ui.Box { w: .Fill, align: .Center, gap: 10.0, style: inset }) { mut v =>
+                                    v.col("mpm_$i", ui.Box { gap: 2.0 }) { mut v =>
+                                        v.text("mpt_$i", "${pr.tool} · ${pr.summary}", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.5) }))
+                                        v.text("mpd_$i", "${pr.client} · rev ${pr.expected_revision} · ${pr.payload_text}", mono)
+                                    }
+                                    v.spacer("mpsp_$i", .Fill, .Fixed { pt: 1.0 })
+                                    if pr.status == "pending" {
+                                        v.button_box("mpa_$i", "Approve", .Hug, .Hug, pri, .ApproveProposal { idx: i })
+                                        v.button_box("mpd2_$i", "Decline", .Hug, .Hug, subtle, .DeclineProposal { idx: i })
+                                    } else {
+                                        producer_studio.theme.badge_pill_filled(
+                                            mut v,
+                                            "mps_$i",
+                                            pr.status,
+                                            if pr.status == "approved" { p.ok } else { p.danger },
+                                            if pr.status == "approved" { p.ok_bg } else { p.danger_bg }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    .Look | .Layout => {
+                        v.text("lk_h", "Look & Layout", h1)
+                        v.col("lk_th", ui.Box { w: .Fill, gap: 14.0, style: card }) { mut v =>
+                            v.text("lkt_l", "Theme", lbl)
+                            v.row("lkt_r", ui.Box { w: .Fill, gap: 12.0 }) { mut v =>
+                                theme_preview_card("th_dk", "Dark", "Neutral studio", .Dark, 0x0D0D0Fu32, 0x161619u32, s.theme_kind == .Dark, p, mut v)
+                                theme_preview_card("th_ob", "Pure Obsidian", "True OLED black", .Obsidian, 0x000000u32, 0x0B0B0Du32, s.theme_kind == .Obsidian, p, mut v)
+                                theme_preview_card("th_lt", "Light", "Warm cream & paper", .Light, 0xF6F4EFu32, 0xFDFCFAu32, s.theme_kind == .Light, p, mut v)
+                            }
+                            producer_studio.theme.divider_h(mut v, "lk_d1", p)
+                            v.text("lka_l", "Accent", lbl)
+                            v.row("lka_r", ui.Box { gap: 8.0 }) { mut v =>
+                                accent_swatch_btn("ac_cb", "Cobalt", .Cobalt, 0x5B7CFAu32, s.accent_kind == .Cobalt, p, mut v)
+                                accent_swatch_btn("ac_am", "Amber", .Amber, 0xF59E0Bu32, s.accent_kind == .Amber, p, mut v)
+                                accent_swatch_btn("ac_em", "Emerald", .Emerald, 0x34D399u32, s.accent_kind == .Emerald, p, mut v)
+                                accent_swatch_btn("ac_rs", "Rose", .Rose, 0xFB7185u32, s.accent_kind == .Rose, p, mut v)
+                            }
+                            producer_studio.theme.divider_h(mut v, "lk_d2", p)
+                            v.text("lkd_l", "Density", lbl)
+                            v.row("lkd_r", ui.Box { gap: 8.0 }) { mut v =>
+                                v.button_box("dn_c", "Compact", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.density_kind == .Compact)), .SetDensity { density: .Compact })
+                                v.button_box("dn_m", "Comfortable", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.density_kind == .Comfortable)), .SetDensity { density: .Comfortable })
+                                v.button_box("dn_s", "Spacious", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.density_kind == .Spacious)), .SetDensity { density: .Spacious })
+                            }
+                            producer_studio.theme.divider_h(mut v, "lk_dv", p)
+                            v.row("rm_r", ui.Box { w: .Fill, align: .Center }) { mut v =>
+                                v.text("rm_l", "Reduced motion", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.0) }))
+                                v.spacer("rm_sp", .Fill, .Fixed { pt: 1.0 })
+                                producer_studio.theme.toggle_pill(mut v, "sw_rm", s.store.prefs.reduced_motion, .ToggleReducedMotion, p)
+                            }
+                        }
+                    }
+                    _ => {
+                        v.text("ab_h", "Producer Blood Studio", h1)
+                        v.col("ab_c", ui.Box { w: .Fill, gap: 6.0, style: card }) { mut v =>
+                            v.text("ab_1", "Zero WebView2 · Native D3D12 + DirectWrite + WIC + Win32 Job Objects + OBS 33 Bridge", quiet)
+                            v.text("ab_2", "GPU: ${s.hw.gpu.name} (${std.f32.round(s.hw.gpu.vram_gb * 10.0) / 10.0} GB VRAM)", mono)
+                            v.text("ab_3", "OBS Runtime: ${s.hw.obs.version_string} (${s.hw.obs.resolved_symbols}/${s.hw.obs.total_checked_symbols} symbols · initialized=${s.hw.obs.initialized})", mono)
+                            v.text("ab_4", "Shared State Dir: ${s.state_dir}", mono)
+                            v.text("ab_5", "Connected Media Tools Found: ${s.tooling.connected_media_tools.len()}/21", mono)
+                        }
+                    }
+                }
+            }
+            if !narrow { v.spacer("sc_r", .Fill, .Fixed { pt: 1.0 }) }
+        }
+    }
+}

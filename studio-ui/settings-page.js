@@ -503,6 +503,7 @@ const settingsPage=(()=>{
    mount(hostBox){const made=window.studioModelKeys.mount(hostBox);return {unmount:()=>made.unmount()};}},
   {id:'apps',group:'AI',title:'Connected apps',icon:'M9 14a4 4 0 0 0 6 0l5-5a4 4 0 0 0-6-6l-3 3M15 10a4 4 0 0 0-6 0l-5 5a4 4 0 0 0 6 6l3-3',words:'mcp codex agents external control permission',when:()=>!!native&&!!studioMcp.mount,mount:hostBox=>studioMcp.mount(hostBox)},
 
+  {id:'tooling',group:'This PC',title:'Tooling & updates',icon:'M12 3v12m-4-4 4 4 4-4M4 17v3h16v-3',words:'install update tools blender ffmpeg python git node wsl comfyui trellis kiln mcp setup outdated',when:()=>!!window.toolingManager,mount:hostBox=>window.toolingManager.mount(hostBox)},
   {id:'files',group:'This PC',title:'Files',icon:'M3 6h7l2 2h9v11H3z',words:'storage library folders recordings backup',mount(){store=tools=null;guarded(readFiles)();},
    groups:()=>[
     {title:'Folders',rows:[

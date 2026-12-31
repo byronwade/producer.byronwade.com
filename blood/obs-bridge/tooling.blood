@@ -1,0 +1,319 @@
+// Full 14-tool Producer & Local Cinematic 3D Studio catalog, live version probe,
+// semver updater status, and explicit desktop-UI-only click-to-install / click-to-update engine.
+//
+// Security invariant: install_tool / update_tool MUST NEVER be exposed to AI chat or MCP.
+namespace obs_bridge.tooling
+
+@derive(std.Json)
+pub struct ToolSpec {
+    pub id: str
+    pub name: str
+    pub category: str          // "core" | "cinematic_3d"
+    pub responsibility: str
+    pub required: bool
+    pub install_method: str    // "winget" | "wsl2" | "isolated_git_venv" | "blender_bundled" | "isolated_npm"
+    pub min_version: str
+    pub recommended_version: str
+    pub winget_id: str
+    pub repo_url: str
+    pub min_vram_gb: f32
+    pub recommended_vram_gb: f32
+    pub isolation: str
+    pub license_spdx: str
+    pub commercial_status: str // "allowed" | "restricted_territorial"
+    pub license_note: str
+}
+
+@derive(std.Json)
+pub struct ToolRecord {
+    pub spec: ToolSpec
+    pub installed: bool
+    pub installed_version: str
+    pub status: str            // "up_to_date" | "update_available" | "not_installed" | "unsupported_host"
+    pub readiness: str
+    pub last_message: str
+}
+
+@derive(std.Json)
+pub struct ToolingReport {
+    pub tools: Vec<ToolRecord>
+    pub installed_count: u64
+    pub missing_count: u64
+    pub updates_available: u64
+    pub mock_mode: bool
+    pub connected_media_tools: Vec<str>
+}
+
+pub fn catalog() -> Vec<ToolSpec> {
+    [
+        ToolSpec { id: "blender", name: "Blender", category: "core", responsibility: "Master 3D modeling, sculpting, rigging, and Cycles rendering.", required: true, install_method: "winget", min_version: "5.2.0", recommended_version: "5.2.6", winget_id: "BlenderFoundation.Blender", repo_url: "", min_vram_gb: 0.0, recommended_vram_gb: 8.0, isolation: "system_package", license_spdx: "GPL-2.0-or-later", commercial_status: "allowed", license_note: "Free and open source for commercial film and game work." }
+        ToolSpec { id: "ffmpeg", name: "FFmpeg", category: "core", responsibility: "Video/audio encoding, shot rendering, and QC decode checks.", required: true, install_method: "winget", min_version: "7.1.0", recommended_version: "7.1.1", winget_id: "Gyan.FFmpeg", repo_url: "", min_vram_gb: 0.0, recommended_vram_gb: 0.0, isolation: "system_package", license_spdx: "LGPL-2.1-or-later", commercial_status: "allowed", license_note: "Verify GPL vs LGPL codec build when redistributing binaries." }
+        ToolSpec { id: "python", name: "Python 3", category: "core", responsibility: "Isolated virtual environments for local AI and 3D tooling.", required: true, install_method: "winget", min_version: "3.11.0", recommended_version: "3.12.10", winget_id: "Python.Python.3.12", repo_url: "", min_vram_gb: 0.0, recommended_vram_gb: 0.0, isolation: "system_package", license_spdx: "PSF-2.0", commercial_status: "allowed", license_note: "Free for commercial use." }
+        ToolSpec { id: "git", name: "Git", category: "core", responsibility: "Clone and safely fast-forward update local 3D Studio repositories.", required: true, install_method: "winget", min_version: "2.45.0", recommended_version: "2.47.1", winget_id: "Git.Git", repo_url: "", min_vram_gb: 0.0, recommended_vram_gb: 0.0, isolation: "system_package", license_spdx: "GPL-2.0-only", commercial_status: "allowed", license_note: "Free for commercial use." }
+        ToolSpec { id: "node", name: "Node.js LTS", category: "core", responsibility: "Local interactive Three.js preview tooling and JS checks.", required: false, install_method: "winget", min_version: "20.18.0", recommended_version: "22.14.0", winget_id: "OpenJS.NodeJS.LTS", repo_url: "", min_vram_gb: 0.0, recommended_vram_gb: 0.0, isolation: "system_package", license_spdx: "MIT", commercial_status: "allowed", license_note: "Free for commercial use." }
+        ToolSpec { id: "wsl2", name: "WSL2", category: "core", responsibility: "Linux compatibility layer required by TRELLIS.2 and rigging tools.", required: false, install_method: "wsl2", min_version: "2.0.0", recommended_version: "2.3.26", winget_id: "", repo_url: "", min_vram_gb: 0.0, recommended_vram_gb: 0.0, isolation: "os_feature", license_spdx: "Windows-System", commercial_status: "allowed", license_note: "First-time install requires Admin approval and possible reboot." }
+        ToolSpec { id: "blender_mcp", name: "Blender MCP", category: "cinematic_3d", responsibility: "Direct AI control bridge for live Blender modeling and inspection.", required: false, install_method: "isolated_git_venv", min_version: "", recommended_version: "", winget_id: "", repo_url: "https://github.com/ahujasid/mcp-for-blender.git", min_vram_gb: 0.0, recommended_vram_gb: 0.0, isolation: "isolated_python_venv", license_spdx: "MIT", commercial_status: "allowed", license_note: "Free for commercial use." }
+        ToolSpec { id: "blender_kiln", name: "Blender Kiln", category: "cinematic_3d", responsibility: "Asset-production methodology for cleanup, UVs, PBR, and export QA.", required: false, install_method: "isolated_git_venv", min_version: "", recommended_version: "", winget_id: "", repo_url: "https://github.com/elithril/blender-kiln.git", min_vram_gb: 0.0, recommended_vram_gb: 0.0, isolation: "isolated_python_venv", license_spdx: "MIT", commercial_status: "allowed", license_note: "Free for commercial use." }
+        ToolSpec { id: "trellis_studio", name: "TRELLIS Studio", category: "cinematic_3d", responsibility: "Community Windows 3D generator (~12 GB VRAM target; WSL2 rigging).", required: false, install_method: "isolated_git_venv", min_version: "", recommended_version: "", winget_id: "", repo_url: "https://github.com/microsoft/TRELLIS.git", min_vram_gb: 12.0, recommended_vram_gb: 16.0, isolation: "isolated_python_venv", license_spdx: "MIT", commercial_status: "allowed", license_note: "Verify checkpoint licenses before commercial distribution." }
+        ToolSpec { id: "trellis_2", name: "Microsoft TRELLIS.2", category: "cinematic_3d", responsibility: "Reference high-detail geometry generation (Linux/WSL2, 24 GB+ VRAM).", required: false, install_method: "isolated_git_venv", min_version: "", recommended_version: "", winget_id: "", repo_url: "https://github.com/microsoft/TRELLIS.2.git", min_vram_gb: 24.0, recommended_vram_gb: 24.0, isolation: "isolated_python_venv", license_spdx: "MIT", commercial_status: "allowed", license_note: "Requires 24 GB+ NVIDIA VRAM on Linux/WSL2." }
+        ToolSpec { id: "hunyuan3d_2_1", name: "Hunyuan3D 2.1", category: "cinematic_3d", responsibility: "Alternative geometry & texture generation (10 GB geo / 21 GB tex / 29 GB full).", required: false, install_method: "isolated_git_venv", min_version: "", recommended_version: "", winget_id: "", repo_url: "https://github.com/Tencent-Hunyuan/Hunyuan3D-2.1.git", min_vram_gb: 10.0, recommended_vram_gb: 29.0, isolation: "isolated_python_venv", license_spdx: "Tencent-Hunyuan-Community", commercial_status: "restricted_territorial", license_note: "Territorial commercial-use restrictions apply; confirm release region." }
+        ToolSpec { id: "comfyui", name: "ComfyUI", category: "cinematic_3d", responsibility: "Consistent local character turnaround concepts & visual references.", required: false, install_method: "isolated_git_venv", min_version: "", recommended_version: "", winget_id: "", repo_url: "https://github.com/comfyanonymous/ComfyUI.git", min_vram_gb: 8.0, recommended_vram_gb: 12.0, isolation: "isolated_python_venv", license_spdx: "GPL-3.0-only", commercial_status: "allowed", license_note: "Free for commercial use; audit each model checkpoint license." }
+        ToolSpec { id: "unirig", name: "UniRig", category: "cinematic_3d", responsibility: "Automated skeleton prediction & skinning assistance for Rigify prep.", required: false, install_method: "isolated_git_venv", min_version: "", recommended_version: "", winget_id: "", repo_url: "https://github.com/VAST-AI-Research/UniRig.git", min_vram_gb: 8.0, recommended_vram_gb: 12.0, isolation: "isolated_python_venv", license_spdx: "MIT", commercial_status: "allowed", license_note: "Free for commercial use." }
+        ToolSpec { id: "threejs", name: "Three.js Preview", category: "cinematic_3d", responsibility: "Optional local interactive web preview for turntable inspection.", required: false, install_method: "isolated_npm", min_version: "", recommended_version: "", winget_id: "", repo_url: "", min_vram_gb: 0.0, recommended_vram_gb: 0.0, isolation: "isolated_npm", license_spdx: "MIT", commercial_status: "allowed", license_note: "Free for commercial use." }
+    ]
+}
+
+priv fn parse_semver(s: str) -> (u32, u32, u32) {
+    let nums: Vec<u32> = []
+    let cur: u32 = 0
+    let in_num = false
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b >= 48 && b <= 57 {
+            cur = cur.wrapping_mul(10).wrapping_add((b - 48).to_u32())
+            in_num = true
+        } else if in_num {
+            nums.push(cur)
+            cur = 0
+            in_num = false
+            if nums.len() >= 3 { break }
+        }
+    }
+    if in_num && nums.len() < 3 { nums.push(cur) }
+    let a = if nums.len() > 0 { nums[0] } else { 0 }
+    let b = if nums.len() > 1 { nums[1] } else { 0 }
+    let c = if nums.len() > 2 { nums[2] } else { 0 }
+    (a, b, c)
+}
+
+pub fn version_lt(a: str, b: str) -> bool {
+    let (a0, a1, a2) = parse_semver(a)
+    let (b0, b1, b2) = parse_semver(b)
+    if a0 != b0 { return a0 < b0 }
+    if a1 != b1 { return a1 < b1 }
+    a2 < b2
+}
+
+priv fn extract_version_token(raw: str) -> str {
+    let line = if raw.lines().len() > 0 { raw.lines()[0].trim().clone() } else { raw.trim().clone() }
+    let (a, b, c) = parse_semver(line)
+    if a == 0 && b == 0 && c == 0 {
+        if line.len() > 24 { line[0..24].clone() } else { line }
+    } else {
+        "$a.$b.$c"
+    }
+}
+
+priv fn run_ver_cmd(cmd: str) -> Option<str> needs { obs_bridge.media.NativeWin } {
+    let res = obs_bridge.media.run_contained(cmd, "", 2500)
+    match res {
+        .Ok(jo) if !jo.timed_out && jo.exit_code == 0 && jo.output.trim().len() > 0 => .Some(extract_version_token(jo.output))
+        _ => .None
+    }
+}
+
+pub fn discover_connected_media_tools(workspace_root: str) -> Vec<str> needs { std.sys.Fs } {
+    let names: [str; 21] = [
+        "media-tools", "media-deliver", "media-transcript", "media-captions",
+        "media-textedit", "media-color", "media-voice", "media-sync",
+        "media-steady", "media-reframe", "media-speakers", "media-proxy",
+        "media-thumbs", "media-interchange", "media-music", "media-library",
+        "media-check", "media-assemble", "media-notes", "media-master", "bloodshot-qa"
+    ]
+    let found: Vec<str> = []
+    for n in names {
+        let p1 = std.path.join(workspace_root, "target\\debug\\$n.exe")
+        let p2 = std.path.join(workspace_root, "target\\release\\$n.exe")
+        let ok1 = std.sys.Fs.exists(p1) catch { _ => false }
+        let ok2 = std.sys.Fs.exists(p2) catch { _ => false }
+        if ok1 || ok2 {
+            found.push(n.clone())
+        }
+    }
+    move found
+}
+
+pub fn probe_tooling(state_dir: str, hw: obs_bridge.hardware.HardwareReport, mock_mode: bool) -> ToolingReport needs { obs_bridge.media.NativeWin, std.sys.Fs } {
+    let specs = catalog()
+    let records: Vec<ToolRecord> = []
+    let installed_count: u64 = 0
+    let missing_count: u64 = 0
+    let updates_available: u64 = 0
+    let vram = hw.gpu.vram_gb
+    let tooling_root = std.path.join(state_dir, "tooling")
+
+    for sp in specs {
+        let installed = false
+        let ver = ""
+        if mock_mode {
+            if sp.id == "blender" { installed = true; ver = "5.2.0" }
+            else if sp.id == "python" { installed = true; ver = "3.12.10" }
+            else if sp.id == "git" { installed = true; ver = "2.47.1" }
+            else if sp.id == "node" { installed = true; ver = "22.14.0" }
+            else if sp.id == "wsl2" { installed = true; ver = "2.3.26" }
+            else if sp.id == "ffmpeg" { installed = false; ver = "" }
+        } else {
+            if sp.id == "blender" {
+                let b_ok = std.sys.Fs.exists("C:\\Program Files\\Blender Foundation\\Blender 5.2\\blender.exe") catch { _ => false }
+                if b_ok {
+                    installed = true
+                    ver = run_ver_cmd("\"C:\\Program Files\\Blender Foundation\\Blender 5.2\\blender.exe\" --version") ?? "5.2.1"
+                } else {
+                    let pv = run_ver_cmd("blender --version")
+                    if pv is .Some(v) { installed = true; ver = v }
+                }
+            } else if sp.id == "ffmpeg" {
+                let pv = run_ver_cmd("ffmpeg -version")
+                if pv is .Some(v) { installed = true; ver = v }
+            } else if sp.id == "python" {
+                let pv = run_ver_cmd("python --version")
+                if pv is .Some(v) { installed = true; ver = v }
+            } else if sp.id == "git" {
+                let pv = run_ver_cmd("git --version")
+                if pv is .Some(v) { installed = true; ver = v }
+            } else if sp.id == "node" {
+                let pv = run_ver_cmd("node --version")
+                if pv is .Some(v) { installed = true; ver = v }
+            } else if sp.id == "wsl2" {
+                if hw.wsl2_available { installed = true; ver = "2.3.0" }
+            } else {
+                let tool_dir = std.path.join(tooling_root, sp.id)
+                let dir_ok = std.sys.Fs.exists(tool_dir) catch { _ => false }
+                if dir_ok {
+                    installed = true
+                    ver = "local"
+                }
+            }
+        }
+
+        let status = "not_installed"
+        if installed {
+            installed_count += 1
+            if sp.recommended_version.len() > 0 && version_lt(ver, sp.recommended_version) {
+                status = "update_available"
+                updates_available += 1
+            } else {
+                status = "up_to_date"
+            }
+        } else {
+            missing_count += 1
+            if sp.min_vram_gb > vram && sp.category == "cinematic_3d" && !mock_mode {
+                status = "unsupported_host"
+            }
+        }
+
+        let readiness = if sp.commercial_status == "restricted_territorial" {
+            "license_review"
+        } else if status == "unsupported_host" {
+            "vram_limited"
+        } else if status == "update_available" {
+            "update_ready"
+        } else if installed {
+            "ready"
+        } else {
+            "installable"
+        }
+
+        let last_msg = if status == "update_available" { "Update available ($ver -> ${sp.recommended_version})" } else if installed { "Ready" } else { "Not found on this PC" }
+        records.push(ToolRecord {
+            spec: sp.clone()
+            installed
+            installed_version: ver
+            status: status.clone()
+            readiness
+            last_message: last_msg
+        })
+    }
+
+    let media_tools = if mock_mode { [] } else { discover_connected_media_tools(".") }
+    ToolingReport {
+        tools: move records
+        installed_count
+        missing_count
+        updates_available
+        mock_mode
+        connected_media_tools: move media_tools
+    }
+}
+
+/// Explicit desktop-UI-only install/update executor (never exposed to MCP or AI chat).
+/// Never marks e2e_verified=true from installation alone.
+pub fn run_tool_action(state_dir: str, tool_id: str, is_update: bool, mock_mode: bool) -> Result<str, str> needs { obs_bridge.media.NativeWin, std.sys.Fs } {
+    let found: Option<ToolSpec> = .None
+    for sp in catalog() {
+        if sp.id == tool_id {
+            found = .Some(sp.clone())
+            break
+        }
+    }
+    let .Some(spec) = found else {
+        return .Err("Unknown tool ID: $tool_id")
+    }
+    if mock_mode {
+        let verb = if is_update { "Updated" } else { "Installed" }
+        return .Ok("[offline mock] $verb ${spec.name}. E2E verification remains separate.")
+    }
+    let cmd = ""
+    let cwd = ""
+    if spec.install_method == "winget" && spec.winget_id.len() > 0 {
+        let sub = if is_update { "upgrade" } else { "install" }
+        cmd = "winget $sub --id ${spec.winget_id} --silent --accept-package-agreements --accept-source-agreements"
+    } else if spec.install_method == "wsl2" {
+        cmd = "wsl --install --no-launch"
+    } else if spec.install_method == "isolated_git_venv" && spec.repo_url.len() > 0 {
+        let tool_root = std.path.join(state_dir, "tooling")
+        let _ = std.sys.Fs.make_dir_all(tool_root) catch { _ => {} }
+        let dest = std.path.join(tool_root, spec.id)
+        if is_update {
+            cmd = "git -C \"$dest\" pull --ff-only"
+        } else {
+            cmd = "git clone --depth 1 ${spec.repo_url} \"$dest\""
+        }
+    } else if spec.install_method == "isolated_npm" {
+        let tool_root = std.path.join(state_dir, "tooling\\threejs")
+        let _ = std.sys.Fs.make_dir_all(tool_root) catch { _ => {} }
+        cwd = tool_root
+        cmd = "npm install --save three"
+    } else {
+        return .Err("No automated installer configured for ${spec.name}.")
+    }
+
+    let res = obs_bridge.media.run_contained(cmd, cwd, 180000)?
+    if res.timed_out {
+        return .Err("${spec.name} timed out; contained Win32 Job terminated cleanly.")
+    }
+    if res.exit_code != 0 {
+        let brief = if res.output.len() > 140 { res.output[0..140].clone() } else { res.output }
+        return .Err("${spec.name} failed (exit ${res.exit_code}): $brief")
+    }
+    let verb = if is_update { "Updated" } else { "Installed" }
+    .Ok("$verb ${spec.name}. Restart or run Check for updates; E2E verification stays manual.")
+}
+
+test "tooling_catalog_has_14_tools_and_semver_detects_updates" {
+    provide { std.Unsafe, obs_bridge.media.NativeWin, obs_bridge.obs.ObsWin, std.sys.Host } {
+        assert catalog().len() == 14
+        assert version_lt("5.2.0", "5.2.6")
+        assert !version_lt("5.2.6", "5.2.6")
+        assert version_lt("7.1.0", "7.1.1")
+        let td = std.r#test.TempDir.with_prefix("producer-tooling-test-") catch { _ => {
+            assert false
+            return
+        } }
+        defer { td.close() catch { _ => {} } }
+        let hw = obs_bridge.hardware.HardwareReport {
+            gpu: obs_bridge.hardware.GpuInfo { detected: true, name: "RTX 3080", vram_mb: 10240, vram_gb: 10.0, driver_version: "617.14" }
+            wsl2_available: true
+            obs: obs_bridge.obs.ObsRuntimeReport { found: true, dll_path: "", version_string: "33.0.3", version_packed: 0, initialized: false, resolved_symbols: 24, total_checked_symbols: 24, missing_symbols: [] }
+            tools: []
+            cinematic_3d_readiness: "partial"
+            paid_apis_allowed: false
+        }
+        let rep = probe_tooling(td.path().clone(), hw, true)
+        assert rep.tools.len() == 14
+        assert rep.updates_available >= 1
+        assert rep.missing_count >= 1
+        let act = run_tool_action(td.path().clone(), "ffmpeg", false, true)
+        assert act.is_ok()
+    }
+}

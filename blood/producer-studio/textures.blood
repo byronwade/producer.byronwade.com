@@ -1,0 +1,94 @@
+// GPU D3D12 texture bank for Producer Blood Studio.
+// Decodes real repo hero WebP artwork via WIC (with FFmpeg PNG cache fallback),
+// procedural high-craft fallbacks when offline/missing, and uploads live Program Monitor
+// + side-by-side Cycles render textures via Window.upload_image / replace_image.
+namespace producer_studio.textures
+
+pub struct TexBank {
+    pub uploaded: bool
+    pub stream: ui.ImageId
+    pub animate: ui.ImageId
+    pub film: ui.ImageId
+    pub studio3d: ui.ImageId
+    pub monitor: ui.ImageId
+    pub before_img: ui.ImageId
+    pub after_img: ui.ImageId
+    pub monitor_dirty: bool
+}
+
+pub fn TexBank.empty() -> TexBank {
+    TexBank {
+        uploaded: false
+        stream: ui.ImageId.none()
+        animate: ui.ImageId.none()
+        film: ui.ImageId.none()
+        studio3d: ui.ImageId.none()
+        monitor: ui.ImageId.none()
+        before_img: ui.ImageId.none()
+        after_img: ui.ImageId.none()
+        monitor_dirty: true
+    }
+}
+
+priv fn load_hero(state_dir: str, rel_name: str, fallback_kind: str) -> obs_bridge.media.RgbaImage needs { obs_bridge.media.NativeWin, std.sys.Fs } {
+    let cache_dir = std.path.join(state_dir, "cache")
+    let candidates: [str; 3] = [
+        "studio-ui\\illustrations\\$rel_name.webp"
+        "..\\studio-ui\\illustrations\\$rel_name.webp"
+        "blood\\..\\studio-ui\\illustrations\\$rel_name.webp"
+    ]
+    for p in candidates {
+        let img = obs_bridge.media.decode_image_with_ffmpeg_cache(p, cache_dir, rel_name, 480, 270)
+        if img is .Some(decoded) {
+            return move decoded
+        }
+    }
+    obs_bridge.media.make_procedural_hero(fallback_kind, 320, 180)
+}
+
+pub fn upload_heroes(mut bank: TexBank, mut w: ui.Window, state_dir: str) needs { ui.WindowHost, obs_bridge.media.NativeWin, std.sys.Fs } {
+    if bank.uploaded { return }
+    let s_img = load_hero(state_dir, "stream", "stream")
+    let a_img = load_hero(state_dir, "animate", "animate")
+    let f_img = load_hero(state_dir, "coast", "film")
+    let d_img = load_hero(state_dir, "skipper", "studio3d")
+
+    bank.stream = w.upload_image(s_img.rgba.view_of(), s_img.w.to_u64(), s_img.h.to_u64())
+    bank.animate = w.upload_image(a_img.rgba.view_of(), a_img.w.to_u64(), a_img.h.to_u64())
+    bank.film = w.upload_image(f_img.rgba.view_of(), f_img.w.to_u64(), f_img.h.to_u64())
+    bank.studio3d = w.upload_image(d_img.rgba.view_of(), d_img.w.to_u64(), d_img.h.to_u64())
+
+    // Initial before/after turnaround frames for 3D Studio Quality tab.
+    let b_img = obs_bridge.scopes.apply_film_stock_preview(d_img, "agx_digital", -0.25)
+    let af_img = obs_bridge.scopes.apply_film_stock_preview(d_img, "kodak_5219", 0.25)
+    bank.before_img = w.upload_image(b_img.rgba.view_of(), b_img.w.to_u64(), b_img.h.to_u64())
+    bank.after_img = w.upload_image(af_img.rgba.view_of(), af_img.w.to_u64(), af_img.h.to_u64())
+    bank.uploaded = true
+    bank.monitor_dirty = true
+}
+
+pub fn refresh_monitor(
+    mut bank: TexBank,
+    mut w: ui.Window,
+    pattern: obs_bridge.scopes.TestPattern,
+    stock_id: str,
+    exposure_ev: f32,
+    tick: u32
+) needs { ui.WindowHost } {
+    if !bank.monitor_dirty { return }
+    let base = obs_bridge.scopes.generate_test_frame(pattern, 320, 180, tick)
+    let graded = obs_bridge.scopes.apply_film_stock_preview(base, stock_id, exposure_ev)
+    if bank.monitor.is_none() {
+        bank.monitor = w.upload_image(graded.rgba.view_of(), graded.w.to_u64(), graded.h.to_u64())
+    } else {
+        bank.monitor = w.replace_image(bank.monitor, graded.rgba.view_of(), graded.w.to_u64(), graded.h.to_u64())
+    }
+    bank.monitor_dirty = false
+}
+
+pub fn hero_id(bank: TexBank, kind: str) -> ui.ImageId {
+    if kind == "stream" { bank.stream }
+    else if kind == "animate" { bank.animate }
+    else if kind == "coast" || kind == "film" { bank.film }
+    else { bank.studio3d }
+}

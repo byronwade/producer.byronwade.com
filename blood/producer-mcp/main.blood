@@ -1,0 +1,58 @@
+// Stdio entry point for Blood producer_mcp (v1.0.0, 72 AI-first animation & film studio tools).
+namespace producer_mcp
+
+priv const MAX_LINE_BYTES: u64 = 1_048_576
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    provide { std.Unsafe, obs_bridge.obs.ObsWin, obs_bridge.media.NativeWin, std.sys.Host } {
+        let state_dir = obs_bridge.store.resolve_state_dir(.None)
+        let srv = producer_mcp.server.Server.open(state_dir)
+        let pending = std.bytes.Bytes.new()
+        let chunk = std.bytes.Bytes.with_capacity(8192)
+        let out = std.io.StdoutWriter.new()
+
+        loop {
+            chunk.clear()
+            let n = std.sys.Stdio.read_in(mut chunk) catch {
+                _ => break
+            }
+            if n == 0 {
+                break
+            }
+            pending.push_bytes(chunk.view_of())
+            if pending.len() > MAX_LINE_BYTES * 2 {
+                pending.clear()
+                continue
+            }
+            loop {
+                let v = pending.view_of()
+                let nl: Option<u64> = loop (i: u64 = 0) {
+                    if i >= v.len() { break .None }
+                    if v[i] == 10 { break .Some(i) }
+                    continue(i + 1)
+                }
+                let .Some(at) = nl else { break }
+                let line_str = std.text.from_utf8_slice(v[0..at]) catch {
+                    _ => ""
+                }
+                let rest = v[at + 1..v.len()].to_vec()
+                pending.clear()
+                pending.push_bytes(rest.view_of())
+                if srv.handle_line(line_str) is .Some(reply) {
+                    out.write_str(reply) catch { _ => return 1 }
+                    out.write_byte(10) catch { _ => return 1 }
+                    out.flush() catch { _ => return 1 }
+                }
+            }
+        }
+        if pending.len() > 0 {
+            let last_line = std.text.from_utf8_slice(pending.view_of()) catch { _ => "" }
+            if srv.handle_line(last_line) is .Some(reply) {
+                out.write_str(reply) catch { _ => return 1 }
+                out.write_byte(10) catch { _ => return 1 }
+                out.flush() catch { _ => return 1 }
+            }
+        }
+        0
+    }
+}

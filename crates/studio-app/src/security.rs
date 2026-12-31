@@ -654,6 +654,26 @@ mod tests {
         assert_eq!(include_str!("tool_jobs.rs").matches("allow_file").count(), 1);
     }
     #[test]
+    fn tooling_installs_are_only_for_the_person_at_the_main_window() {
+        for source in [
+            include_str!("ai_chat.rs"),
+            include_str!("control_server.rs"),
+            include_str!("phase6.rs"),
+            include_str!("../../producer-mcp/src/lib.rs"),
+            include_str!("../../producer-mcp/src/main.rs"),
+        ] {
+            for name in ["studio_tooling", "install_tool", "update_tool", "install_missing"] {
+                assert!(!source.contains(name), "{name}");
+            }
+        }
+        let command = include_str!("tooling.rs")
+            .split("pub async fn studio_tooling(")
+            .nth(1)
+            .unwrap();
+        let guard = command.find(r#"if window.label() != "main""#).unwrap();
+        assert!(guard < command.find("dispatch(").unwrap());
+    }
+    #[test]
     fn keys_are_changed_only_in_the_main_window() {
         // Neither the local server, an AI tool nor a script may name this command.
         for source in [

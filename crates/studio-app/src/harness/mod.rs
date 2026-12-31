@@ -306,7 +306,7 @@ fn is_read_only(domain: &str, action: &str) -> bool {
         "capabilities" => matches!(action, "summary"),
         "workflows" => matches!(
             action,
-            "list" | "get" | "environment" | "export_prompt" | "prompt_context" | "runs"
+            "list" | "get" | "environment" | "tooling" | "export_prompt" | "prompt_context" | "runs"
         ),
         _ => false,
     }

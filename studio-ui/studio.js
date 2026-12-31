@@ -2098,3 +2098,4 @@ chatUI.install();
 modelDesk.install();
 says.install();
 studioSidebar.install();rightColumn.install();studioTabs.install();scopesDesk.install();
+if(typeof toolingManager!=='undefined')toolingManager.install();

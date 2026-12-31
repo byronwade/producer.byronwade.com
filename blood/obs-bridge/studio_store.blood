@@ -1,0 +1,569 @@
+// Full-parity persistent Producer Studio state shared between `producer_studio` and `producer_mcp`.
+// Covers Live OBS scenes/sources/6-track audio mixer, Productions, Library, Workspaces,
+// Chat Threads, Vector Illustrations (with real SVG & WIC PNG export), NLE Timeline,
+// Preferences/Privacy (defaulting OFF), and operator-reviewed MCP Proposal Queue.
+namespace obs_bridge.studio_store
+
+// === Live OBS & Audio Mixer ===
+
+@derive(std.Json)
+pub struct SourceItem {
+    pub id: str
+    pub name: str
+    pub kind: str // "camera" | "display_capture" | "media" | "text" | "audio_input" | "browser"
+    pub visible: bool
+    pub x: f32
+    pub y: f32
+    pub scale: f32
+    pub crop_px: u32
+    pub filter_name: str
+    pub filter_enabled: bool
+}
+
+@derive(std.Json)
+pub struct SceneItem {
+    pub id: str
+    pub name: str
+    pub sources: Vec<SourceItem>
+}
+
+@derive(std.Json)
+pub struct AudioChannel {
+    pub id: str
+    pub name: str
+    pub db: f32
+    pub muted: bool
+    pub tracks: u32      // bitmask 1..6
+    pub sync_ms: i32
+    pub base_level_db: f32
+}
+
+// === Productions, Library, Workspaces ===
+
+@derive(std.Json)
+pub struct Production {
+    pub id: str
+    pub name: str
+    pub kind: str        // "film" | "live" | "animation" | "3d"
+    pub subtitle: str
+    pub scene_count: u32
+    pub artwork: str     // "coast" | "stream" | "animate" | "studio3d"
+}
+
+@derive(std.Json)
+pub struct LibraryItem {
+    pub id: str
+    pub name: str
+    pub path: str
+    pub kind: str        // "footage" | "audio" | "images" | "illustrations" | "vectors" | "3d" | "scripts" | "boards" | "luts" | "renders"
+    pub bytes: u64
+    pub provenance: str  // "Real" | "Generated" | "Synthetic"
+    pub duplicate_of: str
+}
+
+@derive(std.Json)
+pub struct MemoryNote {
+    pub id: str
+    pub text: str
+    pub status: str      // "Approved" | "Draft" | "Rejected"
+}
+
+@derive(std.Json)
+pub struct Workspace {
+    pub id: str
+    pub name: str
+    pub instructions: str
+    pub memories: Vec<MemoryNote>
+}
+
+// === Chat Threads ===
+
+@derive(std.Json)
+pub struct ToolCard {
+    pub title: str
+    pub detail: str
+    pub undoable: bool
+}
+
+@derive(std.Json)
+pub struct ChatMessage {
+    pub role: str        // "user" | "assistant"
+    pub text: str
+    pub cards: Vec<ToolCard>
+}
+
+@derive(std.Json)
+pub struct ChatThread {
+    pub id: str
+    pub title: str
+    pub subtitle: str
+    pub messages: Vec<ChatMessage>
+}
+
+// === Vector Illustrations ===
+
+@derive(std.Json)
+pub struct ArtLayer {
+    pub id: str
+    pub name: str
+    pub kind: str        // "rect" | "circle" | "text" | "path"
+    pub x: f32
+    pub y: f32
+    pub w: f32
+    pub h: f32
+    pub color: str       // hex #RRGGBB
+    pub text: str
+    pub visible: bool
+}
+
+@derive(std.Json)
+pub struct Illustration {
+    pub id: str
+    pub name: str
+    pub version: u32
+    pub layers: Vec<ArtLayer>
+}
+
+// === NLE Timeline ===
+
+@derive(std.Json)
+pub struct TimelineClip {
+    pub id: str
+    pub track: str       // "V1" | "V2" | "A1" | "Captions"
+    pub label: str
+    pub start_s: f32
+    pub duration_s: f32
+    pub ease_id: str
+    pub color: str
+}
+
+// === Workflow Runs & Rubric ===
+
+@derive(std.Json)
+pub struct RubricDim {
+    pub id: str
+    pub label: str
+    pub weight: f32
+    pub min_pass: f32
+    pub score: f32       // -1.0 = unreviewed (explicitly blocks false pass!)
+}
+
+@derive(std.Json)
+pub struct WorkflowRunRecord {
+    pub id: str
+    pub workflow_id: str
+    pub target_name: str
+    pub active_stage_id: str
+    pub status: str      // "running" | "waiting_review" | "passed" | "needs_refine"
+    pub checkpoint_note: str
+    pub before_ref: str
+    pub after_ref: str
+}
+
+// === Preferences & Privacy ===
+
+@derive(std.Json)
+pub struct StudioPrefs {
+    pub theme: str       // "dark" | "obsidian" | "light"
+    pub accent: str      // "amber" | "blue" | "emerald" | "rose"
+    pub density: str     // "compact" | "comfortable" | "spacious"
+    pub preset: str      // "director" | "minimal" | "live" | "color_audio" | "ai_first"
+    pub workflows_shared: bool // defaults false!
+    pub film_shared: bool      // defaults false!
+    pub reduced_motion: bool
+}
+
+// === Root Persistent Studio State ===
+
+@derive(std.Json)
+pub struct StudioState {
+    pub revision: u32
+    pub active_scene_id: str
+    pub transition_name: str
+    pub transition_ms: u32
+    pub recording: bool
+    pub streaming: bool
+    pub scenes: Vec<SceneItem>
+    pub audio_channels: Vec<AudioChannel>
+    pub active_production_id: str
+    pub productions: Vec<Production>
+    pub library: Vec<LibraryItem>
+    pub active_workspace_id: str
+    pub workspaces: Vec<Workspace>
+    pub active_thread_id: str
+    pub threads: Vec<ChatThread>
+    pub illustrations: Vec<Illustration>
+    pub timeline_fps: u32
+    pub timeline_playhead_s: f32
+    pub timeline_clips: Vec<TimelineClip>
+    pub rubric: Vec<RubricDim>
+    pub runs: Vec<WorkflowRunRecord>
+    pub prefs: StudioPrefs
+    pub activity_log: Vec<str>
+}
+
+// === Connected Apps MCP Proposal Queue ===
+
+@derive(std.Json)
+pub struct McpProposal {
+    pub id: str
+    pub client: str
+    pub tool: str
+    pub summary: str
+    pub target_id: str
+    pub payload_text: str
+    pub expected_revision: u32
+    pub status: str      // "pending" | "approved" | "declined" | "undone"
+}
+
+pub fn default_studio_state() -> StudioState {
+    StudioState {
+        revision: 1
+        active_scene_id: "s1"
+        transition_name: "Fade"
+        transition_ms: 300
+        recording: false
+        streaming: false
+        scenes: [
+            SceneItem {
+                id: "s1"
+                name: "Main Cam + Green Screen"
+                sources: [
+                    SourceItem { id: "src1", name: "Main Camera (OBS)", kind: "camera", visible: true, x: 0.0, y: 0.0, scale: 1.0, crop_px: 0, filter_name: "Chroma Key", filter_enabled: true }
+                    SourceItem { id: "src2", name: "Studio Backdrop", kind: "media", visible: true, x: 0.0, y: 0.0, scale: 1.0, crop_px: 0, filter_name: "AgX Kodak 5219", filter_enabled: true }
+                    SourceItem { id: "src3", name: "Lower Third Title", kind: "text", visible: true, x: 48.0, y: 580.0, scale: 1.0, crop_px: 0, filter_name: "Soft Drop", filter_enabled: false }
+                ]
+            }
+            SceneItem {
+                id: "s2"
+                name: "Director Wide"
+                sources: [
+                    SourceItem { id: "src4", name: "Wide Desk Cam", kind: "camera", visible: true, x: 0.0, y: 0.0, scale: 1.0, crop_px: 0, filter_name: "Color Correction", filter_enabled: true }
+                    SourceItem { id: "src5", name: "Key Mic Input", kind: "audio_input", visible: true, x: 0.0, y: 0.0, scale: 1.0, crop_px: 0, filter_name: "Noise Suppress", filter_enabled: true }
+                ]
+            }
+            SceneItem {
+                id: "s3"
+                name: "Screen + Picture-in-Picture"
+                sources: [
+                    SourceItem { id: "src6", name: "Primary Display", kind: "display_capture", visible: true, x: 0.0, y: 0.0, scale: 1.0, crop_px: 0, filter_name: "Sharpen", filter_enabled: false }
+                    SourceItem { id: "src7", name: "Host PiP Cam", kind: "camera", visible: true, x: 960.0, y: 520.0, scale: 0.28, crop_px: 12, filter_name: "Crop/Pad", filter_enabled: true }
+                ]
+            }
+        ]
+        audio_channels: [
+            AudioChannel { id: "mic1", name: "Mic 1 (Key)", db: -2.0, muted: false, tracks: 3, sync_ms: 0, base_level_db: -14.0 }
+            AudioChannel { id: "desk", name: "Desktop Audio", db: -8.0, muted: false, tracks: 1, sync_ms: 0, base_level_db: -22.0 }
+            AudioChannel { id: "music", name: "Music Bed", db: -16.0, muted: false, tracks: 1, sync_ms: 0, base_level_db: -28.0 }
+            AudioChannel { id: "sfx", name: "Soundboard", db: -6.0, muted: false, tracks: 1, sync_ms: 0, base_level_db: -38.0 }
+            AudioChannel { id: "guest", name: "Guest Return", db: -4.0, muted: true, tracks: 5, sync_ms: 12, base_level_db: -60.0 }
+            AudioChannel { id: "master", name: "Master Bus", db: 0.0, muted: false, tracks: 63, sync_ms: 0, base_level_db: -11.5 }
+        ]
+        active_production_id: "p_ridge"
+        productions: [
+            Production { id: "p_ridge", name: "Ridge Walk", kind: "film", subtitle: "Documentary · 4 scenes · local assets", scene_count: 4, artwork: "coast" }
+            Production { id: "p_untitled", name: "Untitled production", kind: "live", subtitle: "Live studio · 3 scenes · synthetic mode", scene_count: 3, artwork: "stream" }
+        ]
+        library: [
+            LibraryItem { id: "lib1", name: "studio-prop.glb", path: "assets/studio-prop.glb", kind: "3d", bytes: 576, provenance: "Real", duplicate_of: "" }
+            LibraryItem { id: "lib2", name: "intro-take-01.mp4", path: "assets/intro-take-01.mp4", kind: "footage", bytes: 1320, provenance: "Real", duplicate_of: "" }
+            LibraryItem { id: "lib3", name: "intro-take-copy.mp4", path: "assets/intro-take-copy.mp4", kind: "footage", bytes: 1320, provenance: "Real", duplicate_of: "intro-take-01.mp4" }
+            LibraryItem { id: "lib4", name: "dialogue-clean.wav", path: "assets/dialogue-clean.wav", kind: "audio", bytes: 1148, provenance: "Real", duplicate_of: "" }
+            LibraryItem { id: "lib5", name: "kodak_5219_33.cube", path: "exports/kodak_5219_33.cube", kind: "luts", bytes: 894012, provenance: "Generated", duplicate_of: "" }
+            LibraryItem { id: "lib6", name: "harbor_hero_turnaround.png", path: "renders/harbor_hero_turnaround.png", kind: "renders", bytes: 245120, provenance: "Generated", duplicate_of: "" }
+        ]
+        active_workspace_id: "ws_doc"
+        workspaces: [
+            Workspace {
+                id: "ws_doc"
+                name: "Documentary House Style"
+                instructions: "Warm 3200K contrast, calm pacing, Kodak 5219 toe roll-off, local-only zero paid APIs."
+                memories: [
+                    MemoryNote { id: "m1", text: "Keep dialogue above -16 LUFS integrated with -1.0 dBTP true-peak ceiling.", status: "Approved" }
+                    MemoryNote { id: "m2", text: "Prefer 24fps 35mm framing on documentary exteriors.", status: "Draft" }
+                ]
+            }
+            Workspace {
+                id: "ws_ai"
+                name: "AI 3D Studio"
+                instructions: "Require orthographic turnaround references before 3D generation. Run license checks on all models."
+                memories: [
+                    MemoryNote { id: "m3", text: "Flag Hunyuan3D 2.1 territorial commercial-use limits before production export.", status: "Approved" }
+                ]
+            }
+        ]
+        active_thread_id: "th1"
+        threads: [
+            ChatThread {
+                id: "th1"
+                title: "Create a new documentary production"
+                subtitle: "Added layer \"Opening Scene\"."
+                messages: [
+                    ChatMessage { role: "assistant", text: "Created documentary production \"Ridge Walk\" with unified Script, Storyboard, and Shots views.", cards: [ToolCard { title: "Create production", detail: "Ridge Walk (4 scenes, local only)", undoable: false }] }
+                    ChatMessage { role: "user", text: "Create a layered illustration called Opening Card" , cards: [] }
+                    ChatMessage { role: "assistant", text: "Created and opened \"Opening Card\".", cards: [ToolCard { title: "Create artifact", detail: "Opening Card (vector canvas)", undoable: false }] }
+                    ChatMessage { role: "user", text: "Add a blue circle layer", cards: [] }
+                    ChatMessage { role: "assistant", text: "Added layer \"blue circle\".", cards: [ToolCard { title: "Add layer", detail: "blue circle (#2f6df6)", undoable: true }] }
+                ]
+            }
+        ]
+        illustrations: [
+            Illustration {
+                id: "art1"
+                name: "Opening Card"
+                version: 3
+                layers: [
+                    ArtLayer { id: "l1", name: "Background plate", kind: "rect", x: 18.0, y: 34.0, w: 460.0, h: 250.0, color: "#1d212b", text: "", visible: true }
+                    ArtLayer { id: "l2", name: "Title", kind: "text", x: 46.0, y: 158.0, w: 280.0, h: 36.0, color: "#f3f4f6", text: "Opening Card", visible: true }
+                    ArtLayer { id: "l3", name: "blue circle", kind: "circle", x: 112.0, y: 120.0, w: 96.0, h: 96.0, color: "#2f6df6", text: "", visible: true }
+                    ArtLayer { id: "l4", name: "Amber rim", kind: "circle", x: 356.0, y: 86.0, w: 84.0, h: 84.0, color: "#e6b88a", text: "", visible: true }
+                    ArtLayer { id: "l5", name: "Opening Scene", kind: "text", x: 46.0, y: 66.0, w: 320.0, h: 34.0, color: "#ffffff", text: "Opening Scene", visible: true }
+                ]
+            }
+        ]
+        timeline_fps: 24
+        timeline_playhead_s: 2.5
+        timeline_clips: [
+            TimelineClip { id: "c1", track: "V1", label: "SC1 Breakwater Dusk", start_s: 0.0, duration_s: 6.0, ease_id: "expo_out", color: "#3b82f6" }
+            TimelineClip { id: "c2", track: "V1", label: "SC2 Lantern Room", start_s: 6.0, duration_s: 5.0, ease_id: "smooth", color: "#f59e0b" }
+            TimelineClip { id: "c3", track: "V1", label: "SC3 Harbor Dawn", start_s: 11.0, duration_s: 7.0, ease_id: "glide", color: "#10b981" }
+            TimelineClip { id: "c4", track: "V2", label: "Opening Card Overlay", start_s: 0.5, duration_s: 3.5, ease_id: "spring_settle", color: "#a855f7" }
+            TimelineClip { id: "c5", track: "A1", label: "dialogue-clean.wav", start_s: 1.0, duration_s: 15.0, ease_id: "linear", color: "#22c55e" }
+            TimelineClip { id: "c6", track: "Captions", label: "Keeper VO Subtitles", start_s: 1.2, duration_s: 14.0, ease_id: "snap", color: "#64748b" }
+        ]
+        rubric: [
+            RubricDim { id: "anatomy", label: "Anatomy & proportions", weight: 1.5, min_pass: 8.0, score: -1.0 }
+            RubricDim { id: "silhouette", label: "Silhouette readability", weight: 1.0, min_pass: 7.5, score: -1.0 }
+            RubricDim { id: "topology", label: "Topology & UVs", weight: 1.2, min_pass: 8.0, score: -1.0 }
+            RubricDim { id: "materials", label: "Materials & grooming", weight: 1.4, min_pass: 8.0, score: -1.0 }
+            RubricDim { id: "rig", label: "Rig & deformation", weight: 1.5, min_pass: 8.0, score: -1.0 }
+            RubricDim { id: "lighting", label: "Lighting & cinematic render", weight: 1.0, min_pass: 8.0, score: -1.0 }
+        ]
+        runs: [
+            WorkflowRunRecord {
+                id: "run-001"
+                workflow_id: "cinematic-3d-studio"
+                target_name: "Harbor Keeper"
+                active_stage_id: "visual_critique"
+                status: "waiting_review"
+                checkpoint_note: "Two Cycles angles saved; awaiting explicit rubric scoring."
+                before_ref: "renders/keeper_v1_front.png"
+                after_ref: "renders/keeper_v2_3q.png"
+            }
+        ]
+        prefs: StudioPrefs {
+            theme: "dark"
+            accent: "amber"
+            density: "comfortable"
+            preset: "ai_first"
+            workflows_shared: false
+            film_shared: false
+            reduced_motion: false
+        }
+        activity_log: [
+            "Initialized Producer Blood Studio workspace (synthetic test backend)."
+            "Read-only OBS 33 runtime probe verified."
+            "Loaded Local Cinematic 3D Studio (8 stages, $0 paid APIs)."
+        ]
+    }
+}
+
+priv fn atomic_write_text(dir: str, filename: str, content: str) -> Result<str, str> needs { std.sys.Fs } {
+    try { std.sys.Fs.make_dir_all(dir)? } catch { _ => return .Err("Failed to create dir: $dir") }
+    let target = std.path.join(dir, filename)
+    let tmp = std.path.join(dir, "$filename.tmp")
+    let data = std.bytes.of_str(content)
+    try { std.sys.Fs.write(tmp, data)? } catch { _ => return .Err("Failed to write temp file") }
+    try { std.sys.Fs.rename(tmp, target)? } catch { _ => return .Err("Failed to rename file") }
+    .Ok(target)
+}
+
+pub fn load_studio_state(state_dir: str) -> StudioState needs { std.sys.Fs } {
+    let path = std.path.join(state_dir, "studio_state.json")
+    let ok = std.sys.Fs.exists(path) catch { _ => false }
+    if !ok { return default_studio_state() }
+    let raw = std.sys.Fs.read_text(path) catch { _ => return default_studio_state() }
+    let decoded: StudioState = std.json.decode(raw) catch { _ => return default_studio_state() }
+    if decoded.scenes.len() == 0 { return default_studio_state() }
+    move decoded
+}
+
+pub fn save_studio_state(state_dir: str, st: StudioState) -> Result<str, str> needs { std.sys.Fs } {
+    let json = std.json.encode(st)
+    atomic_write_text(state_dir, "studio_state.json", json)
+}
+
+pub fn load_proposals(state_dir: str) -> Vec<McpProposal> needs { std.sys.Fs } {
+    let path = std.path.join(state_dir, "mcp_proposals.json")
+    let ok = std.sys.Fs.exists(path) catch { _ => false }
+    if !ok { return [] }
+    let raw = std.sys.Fs.read_text(path) catch { _ => return [] }
+    std.json.decode<Vec<McpProposal>>(raw) catch { _ => [] }
+}
+
+pub fn save_proposals(state_dir: str, props: Vec<McpProposal>) -> Result<str, str> needs { std.sys.Fs } {
+    let json = std.json.encode(props)
+    atomic_write_text(state_dir, "mcp_proposals.json", json)
+}
+
+pub fn append_proposal(state_dir: str, client: str, tool: str, summary: str, target_id: str, payload_text: str, expected_rev: u32) -> Result<McpProposal, str> needs { std.sys.Fs } {
+    if obs_bridge.store.looks_like_secret(payload_text) || obs_bridge.store.looks_like_secret(summary) {
+        return .Err("Rejected: secret-like token detected in MCP proposal.")
+    }
+    let props = load_proposals(state_dir)
+    let id = "prop-${props.len() + 1}"
+    let item = McpProposal {
+        id: id.clone()
+        client: client.clone()
+        tool: tool.clone()
+        summary: summary.clone()
+        target_id: target_id.clone()
+        payload_text: payload_text.clone()
+        expected_revision: expected_rev
+        status: "pending"
+    }
+    props.push(item.clone())
+    let _ = save_proposals(state_dir, props)?
+    .Ok(item)
+}
+
+// === Real Vector Illustration Exporters (SVG & WIC PNG) ===
+
+pub fn export_illustration_svg(state_dir: str, art: Illustration) -> Result<str, str> needs { std.sys.Fs } {
+    let lines: Vec<str> = [
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"640\" height=\"360\" viewBox=\"0 0 640 360\">"
+        "<rect width=\"640\" height=\"360\" fill=\"#0f1216\"/>"
+    ]
+    for l in art.layers {
+        if !l.visible { continue }
+        if l.kind == "rect" {
+            lines.push("<rect x=\"${l.x}\" y=\"${l.y}\" width=\"${l.w}\" height=\"${l.h}\" rx=\"12\" fill=\"${l.color}\"/>")
+        } else if l.kind == "circle" {
+            let cx = l.x + l.w * 0.5
+            let cy = l.y + l.h * 0.5
+            let r = std.num.min<f32>(l.w, l.h) * 0.5
+            lines.push("<circle cx=\"$cx\" cy=\"$cy\" r=\"$r\" fill=\"${l.color}\"/>")
+        } else if l.kind == "text" {
+            let safe = l.text.replace("<", "&lt;").replace(">", "&gt;")
+            lines.push("<text x=\"${l.x}\" y=\"${l.y + 24.0}\" fill=\"${l.color}\" font-family=\"Segoe UI, sans-serif\" font-size=\"24\" font-weight=\"600\">$safe</text>")
+        } else {
+            lines.push("<path d=\"M ${l.x} ${l.y + l.h} Q ${l.x + l.w * 0.5} ${l.y} ${l.x + l.w} ${l.y + l.h}\" stroke=\"${l.color}\" stroke-width=\"4\" fill=\"none\"/>")
+        }
+    }
+    lines.push("</svg>")
+    let svg = std.text.join(lines, "\n")
+    let dir = std.path.join(state_dir, "exports")
+    atomic_write_text(dir, "${art.id}.svg", svg)
+}
+
+priv fn parse_hex_nibble(b: u8) -> u8 {
+    if b >= 48 && b <= 57 { b - 48 }
+    else if b >= 65 && b <= 70 { b - 55 }
+    else if b >= 97 && b <= 102 { b - 87 }
+    else { 0 }
+}
+
+priv fn parse_hex_rgb(hex: str) -> (u8, u8, u8) {
+    let start: u64 = if hex.len() > 0 && hex.byte(0) == 35 { 1 } else { 0 }
+    if hex.len() < start + 6 { return (128u8, 128u8, 128u8) }
+    let r = parse_hex_nibble(hex.byte(start)) * 16 + parse_hex_nibble(hex.byte(start + 1))
+    let g = parse_hex_nibble(hex.byte(start + 2)) * 16 + parse_hex_nibble(hex.byte(start + 3))
+    let b = parse_hex_nibble(hex.byte(start + 4)) * 16 + parse_hex_nibble(hex.byte(start + 5))
+    (r, g, b)
+}
+
+pub fn rasterize_illustration_rgba(art: Illustration, w: u32, h: u32) -> obs_bridge.media.RgbaImage {
+    let rgba = Vec.filled<u8>((w * h * 4).to_u64(), 0)
+    let total = (w * h).to_u64()
+    for i in 0..total {
+        let o = i * 4
+        rgba[o] = 15u8; rgba[o + 1] = 18u8; rgba[o + 2] = 22u8; rgba[o + 3] = 255u8
+    }
+    let sx = w.to_f32() / 640.0
+    let sy = h.to_f32() / 360.0
+    for l in art.layers {
+        if !l.visible { continue }
+        let (cr, cg, cb) = parse_hex_rgb(l.color)
+        let x0 = std.num.clamp<i32>((l.x * sx).to_i32(), 0, w.to_i32() - 1)
+        let y0 = std.num.clamp<i32>((l.y * sy).to_i32(), 0, h.to_i32() - 1)
+        let x1 = std.num.clamp<i32>(((l.x + l.w) * sx).to_i32(), 0, w.to_i32() - 1)
+        let y1 = std.num.clamp<i32>(((l.y + l.h) * sy).to_i32(), 0, h.to_i32() - 1)
+        let cx = (x0 + x1).to_f32() * 0.5
+        let cy = (y0 + y1).to_f32() * 0.5
+        let rad = std.num.max<f32>(1.0, std.num.min<i32>(x1 - x0, y1 - y0).to_f32() * 0.5)
+        let py = y0
+        while py <= y1 {
+            let px = x0
+            while px <= x1 {
+                let draw = if l.kind == "circle" {
+                    let dx = px.to_f32() - cx
+                    let dy = py.to_f32() - cy
+                    (dx * dx + dy * dy) <= (rad * rad)
+                } else {
+                    true
+                }
+                if draw {
+                    let off = (py.to_u64() * w.to_u64() + px.to_u64()) * 4
+                    rgba[off] = cr; rgba[off + 1] = cg; rgba[off + 2] = cb; rgba[off + 3] = 255u8
+                }
+                px += 1
+            }
+            py += 1
+        }
+    }
+    obs_bridge.media.RgbaImage { w, h, rgba: move rgba }
+}
+
+pub fn export_illustration_png(state_dir: str, art: Illustration) -> Result<str, str> needs { obs_bridge.media.NativeWin, std.sys.Fs } {
+    let dir = std.path.join(state_dir, "exports")
+    try { std.sys.Fs.make_dir_all(dir)? } catch { _ => return .Err("Failed to create exports dir") }
+    let path = std.path.join(dir, "${art.id}.png")
+    let img = rasterize_illustration_rgba(art, 640, 360)
+    obs_bridge.media.encode_png(path, img)?
+    .Ok(path)
+}
+
+pub fn rubric_ready_and_score(rubric: [RubricDim]) -> (bool, f32, u64) {
+    let unreviewed: u64 = 0
+    let wsum: f32 = 0.0
+    let vsum: f32 = 0.0
+    for r in rubric {
+        if r.score < 0.0 {
+            unreviewed += 1
+        } else {
+            wsum += r.weight
+            vsum += r.score * r.weight
+        }
+    }
+    let avg = if wsum > 0.0 { vsum / wsum } else { 0.0 }
+    (unreviewed == 0 && rubric.len() > 0, avg, unreviewed)
+}
+
+test "studio_store_persists_state_proposals_svg_png_and_blocks_unreviewed_rubric" {
+    provide { std.Unsafe, obs_bridge.media.NativeWin, std.sys.Host } {
+        let td = std.r#test.TempDir.with_prefix("producer-sstore-test-") catch { _ => {
+            assert false
+            return
+        } }
+        defer { td.close() catch { _ => {} } }
+        let dir = td.path().clone()
+        let st = load_studio_state(dir)
+        assert st.scenes.len() == 3
+        assert st.audio_channels.len() == 6
+        assert !st.prefs.workflows_shared && !st.prefs.film_shared
+        let (ready, _avg, unrev) = rubric_ready_and_score(st.rubric.view_of())
+        assert !ready && unrev == 6
+        assert save_studio_state(dir, st).is_ok()
+        let reloaded = load_studio_state(dir)
+        assert reloaded.illustrations.len() == 1
+        let svg = export_illustration_svg(dir, reloaded.illustrations[0])
+        assert svg.is_ok()
+        let png = export_illustration_png(dir, reloaded.illustrations[0])
+        assert png.is_ok()
+        let bad_p = append_proposal(dir, "Claude", "studio_film", "leak", "s1", "sk-1234567890abcdef", 1)
+        assert bad_p.is_err()
+        let ok_p = append_proposal(dir, "Claude", "studio_film", "Update Scene 2 framing", "s2", "Slow push in.", 1)
+        assert ok_p.is_ok()
+        assert load_proposals(dir).len() == 1
+    }
+}

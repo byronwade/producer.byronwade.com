@@ -1,0 +1,9 @@
+Workspace {
+    members: [
+        "bloodshot-core"
+        "obs-bridge"
+        "producer-mcp"
+        "producer-studio"
+        "windows-spike"
+    ]
+}

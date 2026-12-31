@@ -1,0 +1,387 @@
+// Editable AI Workflows Studio matching pipeline-dark-1440.png & rubric-1440.png.
+// Borderless editorial layout directly on the elevated --sheet with 2-line stage list,
+// inline Cobalt checkboxes, 2-column Acceptance criteria & Deliverables, and Quality review.
+namespace producer_studio.views_workflows
+
+priv fn wf_human_iso(raw: str) -> str {
+    if raw == "system_package" { "System install" }
+    else if raw == "os_feature" { "Windows feature" }
+    else if raw == "isolated_venv" || raw == "isolated_python_venv" { "Isolated venv" }
+    else { raw.clone() }
+}
+
+priv fn wf_human_status(raw: str) -> str {
+    if raw == "update_ready" { "Update ready" }
+    else if raw == "installable" { "Installable" }
+    else if raw == "ready" { "Ready" }
+    else if raw == "partial" { "Partial" }
+    else if raw == "waiting_review" { "Waiting review" }
+    else if raw == "completed" { "Completed" }
+    else if raw == "running" { "Running" }
+    else if raw == "failed" { "Failed" }
+    else if raw == "blocked" { "Blocked" }
+    else { raw.clone() }
+}
+
+priv fn policy_row(
+    key: str,
+    title: str,
+    detail: str,
+    p: producer_studio.theme.Palette,
+    mut v: ui.View<producer_studio.state.Msg>
+) {
+    v.row(key, ui.Box { w: .Fill, align: .Start, gap: 10.0, pad: ui.Insets.xy(16.0, 12.0) }) { mut v =>
+        v.row("${key}_icb", ui.Box { w: .Fixed { pt: 22.0 }, h: .Fixed { pt: 22.0 }, align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(p.ok_bg), radius: 999.0 }) }) { mut v =>
+            producer_studio.icons.draw_icon(mut v, "${key}_ic", .Check, 12.0, p.ok)
+        }
+        v.col("${key}_m", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+            v.text("${key}_t", title, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.0) }))
+            v.text("${key}_d", detail, v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.0) }))
+        }
+    }
+}
+
+priv fn wf_subtab(
+    key: str,
+    label: str,
+    active: bool,
+    p: producer_studio.theme.Palette,
+    tab: producer_studio.state.WfTab,
+    mut v: ui.View<producer_studio.state.Msg>
+) {
+    v.button_box(key, label, .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, active)), .SetWfTab { tab })
+}
+
+priv fn stage_num_str(order: u64) -> str {
+    if order < 10 { "0$order" } else { "$order" }
+}
+
+pub fn draw_workflows(
+    s: producer_studio.state.AppState,
+    p: producer_studio.theme.Palette,
+    vw: f32,
+    mut v: ui.View<producer_studio.state.Msg>
+) {
+    let narrow = producer_studio.theme.is_narrow(vw)
+    let h1 = v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(22.0) })
+    let h2 = v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(16.0) })
+    let body_st = v.style(ui.Style { color: .Some(p.body), font: producer_studio.theme.font_body(12.5) })
+    let quiet = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.0) })
+    let faint = v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_body(11.5) })
+    let mono = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_mono(11.0) })
+    let inset = v.style(producer_studio.theme.surface_inset(p, 12.0))
+    let group_st = v.style(producer_studio.theme.group_card_style(p))
+    let pri = v.style(producer_studio.theme.commit_btn_style(p))
+    let subtle = v.style(producer_studio.theme.subtle_btn_style(p))
+    let quiet_btn = v.style(producer_studio.theme.quiet_btn_style(p))
+
+    if s.workflows.len() == 0 { return }
+    let wf = s.workflows[if s.wf_idx < s.workflows.len() { s.wf_idx } else { 0 }]
+    let st_idx = if s.stage_idx < wf.stages.len() { s.stage_idx } else { 0 }
+    let st_item = wf.stages[st_idx]
+
+    v.scroll("wf_sc", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.col("wf_wrap", ui.Box {
+            w: .Fill
+            pad: ui.Insets { top: 18.0, right: if narrow { 16.0 } else { 28.0 }, bottom: 32.0, left: if narrow { 16.0 } else { 28.0 } }
+            gap: 14.0
+        }) { mut v =>
+            // Top bar: dropdown workflow selector + v1 • Local only  ...  Use in chat | Duplicate | Undo | ...
+            v.row("wf_top", ui.Box { w: .Fill, align: .Center, gap: 10.0 }) { mut v =>
+                v.row("wf_sel", ui.Box { w: .Hug, align: .Center, gap: 8.0, style: v.style(ui.Style { bg: .Some(p.panel_raised), border: .Some(p.rim), border_w: 1.0, radius: 9.0, pad: ui.Insets.xy(12.0, 6.0) }) }) { mut v =>
+                    v.text("wf_title", wf.name, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(15.0) }))
+                    producer_studio.icons.draw_icon(mut v, "wf_ch", .ChevronDown, 12.5, p.muted)
+                }
+                v.text("wf_ver", "v${wf.version}", quiet)
+                v.row("wf_loc", ui.Box { w: .Hug, align: .Center, gap: 5.0 }) { mut v =>
+                    producer_studio.icons.draw_dot(mut v, "wf_ldot", 5.5, p.ok)
+                    v.text("wf_lt", "Local only", v.style(ui.Style { color: .Some(p.ok), font: producer_studio.theme.font_body(12.0) }))
+                }
+                v.spacer("wf_tsp", .Fill, .Fixed { pt: 1.0 })
+                if !narrow {
+                    v.button_box("wf_use", "Use in chat", .Hug, .Hug, subtle, .AttachWorkflowToChat)
+                    v.button_box("wf_dup", "Duplicate", .Hug, .Hug, quiet_btn, .DuplicateWorkflow)
+                    v.button_box("wf_un", "Undo", .Hug, .Hug, quiet_btn, .UndoWorkflow)
+                    producer_studio.theme.neutral_icon_btn(mut v, "wf_more", .MoreDots, 28.0, 15.0, p.muted, .ToggleRoomsDrawer, v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(p.hover), radius: 7.0 }))
+                }
+            }
+
+            // Quiet borderless sub-tabs matching pipeline-dark-1440.png & rubric-1440.png
+            v.row("wf_tabs", ui.Box { gap: 4.0 }) { mut v =>
+                wf_subtab("wt_p", "Pipeline", s.wf_tab == .Pipeline, p, .Pipeline, mut v)
+                wf_subtab("wt_t", "Tools", s.wf_tab == .Tools, p, .Tools, mut v)
+                wf_subtab("wt_r", "Runs", s.wf_tab == .Runs, p, .Runs, mut v)
+                wf_subtab("wt_q", "Quality", s.wf_tab == .Quality, p, .Quality, mut v)
+                wf_subtab("wt_b", "Brief", s.wf_tab == .Brief, p, .Brief, mut v)
+            }
+
+            match s.wf_tab {
+                .Pipeline => {
+                    v.col("wf_ed", ui.Box { w: .Fill, gap: 14.0 }) { mut v =>
+                            v.row("we_h", ui.Box { w: .Fill, align: .Center }) { mut v =>
+                                v.col("we_tl", ui.Box { gap: 2.0 }) { mut v =>
+                                    v.text("we_n", "Stage ${st_item.order} of ${wf.stages.len()}", faint)
+                                    v.text("we_t", st_item.title, h1)
+                                }
+                                v.spacer("we_hsp", .Fill, .Fixed { pt: 1.0 })
+                                v.button_box("we_sv", if s.wf_dirty { "Save stage *" } else { "Save stage" }, .Hug, .Hug, pri, .SaveWorkflow)
+                            }
+
+                            v.col("we_pgrp", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+                                v.text("we_pl", "Stage prompt", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.5) }))
+                                producer_studio.theme.inset_text_field(
+                                    mut v,
+                                    "wf_prompt_in",
+                                    "Stage prompt template",
+                                    s.stage_prompt_field,
+                                    64.0,
+                                    p,
+                                    |move change| .StagePromptChange { change }
+                                )
+                                v.text("we_ph", "Use {target} for the character or project name.", faint)
+                            }
+
+                            if s.wf_validation_err.len() > 0 {
+                                v.text("wf_err", s.wf_validation_err, v.style(ui.Style {
+                                    bg: .Some(p.danger.with_alpha(0.14))
+                                    border: .Some(p.danger.with_alpha(0.42))
+                                    border_w: 1.0
+                                    radius: 9.0
+                                    pad: ui.Insets.all(10.0)
+                                    color: .Some(p.danger)
+                                    font: producer_studio.theme.font_body(12.0)
+                                }))
+                            }
+
+                            // Inline Cobalt checkboxes matching pipeline-dark-1440.png
+                            v.row("we_checks", ui.Box { w: .Fill, align: .Center, gap: 14.0 }) { mut v =>
+                                producer_studio.theme.checkbox_inline(mut v, "ck_en", "Enabled", st_item.enabled, .ToggleStageEnabled, p)
+                                producer_studio.theme.checkbox_inline(mut v, "ck_ap", "Requires approval", s.stage_req_approval, .ToggleStageApproval, p)
+                                producer_studio.theme.checkbox_inline(mut v, "ck_cp", "Checkpoints", s.stage_checkpoints, .ToggleStageCheckpoints, p)
+                            }
+
+                            // Assigned tools inline line
+                            v.row("we_tools", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
+                                producer_studio.icons.draw_icon(mut v, "wet_ch", .ChevronRight, 11.0, p.muted)
+                                v.text("wet_l", "Assigned tools", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.5) }))
+                                v.text("wet_v", st_item.role, quiet)
+                            }
+
+                            // 2-column Acceptance criteria & Deliverables inset wells
+                            let col_gap: f32 = 16.0
+                            v.row("we_2col", ui.Box { w: .Fill, gap: col_gap }) { mut v =>
+                                v.col("we_ac", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+                                    v.text("wac_h", "Acceptance criteria", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.5) }))
+                                    v.col("wac_b", ui.Box { w: .Fill, gap: 4.0, style: inset }) { mut v =>
+                                        v.text("wac_1", "Consistent proportions across front, side, and back views", body_st)
+                                        v.text("wac_2", "Neutral A/T-pose ready for 3D reconstruction", body_st)
+                                        v.text("wac_3", "Model/checkpoint license checked for commercial use", body_st)
+                                    }
+                                    v.text("wac_f", "One check per line", faint)
+                                }
+                                if !narrow {
+                                    v.col("we_dl", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+                                        v.text("wdl_h", "Deliverables", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.5) }))
+                                        v.col("wdl_b", ui.Box { w: .Fill, gap: 4.0, style: inset }) { mut v =>
+                                            v.text("wdl_1", "concept_front.png", mono)
+                                            v.text("wdl_2", "concept_side.png", mono)
+                                            v.text("wdl_3", "concept_back.png", mono)
+                                        }
+                                        v.text("wdl_f", "One output per line", faint)
+                                    }
+                                }
+                            }
+
+                            // Stage settings 2-column row matching pipeline-dark-1440.png
+                            v.col("we_stg_set", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
+                                v.text("wss_h", "Stage settings", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.0) }))
+                                v.row("wss_row", ui.Box { w: .Fill, gap: 16.0 }) { mut v =>
+                                    v.col("wss_n", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
+                                        v.text("wss_nl", "Stage name", faint)
+                                        v.row("wss_nb", ui.Box { w: .Fill, style: inset }) { mut v => v.text("wss_nv", st_item.title, body_st) }
+                                    }
+                                    if !narrow {
+                                        v.col("wss_r", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
+                                            v.text("wss_rl", "Role", faint)
+                                            v.row("wss_rb", ui.Box { w: .Fill, style: inset }) { mut v => v.text("wss_rv", st_item.role, body_st) }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Compact host compatibility row
+                            let compat = obs_bridge.store.check_compatibility(wf, s.hw.gpu.vram_gb, s.hw.wsl2_available)
+                            v.col("we_compat", ui.Box { w: .Fill, gap: 5.0, style: inset }) { mut v =>
+                                v.row("we_ch", ui.Box { w: .Fill, align: .Center }) { mut v =>
+                                    v.text("we_cl", "Host compatibility · ${s.hw.gpu.name} (${std.f32.round(s.hw.gpu.vram_gb * 10.0) / 10.0} GB VRAM)", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.0) }))
+                                    v.spacer("we_csp", .Fill, .Fixed { pt: 1.0 })
+                                    producer_studio.theme.badge_pill_filled(
+                                        mut v,
+                                        "we_cb",
+                                        wf_human_status(compat.overall_readiness),
+                                        if compat.overall_readiness == "ready" { p.ok } else { p.warn },
+                                        if compat.overall_readiness == "ready" { p.ok_bg } else { p.warn_bg }
+                                    )
+                                }
+                                v.text("we_rm", "VRAM budget: ${st_item.vram_budget_gb} GB  ·  Zero paid APIs  ·  Isolated Python/CUDA", mono)
+                                for wi in 0..compat.warnings.len() {
+                                    v.text("wc_$wi", "• ${compat.warnings[wi]}", quiet)
+                                }
+                            }
+                        }
+                }
+                .Tools => {
+                    v.row("wt_lh", ui.Box { w: .Fill, align: .Center }) { mut v =>
+                        v.col("wt_lht", ui.Box { gap: 2.0 }) { mut v =>
+                            v.text("wt_lt", "3D Studio & Core Tool Stack", h1)
+                            v.text("wt_ls", "14 tools probed locally with commercial-use license verification.", quiet)
+                        }
+                        v.spacer("wt_lsp", .Fill, .Fixed { pt: 1.0 })
+                        v.button_box("wt_jump", "Tooling & updates", .Hug, .Hug, pri, .RunQuickAction { action: "open_tooling" })
+                    }
+                    v.col("wt_list", ui.Box { w: .Fill, style: group_st }) { mut v =>
+                        for i in 0..s.tooling.tools.len() {
+                            if i > 0 { producer_studio.theme.divider_h(mut v, "wtd_$i", p) }
+                            let tr = s.tooling.tools[i]
+                            let iso = wf_human_iso(tr.spec.isolation)
+                            v.row("tr_$i", ui.Box { w: .Fill, align: .Center, gap: 12.0, pad: ui.Insets.xy(16.0, 12.0) }) { mut v =>
+                                v.col("trm_$i", ui.Box { w: .Fill, gap: 2.5 }) { mut v =>
+                                    v.row("trh_$i", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+                                        v.text("trn_$i", tr.spec.name, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.0) }))
+                                        if tr.spec.commercial_status != "allowed" {
+                                            producer_studio.theme.badge_pill_filled(mut v, "trlc_$i", "License check", p.warn, p.warn_bg)
+                                        }
+                                    }
+                                    v.text("trd_$i", tr.spec.responsibility, quiet)
+                                    v.text("trv_$i", "$iso  ·  ${tr.spec.license_spdx}  ·  Min ${tr.spec.min_vram_gb} GB VRAM", mono)
+                                }
+                                let bfg = if tr.spec.commercial_status != "allowed" { p.warn } else if tr.installed { p.ok } else { p.muted }
+                                let bbg = if tr.spec.commercial_status != "allowed" { p.warn_bg } else if tr.installed { p.ok_bg } else { p.neutral_pill_bg }
+                                producer_studio.theme.badge_pill_filled(mut v, "trb_$i", wf_human_status(tr.readiness), bfg, bbg)
+                            }
+                        }
+                    }
+                }
+                .Runs => {
+                    v.row("wr_top", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
+                        v.col("wr_tl", ui.Box { gap: 2.0 }) { mut v =>
+                            v.text("wr_h", "Production runs & checkpoints", h1)
+                            v.text("wr_s", "Interrupted local jobs resume from saved checkpoints.", quiet)
+                        }
+                        v.spacer("wr_tsp", .Fill, .Fixed { pt: 1.0 })
+                        v.button_box("wr_rev", "Review renders →", .Hug, .Hug, subtle, .SetWfTab { tab: .Quality })
+                        v.button_box("wr_bl", "Run Blender 5.2 Cycles Render", .Hug, .Hug, pri, .RunBlenderTestRender)
+                    }
+                    v.col("wr_list", ui.Box { w: .Fill, style: group_st }) { mut v =>
+                        for i in 0..s.store.runs.len() {
+                            if i > 0 { producer_studio.theme.divider_h(mut v, "wrd_$i", p) }
+                            let rn = s.store.runs[i]
+                            v.col("rn_$i", ui.Box { w: .Fill, gap: 4.0, pad: ui.Insets.xy(18.0, 14.0) }) { mut v =>
+                                v.row("rnh_$i", ui.Box { w: .Fill, align: .Center }) { mut v =>
+                                    v.text("rnt_$i", "${rn.target_name} (${rn.id})", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(14.0) }))
+                                    v.spacer("rnhsp_$i", .Fill, .Fixed { pt: 1.0 })
+                                    producer_studio.theme.badge_pill_filled(mut v, "rns_$i", wf_human_status(rn.status), p.warn, p.warn_bg)
+                                }
+                                v.text("rnc_$i", rn.checkpoint_note, quiet)
+                                v.text("rnr_$i", "Stage: ${rn.active_stage_id}  ·  ${rn.before_ref} vs ${rn.after_ref}", mono)
+                            }
+                        }
+                    }
+                }
+                .Quality => {
+                    // Pixel-exact rubric-1440.png editorial layout (warm cream/parchment in Light mode!)
+                    let (ready, avg, unrev) = obs_bridge.studio_store.rubric_ready_and_score(s.store.rubric.view_of())
+                    v.col("wq_wrap", ui.Box { w: .Fill, max_w: 880.0, gap: 16.0 }) { mut v =>
+                        v.col("wq_head", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
+                            v.text("wq_h", "Review renders", h2)
+                            v.text("wq_s", if ready { "All criteria reviewed · weighted ${std.f32.round(avg * 10.0) / 10.0}/10" } else { "Choose a production run to compare frames and score a stage. ($unrev unreviewed)" }, quiet)
+                            v.spacer("wq_hs", .Fixed { pt: 1.0 }, .Fixed { pt: 4.0 })
+                            v.button_box("wq_open", "Open runs", .Hug, .Hug, subtle, .SetWfTab { tab: .Runs })
+                        }
+
+                        let pw = if narrow { vw - 48.0 } else { std.num.clamp<f32>((vw - 88.0) * 0.46, 200.0, 380.0) }
+                        let ph = std.f32.round(pw * 0.56)
+                        v.row("wq_imgs", ui.Box { gap: 14.0 }) { mut v =>
+                            v.col("wq_b", ui.Box { gap: 5.0 }) { mut v =>
+                                v.text("wqb_l", "BEFORE · AgX neutral", faint)
+                                if !s.tex.before_img.is_none() {
+                                    v.image_styled("wqb_img", ui.Size { w: pw, h: ph }, s.tex.before_img, v.style(ui.Style { radius: 10.0, border: .Some(p.border), border_w: 1.0 }))
+                                }
+                            }
+                            if !narrow {
+                                v.col("wq_a", ui.Box { gap: 5.0 }) { mut v =>
+                                    v.text("wqa_l", "AFTER · Kodak 5219 +0.25 EV", faint)
+                                    if !s.tex.after_img.is_none() {
+                                        v.image_styled("wqa_img", ui.Size { w: pw, h: ph }, s.tex.after_img, v.style(ui.Style { radius: 10.0, border: .Some(p.border), border_w: 1.0 }))
+                                    }
+                                }
+                            }
+                        }
+
+                        v.row("wq_cr_hdr", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
+                            v.text("wq_ch", "Quality criteria", h2)
+                            v.spacer("wq_csp", .Fill, .Fixed { pt: 1.0 })
+                            v.button_box("wq_pass", "Save rubric", .Hug, .Hug, pri, .MarkRubricPass)
+                        }
+
+                        // Exact warm parchment 3-column wells from rubric-1440.png
+                        for i in 0..s.store.rubric.len() {
+                            let d = s.store.rubric[i]
+                            let sc_lbl = if d.score < 0.0 { "Unreviewed" } else { "${d.score}/10" }
+                            let sc_col = if d.score < 0.0 { p.warn } else if d.score >= d.min_pass { p.ok } else { p.danger }
+                            let sc_bg = if d.score < 0.0 { p.warn_bg } else if d.score >= d.min_pass { p.ok_bg } else { p.danger_bg }
+                            v.row("rd_$i", ui.Box { w: .Fill, align: .End, gap: 10.0 }) { mut v =>
+                                v.col("rd_dc_$i", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
+                                    v.text("rd_dl_$i", "Dimension", faint)
+                                    v.row("rd_dw_$i", ui.Box { w: .Fill, align: .Center, style: inset }) { mut v =>
+                                        v.text("rdn_$i", d.label, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_body(13.0) }))
+                                        v.spacer("rd_dsp_$i", .Fill, .Fixed { pt: 1.0 })
+                                        producer_studio.theme.badge_pill_filled(mut v, "rds_$i", sc_lbl, sc_col, sc_bg)
+                                    }
+                                }
+                                v.col("rd_wc_$i", ui.Box { w: .Fixed { pt: 76.0 }, gap: 4.0 }) { mut v =>
+                                    v.text("rd_wl_$i", "Weight", faint)
+                                    v.row("rd_ww_$i", ui.Box { w: .Fill, style: inset }) { mut v =>
+                                        v.text("rdw_$i", "${d.weight}", mono)
+                                    }
+                                }
+                                v.col("rd_mc_$i", ui.Box { w: .Fixed { pt: 76.0 }, gap: 4.0 }) { mut v =>
+                                    v.text("rd_ml_$i", "Min pass", faint)
+                                    v.row("rd_mw_$i", ui.Box { w: .Fill, style: inset }) { mut v =>
+                                        v.text("rdm_$i", "${d.min_pass}", mono)
+                                    }
+                                }
+                                v.row("rdb_$i", ui.Box { w: .Hug, align: .Center, gap: 4.0, pad: ui.Insets { top: 0.0, right: 0.0, bottom: 4.0, left: 0.0 } }) { mut v =>
+                                    v.button_box("rdm1_$i", "−", .Hug, .Hug, subtle, .StepRubricScore { idx: i, delta: -0.5 })
+                                    v.button_box("rdp1_$i", "+", .Hug, .Hug, subtle, .StepRubricScore { idx: i, delta: 0.5 })
+                                }
+                            }
+                        }
+                    }
+                }
+                .Brief => {
+                    v.col("wb_wrap", ui.Box { w: .Fill, max_w: 840.0, gap: 16.0 }) { mut v =>
+                        v.col("wb_hd", ui.Box { gap: 3.0 }) { mut v =>
+                            v.text("wb_h", "Orchestrator brief & guardrails", h1)
+                            v.text("wb_t", wf.tagline, quiet)
+                        }
+                        v.row("wb_cols", ui.Box { w: .Fill, gap: 16.0 }) { mut v =>
+                            v.col("wb_c1", ui.Box { w: .Fill, style: group_st }) { mut v =>
+                                policy_row("wb_p1", "Local-only execution", "Zero paid generation APIs or remote GPU billing allowed.", p, mut v)
+                                producer_studio.theme.divider_h(mut v, "wbd1", p)
+                                policy_row("wb_p2", "Isolated environments", "Dedicated Python / CUDA venv per 3D Studio tool.", p, mut v)
+                            }
+                            if !narrow {
+                                v.col("wb_c2", ui.Box { w: .Fill, style: group_st }) { mut v =>
+                                    policy_row("wb_p3", "Commercial license check", "Territorial notice enforced for Hunyuan3D 2.1.", p, mut v)
+                                    producer_studio.theme.divider_h(mut v, "wbd2", p)
+                                    policy_row("wb_p4", "Secret-token scanner", "Blocks API keys or tokens on every save & MCP write.", p, mut v)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

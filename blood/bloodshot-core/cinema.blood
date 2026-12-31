@@ -1,0 +1,380 @@
+// Exact f64 port of Blender 5.2 OCIO AgX Base Rec.1886 display transform,
+// subtractive CMY dye absorption, photochemical print chemistry, and 6 film stocks
+// from crates/bloodshot-core/src/cinema.rs.
+namespace bloodshot_core.cinema
+
+priv const AGX_LOG2_FLOOR: f64 = 0.0000000001
+priv const AGX_LOG2_OFFSET: f64 = 12.473931188332412
+priv const AGX_LOG2_RANGE: f64 = 16.5
+priv const AGX_LOG2_PIVOT_NUM: f64 = 10.0
+priv const AGX_OCIO_LOG2_CLAMP: f64 = 10.0
+priv const AGX_OCIO_GAMMA: f64 = 2.4
+priv const AGX_OCIO_HUE_KEEP: f64 = 0.4
+priv const AGX_OCIO_GUARD_POWER: f64 = 0.08
+priv const CINEMA_SCENE_MAX: f64 = 65504.0
+
+@derive(std.Json)
+pub struct FilmStock {
+    pub id: str
+    pub label: str
+    pub description: str
+    pub log_contrast: f64
+    pub subtractive_sat: f64
+    pub print_warmth: f64
+    pub toe_lift: f64
+    pub toe_warmth: f64
+    pub exposure_ev: f64
+}
+
+pub fn film_stocks() -> Vec<FilmStock> {
+    [
+        FilmStock { id: "kodak_5219", label: "Kodak 5219 · 35mm", description: "Balanced warm-ivory highlights, dense crimson dye response, gentle warm toe.", log_contrast: 1.07, subtractive_sat: 0.20, print_warmth: 0.10, toe_lift: 0.018, toe_warmth: 0.16, exposure_ev: 0.0 },
+        FilmStock { id: "kodak_5247", label: "Kodak 5247 · 1980", description: "Vintage 1980s Eastman 35mm with warm olive-amber lifted shadows.", log_contrast: 1.04, subtractive_sat: 0.24, print_warmth: 0.18, toe_lift: 0.028, toe_warmth: 0.48, exposure_ev: 0.0 },
+        FilmStock { id: "kodak_2383_warm", label: "Kodak 2383 · Warm", description: "Theatrical 2383 print: warm-gold highlights, subtle cool-teal deep toe.", log_contrast: 1.13, subtractive_sat: 0.30, print_warmth: 0.26, toe_lift: 0.015, toe_warmth: -0.36, exposure_ev: 0.0 },
+        FilmStock { id: "kodak_2383_cool", label: "Kodak 2383 · Cool", description: "Crisp cool-slate 2383 print suited to overcast and studio scenes.", log_contrast: 1.11, subtractive_sat: 0.22, print_warmth: -0.26, toe_lift: 0.016, toe_warmth: -0.48, exposure_ev: 0.0 },
+        FilmStock { id: "super16", label: "Super 16 · Indie", description: "Tactile indie stock with richer dye density and lifted warm shadows.", log_contrast: 1.05, subtractive_sat: 0.26, print_warmth: 0.08, toe_lift: 0.025, toe_warmth: 0.26, exposure_ev: 0.0 },
+        FilmStock { id: "agx_digital", label: "AgX · Clean Digital", description: "Neutral OCIO AgX baseline for clean A/B comparison.", log_contrast: 1.0, subtractive_sat: 0.0, print_warmth: 0.0, toe_lift: 0.0, toe_warmth: 0.0, exposure_ev: 0.0 },
+    ]
+}
+
+pub fn stock_by_id(id: str) -> Option<FilmStock> {
+    for s in film_stocks() {
+        if s.id == id { return .Some(s.clone()) }
+    }
+    .None
+}
+
+@derive(Copy)
+pub struct Vec3 {
+    pub x: f64
+    pub y: f64
+    pub z: f64
+}
+
+@derive(Copy)
+priv struct Mat3 {
+    c0: Vec3
+    c1: Vec3
+    c2: Vec3
+}
+
+priv fn clamp(x: f64, lo: f64, hi: f64) -> f64 {
+    if !(x > lo) { lo } else if x > hi { hi } else { x }
+}
+
+priv fn clamp01(x: f64) -> f64 { clamp(x, 0.0, 1.0) }
+priv fn mix(a: f64, b: f64, t: f64) -> f64 { a + (b - a) * t }
+priv fn max3(c: Vec3) -> f64 { std.f64.max(std.f64.max(c.x, c.y), c.z) }
+priv fn min3(c: Vec3) -> f64 { std.f64.min(std.f64.min(c.x, c.y), c.z) }
+
+priv fn smoothstep(e0: f64, e1: f64, x: f64) -> f64 {
+    let t = clamp01((x - e0) / (e1 - e0))
+    t * t * (3.0 - 2.0 * t)
+}
+
+priv fn mat3_mul(m: Mat3, v: Vec3) -> Vec3 {
+    Vec3 {
+        x: m.c0.x * v.x + m.c1.x * v.y + m.c2.x * v.z
+        y: m.c0.y * v.x + m.c1.y * v.y + m.c2.y * v.z
+        z: m.c0.z * v.x + m.c1.z * v.y + m.c2.z * v.z
+    }
+}
+
+pub fn srgb_to_linear(c: f64) -> f64 {
+    let v = clamp01(c)
+    if v <= 0.04045 { v / 12.92 } else { std.f64.pow((v + 0.055) / 1.055, 2.4) }
+}
+
+pub fn linear_to_srgb(c: f64) -> f64 {
+    let v = clamp01(c)
+    if v <= 0.0031308 { v * 12.92 } else { 1.055 * std.f64.pow(v, 1.0 / 2.4) - 0.055 }
+}
+
+priv fn agx_ocio_hue(c: Vec3) -> f64 {
+    let mx = max3(c)
+    let mn = min3(c)
+    let d = mx - mn
+    if d <= 0.0 { return 0.0 }
+    let raw = if mx == c.x {
+        (c.y - c.z) / d
+    } else if mx == c.y {
+        (c.z - c.x) / d + 2.0
+    } else {
+        (c.x - c.y) / d + 4.0
+    }
+    let h = raw / 6.0
+    if h < 0.0 { h + 1.0 } else { h }
+}
+
+priv fn agx_ocio_curve(x: f64) -> f64 {
+    let xp = 0.6060606060606061
+    let yp = 0.4894370895738783
+    let s = if x < xp { -0.5656756066543746 } else { 0.7151982862790444 }
+    let t = clamp(2.4 * (x - xp) / s, 0.0, 1_000_000_000_000.0)
+    s * (t / std.f64.pow(1.0 + t * std.f64.sqrt(t), 2.0 / 3.0)) + yp
+}
+
+priv fn agx_ocio_ch(v: f64, slope: f64) -> f64 {
+    let safe = std.f64.max(v, AGX_LOG2_FLOOR)
+    let l0 = (std.f64.log2(safe) + AGX_LOG2_OFFSET) / AGX_LOG2_RANGE
+    let pivot = AGX_LOG2_PIVOT_NUM / AGX_LOG2_RANGE
+    let shifted = if slope != 1.0 { (l0 - pivot) * slope + pivot } else { l0 }
+    let l = clamp(shifted, -AGX_OCIO_LOG2_CLAMP, AGX_OCIO_LOG2_CLAMP)
+    let s = agx_ocio_curve(l)
+    if s > 0.0 { std.f64.pow(s, AGX_OCIO_GAMMA) } else { 0.0 }
+}
+
+priv fn agx_ocio_lum(c: Vec3) -> f64 {
+    c.x * 0.210351141 + c.y * 0.649797770 + c.z * 0.139851089
+}
+
+priv fn agx_ocio_tri(h6: f64, off: f64) -> f64 {
+    let m = (h6 + off) - std.f64.floor((h6 + off) / 6.0) * 6.0
+    clamp01(std.f64.abs(m - 3.0) - 1.0)
+}
+
+priv fn ocio_inset() -> Mat3 {
+    Mat3 {
+        c0: Vec3 { x: 0.544812996, y: 0.140415538, z: 0.088811903 }
+        c1: Vec3 { x: 0.373796137, y: 0.754143246, z: 0.178885106 }
+        c2: Vec3 { x: 0.081390866, y: 0.105441215, z: 0.732302991 }
+    }
+}
+
+priv fn ocio_outset() -> Mat3 {
+    Mat3 {
+        c0: Vec3 { x: 1.964894029, y: -0.299309079, z: -0.164356444 }
+        c1: Vec3 { x: -0.856007909, y: 1.326391892, z: -0.238207402 }
+        c2: Vec3 { x: -0.108886120, y: -0.027082813, z: 1.402563846 }
+    }
+}
+
+priv fn ocio_inset_inv() -> Mat3 {
+    Mat3 {
+        c0: Vec3 { x: 2.1144811711429803, y: -0.3704994881445313, z: -0.16593439867186965 }
+        c1: Vec3 { x: -1.0274010399783795, y: 1.5529190617062902, z: -0.25474243824041853 }
+        c2: Vec3 { x: -0.08708013007752073, y: -0.18241957237933917, z: 1.4206768364916116 }
+    }
+}
+
+priv fn ocio_outset_inv() -> Mat3 {
+    Mat3 {
+        c0: Vec3 { x: 0.5707726167897899, y: 0.1306172412286373, z: 0.08906842399645423 }
+        c1: Vec3 { x: 0.37762449229025985, y: 0.8429652275261693, z: 0.18741790350232665 }
+        c2: Vec3 { x: 0.05160289091995042, y: 0.0264175312451937, z: 0.7235136725012192 }
+    }
+}
+
+pub fn agx_ocio_forward(x: Vec3, slope: f64) -> Vec3 {
+    let pos = Vec3 { x: std.f64.max(x.x, 0.0), y: std.f64.max(x.y, 0.0), z: std.f64.max(x.z, 0.0) }
+    let c = mat3_mul(ocio_inset(), pos)
+    let pre_h = agx_ocio_hue(c)
+    let y = Vec3 { x: agx_ocio_ch(c.x, slope), y: agx_ocio_ch(c.y, slope), z: agx_ocio_ch(c.z, slope) }
+    let mx = max3(y)
+    let mn = min3(y)
+    let d = mx - mn
+    if d > 0.000000000001 && mx > 0.0 {
+        let post_h = agx_ocio_hue(y)
+        let dh = post_h - pre_h
+        if dh > 0.5 { post_h -= 1.0 } else if dh < -0.5 { post_h += 1.0 }
+        let hm = pre_h + AGX_OCIO_HUE_KEEP * (post_h - pre_h)
+        let h6 = (hm - std.f64.floor(hm)) * 6.0
+        y = Vec3 { x: mn + agx_ocio_tri(h6, 0.0) * d, y: mn + agx_ocio_tri(h6, 4.0) * d, z: mn + agx_ocio_tri(h6, 2.0) * d }
+    }
+    y = mat3_mul(ocio_outset(), y)
+    let y_mn = min3(y)
+    if y_mn < 0.0 {
+        let yy = agx_ocio_lum(y)
+        let a = if yy > 0.0 { clamp01(std.f64.pow(yy, AGX_OCIO_GUARD_POWER)) } else { 0.0 }
+        yy = mix(2.0 * yy - y_mn, yy, a)
+        let yo = Vec3 { x: y.x - y_mn, y: y.y - y_mn, z: y.z - y_mn }
+        let yn = agx_ocio_lum(yo)
+        let ao = if yn > 0.0 { clamp01(std.f64.pow(yn, AGX_OCIO_GUARD_POWER)) } else { 0.0 }
+        yn = mix(2.0 * yn, yn, ao)
+        let ratio = if yn > yy { yy / std.f64.max(yn, 0.000000000001) } else { 1.0 }
+        y = Vec3 { x: yo.x * ratio, y: yo.y * ratio, z: yo.z * ratio }
+    }
+    Vec3 { x: clamp01(y.x), y: clamp01(y.y), z: clamp01(y.z) }
+}
+
+priv fn invert_ocio_curve(y: f64) -> f64 {
+    let xp = 0.6060606060606061
+    let yp = 0.4894370895738783
+    let s = if y < yp { -0.5656756066543746 } else { 0.7151982862790444 }
+    let u = (y - yp) / s
+    if !(u > 0.0) { return xp }
+    let u32 = u * std.f64.sqrt(u)
+    if u32 >= 1.0 - 0.000000000000001 {
+        return if y < yp { -AGX_OCIO_LOG2_CLAMP } else { AGX_OCIO_LOG2_CLAMP }
+    }
+    let t = u / std.f64.pow(1.0 - u32, 2.0 / 3.0)
+    xp + s * t / 2.4
+}
+
+priv fn invert_ocio_channel(y: f64, slope: f64) -> f64 {
+    let pivot = AGX_LOG2_PIVOT_NUM / AGX_LOG2_RANGE
+    let s = if y > 0.0 { std.f64.pow(y, 1.0 / AGX_OCIO_GAMMA) } else { 0.0 }
+    let l = clamp(invert_ocio_curve(s), -AGX_OCIO_LOG2_CLAMP, AGX_OCIO_LOG2_CLAMP)
+    let l0 = if slope != 1.0 { (l - pivot) / slope + pivot } else { l }
+    let raw_exp = l0 * AGX_LOG2_RANGE - AGX_LOG2_OFFSET
+    std.f64.exp2(clamp(raw_exp, -100.0, 100.0))
+}
+
+priv fn vec3_get(v: Vec3, i: u64) -> f64 {
+    if i == 0 { v.x } else if i == 1 { v.y } else { v.z }
+}
+
+pub fn agx_ocio_inverse(target: Vec3, slope: f64) -> Vec3 {
+    let y = Vec3 { x: clamp01(target.x), y: clamp01(target.y), z: clamp01(target.z) }
+    if y.x <= 0.0 && y.y <= 0.0 && y.z <= 0.0 {
+        return Vec3 { x: 0.0, y: 0.0, z: 0.0 }
+    }
+    let sl = if std.f64.is_finite(slope) { clamp(slope, 0.25, 4.0) } else { 1.0 }
+    let yv = mat3_mul(ocio_outset_inv(), y)
+    let i0: u64 = 0
+    let i1: u64 = 1
+    let i2: u64 = 2
+    if vec3_get(yv, i0) > vec3_get(yv, i1) { let t = i0; i0 = i1; i1 = t }
+    if vec3_get(yv, i1) > vec3_get(yv, i2) { let t = i1; i1 = i2; i2 = t }
+    if vec3_get(yv, i0) > vec3_get(yv, i1) { let t = i0; i0 = i1; i1 = t }
+    let y_mn = vec3_get(yv, i0)
+    let y_md = vec3_get(yv, i1)
+    let y_mx = vec3_get(yv, i2)
+    let c_mn = invert_ocio_channel(y_mn, sl)
+    let c_mx = invert_ocio_channel(y_mx, sl)
+    let d = y_mx - y_mn
+    let c_md = if d > 0.000000000001 && y_mx > 0.0 && c_mx > c_mn {
+        let target_frac = clamp01((y_md - y_mn) / d)
+        let inv_cd = 1.0 / (c_mx - c_mn)
+        let inv_yd = 1.0 / d
+        let pre_w = 1.0 - AGX_OCIO_HUE_KEEP
+        loop (iter: u64 = 0, lo: f64 = c_mn, hi: f64 = c_mx) {
+            let mid = 0.5 * (lo + hi)
+            if iter >= 56 { break mid }
+            let pre_f = (mid - c_mn) * inv_cd
+            let post_f = (agx_ocio_ch(mid, sl) - y_mn) * inv_yd
+            if pre_w * pre_f + AGX_OCIO_HUE_KEEP * post_f < target_frac {
+                continue(iter + 1, mid, hi)
+            } else {
+                continue(iter + 1, lo, mid)
+            }
+        }
+    } else {
+        invert_ocio_channel(y_md, sl)
+    }
+    let rx: f64 = 0.0
+    let ry: f64 = 0.0
+    let rz: f64 = 0.0
+    if i0 == 0 { rx = c_mn } else if i0 == 1 { ry = c_mn } else { rz = c_mn }
+    if i1 == 0 { rx = c_md } else if i1 == 1 { ry = c_md } else { rz = c_md }
+    if i2 == 0 { rx = c_mx } else if i2 == 1 { ry = c_mx } else { rz = c_mx }
+    let raw = mat3_mul(ocio_inset_inv(), Vec3 { x: rx, y: ry, z: rz })
+    Vec3 { x: std.f64.max(raw.x, 0.0), y: std.f64.max(raw.y, 0.0), z: std.f64.max(raw.z, 0.0) }
+}
+
+pub fn subtractive_dye(exposed: Vec3, amount: f64) -> Vec3 {
+    if amount <= 0.0 { return exposed }
+    let ep = Vec3 { x: std.f64.max(exposed.x, 0.0), y: std.f64.max(exposed.y, 0.0), z: std.f64.max(exposed.z, 0.0) }
+    let mx = max3(ep)
+    let mn = min3(ep)
+    let chroma = if mx > 0.00001 { (mx - mn) / mx } else { 0.0 }
+    let hi_keep = 1.0 / (1.0 + std.f64.max(mx - 1.5, 0.0) * 0.25)
+    let density = std.f64.max(1.0 - amount * chroma * chroma * hi_keep * 0.72, 0.35)
+    Vec3 { x: exposed.x * density, y: exposed.y * density, z: exposed.z * density }
+}
+
+pub fn print_chemistry(neg: Vec3, print_warmth: f64, toe_lift: f64, toe_warmth: f64) -> Vec3 {
+    let c = neg
+    if print_warmth != 0.0 {
+        let y = 0.2126 * c.x + 0.7152 * c.y + 0.0722 * c.z
+        let hw = smoothstep(0.02, 0.38, y) * (1.0 - 0.25 * smoothstep(0.82, 1.0, y))
+        let gr = if print_warmth > 0.0 { 1.0 + 0.14 * print_warmth } else { 1.0 + 0.14 * print_warmth }
+        let gg = if print_warmth > 0.0 { 1.0 + 0.03 * print_warmth } else { 1.0 - 0.025 * print_warmth }
+        let gb = if print_warmth > 0.0 { 1.0 - 0.17 * print_warmth } else { 1.0 - 0.13 * print_warmth }
+        c = Vec3 {
+            x: clamp01(c.x * mix(1.0, gr, hw))
+            y: clamp01(c.y * mix(1.0, gg, hw))
+            z: clamp01(c.z * mix(1.0, gb, hw))
+        }
+    }
+    if toe_lift > 0.0 {
+        let y = 0.2126 * c.x + 0.7152 * c.y + 0.0722 * c.z
+        let lift_lin = srgb_to_linear(toe_lift)
+        let toe = std.f64.exp(-y * 16.0)
+        let tr = if toe_warmth >= 0.0 { 1.0 + 0.28 * toe_warmth } else { std.f64.max(1.0 + 0.36 * toe_warmth, 0.25) }
+        let tg = if toe_warmth >= 0.0 { 1.0 + 0.14 * toe_warmth } else { 1.0 - 0.10 * toe_warmth }
+        let tb = if toe_warmth >= 0.0 { std.f64.max(1.0 - 0.42 * toe_warmth, 0.25) } else { 1.0 - 0.34 * toe_warmth }
+        c = Vec3 {
+            x: clamp01(c.x * mix(1.0, tr, toe * 0.45) + tr * lift_lin * toe)
+            y: clamp01(c.y * mix(1.0, tg, toe * 0.45) + tg * lift_lin * toe)
+            z: clamp01(c.z * mix(1.0, tb, toe * 0.45) + tb * lift_lin * toe)
+        }
+    }
+    c
+}
+
+pub fn apply_stock_srgb(stock: FilmStock, srgb: Vec3) -> Vec3 {
+    let lin = Vec3 { x: srgb_to_linear(srgb.x), y: srgb_to_linear(srgb.y), z: srgb_to_linear(srgb.z) }
+    let graded = if stock.log_contrast == 1.0 && stock.subtractive_sat == 0.0 && stock.exposure_ev == 0.0 {
+        lin
+    } else {
+        let base_scene = agx_ocio_inverse(lin, 1.0)
+        let base_agx = agx_ocio_forward(base_scene, 1.0)
+        let gain = std.f64.exp2(stock.exposure_ev)
+        let exposed = Vec3 {
+            x: clamp(base_scene.x * gain, 0.0, CINEMA_SCENE_MAX)
+            y: clamp(base_scene.y * gain, 0.0, CINEMA_SCENE_MAX)
+            z: clamp(base_scene.z * gain, 0.0, CINEMA_SCENE_MAX)
+        }
+        let dyed = subtractive_dye(exposed, stock.subtractive_sat)
+        let stock_agx = agx_ocio_forward(dyed, stock.log_contrast)
+        Vec3 {
+            x: clamp01(lin.x + (stock_agx.x - base_agx.x))
+            y: clamp01(lin.y + (stock_agx.y - base_agx.y))
+            z: clamp01(lin.z + (stock_agx.z - base_agx.z))
+        }
+    }
+    let printed = print_chemistry(graded, stock.print_warmth, stock.toe_lift, stock.toe_warmth)
+    Vec3 { x: linear_to_srgb(printed.x), y: linear_to_srgb(printed.y), z: linear_to_srgb(printed.z) }
+}
+
+priv fn fmt6(x: f64) -> str {
+    let clamped = std.f64.max(x, 0.0)
+    let scaled = std.f64.round(clamped * 1_000_000.0).to_u64()
+    let whole = scaled / 1_000_000
+    let frac = scaled % 1_000_000
+    let pad = if frac < 10 { "00000" } else if frac < 100 { "0000" } else if frac < 1000 { "000" } else if frac < 10000 { "00" } else if frac < 100000 { "0" } else { "" }
+    "$whole.$pad$frac"
+}
+
+pub fn generate_stock_cube(stock: FilmStock, size: u64) -> str {
+    let n: u64 = if size < 2 { 2 } else if size > 65 { 65 } else { size }
+    let denom = (n - 1).to_f64()
+    let out = "TITLE \"Bloodshot ${stock.label}\"\nLUT_3D_SIZE $n\nDOMAIN_MIN 0 0 0\nDOMAIN_MAX 1 1 1\n"
+    for b in 0..n {
+        for g in 0..n {
+            for r in 0..n {
+                let rgb = apply_stock_srgb(stock, Vec3 { x: r.to_f64() / denom, y: g.to_f64() / denom, z: b.to_f64() / denom })
+                out.push("${fmt6(rgb.x)} ${fmt6(rgb.y)} ${fmt6(rgb.z)}\n")
+            }
+        }
+    }
+    out
+}
+
+test "agx_roundtrip_and_film_stock_cube_generation" {
+    let stocks = film_stocks()
+    assert stocks.len() == 6
+    let .Some(kodak) = stock_by_id("kodak_5219") else { assert false
+        return }
+    let sample = Vec3 { x: 0.42, y: 0.28, z: 0.19 }
+    let inv = agx_ocio_inverse(sample, 1.0)
+    let back = agx_ocio_forward(inv, 1.0)
+    assert std.f64.abs(back.x - sample.x) < 0.0001
+    assert std.f64.abs(back.y - sample.y) < 0.0001
+    assert std.f64.abs(back.z - sample.z) < 0.0001
+
+    let cube_text = generate_stock_cube(kodak, 3)
+    assert cube_text.starts_with("TITLE \"Bloodshot Kodak 5219")
+    assert cube_text.contains("LUT_3D_SIZE 3")
+}

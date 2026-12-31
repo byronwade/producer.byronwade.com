@@ -815,11 +815,65 @@ const workflowStudio=(()=>{
    const stackCard=el('section','ws-card');
    const stHead=el('div','ws-section-head');
    const addTool=btn('+ Add tool','Add software tool',()=>openAddToolModal(wf,saveWorkflow));
-   stHead.append(el('h2','',`Software stack (${(wf.software_stack||[]).length})`),addTool);
+   const tm=typeof toolingManager!=='undefined'?toolingManager:null;
+   const stBtns=el('div','ws-btn-row');
+   if(tm){
+    const manage=btn('Manage all tools','Open Tooling and updates',()=>settingsPage.open('tooling'));
+    stBtns.append(manage);
+   }
+   stBtns.append(addTool);
+   stHead.append(el('h2','',`Software stack (${(wf.software_stack||[]).length})`),stBtns);
+   if(tm){
+    const ts=tm.summary();
+    const job=tm.activeJob();
+    const running=job?.state==='running';
+    const banner=el('div','ws-tooling-banner'+(ts.outdated>0?' has-updates':''));
+    const copy=el('div','ws-tooling-copy');
+    const msg=running
+     ?(job.stage||'Working…')+' · '+(job.percent||0)+'%'
+     :ts.outdated>0
+      ?ts.outdated+(ts.outdated===1?' installed tool is out of date':' installed tools are out of date')
+      :ts.missing>0
+       ?ts.missing+' recommended tools not installed yet'
+       :'Installed tools are up to date';
+    copy.append(
+     el('strong','',msg),
+     el('span','ws-hint',ts.total?`${ts.installed} of ${ts.total} tools installed on this PC. Installs stay isolated from existing projects.`:'Checking local tool status…')
+    );
+    const bActs=el('div','ws-tooling-actions');
+    const chk=btn('Check updates','Check for tool updates',guarded(async()=>{
+     chk.disabled=true;chk.textContent='Checking…';
+     try{await tm.load({force:true});if(!disposed&&stageFilterTab==='stack')paintPanel();}
+     finally{if(chk.isConnected){chk.disabled=!native||running;chk.textContent='Check updates';}}
+    }));
+    chk.disabled=!native||running;
+    bActs.append(chk);
+    if(running){
+     bActs.append(btn('Cancel','Cancel active tool operation',()=>tm.cancelActive()));
+    }else{
+     if(ts.outdated>0){
+      const ua=btn('Update all ('+ts.outdated+')','Update all outdated tools',()=>tm.startAction('update_all',{}));
+      ua.className='commit';ua.disabled=!native;
+      bActs.append(ua);
+     }
+     if(ts.recommended_missing>0){
+      const im=btn('Install missing ('+ts.recommended_missing+')','Install compatible missing tools',()=>tm.startAction('install_missing',{category:'all'}));
+      if(!ts.outdated)im.className='commit';
+      im.disabled=!native;
+      bActs.append(im);
+     }
+    }
+    banner.append(copy,bActs);
+    stackCard.append(stHead,banner);
+   }else{
+    stackCard.append(stHead);
+   }
    const list=el('div','ws-sw-list');
    const compatMap=new Map((compat?.tools||[]).map(t=>[t.id,t]));
+   const tmRunning=!!tm?.isRunning();
    for(const sw of wf.software_stack||[]){
     const c=compatMap.get(sw.id);
+    const tInfo=tm?.tool(sw.id)||null;
     const row=el('article','ws-sw-row'+(sw.enabled?'':' disabled'));
     const top=el('div','ws-sw-top');
     const left=el('div','ws-sw-title');
@@ -829,7 +883,19 @@ const workflowStudio=(()=>{
     badges.append(el('span','ws-pill '+stKey,STATUS_LABELS[stKey]||stKey));
     badges.append(el('span','ws-pill subtle',sw.license_spdx));
     if(sw.commercial_status==='restricted_territorial')badges.append(el('span','ws-pill license_warning','Territorial restriction'));
-    if(c?.detected)badges.append(el('span','ws-pill ok','Detected'));
+    if(tInfo){
+     if(tInfo.status==='installing'||tInfo.status==='updating'){
+      badges.append(el('span','ws-pill '+tInfo.status,tm.STATUS_LABELS[tInfo.status]));
+     }else if(tInfo.update_available){
+      badges.append(el('span','ws-pill outdated','Out of date · '+tm.formatVersionDiff(tInfo)));
+     }else if(tInfo.installed){
+      badges.append(el('span','ws-pill ok',tInfo.installed_version?'Installed v'+tInfo.installed_version:'Detected'));
+     }else{
+      badges.append(el('span','ws-pill subtle','Not installed'));
+     }
+    }else if(c?.detected){
+     badges.append(el('span','ws-pill ok','Detected'));
+    }
     top.append(left,badges);
 
     const desc=el('p','ws-sw-desc',sw.responsibility);
@@ -854,11 +920,28 @@ const workflowStudio=(()=>{
     });
     rem.className='ws-danger';
     actions.append(enChk.wrap,verChk.wrap,rem);
+    if(tInfo&&tInfo.install_method!=='blender_bundled'){
+     const wrapInst=el('div','ws-sw-install-wrap');
+     if(tInfo.status==='installing'||tInfo.status==='updating'){
+      wrapInst.append(btn('Cancel','Cancel '+sw.name,()=>tm.cancelActive()));
+     }else if(tInfo.update_available&&tInfo.can_update){
+      const ub=btn('Update','Update '+sw.name,()=>tm.startAction('update',{tool_id:tInfo.id}));
+      ub.className='commit';ub.disabled=!native||tmRunning;
+      if(!native)ub.title='Open the Producer desktop app to update tools.';
+      wrapInst.append(ub);
+     }else if(!tInfo.installed&&tInfo.can_install){
+      const ib=btn('Install','Install '+sw.name,()=>tm.confirmInstall(tInfo));
+      ib.disabled=!native||tmRunning;
+      if(!native)ib.title='Open the Producer desktop app to install tools.';
+      wrapInst.append(ib);
+     }
+     if(wrapInst.childElementCount)actions.append(wrapInst);
+    }
     row.append(top,desc,meta,lic,actions);
     list.append(row);
    }
    if(!list.childElementCount)list.append(el('p','muted','No external software requirements configured for this workflow.'));
-   stackCard.append(stHead,list);
+   stackCard.append(list);
 
    pane.append(hwCard,polCard,stackCard);
    return pane;
@@ -1214,8 +1297,12 @@ const workflowStudio=(()=>{
    else if(label)[...wrap.querySelectorAll('[aria-label]')].find(n=>n.getAttribute('aria-label')===label)?.focus({preventScroll:true});
   }
 
+  const offTooling=typeof toolingManager!=='undefined'?toolingManager.on(()=>{
+   const typing=body.contains(document.activeElement)&&document.activeElement.matches('input,textarea,select');
+   if(!disposed&&wf&&stageFilterTab==='stack'&&!busy&&!typing)paintPanel();
+  }):()=>{};
   void load(false);
-  return ()=>{disposed=true;mountedViews.delete(viewHandle);};
+  return ()=>{disposed=true;offTooling();mountedViews.delete(viewHandle);};
  }
 
  function mountHubSection(container){

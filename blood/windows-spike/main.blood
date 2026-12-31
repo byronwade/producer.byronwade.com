@@ -1,0 +1,35 @@
+// Windows C11 / Win32 dynamic-loader FFI feasibility spike for libobs-sys style loading.
+namespace windows_spike
+
+extern service WinProbe {
+    fn pid() -> u32 = "producer_win_pid"
+    fn load_kernel32() -> i32 = "producer_win_load_kernel32"
+    fn tick_ms() -> u64 = "producer_win_tick_ms"
+}
+
+pub fn probe_win32() -> (u32, bool, u64) needs { WinProbe } {
+    let p = WinProbe.pid()
+    let loaded = WinProbe.load_kernel32() == 1
+    let ticks = WinProbe.tick_ms()
+    (p, loaded, ticks)
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    provide { std.Unsafe, WinProbe } {
+        let (p, loaded, ticks) = probe_win32()
+        let grid = bloodshot_core.rhythm.BeatGrid.new(120.0)
+        let stocks = bloodshot_core.cinema.film_stocks().len()
+        let ok_str = if loaded { "true" } else { "false" }
+        std.sys.Stdio.write_out("win32_ffi pid=$p dynamic_load_ok=$ok_str tick_ms=$ticks beat_period=${grid.period_s()} film_stocks=$stocks\n")?
+        if loaded && p > 0 { 0 } else { 1 }
+    }
+}
+
+test "win32_ffi_loads_kernel32_dynamically_and_returns_valid_pid" {
+    provide { std.Unsafe, WinProbe } {
+        let (p, loaded, ticks) = probe_win32()
+        assert p > 0
+        assert loaded
+        assert ticks > 0
+    }
+}

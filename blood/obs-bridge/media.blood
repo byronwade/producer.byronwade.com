@@ -1,0 +1,278 @@
+// Safe Blood wrappers over the custom Win32 native media/WIC/Job/dialog engine (`wic_media.c`)
+// and opt-in live OBS 33.0.3 session bridge (`obs_native.c`).
+namespace obs_bridge.media
+
+pub extern service NativeWin {
+    fn process_running(name: [u8]) -> i32 = "producer_process_running"
+    fn wic_decode_rgba(
+        path: [u8],
+        max_w: i32,
+        max_h: i32,
+        mut out_rgba: [u8],
+        mut out_w: i32,
+        mut out_h: i32
+    ) -> i32 = "producer_wic_decode_rgba"
+    fn wic_encode_png(
+        path: [u8],
+        rgba: [u8],
+        w: i32,
+        h: i32
+    ) -> i32 = "producer_wic_encode_png"
+    fn job_run(
+        cmd: [u8],
+        cwd: [u8],
+        timeout_ms: i32,
+        mut out_buf: [u8],
+        mut out_len: u32,
+        mut out_exit_code: i32
+    ) -> i32 = "producer_job_run"
+    fn dialog_open_file(
+        title: [u8],
+        filter: [u8],
+        mut out_path: [u8],
+        mut out_len: u32
+    ) -> i32 = "producer_dialog_open_file"
+    fn dialog_save_file(
+        title: [u8],
+        default_name: [u8],
+        mut out_path: [u8],
+        mut out_len: u32
+    ) -> i32 = "producer_dialog_save_file"
+    fn obs_live_start(
+        dll_path: [u8],
+        mut err_buf: [u8],
+        mut out_err_len: u32
+    ) -> i32 = "producer_obs_live_start"
+    fn obs_live_stop() -> i32 = "producer_obs_live_stop"
+    fn obs_live_is_active() -> i32 = "producer_obs_live_is_active"
+    fn obs_live_copy_frame(
+        mut out_rgba: [u8],
+        mut out_w: i32,
+        mut out_h: i32,
+        mut out_fps: f64,
+        mut out_p99_ms: f64
+    ) -> i32 = "producer_obs_live_copy_frame"
+    fn obs_meter_step(
+        sample_db: f32,
+        mut out_smooth_db: f32,
+        mut out_held_db: f32,
+        mut out_clipped: i32
+    ) -> i32 = "producer_obs_meter_step"
+}
+
+pub struct RgbaImage {
+    pub w: u32
+    pub h: u32
+    pub rgba: Vec<u8>
+}
+
+pub struct JobOutput {
+    pub output: str
+    pub exit_code: i32
+    pub timed_out: bool
+}
+
+pub fn is_obs_desktop_running() -> bool needs { NativeWin } {
+    let name = std.bytes.of_str("obs64.exe")
+    NativeWin.process_running(name.view_of()) != 0
+}
+
+pub fn is_process_running(exe_name: str) -> bool needs { NativeWin } {
+    let name = std.bytes.of_str(exe_name)
+    NativeWin.process_running(name.view_of()) != 0
+}
+
+pub fn decode_image_rgba(path: str, max_w: u32, max_h: u32) -> Option<RgbaImage> needs { NativeWin, std.sys.Fs } {
+    let mw = std.num.clamp<u32>(max_w, 16, 1280)
+    let mh = std.num.clamp<u32>(max_h, 16, 720)
+    let cap = (mw * mh * 4).to_u64()
+    let buf = Vec.filled<u8>(cap, 0)
+    let ow: i32 = 0
+    let oh: i32 = 0
+    let pb = std.bytes.of_str(path)
+    let rc = NativeWin.wic_decode_rgba(pb.view_of(), mw.to_i32(), mh.to_i32(), mut buf.items.slice_mut(0, cap), mut ow, mut oh)
+    if rc == 1 && ow > 0 && oh > 0 {
+        let need = (ow.to_u64() * oh.to_u64() * 4)
+        let trimmed: Vec<u8> = Vec.with_capacity<u8>(need)
+        for i in 0..need {
+            trimmed.push(buf[i])
+        }
+        return .Some(RgbaImage { w: ow.to_u32(), h: oh.to_u32(), rgba: move trimmed })
+    }
+    .None
+}
+
+/// Decodes PNG/JPEG/BMP/TIFF via WIC, and falls back to FFmpeg-to-PNG caching when WIC lacks WebP support.
+pub fn decode_image_with_ffmpeg_cache(path: str, cache_dir: str, cache_name: str, max_w: u32, max_h: u32) -> Option<RgbaImage> needs { NativeWin, std.sys.Fs } {
+    let direct = decode_image_rgba(path, max_w, max_h)
+    if direct is .Some(img) {
+        return .Some(move img)
+    }
+    let exists = std.sys.Fs.exists(path) catch { _ => false }
+    if !exists { return .None }
+    let _ = std.sys.Fs.make_dir_all(cache_dir) catch { _ => {} }
+    let cached_png = std.path.join(cache_dir, "$cache_name.png")
+    let cache_exists = std.sys.Fs.exists(cached_png) catch { _ => false }
+    if !cache_exists {
+        let cmd = "ffmpeg -y -v error -i \"$path\" -vf \"scale=$max_w:$max_h:force_original_aspect_ratio=decrease\" \"$cached_png\""
+        let _ = run_contained(cmd, "", 12000)
+    }
+    decode_image_rgba(cached_png, max_w, max_h)
+}
+
+pub fn encode_png(path: str, img: RgbaImage) -> Result<(), str> needs { NativeWin } {
+    let pb = std.bytes.of_str(path)
+    let rc = NativeWin.wic_encode_png(pb.view_of(), img.rgba.view_of(), img.w.to_i32(), img.h.to_i32())
+    if rc == 1 { .Ok(()) } else { .Err("WIC PNG encode failed for $path") }
+}
+
+pub fn run_contained(cmdline: str, cwd: str, timeout_ms: i32) -> Result<JobOutput, str> needs { NativeWin } {
+    let cb = std.bytes.of_str(cmdline)
+    let cwdb = std.bytes.of_str(cwd)
+    let cap: u64 = 65536
+    let buf = Vec.filled<u8>(cap, 0)
+    let out_len: u32 = 0
+    let exit_code: i32 = -1
+    let rc = NativeWin.job_run(cb.view_of(), cwdb.view_of(), timeout_ms, mut buf.items.slice_mut(0, cap), mut out_len, mut exit_code)
+    if rc == 0 {
+        return .Err("Failed to launch contained process.")
+    }
+    let n = std.num.min<u64>(out_len.to_u64(), cap)
+    let text = std.text.from_utf8_slice(buf.slice(0, n).view_of()) catch { _ => "" }
+    .Ok(JobOutput { output: text, exit_code, timed_out: rc == 2 })
+}
+
+pub fn pick_open_file(title: str, filter: str) -> Option<str> needs { NativeWin } {
+    let tb = std.bytes.of_str(title)
+    let fb = std.bytes.of_str(filter)
+    let buf = Vec.filled<u8>(4096, 0)
+    let out_len: u32 = 0
+    let rc = NativeWin.dialog_open_file(tb.view_of(), fb.view_of(), mut buf.items.slice_mut(0, 4096), mut out_len)
+    if rc != 1 || out_len == 0 { return .None }
+    let n = std.num.min<u64>(out_len.to_u64(), 4096)
+    let s = std.text.from_utf8_slice(buf.slice(0, n).view_of()) catch { _ => return .None }
+    if s.len() > 0 { .Some(s) } else { .None }
+}
+
+pub fn pick_save_file(title: str, default_name: str) -> Option<str> needs { NativeWin } {
+    let tb = std.bytes.of_str(title)
+    let db = std.bytes.of_str(default_name)
+    let buf = Vec.filled<u8>(4096, 0)
+    let out_len: u32 = 0
+    let rc = NativeWin.dialog_save_file(tb.view_of(), db.view_of(), mut buf.items.slice_mut(0, 4096), mut out_len)
+    if rc != 1 || out_len == 0 { return .None }
+    let n = std.num.min<u64>(out_len.to_u64(), 4096)
+    let s = std.text.from_utf8_slice(buf.slice(0, n).view_of()) catch { _ => return .None }
+    if s.len() > 0 { .Some(s) } else { .None }
+}
+
+pub fn obs_live_start(dll_path: str) -> Result<(), str> needs { NativeWin } {
+    let pb = std.bytes.of_str(dll_path)
+    let err_buf = Vec.filled<u8>(512, 0)
+    let err_len: u32 = 0
+    let rc = NativeWin.obs_live_start(pb.view_of(), mut err_buf.items.slice_mut(0, 512), mut err_len)
+    if rc == 1 { return .Ok(()) }
+    let n = std.num.min<u64>(err_len.to_u64(), 512)
+    let msg = std.text.from_utf8_slice(err_buf.slice(0, n).view_of()) catch { _ => "OBS live start refused." }
+    .Err(if msg.len() > 0 { msg } else { "OBS live start refused." })
+}
+
+pub fn obs_live_stop() -> bool needs { NativeWin } {
+    NativeWin.obs_live_stop() != 0
+}
+
+pub fn obs_live_is_active() -> bool needs { NativeWin } {
+    NativeWin.obs_live_is_active() != 0
+}
+
+pub fn obs_live_metrics() -> (bool, f64, f64) needs { NativeWin } {
+    let cap: u64 = 640 * 360 * 4
+    let buf = Vec.filled<u8>(cap, 0)
+    let ow: i32 = 0
+    let oh: i32 = 0
+    let fps: f64 = 30.0
+    let p99: f64 = 0.0
+    let rc = NativeWin.obs_live_copy_frame(mut buf.items.slice_mut(0, cap), mut ow, mut oh, mut fps, mut p99)
+    (rc != 0, fps, p99)
+}
+
+pub fn obs_meter_step(sample_db: f32) -> (f32, f32, bool) needs { NativeWin } {
+    let smooth: f32 = -60.0
+    let held: f32 = -60.0
+    let clipped: i32 = 0
+    let _ = NativeWin.obs_meter_step(sample_db, mut smooth, mut held, mut clipped)
+    (smooth, held, clipped != 0)
+}
+
+pub fn make_procedural_hero(kind: str, w: u32, h: u32) -> RgbaImage {
+    let rgba: Vec<u8> = Vec.with_capacity<u8>((w * h * 4).to_u64())
+    for y in 0..h {
+        let ny = y.to_f32() / h.to_f32()
+        for x in 0..w {
+            let nx = x.to_f32() / w.to_f32()
+            let r: f32 = 0.08
+            let g: f32 = 0.10
+            let b: f32 = 0.14
+            if kind == "stream" {
+                let glow = std.f32.exp(-((nx - 0.35) * (nx - 0.35) + (ny - 0.42) * (ny - 0.42)) * 4.5)
+                r = 0.07 + glow * 0.85 + nx * 0.12
+                g = 0.08 + glow * 0.24 + (1.0 - ny) * 0.28
+                b = 0.22 + (1.0 - nx) * 0.45 + glow * 0.36
+            } else if kind == "animate" {
+                let sun = std.f32.exp(-((nx - 0.62) * (nx - 0.62) + (ny - 0.35) * (ny - 0.35)) * 5.0)
+                r = 0.16 + sun * 0.82 + (1.0 - ny) * 0.22
+                g = 0.12 + sun * 0.56 + (1.0 - ny) * 0.16
+                b = 0.18 + ny * 0.28
+            } else if kind == "film" {
+                let horizon = std.f32.exp(-((ny - 0.56) * (ny - 0.56)) * 18.0)
+                let ridge = if ny > (0.64 + std.f32.sin(nx * 5.0) * 0.05) { 0.06 } else { 1.0 }
+                r = (0.14 + horizon * 0.82 + (1.0 - ny) * 0.14) * ridge
+                g = (0.16 + horizon * 0.42 + (1.0 - ny) * 0.16) * ridge
+                b = (0.28 + (1.0 - ny) * 0.32 + horizon * 0.12) * ridge
+            } else {
+                // 3D studio rim-lit silhouette
+                let rim = std.f32.exp(-((nx - 0.5) * (nx - 0.5) + (ny - 0.42) * (ny - 0.42)) * 7.5)
+                let halo = std.f32.exp(-((nx - 0.52) * (nx - 0.52) + (ny - 0.36) * (ny - 0.36)) * 3.0)
+                r = 0.06 + halo * 0.30 + rim * 0.62
+                g = 0.08 + halo * 0.42 + rim * 0.68
+                b = 0.12 + halo * 0.55 + rim * 0.72
+            }
+            rgba.push(std.f32.round(std.num.clamp<f32>(r, 0.0, 1.0) * 255.0).to_u8())
+            rgba.push(std.f32.round(std.num.clamp<f32>(g, 0.0, 1.0) * 255.0).to_u8())
+            rgba.push(std.f32.round(std.num.clamp<f32>(b, 0.0, 1.0) * 255.0).to_u8())
+            rgba.push(255u8)
+        }
+    }
+    RgbaImage { w, h, rgba: move rgba }
+}
+
+test "wic_png_roundtrip_and_job_object_runner_and_obs_guard" {
+    provide { std.Unsafe, NativeWin, std.sys.Host } {
+        let td = std.r#test.TempDir.with_prefix("producer-media-test-") catch { _ => {
+            assert false
+            return
+        } }
+        defer { td.close() catch { _ => {} } }
+        let path = std.path.join(td.path().clone(), "swatch.png")
+        let img = make_procedural_hero("stream", 32, 18)
+        let enc = encode_png(path, img)
+        assert enc.is_ok()
+        let dec = decode_image_rgba(path, 64, 64)
+        assert dec.is_some()
+        if dec is .Some(d) {
+            assert d.w == 32 && d.h == 18
+            assert d.rgba.len() == 32 * 18 * 4
+        }
+        let job = run_contained("cmd /c echo blood-job-ok", "", 5000)
+        assert job.is_ok()
+        if job is .Ok(jo) {
+            assert jo.exit_code == 0
+            assert !jo.timed_out
+            assert jo.output.contains("blood-job-ok")
+        }
+        let (smooth, held, clipped) = obs_meter_step(-6.0)
+        assert smooth >= -6.5 && held >= -6.5 && !clipped
+        let (_s2, _h2, clipped2) = obs_meter_step(0.0)
+        assert clipped2
+    }
+}

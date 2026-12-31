@@ -1,0 +1,772 @@
+// ITU-R BS.1770-4 gated loudness (LUFS), loudness range (LRA), 4x oversampled polyphase FIR
+// true-peak (dBTP), lookahead true-peak brickwall limiter, whole-buffer loudness mastering,
+// and lookahead sidechain voice ducking.
+namespace bloodshot_core.loudness
+
+const PI: f64 = 3.14159265358979323846
+const DEFAULT_SR: u32 = 48000
+const LIM_LA: u64 = 192
+const LIM_MASK: u64 = 255
+const LIM_MA: u64 = 90
+const DEC_FRAMES: u64 = 16
+const MASTER_MIN_GAIN_DB: f64 = -60.0
+const MASTER_MAX_GAIN_DB: f64 = 24.0
+
+priv fn clamp_f64(x: f64, lo: f64, hi: f64) -> f64 {
+    if !(x > lo) { lo } else if x > hi { hi } else { x }
+}
+
+priv fn tan_f64(x: f64) -> f64 {
+    std.f64.sin(x) / std.f64.cos(x)
+}
+
+priv fn lin_to_db(lin: f64) -> f32 {
+    if lin <= 0.000001 { -120.0 } else { (20.0 * std.f64.log10(lin)).to_f32() }
+}
+
+priv fn db_to_lin(db: f32) -> f32 {
+    if db <= -120.0 { 0.0 } else { std.f64.pow(10.0, db.to_f64() / 20.0).to_f32() }
+}
+
+@derive(Copy)
+priv struct KWeightBiquad {
+    b0: f64
+    b1: f64
+    b2: f64
+    a1: f64
+    a2: f64
+    z1: f64
+    z2: f64
+}
+
+priv fn k_step(bq: KWeightBiquad, x: f64) -> (KWeightBiquad, f64) {
+    let y = bq.b0 * x + bq.z1
+    let z1 = bq.b1 * x - bq.a1 * y + bq.z2
+    let z2 = bq.b2 * x - bq.a2 * y
+    (KWeightBiquad { z1, z2, ..bq }, y)
+}
+
+priv fn k_weight_stage1(sr: u32) -> KWeightBiquad {
+    if sr == 48000 {
+        return KWeightBiquad {
+            b0: 1.53512485958697
+            b1: -2.69169618940638
+            b2: 1.19839281085285
+            a1: -1.69065929318241
+            a2: 0.73248077421585
+            z1: 0.0
+            z2: 0.0
+        }
+    }
+    let fs = if sr == 0 { DEFAULT_SR.to_f64() } else { sr.to_f64() }
+    let f0: f64 = 1681.974450955533
+    let q: f64 = 0.7071752369554196
+    let k = tan_f64(PI * f0 / fs)
+    let vh = std.f64.pow(10.0, 3.999843853973347 / 20.0)
+    let vb = std.f64.pow(vh, 0.4996667741545416)
+    let a0 = 1.0 + k / q + k * k
+    KWeightBiquad {
+        b0: (vh + vb * k / q + k * k) / a0
+        b1: 2.0 * (k * k - vh) / a0
+        b2: (vh - vb * k / q + k * k) / a0
+        a1: 2.0 * (k * k - 1.0) / a0
+        a2: (1.0 - k / q + k * k) / a0
+        z1: 0.0
+        z2: 0.0
+    }
+}
+
+priv fn k_weight_stage2(sr: u32) -> KWeightBiquad {
+    if sr == 48000 {
+        return KWeightBiquad {
+            b0: 1.0
+            b1: -2.0
+            b2: 1.0
+            a1: -1.99004745483398
+            a2: 0.99007225036621
+            z1: 0.0
+            z2: 0.0
+        }
+    }
+    let fs = if sr == 0 { DEFAULT_SR.to_f64() } else { sr.to_f64() }
+    let f0: f64 = 38.13547087602444
+    let q: f64 = 0.5003270373238773
+    let k = tan_f64(PI * f0 / fs)
+    let a0 = 1.0 + k / q + k * k
+    KWeightBiquad {
+        b0: 1.0 / a0
+        b1: -2.0 / a0
+        b2: 1.0 / a0
+        a1: 2.0 * (k * k - 1.0) / a0
+        a2: (1.0 - k / q + k * k) / a0
+        z1: 0.0
+        z2: 0.0
+    }
+}
+
+priv struct KWeightHopMeter {
+    s1_l: KWeightBiquad
+    s2_l: KWeightBiquad
+    s1_r: KWeightBiquad
+    s2_r: KWeightBiquad
+    hop_len: u64
+    cur_sum: f64
+    cur_n: u64
+    hop_e: Vec<f64>
+}
+
+priv fn hop_meter_new(sr: u32, frames: u64) -> KWeightHopMeter {
+    let rate = if sr == 0 { DEFAULT_SR } else { sr }
+    let hop_len = if rate >= 10 { (rate / 10).to_u64() } else { 1 }
+    KWeightHopMeter {
+        s1_l: k_weight_stage1(rate)
+        s2_l: k_weight_stage2(rate)
+        s1_r: k_weight_stage1(rate)
+        s2_r: k_weight_stage2(rate)
+        hop_len
+        cur_sum: 0.0
+        cur_n: 0
+        hop_e: Vec.with_capacity<f64>(frames / hop_len + 2)
+    }
+}
+
+priv fn hop_meter_frame(mut m: KWeightHopMeter, xl: f64, xr: f64) -> f64 {
+    let (s1l, t1l) = k_step(m.s1_l, xl)
+    let (s2l, kl) = k_step(m.s2_l, t1l)
+    let (s1r, t1r) = k_step(m.s1_r, xr)
+    let (s2r, kr) = k_step(m.s2_r, t1r)
+    m.s1_l = s1l
+    m.s2_l = s2l
+    m.s1_r = s1r
+    m.s2_r = s2r
+    kl * kl + kr * kr
+}
+
+priv fn hop_meter_push(mut m: KWeightHopMeter, e: f64, frames: u64) {
+    m.cur_sum += e * frames.to_f64()
+    m.cur_n += frames
+    if m.cur_n >= m.hop_len {
+        m.hop_e.push(m.cur_sum / m.cur_n.to_f64())
+        m.cur_sum = 0.0
+        m.cur_n = 0
+    }
+}
+
+priv fn tp_build_rot(coefs: [f64; 12]) -> Vec<f64> {
+    let rot = Vec.filled<f64>(144, 0.0)
+    for head in 0..12u64 {
+        let base = head * 12
+        for j in 0..12u64 {
+            rot[base + j] = coefs[(head + 12 - j) % 12]
+        }
+    }
+    move rot
+}
+
+priv fn tp_fir_p1() -> Vec<f64> {
+    tp_build_rot([
+        -0.001222644522, 0.006816039766, -0.021591465532, 0.055688593945,
+        -0.144771881999, 0.879320459384, 0.304509200873, -0.116300742968,
+        0.056051316162, -0.025776200864, 0.009960170894, -0.002682845139
+    ])
+}
+
+priv fn tp_fir_p2() -> Vec<f64> {
+    tp_build_rot([
+        -0.000877961502, 0.006791864312, -0.023533827844, 0.062718685021,
+        -0.158411792641, 0.601494718666, 0.649321430256, -0.200498239555,
+        0.095047075585, -0.044799060729, 0.018304088323, -0.005556979892
+    ])
+}
+
+priv fn tp_fir_p3() -> Vec<f64> {
+    tp_build_rot([
+        0.0, 0.003248952176, -0.012621257018, 0.035163408029,
+        -0.088115830511, 0.271476819982, 0.913892583989, -0.175934354797,
+        0.080460957033, -0.038569045286, 0.016517717384, -0.005519950981
+    ])
+}
+
+priv fn tp_dot12_rot(hist: [f64], rot: [f64], b: u64) -> f64 {
+    hist[0] * rot[b]
+        + hist[1] * rot[b + 1]
+        + hist[2] * rot[b + 2]
+        + hist[3] * rot[b + 3]
+        + hist[4] * rot[b + 4]
+        + hist[5] * rot[b + 5]
+        + hist[6] * rot[b + 6]
+        + hist[7] * rot[b + 7]
+        + hist[8] * rot[b + 8]
+        + hist[9] * rot[b + 9]
+        + hist[10] * rot[b + 10]
+        + hist[11] * rot[b + 11]
+}
+
+priv struct TpState {
+    hist_l: Vec<f64>
+    hist_r: Vec<f64>
+    head: u64
+    r1: Vec<f64>
+    r2: Vec<f64>
+    r3: Vec<f64>
+}
+
+priv fn tp_new() -> TpState {
+    TpState {
+        hist_l: Vec.filled<f64>(12, 0.0)
+        hist_r: Vec.filled<f64>(12, 0.0)
+        head: 0
+        r1: tp_fir_p1()
+        r2: tp_fir_p2()
+        r3: tp_fir_p3()
+    }
+}
+
+priv fn tp_step_stereo(mut tp: TpState, xl: f64, xr: f64) -> f64 {
+    tp.head = if tp.head + 1 == 12 { 0 } else { tp.head + 1 }
+    tp.hist_l[tp.head] = xl
+    tp.hist_r[tp.head] = xr
+    let b = tp.head * 12
+    let pk = std.num.max<f64>(std.f64.abs(xl), std.f64.abs(xr))
+    let p1l = std.f64.abs(tp_dot12_rot(tp.hist_l, tp.r1, b))
+    let p2l = std.f64.abs(tp_dot12_rot(tp.hist_l, tp.r2, b))
+    let p3l = std.f64.abs(tp_dot12_rot(tp.hist_l, tp.r3, b))
+    let p1r = std.f64.abs(tp_dot12_rot(tp.hist_r, tp.r1, b))
+    let p2r = std.f64.abs(tp_dot12_rot(tp.hist_r, tp.r2, b))
+    let p3r = std.f64.abs(tp_dot12_rot(tp.hist_r, tp.r3, b))
+    if p1l > pk { pk = p1l }
+    if p2l > pk { pk = p2l }
+    if p3l > pk { pk = p3l }
+    if p1r > pk { pk = p1r }
+    if p2r > pk { pk = p2r }
+    if p3r > pk { pk = p3r }
+    pk
+}
+
+priv fn gated_lufs_from_hops(hop_e: [f64], cur_sum: f64, cur_n: u64) -> (f32, f32, Vec<f64>) {
+    let blocks: Vec<f64> = []
+    let nh = hop_e.len()
+    if nh >= 4 {
+        for i in 0..(nh - 3) {
+            blocks.push((hop_e[i] + hop_e[i + 1] + hop_e[i + 2] + hop_e[i + 3]) * 0.25)
+        }
+    } else if nh > 0 {
+        let s: f64 = 0.0
+        for i in 0..nh { s += hop_e[i] }
+        blocks.push(s / nh.to_f64())
+    } else if cur_n > 0 {
+        blocks.push(cur_sum / cur_n.to_f64())
+    }
+
+    let abs_thresh = std.f64.pow(10.0, (-70.0 + 0.691) / 10.0)
+    let abs_sum: f64 = 0.0
+    let abs_cnt: u64 = 0
+    let max_z: f64 = 0.0
+    for i in 0..blocks.len() {
+        let z = blocks[i]
+        if z > max_z { max_z = z }
+        if z > abs_thresh {
+            abs_sum += z
+            abs_cnt += 1
+        }
+    }
+    let max_mom: f32 = if max_z <= 0.000000000001 {
+        -120.0
+    } else {
+        (-0.691 + 10.0 * std.f64.log10(max_z)).to_f32()
+    }
+    let lufs: f32 = -120.0
+    if abs_cnt > 0 {
+        let rel_thresh = (abs_sum / abs_cnt.to_f64()) * 0.1
+        let rel_sum: f64 = 0.0
+        let rel_cnt: u64 = 0
+        for i in 0..blocks.len() {
+            let z = blocks[i]
+            if z > abs_thresh && z > rel_thresh {
+                rel_sum += z
+                rel_cnt += 1
+            }
+        }
+        if rel_cnt > 0 {
+            lufs = (-0.691 + 10.0 * std.f64.log10(rel_sum / rel_cnt.to_f64())).to_f32()
+        }
+    }
+    (lufs, max_mom, move blocks)
+}
+
+@derive(Copy, std.Json)
+pub struct LufsStats {
+    pub integrated_lufs: f32
+    pub max_momentary_lufs: f32
+    pub lra_lu: f32
+    pub true_peak_dbtp: f32
+    pub clipped_samples: u64
+}
+
+priv fn measure_lufs_inner(samples: [f32], sr: u32, compute_lra: bool) -> LufsStats {
+    let frames = samples.len() / 2
+    if frames == 0 {
+        return LufsStats {
+            integrated_lufs: -120.0
+            max_momentary_lufs: -120.0
+            lra_lu: 0.0
+            true_peak_dbtp: -120.0
+            clipped_samples: 0
+        }
+    }
+    let rate = if sr == 0 { DEFAULT_SR } else { sr }
+    let meter = hop_meter_new(rate, frames)
+    let tp = tp_new()
+    let peak_abs: f64 = 0.0
+    let clipped: u64 = 0
+
+    for fi in 0..frames {
+        let xl = samples[fi * 2].to_f64()
+        let xr = samples[fi * 2 + 1].to_f64()
+        if std.f64.abs(xl) >= 1.0 { clipped += 1 }
+        if std.f64.abs(xr) >= 1.0 { clipped += 1 }
+        let p = tp_step_stereo(mut tp, xl, xr)
+        if p > peak_abs { peak_abs = p }
+        let ke = hop_meter_frame(mut meter, xl, xr)
+        hop_meter_push(mut meter, ke, 1)
+    }
+
+    let (lufs, max_mom, blocks) = gated_lufs_from_hops(meter.hop_e, meter.cur_sum, meter.cur_n)
+    let lra_lu: f32 = 0.0
+    if compute_lra {
+        let abs_thresh = std.f64.pow(10.0, (-70.0 + 0.691) / 10.0)
+        let st_blocks: Vec<f64> = []
+        let st_abs_sum: f64 = 0.0
+        let st_abs_cnt: u64 = 0
+        let n_hops = meter.hop_e.len()
+        if n_hops >= 30 {
+            let win_sum: f64 = 0.0
+            for i in 0..30u64 { win_sum += meter.hop_e[i] }
+            let z0 = win_sum / 30.0
+            st_blocks.push(z0)
+            if z0 > abs_thresh { st_abs_sum += z0; st_abs_cnt += 1 }
+            for i in 30..n_hops {
+                win_sum += meter.hop_e[i] - meter.hop_e[i - 30]
+                let z = win_sum / 30.0
+                st_blocks.push(z)
+                if z > abs_thresh { st_abs_sum += z; st_abs_cnt += 1 }
+            }
+        } else {
+            st_blocks = move blocks
+            for i in 0..st_blocks.len() {
+                let z = st_blocks[i]
+                if z > abs_thresh { st_abs_sum += z; st_abs_cnt += 1 }
+            }
+        }
+        let uvals: Vec<u64> = []
+        if st_abs_cnt > 0 {
+            let lra_rel = (st_abs_sum / st_abs_cnt.to_f64()) * 0.01
+            for i in 0..st_blocks.len() {
+                let z = st_blocks[i]
+                if z > abs_thresh && z > lra_rel {
+                    let v = ((-0.691 + 10.0 * std.f64.log10(z)) * 1000.0).to_i64() + 200000
+                    uvals.push(if v > 0 { v.to_u64() } else { 0 })
+                }
+            }
+        }
+        if uvals.len() >= 2 {
+            uvals.sort()
+            let i10 = (uvals.len() * 10) / 100
+            let i95 = std.num.min<u64>((uvals.len() * 95) / 100, uvals.len() - 1)
+            lra_lu = (uvals[i95].to_f64() - uvals[i10].to_f64()).to_f32() * 0.001
+        }
+    }
+
+    LufsStats {
+        integrated_lufs: lufs
+        max_momentary_lufs: max_mom
+        lra_lu
+        true_peak_dbtp: lin_to_db(peak_abs)
+        clipped_samples: clipped
+    }
+}
+
+pub fn measure_lufs(samples: [f32], sr: u32) -> LufsStats {
+    measure_lufs_inner(samples, sr, true)
+}
+
+priv struct LimiterSmooth {
+    dq_idx: Vec<u64>
+    dq_val: Vec<f64>
+    dq_head: u64
+    dq_len: u64
+    g_env: f64
+    ma1: Vec<f64>
+    ma2: Vec<f64>
+    ma1_sum: f64
+    ma2_sum: f64
+    ma_pos: u64
+    seeded: bool
+}
+
+priv fn lim_new() -> LimiterSmooth {
+    LimiterSmooth {
+        dq_idx: Vec.filled<u64>(256, 0)
+        dq_val: Vec.filled<f64>(256, 1.0)
+        dq_head: 0
+        dq_len: 0
+        g_env: 1.0
+        ma1: Vec.filled<f64>(90, 1.0)
+        ma2: Vec.filled<f64>(90, 1.0)
+        ma1_sum: 90.0
+        ma2_sum: 90.0
+        ma_pos: 0
+        seeded: false
+    }
+}
+
+priv fn lim_push_smooth(mut sm: LimiterSmooth, t: u64, g_raw: f64, la: u64, ma_len: u64, rel_c: f64) -> f64 {
+    if t >= la && sm.dq_len > 0 && sm.dq_idx[sm.dq_head] <= t - la {
+        sm.dq_head = (sm.dq_head + 1) & LIM_MASK
+        sm.dq_len -= 1
+    }
+    while sm.dq_len > 0 {
+        let back = (sm.dq_head + sm.dq_len - 1) & LIM_MASK
+        if sm.dq_val[back] >= g_raw {
+            sm.dq_len -= 1
+        } else {
+            break
+        }
+    }
+    let push_pos = (sm.dq_head + sm.dq_len) & LIM_MASK
+    sm.dq_idx[push_pos] = t
+    sm.dq_val[push_pos] = g_raw
+    sm.dq_len += 1
+
+    if t + 1 < la { return 1.0 }
+    let out_fi = t + 1 - la
+    let g_min = sm.dq_val[sm.dq_head]
+    let inv_ma = 1.0 / ma_len.to_f64()
+    if !sm.seeded {
+        sm.g_env = g_min
+        for k in 0..ma_len {
+            sm.ma1[k] = g_min
+            sm.ma2[k] = g_min
+        }
+        sm.ma1_sum = g_min * ma_len.to_f64()
+        sm.ma2_sum = g_min * ma_len.to_f64()
+        sm.seeded = true
+    } else if g_min < sm.g_env {
+        sm.g_env = g_min
+    } else {
+        sm.g_env = g_min + rel_c * (sm.g_env - g_min)
+    }
+    sm.ma1_sum = sm.ma1_sum - sm.ma1[sm.ma_pos] + sm.g_env
+    sm.ma1[sm.ma_pos] = sm.g_env
+    let s1 = sm.ma1_sum * inv_ma
+    sm.ma2_sum = sm.ma2_sum - sm.ma2[sm.ma_pos] + s1
+    sm.ma2[sm.ma_pos] = s1
+    sm.ma_pos = if sm.ma_pos + 1 >= ma_len { 0 } else { sm.ma_pos + 1 }
+
+    if (out_fi & 4095) == 4095 {
+        let s_a: f64 = 0.0
+        let s_b: f64 = 0.0
+        for k in 0..ma_len {
+            s_a += sm.ma1[k]
+            s_b += sm.ma2[k]
+        }
+        sm.ma1_sum = s_a
+        sm.ma2_sum = s_b
+    }
+    clamp_f64(sm.ma2_sum * inv_ma, 0.0, 1.0)
+}
+
+pub fn apply_true_peak_limiter(raw: [f32], mut dst: Vec<f32>, sr: u32, mul: f64, lim_ceil: f64) {
+    let frames = raw.len() / 2
+    if frames == 0 || dst.len() < frames * 2 { return }
+    let tp = tp_new()
+    let delay_l = Vec.filled<f64>(256, 0.0)
+    let delay_r = Vec.filled<f64>(256, 0.0)
+    let fs = if sr == 0 { DEFAULT_SR.to_f64() } else { sr.to_f64() }
+    let rel_c = std.f64.exp(-1.0 / (0.090 * fs))
+    let sm = lim_new()
+
+    for t in 0..(frames + LIM_LA - 1) {
+        let xl: f64 = if t < frames { raw[t * 2].to_f64() * mul } else { 0.0 }
+        let xr: f64 = if t < frames { raw[t * 2 + 1].to_f64() * mul } else { 0.0 }
+        let slot = t & LIM_MASK
+        delay_l[slot] = xl
+        delay_r[slot] = xr
+        let p = tp_step_stereo(mut tp, xl, xr)
+        let g_raw: f64 = if p > lim_ceil { lim_ceil / p } else { 1.0 }
+        let g_smooth = lim_push_smooth(mut sm, t, g_raw, LIM_LA, LIM_MA, rel_c)
+        if t + 1 >= LIM_LA {
+            let out_fi = t + 1 - LIM_LA
+            let out_slot = out_fi & LIM_MASK
+            dst[out_fi * 2] = (delay_l[out_slot] * g_smooth).to_f32()
+            dst[out_fi * 2 + 1] = (delay_r[out_slot] * g_smooth).to_f32()
+        }
+    }
+}
+
+priv fn decimated_limited_lufs(
+    blk_tp: [f64],
+    blk_ke_mean: [f64],
+    total_frames: u64,
+    sr: u32,
+    mul: f64,
+    lim_ceil: f64
+) -> f32 {
+    let n_blk = blk_tp.len()
+    if n_blk == 0 || total_frames == 0 { return -120.0 }
+    let rate = if sr == 0 { DEFAULT_SR } else { sr }
+    let la_b: u64 = 12
+    let ma_b: u64 = 6
+    let rel_b = std.f64.exp(-(DEC_FRAMES.to_f64()) / (0.090 * rate.to_f64()))
+    let sm = lim_new()
+    let meter = hop_meter_new(rate, total_frames)
+    let mul2 = mul * mul
+
+    for t in 0..(n_blk + la_b - 1) {
+        let p: f64 = if t < n_blk { blk_tp[t] * mul } else { 0.0 }
+        let g_raw: f64 = if p > lim_ceil { lim_ceil / p } else { 1.0 }
+        let g_sm = lim_push_smooth(mut sm, t, g_raw, la_b, ma_b, rel_b)
+        if t + 1 >= la_b {
+            let out_b = t + 1 - la_b
+            let b0 = out_b * DEC_FRAMES
+            let b1 = std.num.min<u64>(b0 + DEC_FRAMES, total_frames)
+            if b1 > b0 {
+                let e_per_frame = blk_ke_mean[out_b] * mul2 * g_sm * g_sm
+                let rem_ov = b1 - b0
+                while rem_ov > 0 {
+                    let space = meter.hop_len - meter.cur_n
+                    let take = std.num.min<u64>(rem_ov, space)
+                    hop_meter_push(mut meter, e_per_frame, take)
+                    rem_ov -= take
+                }
+            }
+        }
+    }
+    let (lufs, _, _) = gated_lufs_from_hops(meter.hop_e, meter.cur_sum, meter.cur_n)
+    lufs
+}
+
+pub fn master_buffer_lufs(raw: [f32], sr: u32, target_lufs: f32, ceiling_dbtp: f32) -> Vec<f32> {
+    let total_frames = raw.len() / 2
+    if total_frames == 0 { return raw.to_vec() }
+    let rate = if sr == 0 { DEFAULT_SR } else { sr }
+    let n_blk = (total_frames + DEC_FRAMES - 1) / DEC_FRAMES
+    let blk_tp = Vec.filled<f64>(n_blk, 0.0)
+    let blk_ke_mean = Vec.filled<f64>(n_blk, 0.0)
+
+    let meter = hop_meter_new(rate, total_frames)
+    let tp = tp_new()
+
+    for b in 0..n_blk {
+        let f0 = b * DEC_FRAMES
+        let f1 = std.num.min<u64>(f0 + DEC_FRAMES, total_frames)
+        let b_tp: f64 = 0.0
+        let b_ke: f64 = 0.0
+        for fi in f0..f1 {
+            let xl = raw[fi * 2].to_f64()
+            let xr = raw[fi * 2 + 1].to_f64()
+            let p = tp_step_stereo(mut tp, xl, xr)
+            if p > b_tp { b_tp = p }
+            let ke = hop_meter_frame(mut meter, xl, xr)
+            b_ke += ke
+            hop_meter_push(mut meter, ke, 1)
+        }
+        blk_tp[b] = b_tp
+        blk_ke_mean[b] = b_ke / (f1 - f0).to_f64()
+    }
+
+    let (init_lufs, _, _) = gated_lufs_from_hops(meter.hop_e, meter.cur_sum, meter.cur_n)
+    if init_lufs <= -100.0 { return raw.to_vec() }
+
+    let lim_ceil = clamp_f64(std.f64.pow(10.0, (ceiling_dbtp.to_f64() - 0.10) / 20.0), 0.01, 0.995)
+    let drive_db = clamp_f64((target_lufs - init_lufs).to_f64(), MASTER_MIN_GAIN_DB, MASTER_MAX_GAIN_DB)
+    let prev_est: f64 = -120.0
+
+    for iter in 0..6u64 {
+        let mul = std.f64.pow(10.0, drive_db / 20.0)
+        let est = decimated_limited_lufs(blk_tp, blk_ke_mean, total_frames, rate, mul, lim_ceil)
+        let err = target_lufs.to_f64() - est.to_f64()
+        if std.f64.abs(err) <= 0.02 { break }
+        if iter > 0 && err > 0.0 && (est.to_f64() - prev_est) < 0.01 { break }
+        prev_est = est.to_f64()
+        let next_db = clamp_f64(drive_db + err, MASTER_MIN_GAIN_DB, MASTER_MAX_GAIN_DB)
+        if next_db == drive_db { break }
+        drive_db = next_db
+    }
+
+    let work = Vec.filled<f32>(raw.len(), 0.0)
+    let prev_lufs: f64 = -120.0
+    let last_tp = ceiling_dbtp
+    for polish in 0..3u64 {
+        let mul = std.f64.pow(10.0, drive_db / 20.0)
+        apply_true_peak_limiter(raw, mut work, rate, mul, lim_ceil)
+        let rep = measure_lufs_inner(work, rate, false)
+        last_tp = rep.true_peak_dbtp
+        if polish == 2 { break }
+        let err = target_lufs.to_f64() - rep.integrated_lufs.to_f64()
+        if std.f64.abs(err) <= 0.05 && rep.true_peak_dbtp <= ceiling_dbtp { break }
+        if polish > 0 && err > 0.0 && (rep.integrated_lufs.to_f64() - prev_lufs) < 0.02 { break }
+        prev_lufs = rep.integrated_lufs.to_f64()
+        let next_db = clamp_f64(drive_db + err, MASTER_MIN_GAIN_DB, MASTER_MAX_GAIN_DB)
+        if next_db == drive_db { break }
+        drive_db = next_db
+    }
+
+    if last_tp > ceiling_dbtp {
+        let trim = std.f64.pow(10.0, (ceiling_dbtp.to_f64() - last_tp.to_f64() - 0.05) / 20.0).to_f32()
+        for i in 0..work.len() {
+            work[i] = work[i] * trim
+        }
+    }
+    move work
+}
+
+@derive(Copy, std.Json)
+pub struct DuckConfig {
+    pub depth_db: f32 = -12.0
+    pub lookahead_ms: f32 = 8.0
+    pub attack_ms: f32 = 6.0
+    pub release_ms: f32 = 130.0
+    pub thresh_db: f32 = -34.0
+}
+
+pub fn DuckConfig.default() -> DuckConfig {
+    DuckConfig {
+        depth_db: -12.0
+        lookahead_ms: 8.0
+        attack_ms: 6.0
+        release_ms: 130.0
+        thresh_db: -34.0
+    }
+}
+
+pub fn duck_by_lookahead(mut bed: Vec<f32>, guide: [f32], sr: u32, cfg: DuckConfig) {
+    let depth_abs = std.f32.abs(cfg.depth_db).to_f64()
+    if !(depth_abs > 0.0) || !std.f64.is_finite(depth_abs) { return }
+    let t_frames = bed.len() / 2
+    let sc_frames = guide.len() / 2
+    if t_frames == 0 || sc_frames == 0 { return }
+    let rate = if sr == 0 { DEFAULT_SR.to_f64() } else { sr.to_f64() }
+    let la_frames = (std.num.max<f32>(cfg.lookahead_ms, 0.0).to_f64() * 0.001 * rate + 0.5).to_u64()
+
+    let det_att = std.f64.exp(-1.0 / std.num.max<f64>(2.5 * 0.001 * rate, 1.0))
+    let det_rel = std.f64.exp(-1.0 / std.num.max<f64>(0.018 * rate, 1.0))
+    let gr_att = std.f64.exp(-1.0 / std.num.max<f64>(std.num.max<f32>(cfg.attack_ms, 0.1).to_f64() * 0.001 * rate, 1.0))
+    let gr_rel = std.f64.exp(-1.0 / std.num.max<f64>(std.num.max<f32>(cfg.release_ms, 1.0).to_f64() * 0.001 * rate, 1.0))
+    let thresh = cfg.thresh_db.to_f64()
+
+    let env_sq: f64 = 0.0
+    let cur_gr_db: f64 = 0.0
+    for fi in 0..t_frames {
+        let probe_f = fi + la_frames
+        let sc_pwr: f64 = if probe_f < sc_frames {
+            let sl = guide[probe_f * 2].to_f64()
+            let sr_v = guide[probe_f * 2 + 1].to_f64()
+            (sl * sl + sr_v * sr_v) * 0.5
+        } else {
+            0.0
+        }
+        let dc = if sc_pwr > env_sq { det_att } else { det_rel }
+        env_sq = sc_pwr + dc * (env_sq - sc_pwr)
+
+        let sc_db = lin_to_db(std.f64.sqrt(env_sq)).to_f64()
+        let over = sc_db - (thresh - 3.0)
+        let want_gr_db: f64 = if over <= 0.0 {
+            0.0
+        } else {
+            let u = clamp_f64(over / 9.0, 0.0, 1.0)
+            depth_abs * u * u * (3.0 - 2.0 * u)
+        }
+        let gc = if want_gr_db > cur_gr_db { gr_att } else { gr_rel }
+        cur_gr_db = want_gr_db + gc * (cur_gr_db - want_gr_db)
+
+        if cur_gr_db > 0.0001 {
+            let g = db_to_lin(-(cur_gr_db.to_f32()))
+            bed[fi * 2] = bed[fi * 2] * g
+            bed[fi * 2 + 1] = bed[fi * 2 + 1] * g
+        }
+    }
+}
+
+priv fn sine_stereo(sr: u32, secs: f32, freq_hz: f32, amp: f32) -> Vec<f32> {
+    let frames = (sr.to_f32() * secs).to_u64()
+    let out: Vec<f32> = Vec.with_capacity<f32>(frames * 2)
+    for i in 0..frames {
+        let s = std.f32.sin(2.0 * PI.to_f32() * freq_hz * i.to_f32() / sr.to_f32()) * amp
+        out.push(s)
+        out.push(s)
+    }
+    move out
+}
+
+test "sine_loudness_and_silence_match_bs1770" {
+    let sr: u32 = 48000
+    let amp = std.f64.pow(10.0, -18.0 / 20.0).to_f32()
+    let buf = sine_stereo(sr, 2.0, 1000.0, amp)
+    let stats = measure_lufs(buf, sr)
+    assert std.f32.abs(stats.integrated_lufs - (-18.0)) < 0.6
+    assert stats.true_peak_dbtp > -18.5 && stats.true_peak_dbtp < -17.5
+    assert stats.clipped_samples == 0
+
+    let silent = Vec.filled<f32>(sr.to_u64() * 2, 0.0)
+    let s_stats = measure_lufs(silent, sr)
+    assert s_stats.integrated_lufs == -120.0
+    assert s_stats.true_peak_dbtp == -120.0
+}
+
+test "polyphase_true_peak_catches_intersample_overs" {
+    let sr: u32 = 48000
+    let frames: u64 = 2048
+    let out: Vec<f32> = Vec.with_capacity<f32>(frames * 2)
+    let sample_peak: f32 = 0.0
+    let half_pi = (PI * 0.5).to_f32()
+    let quarter_pi = (PI * 0.25).to_f32()
+    for i in 0..frames {
+        let s = std.f32.sin(half_pi * i.to_f32() + quarter_pi) * 0.85
+        let a = std.f32.abs(s)
+        if a > sample_peak { sample_peak = a }
+        out.push(s)
+        out.push(s)
+    }
+    let sample_peak_db = 20.0 * std.f32.log10(sample_peak)
+    let stats = measure_lufs(out, sr)
+    assert stats.true_peak_dbtp > sample_peak_db + 2.5
+}
+
+test "master_hits_target_lufs_and_respects_ceiling" {
+    let sr: u32 = 48000
+    let raw = sine_stereo(sr, 2.0, 440.0, 0.05)
+    let mastered = master_buffer_lufs(raw, sr, -16.0, -1.0)
+    let stats = measure_lufs(mastered, sr)
+    assert std.f32.abs(stats.integrated_lufs - (-16.0)) < 0.3
+    assert stats.true_peak_dbtp <= -1.0 + 0.01
+}
+
+priv fn slice_rms(buf: [f32], start: u64, end: u64) -> f64 {
+    let sum: f64 = 0.0
+    for i in start..end {
+        let v = buf[i].to_f64()
+        sum += v * v
+    }
+    std.f64.sqrt(sum / (end - start).to_f64())
+}
+
+test "lookahead_ducker_attenuates_bed_during_guide_and_recovers" {
+    let sr: u32 = 48000
+    let bed = sine_stereo(sr, 2.0, 220.0, 0.5)
+    let guide = Vec.filled<f32>(bed.len(), 0.0)
+    let v0 = (sr.to_f32() * 0.5).to_u64()
+    let v1 = (sr.to_f32() * 1.1).to_u64()
+    for i in v0..v1 {
+        let s = std.f32.sin(2.0 * PI.to_f32() * 300.0 * i.to_f32() / sr.to_f32()) * 0.4
+        guide[i * 2] = s
+        guide[i * 2 + 1] = s
+    }
+    duck_by_lookahead(mut bed, guide, sr, DuckConfig.default())
+    let sru = sr.to_u64()
+    let before = slice_rms(bed, 0, sru * 2 / 5)
+    let during = slice_rms(bed, sru * 2 * 7 / 10, sru * 2)
+    let after = slice_rms(bed, sru * 2 * 18 / 10, bed.len())
+    assert during < before * 0.35
+    assert after > before * 0.85
+}
