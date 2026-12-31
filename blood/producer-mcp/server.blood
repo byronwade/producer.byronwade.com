@@ -121,11 +121,14 @@ priv fn tools_list_json() -> str {
     for d in producer_mcp.tools_pipeline.pipeline_tool_defs() {
         tools.push(d.clone())
     }
+    for d in producer_mcp.tools_core.core_tool_defs() {
+        tools.push(d.clone())
+    }
     "{\"tools\":[${std.text.join(tools, ",")}]}"
 }
 
 priv fn resources_list_json() -> str {
-    "{\"resources\":[{\"uri\":\"producer://workflows\",\"name\":\"AI Workflows\",\"description\":\"Persisted Producer editable AI workflows\",\"mimeType\":\"application/json\"},{\"uri\":\"producer://film/document\",\"name\":\"Film Desk Document\",\"description\":\"Unified Script / Storyboard / Shots document\",\"mimeType\":\"application/json\"},{\"uri\":\"producer://bloodshot/film-stocks\",\"name\":\"Film Stocks\",\"description\":\"Bloodshot OCIO AgX film stock presets\",\"mimeType\":\"application/json\"},{\"uri\":\"producer://hardware/report\",\"name\":\"Hardware & OBS Report\",\"description\":\"Live read-only GPU, Blender, FFmpeg, and OBS 33 runtime probe\",\"mimeType\":\"application/json\"},{\"uri\":\"producer://studio/state\",\"name\":\"Studio State\",\"description\":\"Persistent scenes, audio mixer, productions, library, workspaces, and timeline\",\"mimeType\":\"application/json\"},{\"uri\":\"producer://studio/tooling\",\"name\":\"Tooling Status\",\"description\":\"Read-only status of all 14 Core & 3D Studio tools\",\"mimeType\":\"application/json\"},{\"uri\":\"producer://shots/board\",\"name\":\"Shot Production Board\",\"description\":\"ShotGrid/Kitsu-style shots, department approvals, and dailies notes\",\"mimeType\":\"application/json\"},{\"uri\":\"producer://delivery/qc-summary\",\"name\":\"Delivery QC Summary\",\"description\":\"Latest 6-gate delivery pre-flight QC certificate if generated\",\"mimeType\":\"application/json\"},{\"uri\":\"producer://capabilities/guide\",\"name\":\"MCP Capabilities Guide\",\"description\":\"Compact AI agent playbook covering all 72 tools, privacy gates, and interchange formats\",\"mimeType\":\"application/json\"}]}"
+    "{\"resources\":[{\"uri\":\"producer://workflows\",\"name\":\"AI Workflows\",\"description\":\"Persisted Producer editable AI workflows\",\"mimeType\":\"application/json\"},{\"uri\":\"producer://film/document\",\"name\":\"Film Desk Document\",\"description\":\"Unified Script / Storyboard / Shots document\",\"mimeType\":\"application/json\"},{\"uri\":\"producer://bloodshot/film-stocks\",\"name\":\"Film Stocks\",\"description\":\"Bloodshot OCIO AgX film stock presets\",\"mimeType\":\"application/json\"},{\"uri\":\"producer://hardware/report\",\"name\":\"Hardware & OBS Report\",\"description\":\"Live read-only GPU, Blender, FFmpeg, and OBS 33 runtime probe\",\"mimeType\":\"application/json\"},{\"uri\":\"producer://studio/state\",\"name\":\"Studio State\",\"description\":\"Persistent scenes, audio mixer, productions, library, workspaces, and timeline\",\"mimeType\":\"application/json\"},{\"uri\":\"producer://studio/tooling\",\"name\":\"Tooling Status\",\"description\":\"Read-only status of all 14 Core & 3D Studio tools\",\"mimeType\":\"application/json\"},{\"uri\":\"producer://shots/board\",\"name\":\"Shot Production Board\",\"description\":\"ShotGrid/Kitsu-style shots, department approvals, and dailies notes\",\"mimeType\":\"application/json\"},{\"uri\":\"producer://delivery/qc-summary\",\"name\":\"Delivery QC Summary\",\"description\":\"Latest 6-gate delivery pre-flight QC certificate if generated\",\"mimeType\":\"application/json\"},{\"uri\":\"producer://capabilities/guide\",\"name\":\"MCP Capabilities Guide\",\"description\":\"Compact AI agent playbook covering all 89 tools, privacy gates, and interchange formats\",\"mimeType\":\"application/json\"}]}"
 }
 
 priv fn resource_templates_json() -> str {
@@ -508,7 +511,12 @@ priv fn call_tool(mut s: Server, name: str, args: std.json.Cursor) -> str needs 
                 .None => {
                     match producer_mcp.tools_pipeline.dispatch_pipeline(s.state_dir, mut s.studio_state, mut s.scene_undo, mut s.shot_board, clone_workflows(s.workflows), s.film_doc.clone(), name, args) {
                         .Some(reply) => reply
-                        .None => producer_mcp.tools_pipeline.tool_err_guided("UNKNOWN_TOOL", "Unknown tool: $name", "Call studio_search_tools to discover valid tool names across all 72 tools.", "studio_search_tools")
+                        .None => {
+                            match producer_mcp.tools_core.dispatch_core(s.state_dir, name, args) {
+                                .Some(reply) => reply
+                                .None => producer_mcp.tools_pipeline.tool_err_guided("UNKNOWN_TOOL", "Unknown tool: $name", "Call studio_search_tools to discover valid tool names across all 89 tools.", "studio_search_tools")
+                            }
+                        }
                     }
                 }
             }
@@ -635,7 +643,7 @@ priv fn handle_single_object(mut s: Server, trimmed: str) -> Option<str> needs {
                 let text = std.sys.Fs.read_text(cert_path) catch { _ => "{\"status\":\"not_run\",\"hint\":\"Call delivery_preflight_qc to generate exports/qc_certificate.json\"}" }
                 .Some(rpc_ok(id_raw, "{\"contents\":[{\"uri\":${json_esc(uri)},\"mimeType\":\"application/json\",\"text\":${json_esc(text)}}]}"))
             } else if uri == "producer://capabilities/guide" {
-                let text = "{\"server\":\"$SERVER_NAME\",\"version\":\"$SERVER_VERSION\",\"tool_count\":72,\"protocols\":[\"2025-11-25\",\"2026-07-28\"],\"features\":[\"outputSchema\",\"guided_errors\",\"batch_rpc\",\"studio_batch_execute\",\"studio_search_tools\",\"studio_health_audit\",\"completions\",\"logging\",\"dynamic_resource_templates\"],\"interchange\":[\"otio\",\"edl\",\"usda\",\"srt\",\"cube\",\"ppm\",\"svg\"]}"
+                let text = "{\"server\":\"$SERVER_NAME\",\"version\":\"$SERVER_VERSION\",\"tool_count\":89,\"protocols\":[\"2025-11-25\",\"2026-07-28\"],\"features\":[\"outputSchema\",\"guided_errors\",\"batch_rpc\",\"studio_batch_execute\",\"studio_search_tools\",\"studio_health_audit\",\"completions\",\"logging\",\"dynamic_resource_templates\",\"producer_core\",\"ffmpeg_bridge\",\"blender_bridge\",\"intelligence\"],\"interchange\":[\"otio\",\"edl\",\"usda\",\"srt\",\"cube\",\"ppm\",\"svg\",\"mp4\",\"blend\"]}"
                 .Some(rpc_ok(id_raw, "{\"contents\":[{\"uri\":${json_esc(uri)},\"mimeType\":\"application/json\",\"text\":${json_esc(text)}}]}"))
             } else if split_path_after(uri, "producer://workflows/") is .Some(rest) {
                 if rest.contains("/stage/") {

@@ -125,48 +125,23 @@ pub fn draw_framer_topbar(
                 v.col("tb_sep0_w", ui.Box { h: .Fixed { pt: 20.0 }, pad: ui.Insets.xy(4.0, 0.0) }) { mut v =>
                     producer_studio.theme.divider_v(mut v, "tb_sep0", p)
                 }
-
-                match s.mode {
-                    .Projects => {
-                        if s.projects_grid_open {
-                            v.text("tb_pg_t", "All Projects", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.5) }))
-                            v.spacer("tb_pg_g", .Fixed { pt: 6.0 }, .Fixed { pt: 1.0 })
-                            v.row("tb_pg_bk", ui.Box { w: .Hug, align: .Center, gap: 5.0, style: proj_pill_st }) { mut v =>
-                                v.on_click(.ToggleProjectsGrid)
-                                producer_studio.icons.draw_icon(mut v, "tpg_bc", .ChevronLeft, 11.5, p.muted)
-                                v.text("tpg_bt", "Back to ${producer_studio.state.active_project_name(s)}", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_body(12.0) }))
-                            }
-                        } else {
-                            // Plain project pill (toggles Projects grid — NOT a dropdown)
-                            v.row("tb_proj_pill", ui.Box { w: .Hug, h: .Fixed { pt: 26.0 }, align: .Center, gap: 6.0, style: proj_pill_st }) { mut v =>
-                                v.on_click(.ToggleProjectsGrid)
-                                producer_studio.icons.draw_icon(mut v, "tpp_ic", .Clapper, 12.5, p.muted)
-                                v.text("tpp_tx", producer_studio.state.active_project_name(s), v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.0) }))
-                            }
-                            v.col("tb_sep1_w", ui.Box { h: .Fixed { pt: 18.0 }, pad: ui.Insets.xy(3.0, 0.0) }) { mut v =>
-                                producer_studio.theme.divider_v(mut v, "tb_sep1", p)
-                            }
-                            topbar_tab("pt_sc", "Scene Editor", s.project_tab == .SceneEditor, p, .SetProjectTab { tab: .SceneEditor }, mut v)
-                            topbar_tab("pt_ed", "Editor", s.project_tab == .Editor, p, .SetProjectTab { tab: .Editor }, mut v)
-                            topbar_tab("pt_fm", "Film", s.project_tab == .Film, p, .SetProjectTab { tab: .Film }, mut v)
-                            topbar_tab("pt_3d", "3D Studio", s.project_tab == .Studio3D, p, .SetProjectTab { tab: .Studio3D }, mut v)
-                            topbar_tab("pt_sp", "Scopes", s.project_tab == .Scopes, p, .SetProjectTab { tab: .Scopes }, mut v)
-                            topbar_tab("pt_as", "Assets", s.project_tab == .Assets, p, .SetProjectTab { tab: .Assets }, mut v)
-                        }
-                    }
-                    .LiveStreaming => {
-                        topbar_tab("lt_cr", "Control Room", s.live_tab == .ControlRoom, p, .SetLiveTab { tab: .ControlRoom }, mut v)
-                        topbar_tab("lt_sc", "Scene Editor", s.live_tab == .SceneEditor, p, .SetLiveTab { tab: .SceneEditor }, mut v)
-                        topbar_tab("lt_mx", "Audio Mixer", s.live_tab == .AudioMixer, p, .SetLiveTab { tab: .AudioMixer }, mut v)
-                        topbar_tab("lt_sp", "Scopes", s.live_tab == .Scopes, p, .SetLiveTab { tab: .Scopes }, mut v)
-                    }
-                    .Settings => {
-                        v.text("tb_set_ctx", "Workspace & Studio Configuration", v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.0) }))
-                    }
-                }
+                topbar_tab("app_lch", "Launcher", s.active_app == .Launcher && s.mode != .Settings, p, .SetActiveApp { app: .Launcher }, mut v)
+                topbar_tab("app_liv", "Live", s.active_app == .Live && s.mode != .Settings, p, .SetActiveApp { app: .Live }, mut v)
+                topbar_tab("app_stu", "Studio", s.active_app == .Studio && s.mode != .Settings, p, .SetActiveApp { app: .Studio }, mut v)
+                topbar_tab("app_edi", "Edit", s.active_app == .Edit && s.mode != .Settings, p, .SetActiveApp { app: .Edit }, mut v)
             }
 
             v.spacer("tb_fill", .Fill, .Fixed { pt: 1.0 })
+
+            // Progressive disclosure experience level switcher (Create | Direct | Professional)
+            if !narrow && s.mode != .Settings {
+                v.row("tb_lvl", ui.Box { w: .Hug, align: .Center, gap: 2.0, pad: ui.Insets.all(2.0), style: v.style(ui.Style { bg: .Some(p.field), border: .Some(p.border), border_w: 1.0, radius: 8.0 }) }) { mut v =>
+                    v.button_box("lv_cr", "Create", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.experience_level == .Create)), .SetExperienceLevel { level: .Create })
+                    v.button_box("lv_dr", "Direct", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.experience_level == .Direct)), .SetExperienceLevel { level: .Direct })
+                    v.button_box("lv_pr", "Pro", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.experience_level == .Professional)), .SetExperienceLevel { level: .Professional })
+                }
+                v.button_box("tb_cmdk", "Ctrl+K", .Hug, .Hug, v.style(producer_studio.theme.quiet_btn_style(p)), .TogglePalette)
+            }
 
             // Right Framer action cluster
             if !narrow && s.mode == .LiveStreaming {

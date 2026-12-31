@@ -1,7 +1,6 @@
 Package {
     name: "producer_studio"
     version: "0.1.0"
-    entry: "producer_studio.main"
     caps: [.Env, .Fs, .Process, .Stdio]
     deps: [
         Dep { name: "bloodshot_core", source: .Path { path: "../bloodshot-core" } }

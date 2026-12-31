@@ -3,6 +3,28 @@
 namespace producer_studio.state
 
 @derive(Copy, Eq)
+pub enum ActiveApp {
+    Launcher
+    Live
+    Studio
+    Edit
+}
+
+@derive(Copy, Eq)
+pub enum ExperienceLevel {
+    Create
+    Direct
+    Professional
+}
+
+@derive(Copy, Eq)
+pub enum StudioMode {
+    LiveAction
+    DigitalCharacter
+    FullyGenerated
+}
+
+@derive(Copy, Eq)
 pub enum AppMode {
     LiveStreaming
     Projects
@@ -286,9 +308,97 @@ pub enum Msg {
     ToolInstallOrUpdate { tool_id: str, is_update: bool }
     ToolInstallMissing
     ToolUpdateAll
+
+    // Unified Producer Apps, Experience Levels, Ctrl+K Palette & Producer Core
+    SetActiveApp { app: ActiveApp }
+    SetExperienceLevel { level: ExperienceLevel }
+    SetStudioMode { mode: StudioMode }
+    TogglePalette
+    ClosePalette
+    PaletteQueryChange { change: ui.FieldChange }
+    LauncherBriefChange { change: ui.FieldChange }
+    CreateProjectFromTemplate { template: str, name: str }
+    ConfigureFromBrief
+    SendLiveTakeToEdit
+    StudioMutateSceneTest
+    RunScreenplayCompile
+    RunContinuityAudit
+    RunGreenscreenComposite
+    RunBlenderFortressPlate
+    RunSelectiveRerender
+    EditTimelineOp { op: str, delta: f32 }
+    ExportSequenceMp4
+}
+
+pub fn active_app_label(a: ActiveApp) -> str {
+    match a {
+        .Launcher => "Launcher"
+        .Live => "Live"
+        .Studio => "Studio"
+        .Edit => "Edit"
+    }
+}
+
+pub fn experience_label(l: ExperienceLevel) -> str {
+    match l {
+        .Create => "Create"
+        .Direct => "Direct"
+        .Professional => "Professional"
+    }
+}
+
+pub fn experience_slug(l: ExperienceLevel) -> str {
+    match l {
+        .Create => "create"
+        .Direct => "direct"
+        .Professional => "professional"
+    }
+}
+
+pub fn experience_from_str(s: str) -> ExperienceLevel {
+    if s == "create" { .Create }
+    else if s == "professional" { .Professional }
+    else { .Direct }
+}
+
+pub fn LaunchOpts.default() -> LaunchOpts {
+    LaunchOpts {
+        active_app: .Launcher
+        app_explicit: false
+        experience_level: .Direct
+        project_dir: ""
+        palette_open: false
+        mode: .Projects
+        project_tab: .SceneEditor
+        live_tab: .ControlRoom
+        projects_grid: false
+        left_tab: .Layers
+        right_tab: .Agent
+        right_open: true
+        menu_open: false
+        room: .Live
+        theme: .Dark
+        accent: .Cobalt
+        film_view: .Script
+        editor_view: .Timeline
+        scene_aspect: "16:9"
+        run_qc: false
+        wf_tab: .Pipeline
+        settings_tab: .Tooling
+        split_chat: false
+        width: 1440.0
+        height: 900.0
+        state_dir: .None
+        mock_tooling: false
+    }
 }
 
 pub struct LaunchOpts {
+    pub active_app: ActiveApp
+    pub app_explicit: bool
+    pub experience_level: ExperienceLevel
+    pub project_dir: str
+    pub palette_open: bool
     pub mode: AppMode
     pub project_tab: ProjectTab
     pub live_tab: LiveTab
@@ -315,6 +425,11 @@ pub struct LaunchOpts {
 
 pub fn parse_launch_opts() -> LaunchOpts needs { std.sys.Env } {
     let args = std.os.args()
+    let active_app: ActiveApp = .Launcher
+    let app_explicit = false
+    let experience_level: ExperienceLevel = .Direct
+    let project_dir = ""
+    let palette_open = false
     let mode: AppMode = .Projects
     let project_tab: ProjectTab = .SceneEditor
     let live_tab: LiveTab = .ControlRoom
@@ -341,11 +456,29 @@ pub fn parse_launch_opts() -> LaunchOpts needs { std.sys.Env } {
     let i: u64 = 0
     while i < args.len() {
         let a = args[i]
+        if a == "--app" && i + 1 < args.len() {
+            let av = std.text.ascii_lower_str(args[i + 1])
+            if av == "live" { active_app = .Live; mode = .LiveStreaming }
+            else if av == "studio" { active_app = .Studio; mode = .Projects; project_tab = .Studio3D }
+            else if av == "edit" { active_app = .Edit; mode = .Projects; project_tab = .Editor }
+            else { active_app = .Launcher }
+            app_explicit = true
+            i += 2; continue
+        }
+        if a == "--level" && i + 1 < args.len() {
+            experience_level = experience_from_str(std.text.ascii_lower_str(args[i + 1]))
+            i += 2; continue
+        }
+        if a == "--project" && i + 1 < args.len() {
+            project_dir = args[i + 1].clone()
+            i += 2; continue
+        }
+        if a == "--palette-open" { palette_open = true; i += 1; continue }
         if a == "--mode" && i + 1 < args.len() {
             let mv = args[i + 1]
-            if mv == "live" || mv == "streaming" { mode = .LiveStreaming }
+            if mv == "live" || mv == "streaming" { mode = .LiveStreaming; if !app_explicit { active_app = .Live } }
             else if mv == "settings" { mode = .Settings }
-            else { mode = .Projects }
+            else { mode = .Projects; if !app_explicit { active_app = .Studio } }
             i += 2; continue
         }
         if a == "--tab" && i + 1 < args.len() {
@@ -466,10 +599,22 @@ pub fn parse_launch_opts() -> LaunchOpts needs { std.sys.Env } {
     if std.sys.Env.var("PRODUCER_BLOOD_MOCK_TOOLING") is .Some(v) {
         if v == "1" { mock_tooling = true }
     }
-    LaunchOpts { mode, project_tab, live_tab, projects_grid, left_tab, right_tab, right_open, menu_open, room, theme, accent, film_view, editor_view, scene_aspect, run_qc, wf_tab, settings_tab, split_chat, width, height, state_dir, mock_tooling }
+    LaunchOpts { active_app, app_explicit, experience_level, project_dir, palette_open, mode, project_tab, live_tab, projects_grid, left_tab, right_tab, right_open, menu_open, room, theme, accent, film_view, editor_view, scene_aspect, run_qc, wf_tab, settings_tab, split_chat, width, height, state_dir, mock_tooling }
 }
 
 pub struct AppState {
+    pub active_app: ActiveApp
+    pub experience_level: ExperienceLevel
+    pub studio_mode: StudioMode
+    pub project_dir: str
+    pub project_summary: producer_core.project.ProjectSummary
+    pub palette_open: bool
+    pub palette_query_field: ui.TextField
+    pub launcher_brief_field: ui.TextField
+    pub last_plan_summary: str
+    pub continuity_summary: str
+    pub continuity_ok: bool
+    pub render_queue_count: u64
     pub mode: AppMode
     pub project_tab: ProjectTab
     pub live_tab: LiveTab
@@ -728,7 +873,43 @@ pub fn init_state(opts: LaunchOpts, live_probe: bool) -> AppState needs { obs_br
     let bars = obs_bridge.scopes.generate_test_frame(.RgbBars75, 320, 180, 0)
     let scope_data = obs_bridge.scopes.analyze_scopes(bars, true)
 
+    let projects_root = std.path.join(state_dir, "projects")
+    let proj_dir = if opts.project_dir.trim().len() > 0 {
+        opts.project_dir.trim().clone()
+    } else {
+        std.path.join(projects_root, "harbor-signal.producer")
+    }
+    let proj_summary = match producer_core.project.load_project(proj_dir) {
+        .Ok(snap) => producer_core.project.summarize(proj_dir, snap)
+        .Err(_) => {
+            match producer_core.project.create_project(projects_root, "Harbor Signal", "virtual_production", "Home studio green-screen & virtual production workspace.", experience_slug(opts.experience_level)) {
+                .Ok((created_dir, sum)) => {
+                    proj_dir = created_dir
+                    sum
+                }
+                .Err(_) => producer_core.project.ProjectSummary {
+                    path: proj_dir.clone(), id: "proj_default", name: "Harbor Signal", template: "virtual_production",
+                    experience_level: experience_slug(opts.experience_level), revision: 1,
+                    node_count: 0, edge_count: 0, asset_count: 0, clip_count: 0, stale_count: 0, missing_count: 0
+                }
+            }
+        }
+    }
+    let rq = producer_core.scheduler.load_queue(proj_dir)
+
     let s = AppState {
+        active_app: opts.active_app
+        experience_level: opts.experience_level
+        studio_mode: .LiveAction
+        project_dir: proj_dir
+        project_summary: proj_summary
+        palette_open: opts.palette_open
+        palette_query_field: ui.TextField {}
+        launcher_brief_field: ui.TextField {}
+        last_plan_summary: ""
+        continuity_summary: "Continuity ready"
+        continuity_ok: true
+        render_queue_count: rq.jobs.len()
         mode: opts.mode
         project_tab: opts.project_tab
         live_tab: opts.live_tab
@@ -1834,6 +2015,193 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
         }
         .ToolUpdateAll => {
             set_toast(mut s, if s.mock_tooling { "[offline mock] Queued updates for ${s.tooling.updates_available} outdated tools." } else { "Click Update on each outdated tool row to upgrade via winget / git --ff-only." }, false)
+        }
+        .SetActiveApp { app } => {
+            s.active_app = app
+            s.mode_menu_open = false
+            s.palette_open = false
+            match app {
+                .Launcher => { s.mode = .Projects }
+                .Live => { s.mode = .LiveStreaming; s.room = .Live; s.tex.monitor_dirty = true }
+                .Studio => { s.mode = .Projects; s.projects_grid_open = false; s.project_tab = .Studio3D; s.room = .Workflows }
+                .Edit => { s.mode = .Projects; s.projects_grid_open = false; s.project_tab = .Editor; s.room = .Timeline }
+            }
+        }
+        .SetExperienceLevel { level } => {
+            s.experience_level = level
+            let _ = producer_core.project.set_experience_level(s.project_dir, experience_slug(level))
+            if level == .Create { s.right_panel_open = false }
+            else { s.right_panel_open = true }
+            set_toast(mut s, "Experience level: ${experience_label(level)}", false)
+        }
+        .SetStudioMode { mode } => {
+            s.studio_mode = mode
+            let label = match mode { .LiveAction => "Live-action", .DigitalCharacter => "Digital character", .FullyGenerated => "Fully generated" }
+            set_toast(mut s, "Studio mode: $label", false)
+        }
+        .TogglePalette => { s.palette_open = !s.palette_open; if s.palette_open { s.palette_query_field.set("") } }
+        .ClosePalette => { s.palette_open = false }
+        .PaletteQueryChange { change } => { let _ = s.palette_query_field.apply_change(change) }
+        .LauncherBriefChange { change } => { let _ = s.launcher_brief_field.apply_change(change) }
+        .CreateProjectFromTemplate { template, name } => {
+            let root = std.path.join(s.state_dir, "projects")
+            match producer_core.project.create_project(root, name, template, "", experience_slug(s.experience_level)) {
+                .Ok((pdir, sum)) => {
+                    s.project_dir = pdir
+                    s.project_summary = sum
+                    s.render_queue_count = producer_core.scheduler.load_queue(s.project_dir).jobs.len()
+                    let target = producer_core.project.default_app_for_template(template)
+                    if target == "live" { s.active_app = .Live; s.mode = .LiveStreaming }
+                    else if target == "edit" { s.active_app = .Edit; s.mode = .Projects; s.project_tab = .Editor }
+                    else { s.active_app = .Studio; s.mode = .Projects; s.project_tab = .Studio3D }
+                    set_toast(mut s, "Created .producer project '$name' ($template).", false)
+                }
+                .Err(e) => set_toast(mut s, e, true)
+            }
+        }
+        .ConfigureFromBrief => {
+            let brief = s.launcher_brief_field.value.trim().clone()
+            let prompt = if brief.len() > 0 { brief } else { "Create a cinematic fantasy scene using my recorded performance in an ancient mountain fortress." }
+            let has_b = obs_bridge.blender_bridge.discover_blender() is .Some(_)
+            match producer_core.intelligence.plan_creative_request(s.project_dir, prompt, false, s.hw.gpu.vram_gb, has_b, true) {
+                .Ok(plan) => {
+                    if producer_core.project.load_project(s.project_dir) is .Ok(snap) {
+                        s.project_summary = producer_core.project.summarize(s.project_dir, snap)
+                    }
+                    s.last_plan_summary = "Planned ${plan.recommended_template} (${plan.steps.len()} steps, rev ${plan.project_revision_after})"
+                    s.active_app = if plan.recommended_app == "live" { .Live } else if plan.recommended_app == "edit" { .Edit } else { .Studio }
+                    if s.active_app == .Live { s.mode = .LiveStreaming }
+                    else if s.active_app == .Edit { s.mode = .Projects; s.project_tab = .Editor }
+                    else { s.mode = .Projects; s.project_tab = .Studio3D }
+                    set_toast(mut s, "Intelligence configured ${plan.recommended_template} (scene ${plan.created_scene_id}).", false)
+                }
+                .Err(e) => set_toast(mut s, e, true)
+            }
+        }
+        .SendLiveTakeToEdit => {
+            let take_path = std.path.join(s.project_dir, "assets\\live_take_latest.mp4")
+            match producer_core.project.register_live_recording(s.project_dir, "Live Capture Take", take_path, 4.0, 24) {
+                .Ok((_, clip_id, sum)) => {
+                    s.project_summary = sum
+                    s.active_app = .Edit
+                    s.mode = .Projects
+                    s.project_tab = .Editor
+                    s.palette_open = false
+                    set_toast(mut s, "Registered live take in Edit ($clip_id) without manual export.", false)
+                }
+                .Err(e) => set_toast(mut s, e, true)
+            }
+        }
+        .StudioMutateSceneTest => {
+            let scene_id = ""
+            if producer_core.project.load_project(s.project_dir) is .Ok(snap) {
+                for c in snap.timeline.clips {
+                    if c.scene_id.len() > 0 && c.render_output_id.len() > 0 {
+                        scene_id = c.scene_id.clone()
+                        break
+                    }
+                }
+            }
+            if scene_id.len() == 0 {
+                if producer_core.project.create_studio_scene(s.project_dir, "Fortress Courtyard", "live_action", "ancient_mountain_fortress", "torch_and_moonlight", 35) is .Ok((nid, _)) {
+                    let _ = producer_core.project.reference_studio_scene_in_edit(s.project_dir, nid, "V1", 0.0, 4.0)
+                    scene_id = nid
+                }
+            }
+            match producer_core.project.update_studio_scene(s.project_dir, scene_id, "stormy_moonlight", "ancient_mountain_fortress", "Lighting adjusted in Studio") {
+                .Ok((inv, sum)) => {
+                    s.project_summary = sum
+                    s.palette_open = false
+                    set_toast(mut s, "Scene $scene_id v${inv.new_version}: marked ${inv.invalidated_nodes.len()} output(s) stale (cuts preserved).", false)
+                }
+                .Err(e) => set_toast(mut s, e, true)
+            }
+        }
+        .RunScreenplayCompile => {
+            let scr = "EXT. MOUNTAIN FORTRESS - DUSK\n\nELENA\nHold the lantern steady.\n\nINT. KEEP TOWER - NIGHT\n\nELENA\nThe signal is lit."
+            match producer_core.screenplay.compile_screenplay(s.project_dir, scr) {
+                .Ok(rep) => {
+                    s.project_summary = rep.summary
+                    s.palette_open = false
+                    set_toast(mut s, "Compiled screenplay: +${rep.scenes_added} scenes, +${rep.shots_added} shots, +${rep.characters_added} character(s).", false)
+                }
+                .Err(e) => set_toast(mut s, e, true)
+            }
+        }
+        .RunContinuityAudit => {
+            let audit = producer_core.screenplay.audit_continuity(s.project_dir)
+            s.continuity_ok = audit.passed
+            s.continuity_summary = if audit.passed { "Continuity clean (${audit.issue_count} warnings)" } else { "${audit.issue_count} continuity issue(s)" }
+            s.palette_open = false
+            set_toast(mut s, s.continuity_summary, !audit.passed)
+        }
+        .RunGreenscreenComposite => {
+            s.palette_open = false
+            if s.mock_tooling {
+                set_toast(mut s, "[offline mock] Green-screen FFmpeg composite queued.", false)
+            } else {
+                let fg = std.path.join(s.project_dir, "assets\\gs_take.mp4")
+                let bg = std.path.join(s.project_dir, "renders\\plate.png")
+                let out_mp4 = std.path.join(s.project_dir, "exports\\composite.mp4")
+                if !(std.sys.Fs.exists(fg) catch { _ => false }) {
+                    let _ = obs_bridge.ffmpeg_bridge.generate_synthetic_greenscreen_take(fg, 2.0)
+                }
+                match obs_bridge.ffmpeg_bridge.composite_greenscreen(fg, bg, out_mp4, "#00B140", 0.28, 0.08, "", true, "") {
+                    .Ok(res) => set_toast(mut s, "Composited green-screen MP4: ${res.output_path}", false)
+                    .Err(e) => set_toast(mut s, e, true)
+                }
+            }
+        }
+        .RunBlenderFortressPlate => {
+            s.palette_open = false
+            if s.mock_tooling {
+                set_toast(mut s, "[offline mock] Blender 5.2 fortress plate queued.", false)
+            } else {
+                let out_dir = std.path.join(s.project_dir, "renders")
+                match obs_bridge.blender_bridge.render_virtual_environment_plate(out_dir, "ancient_mountain_fortress", "Mountain Fortress", 35, "atmospheric_torch_and_mist", 640, 360) {
+                    .Ok(res) => set_toast(mut s, "Blender 5.2 rendered ${res.plate_path}", false)
+                    .Err(e) => set_toast(mut s, e, true)
+                }
+            }
+        }
+        .RunSelectiveRerender => {
+            s.palette_open = false
+            match producer_core.scheduler.enqueue_stale_outputs(s.project_dir, s.hw.gpu.vram_gb) {
+                .Ok(rep) => {
+                    s.render_queue_count = rep.queue_depth
+                    set_toast(mut s, "Queued ${rep.queued_count} stale render(s), skipped ${rep.skipped_clean_count} clean shot(s).", false)
+                }
+                .Err(e) => set_toast(mut s, e, true)
+            }
+        }
+        .EditTimelineOp { op, delta } => {
+            let cid = ""
+            if producer_core.project.load_project(s.project_dir) is .Ok(snap) {
+                if snap.timeline.clips.len() > 0 {
+                    cid = snap.timeline.clips[0].id.clone()
+                }
+            }
+            if cid.len() == 0 && op != "add_marker" && op != "tighten_pauses" {
+                set_toast(mut s, "Add a clip or send a Live take first.", true)
+            } else {
+                match producer_core.project.edit_timeline_op(s.project_dir, op, cid, delta, "") {
+                    .Ok((msg, sum)) => { s.project_summary = sum; set_toast(mut s, msg, false) }
+                    .Err(e) => set_toast(mut s, e, true)
+                }
+            }
+        }
+        .ExportSequenceMp4 => {
+            s.palette_open = false
+            if s.mock_tooling {
+                set_toast(mut s, "[offline mock] FFmpeg MP4 sequence export queued.", false)
+            } else {
+                let comp = std.path.join(s.project_dir, "exports\\composite.mp4")
+                let out_mp4 = std.path.join(s.project_dir, "exports\\final_sequence.mp4")
+                match obs_bridge.ffmpeg_bridge.export_timeline_mp4([comp], out_mp4) {
+                    .Ok(pr) => set_toast(mut s, "Exported verified MP4 (${pr.duration_s}s): $out_mp4", false)
+                    .Err(e) => set_toast(mut s, e, true)
+                }
+            }
         }
     }
 }

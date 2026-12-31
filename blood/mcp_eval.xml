@@ -25,7 +25,7 @@
   </qa_pair>
   <qa_pair>
     <question>Call studio_search_tools with no filter. How many total tools are indexed in producer-mcp-blood v1.0.0?</question>
-    <answer>72</answer>
+    <answer>89</answer>
   </qa_pair>
   <qa_pair>
     <question>Call workflow_check_compatibility for cinematic-3d-studio with vram_gb=10 and wsl2_available=true. What is overall_readiness?</question>

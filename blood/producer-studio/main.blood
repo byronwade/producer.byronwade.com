@@ -308,12 +308,76 @@ priv fn draw_center_pane(
     }
 }
 
+priv fn draw_view_bar(
+    s: producer_studio.state.AppState,
+    p: producer_studio.theme.Palette,
+    narrow: bool,
+    mut v: ui.View<producer_studio.state.Msg>
+) {
+    if narrow || s.mode == .Settings || s.active_app == .Launcher { return }
+    let vb_st = v.style(ui.Style { bg: .Some(p.canvas), pad: ui.Insets.xy(12.0, 0.0) })
+    let quiet_btn = v.style(producer_studio.theme.quiet_btn_style(p))
+    let subtle_btn = v.style(producer_studio.theme.subtle_btn_style(p))
+    let commit_btn = v.style(producer_studio.theme.commit_btn_style(p))
+
+    v.col("vb_wrap", ui.Box { w: .Fill }) { mut v =>
+        v.row("vb_row", ui.Box { w: .Fill, h: .Fixed { pt: 36.0 }, align: .Center, gap: 6.0, style: vb_st }) { mut v =>
+            match s.active_app {
+                .Live => {
+                    v.text("vb_lh", "Home studio calibration · OBS ${s.hw.obs.version_string}", v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(11.5) }))
+                    v.button_box("vb_ls", "Control Room", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.live_tab == .ControlRoom)), .SetLiveTab { tab: .ControlRoom })
+                    v.button_box("vb_lsc", "Scene Editor", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.live_tab == .SceneEditor)), .SetLiveTab { tab: .SceneEditor })
+                    v.button_box("vb_lsp", "Scopes", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.live_tab == .Scopes)), .SetLiveTab { tab: .Scopes })
+                    v.spacer("vb_lfill", .Fill, .Fixed { pt: 1.0 })
+                    v.button_box("vb_send", "Send take to Edit", .Hug, .Hug, commit_btn, .SendLiveTakeToEdit)
+                }
+                .Studio => {
+                    v.button_box("vb_sm1", "Live-action", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.studio_mode == .LiveAction)), .SetStudioMode { mode: .LiveAction })
+                    v.button_box("vb_sm2", "Digital character", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.studio_mode == .DigitalCharacter)), .SetStudioMode { mode: .DigitalCharacter })
+                    v.button_box("vb_sm3", "Fully generated", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.studio_mode == .FullyGenerated)), .SetStudioMode { mode: .FullyGenerated })
+                    v.spacer("vb_sfill", .Fill, .Fixed { pt: 1.0 })
+                    if s.experience_level != .Create {
+                        v.button_box("vb_scr", "Compile script", .Hug, .Hug, quiet_btn, .RunScreenplayCompile)
+                        v.button_box("vb_cnt", "Continuity", .Hug, .Hug, quiet_btn, .RunContinuityAudit)
+                        v.button_box("vb_gs", "Green screen", .Hug, .Hug, subtle_btn, .RunGreenscreenComposite)
+                        v.button_box("vb_bl", "Blender plate", .Hug, .Hug, subtle_btn, .RunBlenderFortressPlate)
+                        v.button_box("vb_mut", "Update scene", .Hug, .Hug, commit_btn, .StudioMutateSceneTest)
+                    } else {
+                        v.button_box("vb_blc", "Generate scene", .Hug, .Hug, commit_btn, .RunBlenderFortressPlate)
+                    }
+                }
+                .Edit => {
+                    v.button_box("vb_et", "Timeline", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.project_tab == .Editor)), .SetProjectTab { tab: .Editor })
+                    v.button_box("vb_es", "Scopes", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.project_tab == .Scopes)), .SetProjectTab { tab: .Scopes })
+                    v.button_box("vb_ef", "Film", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.project_tab == .Film)), .SetProjectTab { tab: .Film })
+                    if s.experience_level == .Professional {
+                        v.button_box("vb_op1", "Split", .Hug, .Hug, quiet_btn, .EditTimelineOp { op: "split", delta: 1.5 })
+                        v.button_box("vb_op2", "Ripple", .Hug, .Hug, quiet_btn, .EditTimelineOp { op: "ripple_delete", delta: 0.0 })
+                        v.button_box("vb_op3", "Slip", .Hug, .Hug, quiet_btn, .EditTimelineOp { op: "slip", delta: 0.5 })
+                        v.button_box("vb_op4", "Tighten", .Hug, .Hug, quiet_btn, .EditTimelineOp { op: "tighten_pauses", delta: 0.2 })
+                        v.button_box("vb_op5", "Reverse", .Hug, .Hug, quiet_btn, .EditTimelineOp { op: "reverse", delta: 0.0 })
+                    }
+                    v.spacer("vb_efill", .Fill, .Fixed { pt: 1.0 })
+                    if s.project_summary.stale_count > 0 {
+                        producer_studio.theme.badge_pill_filled(mut v, "vb_stl", "${s.project_summary.stale_count} stale", p.warn, p.warn_bg)
+                        v.button_box("vb_rr", "Rerender stale", .Hug, .Hug, subtle_btn, .RunSelectiveRerender)
+                    }
+                    v.button_box("vb_exp", "Export MP4", .Hug, .Hug, commit_btn, .ExportSequenceMp4)
+                }
+                .Launcher => {}
+            }
+        }
+        producer_studio.theme.divider_h(mut v, "vb_div", p)
+    }
+}
+
 pub fn draw(s: producer_studio.state.AppState, mut v: ui.View<producer_studio.state.Msg>) {
     let p = producer_studio.state.palette(s)
     let vw = v.vp().w
     let narrow = producer_studio.theme.is_narrow(vw)
-    let show_left = !narrow && !s.cinema_mode
-    let show_right = !narrow && !s.cinema_mode && s.mode != .Settings && !s.projects_grid_open && s.right_panel_open
+    let is_launcher = s.active_app == .Launcher && s.mode != .Settings
+    let show_left = !narrow && !s.cinema_mode && !is_launcher
+    let show_right = !narrow && !s.cinema_mode && !is_launcher && s.mode != .Settings && !s.projects_grid_open && s.right_panel_open && s.experience_level != .Create
     let left_w: f32 = if show_left { 232.0 } else { 0.0 }
     let right_w: f32 = if show_right { 320.0 } else { 0.0 }
     let center_w = std.num.max<f32>(320.0, vw - left_w - right_w)
@@ -321,19 +385,22 @@ pub fn draw(s: producer_studio.state.AppState, mut v: ui.View<producer_studio.st
     let body_st = v.style(ui.Style { bg: .Some(p.sheet) })
 
     // Global keyboard shortcuts
-    v.key(ui.KeyIn.Char { ch: '1' }, ui.Mods { cmd: true }, .SetMode { mode: .LiveStreaming })
-    v.key(ui.KeyIn.Char { ch: '2' }, ui.Mods { cmd: true }, .SetMode { mode: .Projects })
-    v.key(ui.KeyIn.Char { ch: '3' }, ui.Mods { cmd: true }, .SetMode { mode: .Settings })
+    v.key(ui.KeyIn.Char { ch: 'k' }, ui.Mods { cmd: true }, .TogglePalette)
+    v.key(ui.KeyIn.Char { ch: '1' }, ui.Mods { cmd: true }, .SetActiveApp { app: .Launcher })
+    v.key(ui.KeyIn.Char { ch: '2' }, ui.Mods { cmd: true }, .SetActiveApp { app: .Live })
+    v.key(ui.KeyIn.Char { ch: '3' }, ui.Mods { cmd: true }, .SetActiveApp { app: .Studio })
+    v.key(ui.KeyIn.Char { ch: '4' }, ui.Mods { cmd: true }, .SetActiveApp { app: .Edit })
     v.key(ui.KeyIn.Char { ch: 't' }, ui.Mods { cmd: true }, .ToggleTheme)
     v.key(ui.KeyIn.Char { ch: 'f' }, ui.Mods { cmd: true }, .ToggleCinema)
     v.key(ui.KeyIn.Char { ch: 's' }, ui.Mods { cmd: true }, if s.project_tab == .Studio3D { .SaveWorkflow } else { .SaveFilm })
     v.key(ui.KeyIn.Char { ch: 'z' }, ui.Mods { cmd: true }, .UndoLastCard)
 
     v.stack("app_root", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-        // Layer 0: Full Framer 3-pane desktop shell
+        // Layer 0: Thorbis inverted-L shell
         v.col("framer_shell", ui.Box { w: .Fill, h: .Fill, style: shell_st }) { mut v =>
             if !s.cinema_mode {
                 producer_studio.chrome.draw_framer_topbar(s, p, narrow, mut v)
+                draw_view_bar(s, p, narrow, mut v)
             }
             if narrow && !s.cinema_mode {
                 producer_studio.chrome.draw_narrow_nav(s, p, mut v)
@@ -392,7 +459,11 @@ pub fn draw(s: producer_studio.state.AppState, mut v: ui.View<producer_studio.st
                 }
 
                 v.col("center_pane", ui.Box { w: .Fill, h: .Fill, style: body_st }) { mut v =>
-                    draw_center_pane(s, p, vw, center_w, mut v)
+                    if is_launcher {
+                        producer_studio.views_launcher.draw_launcher(s, p, center_w, mut v)
+                    } else {
+                        draw_center_pane(s, p, vw, center_w, mut v)
+                    }
                 }
 
                 if show_right {
@@ -405,9 +476,14 @@ pub fn draw(s: producer_studio.state.AppState, mut v: ui.View<producer_studio.st
             }
         }
 
-        // Layer 1: Top-left 3-item mode dropdown overlay (ONLY Live Streaming | Projects | Settings)
+        // Layer 1: Top-left 3-item mode dropdown overlay
         if s.mode_menu_open {
             producer_studio.chrome.draw_mode_dropdown_overlay(s, p, mut v)
+        }
+
+        // Layer 2: Instant Ctrl+K Command Palette (zero animation per Thorbis DESIGN.md)
+        if s.palette_open {
+            producer_studio.views_palette.draw_palette_overlay(s, p, mut v)
         }
     }
 }
@@ -432,67 +508,76 @@ priv fn sync_textures(mut s: producer_studio.state.AppState, mut r: ui.app.Runne
     })
 }
 
-pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
-    provide { std.Unsafe, obs_bridge.obs.ObsWin, obs_bridge.media.NativeWin, std.sys.Host, ui.WindowHost } {
-        let opts = producer_studio.state.parse_launch_opts()
-        let w = opts.width
-        let h = opts.height
-        let s = producer_studio.state.init_state(opts, true)
-
-        let r = ui.app.Runner.open<ui.app.Main, producer_studio.state.Msg>()
-        defer r.close()
-        let opened = false
-        let clean = true
-        defer { if !clean { r.abort_turn() } }
-
-        while !r.should_exit() {
-            clean = false
-            r.sh.clear()
-            r.sh.window(ui.app.MAIN, "Producer", w, h)
-            r.reconcile_windows()
-            if !opened {
-                if !r.is_open(ui.app.MAIN) { clean = true; return 2u8 }
-                opened = true
-                sync_textures(mut s, mut r)
+pub fn run_app(default_app: Option<producer_studio.state.ActiveApp>, title: str) -> u8 needs { obs_bridge.obs.ObsWin, obs_bridge.media.NativeWin, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, ui.WindowHost } {
+    let opts = producer_studio.state.parse_launch_opts()
+    if !opts.app_explicit {
+        if default_app is .Some(da) {
+            opts.active_app = da
+            match da {
+                .Live => { opts.mode = .LiveStreaming }
+                .Studio => { opts.mode = .Projects; opts.project_tab = .Studio3D }
+                .Edit => { opts.mode = .Projects; opts.project_tab = .Editor }
+                .Launcher => {}
             }
-            let pump = r.begin_pre_shell()
-            loop {
-                match move pump {
-                    .Done => {
-                        if r.is_post_route() { break }
-                        if r.check_quit_after_step() { clean = true; return 0u8 }
-                        let qp = r.maybe_queue_quit()
-                        if !(qp is .Done) {
-                            pump = move qp
-                            continue
-                        }
-                        r.reconcile_wakes()
-                        r.begin_post_route()
-                        pump = r.poll_and_begin_route()
+        }
+    }
+    let w = opts.width
+    let h = opts.height
+    let s = producer_studio.state.init_state(opts, true)
+
+    let r = ui.app.Runner.open<ui.app.Main, producer_studio.state.Msg>()
+    defer r.close()
+    let opened = false
+    let clean = true
+    defer { if !clean { r.abort_turn() } }
+
+    while !r.should_exit() {
+        clean = false
+        r.sh.clear()
+        r.sh.window(ui.app.MAIN, title, w, h)
+        r.reconcile_windows()
+        if !opened {
+            if !r.is_open(ui.app.MAIN) { clean = true; return 2u8 }
+            opened = true
+            sync_textures(mut s, mut r)
+        }
+        let pump = r.begin_pre_shell()
+        loop {
+            match move pump {
+                .Done => {
+                    if r.is_post_route() { break }
+                    if r.check_quit_after_step() { clean = true; return 0u8 }
+                    let qp = r.maybe_queue_quit()
+                    if !(qp is .Done) {
+                        pump = move qp
+                        continue
                     }
-                    .Draw { slot } => {
-                        sync_textures(mut s, mut r)
-                        let leased = r.take_slot(slot)
-                        if move leased is .Some(lw) {
-                            defer r.restore_slot(slot, move lw)
-                            draw(s, mut lw.session.scene.draft)
-                        }
-                        pump = r.after_draw()
+                    r.reconcile_wakes()
+                    r.begin_post_route()
+                    pump = r.poll_and_begin_route()
+                }
+                .Draw { slot } => {
+                    sync_textures(mut s, mut r)
+                    let leased = r.take_slot(slot)
+                    if move leased is .Some(lw) {
+                        defer r.restore_slot(slot, move lw)
+                        draw(s, mut lw.session.scene.draft)
                     }
-                    .On { slot, msg } => {
-                        let sink = r.begin_on_any(slot)
-                        producer_studio.state.update_state(mut s, move msg)
-                        pump = r.end_on_any(slot, move sink)
-                    }
-                    .ShellChange { .. } => {
-                        pump = .Done
-                    }
+                    pump = r.after_draw()
+                }
+                .On { slot, msg } => {
+                    let sink = r.begin_on_any(slot)
+                    producer_studio.state.update_state(mut s, move msg)
+                    pump = r.end_on_any(slot, move sink)
+                }
+                .ShellChange { .. } => {
+                    pump = .Done
                 }
             }
-            clean = true
         }
-        0u8
+        clean = true
     }
+    0u8
 }
 
 test "framer_layout_dropdown_tabs_scene_editor_and_agent" {
@@ -503,6 +588,11 @@ test "framer_layout_dropdown_tabs_scene_editor_and_agent" {
         } }
         defer { td.close() catch { _ => {} } }
         let opts = producer_studio.state.LaunchOpts {
+            active_app: .Studio
+            app_explicit: true
+            experience_level: .Direct
+            project_dir: ""
+            palette_open: false
             mode: .Projects
             project_tab: .SceneEditor
             live_tab: .ControlRoom
@@ -628,6 +718,55 @@ test "framer_layout_dropdown_tabs_scene_editor_and_agent" {
         assert s.last_qc is .Some(q) && q.passed && q.gates.len() == 6
         s.dailies_note_field.set("Check lantern flare falloff.")
         producer_studio.state.update_state(mut s, .AddDailiesNote)
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+    }
+}
+
+test "launcher_cross_app_experience_levels_and_palette" {
+    provide { std.Unsafe, obs_bridge.obs.ObsWin, obs_bridge.media.NativeWin, std.sys.Host } {
+        let td = std.r#test.TempDir.with_prefix("producer-suite-") catch { _ => { assert false; return } }
+        defer { td.close() catch { _ => {} } }
+        let opts = producer_studio.state.LaunchOpts.default()
+        opts.state_dir = .Some(td.path().clone())
+        opts.mock_tooling = true
+        let s = producer_studio.state.init_state(opts, false)
+        let scene = ui.Scene.open<producer_studio.state.Msg>(256, 1440.0, 900.0)
+        let sh = ui.FakeShell {}
+
+        // Render Launcher + Ctrl+K Palette
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+        producer_studio.state.update_state(mut s, .TogglePalette)
+        assert s.palette_open
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+        producer_studio.state.update_state(mut s, .ClosePalette)
+        assert !s.palette_open
+
+        // Create -> Direct -> Professional experience levels
+        producer_studio.state.update_state(mut s, .SetExperienceLevel { level: .Create })
+        assert !s.right_panel_open
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+        producer_studio.state.update_state(mut s, .SetExperienceLevel { level: .Professional })
+        assert s.right_panel_open
+
+        // Cross-app flow: Live take -> Edit -> Studio scene mutate -> stale -> selective rerender
+        producer_studio.state.update_state(mut s, .SetActiveApp { app: .Live })
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+        producer_studio.state.update_state(mut s, .SendLiveTakeToEdit)
+        assert s.active_app == .Edit && s.project_summary.clip_count >= 1
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+
+        producer_studio.state.update_state(mut s, .SetActiveApp { app: .Studio })
+        producer_studio.state.update_state(mut s, .SetStudioMode { mode: .DigitalCharacter })
+        producer_studio.state.update_state(mut s, .RunScreenplayCompile)
+        producer_studio.state.update_state(mut s, .RunContinuityAudit)
+        producer_studio.state.update_state(mut s, .StudioMutateSceneTest)
+        assert s.project_summary.stale_count >= 1
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+
+        producer_studio.state.update_state(mut s, .SetActiveApp { app: .Edit })
+        producer_studio.state.update_state(mut s, .EditTimelineOp { op: "split", delta: 1.5 })
+        producer_studio.state.update_state(mut s, .RunSelectiveRerender)
+        assert s.render_queue_count >= 1
         let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
     }
 }

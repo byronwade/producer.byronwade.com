@@ -1,0 +1,240 @@
+// 17 Producer Core, Screenplay/Continuity, FFmpeg/Blender, Render Queue & Producer Intelligence MCP tools
+// (72 -> 89 total tools in producer-mcp-blood).
+// Every tool includes title, annotations, strict inputSchema (additionalProperties: false), outputSchema, and guided errors.
+namespace producer_mcp.tools_core
+
+priv fn json_esc(s: str) -> str { std.json.encode(s) }
+
+pub fn core_tool_defs() -> Vec<str> {
+    [
+        "{\"name\":\"project_create\",\"title\":\"Create .producer Project\",\"description\":\"Create a portable versioned .producer package directory with manifest, ProductionGraph, AssetRegistry, TimelineDoc, and undo history.\",\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false,\"idempotentHint\":false,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"name\"],\"properties\":{\"root_dir\":{\"type\":\"string\"},\"name\":{\"type\":\"string\",\"minLength\":1},\"template\":{\"type\":\"string\"},\"brief\":{\"type\":\"string\"},\"experience_level\":{\"type\":\"string\",\"enum\":[\"create\",\"direct\",\"professional\"]}}},\"outputSchema\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"summary\":{\"type\":\"object\"}}}}",
+        "{\"name\":\"project_open\",\"title\":\"Open .producer Project\",\"description\":\"Open and validate an existing .producer package directory (rejects corrupt JSON or invalid schema).\",\"annotations\":{\"readOnlyHint\":true,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"project_dir\"],\"properties\":{\"project_dir\":{\"type\":\"string\",\"minLength\":1}}},\"outputSchema\":{\"type\":\"object\",\"properties\":{\"summary\":{\"type\":\"object\"},\"manifest\":{\"type\":\"object\"}}}}",
+        "{\"name\":\"project_graph_get\",\"title\":\"Get Production Graph\",\"description\":\"Return the typed ProductionGraph nodes, edges, assets, and timeline clips for a .producer project.\",\"annotations\":{\"readOnlyHint\":true,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"project_dir\"],\"properties\":{\"project_dir\":{\"type\":\"string\",\"minLength\":1}}},\"outputSchema\":{\"type\":\"object\",\"properties\":{\"graph\":{\"type\":\"object\"},\"assets\":{\"type\":\"object\"},\"timeline\":{\"type\":\"object\"}}}}",
+        "{\"name\":\"project_register_live_take\",\"title\":\"Register Live Take in Edit\",\"description\":\"Register an immutable Producer Live recording (content-addressed SHA-256) into a .producer project so Producer Edit accesses it immediately without manual import/export.\",\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false,\"idempotentHint\":false,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"project_dir\",\"label\",\"media_path\"],\"properties\":{\"project_dir\":{\"type\":\"string\"},\"label\":{\"type\":\"string\",\"minLength\":1},\"media_path\":{\"type\":\"string\",\"minLength\":1},\"duration_s\":{\"type\":\"number\"},\"fps\":{\"type\":\"integer\"}}},\"outputSchema\":{\"type\":\"object\",\"properties\":{\"media_id\":{\"type\":\"string\"},\"clip_id\":{\"type\":\"string\"},\"summary\":{\"type\":\"object\"}}}}",
+        "{\"name\":\"project_link_studio_scene\",\"title\":\"Create & Link Studio Scene\",\"description\":\"Create a Producer Studio scene (live_action|digital_character|fully_generated) and link it to Producer Edit via typed RenderOutput and TimelineInstance graph edges.\",\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false,\"idempotentHint\":false,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"project_dir\",\"name\"],\"properties\":{\"project_dir\":{\"type\":\"string\"},\"name\":{\"type\":\"string\",\"minLength\":1},\"mode\":{\"type\":\"string\",\"enum\":[\"live_action\",\"digital_character\",\"fully_generated\"]},\"environment\":{\"type\":\"string\"},\"lighting\":{\"type\":\"string\"},\"camera_mm\":{\"type\":\"integer\"},\"track\":{\"type\":\"string\"},\"start_s\":{\"type\":\"number\"},\"duration_s\":{\"type\":\"number\"}}},\"outputSchema\":{\"type\":\"object\",\"properties\":{\"scene_id\":{\"type\":\"string\"},\"render_output_id\":{\"type\":\"string\"},\"clip_id\":{\"type\":\"string\"},\"summary\":{\"type\":\"object\"}}}}",
+        "{\"name\":\"project_mutate_studio_scene\",\"title\":\"Mutate Studio Scene & Invalidate\",\"description\":\"Update a Studio scene and propagate stale_render invalidation to downstream RenderOutput and TimelineInstance nodes while preserving editorial clip timings and original media.\",\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false,\"idempotentHint\":false,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"project_dir\",\"scene_id\"],\"properties\":{\"project_dir\":{\"type\":\"string\"},\"scene_id\":{\"type\":\"string\"},\"lighting\":{\"type\":\"string\"},\"environment\":{\"type\":\"string\"},\"note\":{\"type\":\"string\"}}},\"outputSchema\":{\"type\":\"object\",\"properties\":{\"invalidation\":{\"type\":\"object\"},\"summary\":{\"type\":\"object\"}}}}",
+        "{\"name\":\"project_undo\",\"title\":\"Undo .producer Project Change\",\"description\":\"Restore the previous atomic revision snapshot from <project_dir>/history/.\",\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false,\"idempotentHint\":false,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"project_dir\"],\"properties\":{\"project_dir\":{\"type\":\"string\"}}},\"outputSchema\":{\"type\":\"object\",\"properties\":{\"summary\":{\"type\":\"object\"}}}}",
+        "{\"name\":\"screenplay_compile\",\"title\":\"Compile Screenplay to Graph\",\"description\":\"Compile Fountain screenplay or natural-language brief into typed scene, shot, character, dialogue, and lighting nodes in the .producer graph and continuity ledger.\",\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false,\"idempotentHint\":false,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"project_dir\",\"text\"],\"properties\":{\"project_dir\":{\"type\":\"string\"},\"text\":{\"type\":\"string\",\"minLength\":1}}},\"outputSchema\":{\"type\":\"object\",\"properties\":{\"scenes_added\":{\"type\":\"integer\"},\"shots_added\":{\"type\":\"integer\"},\"characters_added\":{\"type\":\"integer\"}}}}",
+        "{\"name\":\"continuity_audit\",\"title\":\"Audit Scene Continuity\",\"description\":\"Check consecutive scenes for wardrobe jumps, time-of-day drift, missing props, and 180-degree camera axis violations.\",\"annotations\":{\"readOnlyHint\":true,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"project_dir\"],\"properties\":{\"project_dir\":{\"type\":\"string\"}}},\"outputSchema\":{\"type\":\"object\",\"properties\":{\"passed\":{\"type\":\"boolean\"},\"issue_count\":{\"type\":\"integer\"},\"issues\":{\"type\":\"array\"}}}}",
+        "{\"name\":\"studio_composite_greenscreen\",\"title\":\"Composite Green-Screen Shot (FFmpeg)\",\"description\":\"Composite a green-screen foreground video over a background image/video with chromakey, despill, optional contact shadow, optional Bloodshot .cube LUT, and audio mux via FFmpeg 9.1.\",\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"fg_mp4\",\"bg_media\",\"out_mp4\"],\"properties\":{\"fg_mp4\":{\"type\":\"string\"},\"bg_media\":{\"type\":\"string\"},\"out_mp4\":{\"type\":\"string\"},\"key_hex\":{\"type\":\"string\"},\"similarity\":{\"type\":\"number\"},\"blend\":{\"type\":\"number\"},\"lut_cube_path\":{\"type\":\"string\"},\"contact_shadow\":{\"type\":\"boolean\"},\"audio_path\":{\"type\":\"string\"}}},\"outputSchema\":{\"type\":\"object\",\"properties\":{\"output_path\":{\"type\":\"string\"},\"probe\":{\"type\":\"object\"},\"lut_applied\":{\"type\":\"boolean\"}}}}",
+        "{\"name\":\"studio_render_blender_scene\",\"title\":\"Render Blender 5.2 Virtual Environment\",\"description\":\"Generate and render a real headless Blender 5.2 LTS Cycles virtual environment plate (.blend, .usda, plate.png) using safe parameterized scripts.\",\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"out_dir\"],\"properties\":{\"out_dir\":{\"type\":\"string\"},\"env_preset\":{\"type\":\"string\",\"enum\":[\"ancient_mountain_fortress\",\"coastal_lighthouse\",\"studio_cyclorama\"]},\"title\":{\"type\":\"string\"},\"focal_mm\":{\"type\":\"integer\"},\"lighting_mood\":{\"type\":\"string\"},\"width\":{\"type\":\"integer\"},\"height\":{\"type\":\"integer\"}}},\"outputSchema\":{\"type\":\"object\",\"properties\":{\"blend_path\":{\"type\":\"string\"},\"usd_path\":{\"type\":\"string\"},\"plate_path\":{\"type\":\"string\"}}}}",
+        "{\"name\":\"studio_retarget_character\",\"title\":\"Render Viseme Digital Character (Blender 5.2)\",\"description\":\"Drive a stylized articulated Blender 5.2 character rig with Bloodshot 12-viseme lip-sync keyframes, render PNG frames, and optionally encode an .mp4 via FFmpeg 9.1.\",\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"out_dir\",\"character_name\",\"script\"],\"properties\":{\"out_dir\":{\"type\":\"string\"},\"character_name\":{\"type\":\"string\"},\"script\":{\"type\":\"string\"},\"env_preset\":{\"type\":\"string\"},\"frames\":{\"type\":\"integer\"},\"fps\":{\"type\":\"integer\"},\"out_mp4\":{\"type\":\"string\"}}},\"outputSchema\":{\"type\":\"object\",\"properties\":{\"blend_path\":{\"type\":\"string\"},\"usd_path\":{\"type\":\"string\"},\"viseme_keys\":{\"type\":\"integer\"},\"mp4_path\":{\"type\":\"string\"}}}}",
+        "{\"name\":\"edit_timeline_op\",\"title\":\"Edit .producer Timeline\",\"description\":\"Apply non-destructive editorial ops (ripple_delete|roll_edit|slip|slide|split|trim|set_in_out|speed_change|reverse|freeze_frame|add_marker|tighten_pauses) with atomic undo snapshot.\",\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false,\"idempotentHint\":false,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"project_dir\",\"op\"],\"properties\":{\"project_dir\":{\"type\":\"string\"},\"op\":{\"type\":\"string\",\"enum\":[\"ripple_delete\",\"roll_edit\",\"slip\",\"slide\",\"split\",\"trim\",\"set_in_out\",\"speed_change\",\"reverse\",\"freeze_frame\",\"add_marker\",\"tighten_pauses\"]},\"clip_id\":{\"type\":\"string\"},\"value_f\":{\"type\":\"number\"},\"value_s\":{\"type\":\"string\"}}},\"outputSchema\":{\"type\":\"object\",\"properties\":{\"message\":{\"type\":\"string\"},\"summary\":{\"type\":\"object\"}}}}",
+        "{\"name\":\"edit_export_sequence\",\"title\":\"Export Sequence MP4 (FFmpeg 9.1)\",\"description\":\"Export one or more video segment paths into a verified H.264/AAC .mp4 using FFmpeg 9.1 and ffprobe.\",\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"out_mp4\",\"segments\"],\"properties\":{\"out_mp4\":{\"type\":\"string\"},\"segments\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}}},\"outputSchema\":{\"type\":\"object\",\"properties\":{\"probe\":{\"type\":\"object\"}}}}",
+        "{\"name\":\"render_queue_list\",\"title\":\"List Render Queue\",\"description\":\"Return priority-ordered RenderQueue jobs and VRAM budget for a .producer project.\",\"annotations\":{\"readOnlyHint\":true,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"project_dir\"],\"properties\":{\"project_dir\":{\"type\":\"string\"}}},\"outputSchema\":{\"type\":\"object\",\"properties\":{\"vram_budget_gb\":{\"type\":\"number\"},\"jobs\":{\"type\":\"array\"}}}}",
+        "{\"name\":\"render_queue_run_stale\",\"title\":\"Enqueue Selective Stale Rerenders\",\"description\":\"Enqueue ONLY stale_render RenderOutput nodes (skipping clean unaffected shots) and optionally mark a job completed/failed/retry/cancelled.\",\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false,\"idempotentHint\":false,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"project_dir\"],\"properties\":{\"project_dir\":{\"type\":\"string\"},\"vram_budget_gb\":{\"type\":\"number\"},\"job_id\":{\"type\":\"string\"},\"set_status\":{\"type\":\"string\",\"enum\":[\"running\",\"completed\",\"failed\",\"retry\",\"cancelled\"]},\"checkpoint\":{\"type\":\"string\"},\"error_message\":{\"type\":\"string\"}}},\"outputSchema\":{\"type\":\"object\",\"properties\":{\"queued_count\":{\"type\":\"integer\"},\"skipped_clean_count\":{\"type\":\"integer\"}}}}",
+        "{\"name\":\"intelligence_plan_and_execute\",\"title\":\"Producer Intelligence 10-Step Plan\",\"description\":\"Run the shared 16-role Producer Intelligence 10-step planner/executor against a .producer project (supports dry_run, honest limitations, editable entities, and undo).\",\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false,\"idempotentHint\":false,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"project_dir\",\"prompt\"],\"properties\":{\"project_dir\":{\"type\":\"string\"},\"prompt\":{\"type\":\"string\",\"minLength\":1},\"dry_run\":{\"type\":\"boolean\"},\"vram_gb\":{\"type\":\"number\"}}},\"outputSchema\":{\"type\":\"object\",\"properties\":{\"dry_run\":{\"type\":\"boolean\"},\"steps\":{\"type\":\"array\"},\"limitations\":{\"type\":\"array\"},\"undoable\":{\"type\":\"boolean\"}}}}",
+    ]
+}
+
+pub fn dispatch_core(
+    state_dir: str,
+    name: str,
+    args: std.json.Cursor
+) -> Option<str> needs { obs_bridge.media.NativeWin, std.sys.Fs } {
+    match name {
+        "project_create" => {
+            let root = (args.opt_str("root_dir") catch { _ => .None }) ?? std.path.join(state_dir, "projects")
+            let pname = (args.opt_str("name") catch { _ => .None }) ?? ""
+            let tpl = (args.opt_str("template") catch { _ => .None }) ?? "blank"
+            let brief = (args.opt_str("brief") catch { _ => .None }) ?? ""
+            let lvl = (args.opt_str("experience_level") catch { _ => .None }) ?? "direct"
+            match producer_core.project.create_project(root, pname, tpl, brief, lvl) {
+                .Ok((pdir, sum)) => .Some(producer_mcp.tools_pipeline.tool_ok("{\"path\":${json_esc(pdir)},\"summary\":${std.json.encode(sum)}}"))
+                .Err(e) => .Some(producer_mcp.tools_pipeline.tool_err_guided("PROJECT_CREATE_FAILED", e, "Provide a valid project name and writable root_dir.", "project_open"))
+            }
+        }
+        "project_open" => {
+            let pdir = (args.opt_str("project_dir") catch { _ => .None }) ?? ""
+            match producer_core.project.load_project(pdir) {
+                .Ok(snap) => {
+                    let sum = producer_core.project.summarize(pdir, snap)
+                    .Some(producer_mcp.tools_pipeline.tool_ok("{\"summary\":${std.json.encode(sum)},\"manifest\":${std.json.encode(snap.manifest)}}"))
+                }
+                .Err(e) => .Some(producer_mcp.tools_pipeline.tool_err_guided("PROJECT_OPEN_FAILED", e, "Check project_dir points to a valid .producer package.", "project_create"))
+            }
+        }
+        "project_graph_get" => {
+            let pdir = (args.opt_str("project_dir") catch { _ => .None }) ?? ""
+            match producer_core.project.load_project(pdir) {
+                .Ok(snap) => .Some(producer_mcp.tools_pipeline.tool_ok("{\"graph\":${std.json.encode(snap.graph)},\"assets\":${std.json.encode(snap.assets)},\"timeline\":${std.json.encode(snap.timeline)}}"))
+                .Err(e) => .Some(producer_mcp.tools_pipeline.tool_err_guided("GRAPH_LOAD_FAILED", e, "Open or create a valid .producer project first.", "project_create"))
+            }
+        }
+        "project_register_live_take" => {
+            let pdir = (args.opt_str("project_dir") catch { _ => .None }) ?? ""
+            let lbl = (args.opt_str("label") catch { _ => .None }) ?? ""
+            let mp = (args.opt_str("media_path") catch { _ => .None }) ?? ""
+            let dur = ((args.opt_f64("duration_s") catch { _ => .None }) ?? 5.0).to_f32()
+            let fps = ((args.opt_u64("fps") catch { _ => .None }) ?? 24).to_u32()
+            match producer_core.project.register_live_recording(pdir, lbl, mp, dur, fps) {
+                .Ok((mid, cid, sum)) => .Some(producer_mcp.tools_pipeline.tool_ok("{\"media_id\":${json_esc(mid)},\"clip_id\":${json_esc(cid)},\"summary\":${std.json.encode(sum)}}"))
+                .Err(e) => .Some(producer_mcp.tools_pipeline.tool_err_guided("REGISTER_TAKE_FAILED", e, "Verify project_dir and media_path.", "project_graph_get"))
+            }
+        }
+        "project_link_studio_scene" => {
+            let pdir = (args.opt_str("project_dir") catch { _ => .None }) ?? ""
+            let sname = (args.opt_str("name") catch { _ => .None }) ?? ""
+            let mode = (args.opt_str("mode") catch { _ => .None }) ?? "live_action"
+            let env_p = (args.opt_str("environment") catch { _ => .None }) ?? "ancient_mountain_fortress"
+            let light = (args.opt_str("lighting") catch { _ => .None }) ?? "atmospheric_torch_and_mist"
+            let mm = ((args.opt_u64("camera_mm") catch { _ => .None }) ?? 35).to_u32()
+            let trk = (args.opt_str("track") catch { _ => .None }) ?? "V1"
+            let st_s = ((args.opt_f64("start_s") catch { _ => .None }) ?? 0.0).to_f32()
+            let dur = ((args.opt_f64("duration_s") catch { _ => .None }) ?? 4.0).to_f32()
+            match producer_core.project.create_studio_scene(pdir, sname, mode, env_p, light, mm) {
+                .Ok((sc_id, _)) => {
+                    match producer_core.project.reference_studio_scene_in_edit(pdir, sc_id, trk, st_s, dur) {
+                        .Ok((ro_id, cid, sum)) => .Some(producer_mcp.tools_pipeline.tool_ok("{\"scene_id\":${json_esc(sc_id)},\"render_output_id\":${json_esc(ro_id)},\"clip_id\":${json_esc(cid)},\"summary\":${std.json.encode(sum)}}"))
+                        .Err(e) => .Some(producer_mcp.tools_pipeline.tool_err_guided("LINK_FAILED", e, "Check project_dir.", "project_graph_get"))
+                    }
+                }
+                .Err(e) => .Some(producer_mcp.tools_pipeline.tool_err_guided("SCENE_CREATE_FAILED", e, "Provide valid mode and name.", "project_graph_get"))
+            }
+        }
+        "project_mutate_studio_scene" => {
+            let pdir = (args.opt_str("project_dir") catch { _ => .None }) ?? ""
+            let sc_id = (args.opt_str("scene_id") catch { _ => .None }) ?? ""
+            let light = (args.opt_str("lighting") catch { _ => .None }) ?? "stormy_moonlight"
+            let env_p = (args.opt_str("environment") catch { _ => .None }) ?? "ancient_mountain_fortress"
+            let note = (args.opt_str("note") catch { _ => .None }) ?? "Updated from Studio"
+            match producer_core.project.update_studio_scene(pdir, sc_id, light, env_p, note) {
+                .Ok((inv, sum)) => .Some(producer_mcp.tools_pipeline.tool_ok("{\"invalidation\":${std.json.encode(inv)},\"summary\":${std.json.encode(sum)}}"))
+                .Err(e) => .Some(producer_mcp.tools_pipeline.tool_err_guided("SCENE_MUTATE_FAILED", e, "Verify scene_id exists in project_graph_get.", "project_graph_get"))
+            }
+        }
+        "project_undo" => {
+            let pdir = (args.opt_str("project_dir") catch { _ => .None }) ?? ""
+            match producer_core.project.undo_project(pdir) {
+                .Ok(sum) => .Some(producer_mcp.tools_pipeline.tool_ok("{\"summary\":${std.json.encode(sum)}}"))
+                .Err(e) => .Some(producer_mcp.tools_pipeline.tool_err_guided("UNDO_FAILED", e, "No earlier revision snapshot available.", "project_graph_get"))
+            }
+        }
+        "screenplay_compile" => {
+            let pdir = (args.opt_str("project_dir") catch { _ => .None }) ?? ""
+            let txt = (args.opt_str("text") catch { _ => .None }) ?? ""
+            match producer_core.screenplay.compile_screenplay(pdir, txt) {
+                .Ok(rep) => .Some(producer_mcp.tools_pipeline.tool_ok(std.json.encode(rep)))
+                .Err(e) => .Some(producer_mcp.tools_pipeline.tool_err_guided("SCREENPLAY_FAILED", e, "Check text is non-empty and secret-free.", "project_graph_get"))
+            }
+        }
+        "continuity_audit" => {
+            let pdir = (args.opt_str("project_dir") catch { _ => .None }) ?? ""
+            let rep = producer_core.screenplay.audit_continuity(pdir)
+            .Some(producer_mcp.tools_pipeline.tool_ok(std.json.encode(rep)))
+        }
+        "studio_composite_greenscreen" => {
+            let fg = (args.opt_str("fg_mp4") catch { _ => .None }) ?? ""
+            let bg = (args.opt_str("bg_media") catch { _ => .None }) ?? ""
+            let out_p = (args.opt_str("out_mp4") catch { _ => .None }) ?? ""
+            let key = (args.opt_str("key_hex") catch { _ => .None }) ?? "#00B140"
+            let sim = ((args.opt_f64("similarity") catch { _ => .None }) ?? 0.28).to_f32()
+            let bl = ((args.opt_f64("blend") catch { _ => .None }) ?? 0.08).to_f32()
+            let lut = (args.opt_str("lut_cube_path") catch { _ => .None }) ?? ""
+            let shadow = (args.opt_bool("contact_shadow") catch { _ => .None }) ?? true
+            let aud = (args.opt_str("audio_path") catch { _ => .None }) ?? ""
+            match obs_bridge.ffmpeg_bridge.composite_greenscreen(fg, bg, out_p, key, sim, bl, lut, shadow, aud) {
+                .Ok(res) => .Some(producer_mcp.tools_pipeline.tool_ok(std.json.encode(res)))
+                .Err(e) => .Some(producer_mcp.tools_pipeline.tool_err_guided("COMPOSITE_FAILED", e, "Verify fg_mp4, bg_media, key_hex, and FFmpeg availability.", "studio_hardware_report"))
+            }
+        }
+        "studio_render_blender_scene" => {
+            let out_dir = (args.opt_str("out_dir") catch { _ => .None }) ?? ""
+            let preset = (args.opt_str("env_preset") catch { _ => .None }) ?? "ancient_mountain_fortress"
+            let title = (args.opt_str("title") catch { _ => .None }) ?? "ProducerScene"
+            let mm = ((args.opt_u64("focal_mm") catch { _ => .None }) ?? 35).to_u32()
+            let mood = (args.opt_str("lighting_mood") catch { _ => .None }) ?? "atmospheric_torch_and_mist"
+            let w = ((args.opt_u64("width") catch { _ => .None }) ?? 640).to_u32()
+            let h = ((args.opt_u64("height") catch { _ => .None }) ?? 360).to_u32()
+            match obs_bridge.blender_bridge.render_virtual_environment_plate(out_dir, preset, title, mm, mood, w, h) {
+                .Ok(res) => .Some(producer_mcp.tools_pipeline.tool_ok(std.json.encode(res)))
+                .Err(e) => .Some(producer_mcp.tools_pipeline.tool_err_guided("BLENDER_RENDER_FAILED", e, "Confirm Blender 5.2 LTS is installed and out_dir is writable.", "studio_hardware_report"))
+            }
+        }
+        "studio_retarget_character" => {
+            let out_dir = (args.opt_str("out_dir") catch { _ => .None }) ?? ""
+            let cname = (args.opt_str("character_name") catch { _ => .None }) ?? "Hero"
+            let scr = (args.opt_str("script") catch { _ => .None }) ?? "Hold the gate until dawn."
+            let preset = (args.opt_str("env_preset") catch { _ => .None }) ?? "ancient_mountain_fortress"
+            let fr = ((args.opt_u64("frames") catch { _ => .None }) ?? 12).to_u32()
+            let fps = ((args.opt_u64("fps") catch { _ => .None }) ?? 12).to_u32()
+            let out_mp4 = (args.opt_str("out_mp4") catch { _ => .None }) ?? ""
+            match obs_bridge.blender_bridge.render_digital_character_sequence(out_dir, cname, scr, preset, fr, fps) {
+                .Ok(res) => {
+                    let final_mp4 = ""
+                    if out_mp4.len() > 0 {
+                        if obs_bridge.ffmpeg_bridge.encode_png_sequence_to_mp4(res.frame_pattern, fps, "", out_mp4) is .Ok(_) {
+                            final_mp4 = out_mp4
+                        }
+                    }
+                    .Some(producer_mcp.tools_pipeline.tool_ok("{\"blend_path\":${json_esc(res.blend_path)},\"usd_path\":${json_esc(res.usd_path)},\"frame_pattern\":${json_esc(res.frame_pattern)},\"viseme_keys\":${res.viseme_keys},\"mp4_path\":${json_esc(final_mp4)},\"note\":${json_esc(res.note)}}"))
+                }
+                .Err(e) => .Some(producer_mcp.tools_pipeline.tool_err_guided("CHARACTER_RENDER_FAILED", e, "Confirm Blender 5.2 LTS and FFmpeg 9.1 are available.", "studio_hardware_report"))
+            }
+        }
+        "edit_timeline_op" => {
+            let pdir = (args.opt_str("project_dir") catch { _ => .None }) ?? ""
+            let op = (args.opt_str("op") catch { _ => .None }) ?? ""
+            let cid = (args.opt_str("clip_id") catch { _ => .None }) ?? ""
+            let vf = ((args.opt_f64("value_f") catch { _ => .None }) ?? 0.0).to_f32()
+            let vs = (args.opt_str("value_s") catch { _ => .None }) ?? ""
+            match producer_core.project.edit_timeline_op(pdir, op, cid, vf, vs) {
+                .Ok((msg, sum)) => .Some(producer_mcp.tools_pipeline.tool_ok("{\"message\":${json_esc(msg)},\"summary\":${std.json.encode(sum)}}"))
+                .Err(e) => .Some(producer_mcp.tools_pipeline.tool_err_guided("TIMELINE_OP_FAILED", e, "Check clip_id and op via project_graph_get.", "project_graph_get"))
+            }
+        }
+        "edit_export_sequence" => {
+            let out_mp4 = (args.opt_str("out_mp4") catch { _ => .None }) ?? ""
+            let segs: Vec<str> = []
+            if (args.opt_field("segments") catch { _ => .None }) is .Some(sc) {
+                let raw_s = sc.raw() catch { _ => return .Some(producer_mcp.tools_pipeline.tool_err_guided("BAD_SEGMENTS", "Invalid segments array.", "Pass string array of file paths.", "edit_export_sequence")) }
+                let raw_txt = std.text.from_utf8_slice(raw_s) catch { _ => "[]" }
+                if producer_mcp.tools_pipeline.split_json_array(raw_txt) is .Ok(elems) {
+                    for el in elems {
+                        let s: str = std.json.decode(el) catch { _ => "" }
+                        if s.len() > 0 { segs.push(s) }
+                    }
+                }
+            }
+            match obs_bridge.ffmpeg_bridge.export_timeline_mp4(segs.view_of(), out_mp4) {
+                .Ok(probe) => .Some(producer_mcp.tools_pipeline.tool_ok("{\"probe\":${std.json.encode(probe)}}"))
+                .Err(e) => .Some(producer_mcp.tools_pipeline.tool_err_guided("EXPORT_MP4_FAILED", e, "Confirm all segment files exist and FFmpeg 9.1 is available.", "studio_hardware_report"))
+            }
+        }
+        "render_queue_list" => {
+            let pdir = (args.opt_str("project_dir") catch { _ => .None }) ?? ""
+            let q = producer_core.scheduler.load_queue(pdir)
+            .Some(producer_mcp.tools_pipeline.tool_ok(std.json.encode(q)))
+        }
+        "render_queue_run_stale" => {
+            let pdir = (args.opt_str("project_dir") catch { _ => .None }) ?? ""
+            let vram = ((args.opt_f64("vram_budget_gb") catch { _ => .None }) ?? 8.0).to_f32()
+            let jid = (args.opt_str("job_id") catch { _ => .None }) ?? ""
+            let st_s = (args.opt_str("set_status") catch { _ => .None }) ?? ""
+            if jid.len() > 0 && st_s.len() > 0 {
+                let cp = (args.opt_str("checkpoint") catch { _ => .None }) ?? ""
+                let em = (args.opt_str("error_message") catch { _ => .None }) ?? ""
+                match producer_core.scheduler.mark_job_state(pdir, jid, st_s, cp, em, "") {
+                    .Ok(j) => return .Some(producer_mcp.tools_pipeline.tool_ok("{\"job\":${std.json.encode(j)}}"))
+                    .Err(e) => return .Some(producer_mcp.tools_pipeline.tool_err_guided("JOB_UPDATE_FAILED", e, "Call render_queue_list to inspect valid job_ids.", "render_queue_list"))
+                }
+            }
+            match producer_core.scheduler.enqueue_stale_outputs(pdir, vram) {
+                .Ok(rep) => .Some(producer_mcp.tools_pipeline.tool_ok(std.json.encode(rep)))
+                .Err(e) => .Some(producer_mcp.tools_pipeline.tool_err_guided("ENQUEUE_FAILED", e, "Check project_dir.", "project_graph_get"))
+            }
+        }
+        "intelligence_plan_and_execute" => {
+            let pdir = (args.opt_str("project_dir") catch { _ => .None }) ?? ""
+            let prompt = (args.opt_str("prompt") catch { _ => .None }) ?? ""
+            let dry = (args.opt_bool("dry_run") catch { _ => .None }) ?? true
+            let vram = ((args.opt_f64("vram_gb") catch { _ => .None }) ?? 10.0).to_f32()
+            let has_b = obs_bridge.blender_bridge.discover_blender() is .Some(_)
+            match producer_core.intelligence.plan_creative_request(pdir, prompt, dry, vram, has_b, true) {
+                .Ok(plan) => .Some(producer_mcp.tools_pipeline.tool_ok(std.json.encode(plan)))
+                .Err(e) => .Some(producer_mcp.tools_pipeline.tool_err_guided("INTELLIGENCE_FAILED", e, "Verify project_dir and ensure prompt contains no secrets.", "project_open"))
+            }
+        }
+        _ => .None
+    }
+}

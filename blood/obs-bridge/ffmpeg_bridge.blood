@@ -57,6 +57,17 @@ priv fn escape_ffmpeg_filter_path(p: str) -> str {
     std.text.join(out, "")
 }
 
+priv fn escape_ffmpeg_concat_path(p: str) -> str {
+    let out: Vec<str> = []
+    for i in 0..p.len() {
+        let b = p.byte(i)
+        if b == 92 { out.push("/") }
+        else if b == 39 { out.push("'\\''") }
+        else { out.push(p[i..(i + 1)].clone()) }
+    }
+    std.text.join(out, "")
+}
+
 priv fn parse_json_str_val(text: str, key: str) -> str {
     let needle = "\"$key\":"
     let idx = text.find(needle) ?? return ""
@@ -301,7 +312,7 @@ pub fn export_timeline_mp4(
     let list_path = "$out_mp4.concat.txt"
     let lines: Vec<str> = []
     for sp in segment_paths {
-        let norm = escape_ffmpeg_filter_path(sp)
+        let norm = escape_ffmpeg_concat_path(sp)
         lines.push("file '$norm'")
     }
     let _ = std.sys.Fs.write(list_path, std.bytes.of_str(std.text.join(lines, "\n"))) catch { _ => return .Err("Failed writing concat list.") }

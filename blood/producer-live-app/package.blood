@@ -1,0 +1,12 @@
+Package {
+    name: "producer_live_app"
+    version: "0.1.0"
+    entry: "producer_live_app.main"
+    caps: [.Env, .Fs, .Process, .Stdio]
+    deps: [
+        Dep { name: "producer_studio", source: .Path { path: "../producer-studio" }, caps: [.Env, .Fs, .Process, .Stdio], allow_ffi: true }
+        Dep { name: "obs_bridge", source: .Path { path: "../obs-bridge" }, caps: [.Env, .Fs, .Process, .Stdio], allow_ffi: true }
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+    ]
+    ffi: Ffi {}
+}

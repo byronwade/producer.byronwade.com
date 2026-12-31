@@ -1,4 +1,4 @@
-"""End-to-end stdio JSON-RPC 2.0 verification against the compiled 72-tool Blood producer-mcp executable (v1.0.0)."""
+"""End-to-end stdio JSON-RPC 2.0 verification against the compiled 89-tool Blood producer-mcp executable (v1.0.0)."""
 import json
 import os
 import subprocess
@@ -135,6 +135,16 @@ def main():
                 'delivery_preflight_qc',
                 'studio_search_tools', 'studio_batch_execute', 'studio_health_audit',
             }
+            new_core_tools = {
+                'project_create', 'project_open', 'project_graph_get',
+                'project_register_live_take', 'project_link_studio_scene',
+                'project_mutate_studio_scene', 'project_undo',
+                'screenplay_compile', 'continuity_audit',
+                'studio_composite_greenscreen', 'studio_render_blender_scene', 'studio_retarget_character',
+                'edit_timeline_op', 'edit_export_sequence',
+                'render_queue_list', 'render_queue_run_stale',
+                'intelligence_plan_and_execute',
+            }
             expected_tools = {
                 # OBS & Hardware (8)
                 'obs_probe_runtime', 'studio_hardware_report',
@@ -160,12 +170,12 @@ def main():
                 'studio_connect', 'studio_inspect', 'studio_workflows', 'studio_workflow',
                 'studio_script', 'studio_film', 'studio_compose', 'studio_layer',
                 'studio_grade', 'studio_motion', 'studio_undo',
-            } | new_v1_tools
-            assert len(tools) == 72 and names == expected_tools, (len(tools), expected_tools ^ names)
+            } | new_v1_tools | new_core_tools
+            assert len(tools) == 89 and names == expected_tools, (len(tools), expected_tools ^ names)
             assert all(t['inputSchema']['additionalProperties'] is False for t in tools)
             assert all(bool(t.get('title')) and isinstance(t.get('annotations', {}).get('readOnlyHint'), bool) for t in tools)
             for t in tools:
-                if t['name'] in new_v1_tools:
+                if t['name'] in new_v1_tools or t['name'] in new_core_tools:
                     assert isinstance(t.get('outputSchema'), dict) and t['outputSchema']['type'] == 'object', t
             checks += 1
 
@@ -364,6 +374,101 @@ def main():
             assert bat_sc['results'][1]['result']['structuredContent']['error_code'] == 'NESTED_BATCH', bat_sc
             checks += 2
 
+            # Core .producer graph, screenplay, continuity, timeline_op, render queue, intelligence, undo
+            pc_res = rpc(proc, 160, 'tools/call', {'name': 'project_create', 'arguments': {
+                'root_dir': str(state_dir / 'core_projects'),
+                'name': 'Harbor Slice',
+                'template': 'cinematic_scene',
+                'brief': 'Storm beacon over basalt ridge.',
+                'experience_level': 'direct',
+            }})
+            assert pc_res['result']['isError'] is False, pc_res
+            pdir = pc_res['result']['structuredContent']['path']
+            po_res = rpc(proc, 161, 'tools/call', {'name': 'project_open', 'arguments': {'project_dir': pdir}})
+            assert po_res['result']['isError'] is False and po_res['result']['structuredContent']['manifest']['name'] == 'Harbor Slice', po_res
+            lt_res = rpc(proc, 162, 'tools/call', {'name': 'project_register_live_take', 'arguments': {
+                'project_dir': pdir,
+                'label': 'Green Screen Take 01',
+                'media_path': str(state_dir / 'missing-take-placeholder.mp4'),
+                'duration_s': 4.0,
+                'fps': 24,
+            }})
+            assert lt_res['result']['isError'] is False and lt_res['result']['structuredContent']['clip_id'], lt_res
+            ls_res = rpc(proc, 163, 'tools/call', {'name': 'project_link_studio_scene', 'arguments': {
+                'project_dir': pdir,
+                'name': 'Fortress Plate',
+                'mode': 'live_action',
+                'environment': 'ancient_mountain_fortress',
+                'lighting': 'torch_mist',
+                'camera_mm': 35,
+                'track': 'V1',
+                'start_s': 4.0,
+                'duration_s': 4.0,
+            }})
+            assert ls_res['result']['isError'] is False, ls_res
+            sc_id = ls_res['result']['structuredContent']['scene_id']
+            clip_id = ls_res['result']['structuredContent']['clip_id']
+            ms_res = rpc(proc, 164, 'tools/call', {'name': 'project_mutate_studio_scene', 'arguments': {
+                'project_dir': pdir,
+                'scene_id': sc_id,
+                'lighting': 'stormy_moonlight',
+                'note': 'Shift key cooler',
+            }})
+            assert ms_res['result']['isError'] is False and len(ms_res['result']['structuredContent']['invalidation']['invalidated_nodes']) >= 1, ms_res
+            pg_res = rpc(proc, 165, 'tools/call', {'name': 'project_graph_get', 'arguments': {'project_dir': pdir}})
+            assert pg_res['result']['isError'] is False and len(pg_res['result']['structuredContent']['timeline']['clips']) >= 2, pg_res
+            sp_res = rpc(proc, 166, 'tools/call', {'name': 'screenplay_compile', 'arguments': {
+                'project_dir': pdir,
+                'text': 'EXT. BASALT FORTRESS - NIGHT\n\nWARDEN\nHold the lantern high.\n\nINT. WATCHTOWER - DAY\n\nSCOUT\nThe ridge is clear.',
+            }})
+            assert sp_res['result']['isError'] is False and sp_res['result']['structuredContent']['scenes_added'] >= 2, sp_res
+            ca_res = rpc(proc, 167, 'tools/call', {'name': 'continuity_audit', 'arguments': {'project_dir': pdir}})
+            assert ca_res['result']['isError'] is False and isinstance(ca_res['result']['structuredContent']['issue_count'], int), ca_res
+            tl_op = rpc(proc, 168, 'tools/call', {'name': 'edit_timeline_op', 'arguments': {
+                'project_dir': pdir,
+                'op': 'add_marker',
+                'clip_id': clip_id,
+                'value_f': 1.5,
+                'value_s': 'Lightning cue',
+            }})
+            assert tl_op['result']['isError'] is False, tl_op
+            rq_run = rpc(proc, 169, 'tools/call', {'name': 'render_queue_run_stale', 'arguments': {
+                'project_dir': pdir,
+                'vram_budget_gb': 8.0,
+            }})
+            assert rq_run['result']['isError'] is False and rq_run['result']['structuredContent']['queued_count'] >= 1, rq_run
+            rq_list = rpc(proc, 170, 'tools/call', {'name': 'render_queue_list', 'arguments': {'project_dir': pdir}})
+            assert rq_list['result']['isError'] is False and len(rq_list['result']['structuredContent']['jobs']) >= 1, rq_list
+            ip_dry = rpc(proc, 171, 'tools/call', {'name': 'intelligence_plan_and_execute', 'arguments': {
+                'project_dir': pdir,
+                'prompt': 'Create a cinematic fantasy scene using my recorded performance.',
+                'dry_run': True,
+                'vram_gb': 10.0,
+            }})
+            assert ip_dry['result']['isError'] is False and len(ip_dry['result']['structuredContent']['steps']) == 10 and ip_dry['result']['structuredContent']['dry_run'] is True, ip_dry
+            ip_exec = rpc(proc, 172, 'tools/call', {'name': 'intelligence_plan_and_execute', 'arguments': {
+                'project_dir': pdir,
+                'prompt': 'Place me in an ancient mountain fortress with atmospheric lighting.',
+                'dry_run': False,
+                'vram_gb': 10.0,
+            }})
+            assert ip_exec['result']['isError'] is False and ip_exec['result']['structuredContent']['undoable'] is True, ip_exec
+            pu_res = rpc(proc, 173, 'tools/call', {'name': 'project_undo', 'arguments': {'project_dir': pdir}})
+            assert pu_res['result']['isError'] is False, pu_res
+            # Bridge tools report clean guided errors when inputs are missing (real FFmpeg/Blender synthesis runs in verify_acceptance.py)
+            gs_bad = rpc(proc, 174, 'tools/call', {'name': 'studio_composite_greenscreen', 'arguments': {
+                'fg_mp4': str(state_dir / 'missing-fg.mp4'),
+                'bg_media': str(state_dir / 'missing-bg.png'),
+                'out_mp4': str(state_dir / 'out.mp4'),
+            }})
+            assert gs_bad['result']['isError'] is True and gs_bad['result']['structuredContent']['error_code'] == 'COMPOSITE_FAILED', gs_bad
+            ex_bad = rpc(proc, 175, 'tools/call', {'name': 'edit_export_sequence', 'arguments': {
+                'out_mp4': str(state_dir / 'seq.mp4'),
+                'segments': [],
+            }})
+            assert ex_bad['result']['isError'] is True and ex_bad['result']['structuredContent']['error_code'] == 'EXPORT_MP4_FAILED', ex_bad
+            checks += 16
+
             # Connected Studio privacy gates (default OFF) & proposal queue
             conn = rpc(proc, 54, 'tools/call', {'name': 'studio_connect', 'arguments': {}})
             conn_sc = conn['result']['structuredContent']
@@ -445,7 +550,7 @@ def main():
                 proc2.terminate()
                 proc2.wait(timeout=5)
 
-    print(f'PASS: producer-mcp-blood.exe v1.0.0 (72 tools, 10 eval QAs) passed {checks}/{checks} stdio E2E checks.')
+    print(f'PASS: producer-mcp-blood.exe v1.0.0 (89 tools, 10 eval QAs) passed {checks}/{checks} stdio E2E checks.')
 
 
 if __name__ == '__main__':

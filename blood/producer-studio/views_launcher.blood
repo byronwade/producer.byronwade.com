@@ -1,0 +1,194 @@
+// Unified Producer Launcher ("What are we creating?") styled with authoritative Thorbis Design tokens.
+// Presents the natural-language Intelligence composer, all 12 intent-based templates, direct launch
+// cards for Producer Live / Studio / Edit, and active .producer project / render queue telemetry.
+namespace producer_studio.views_launcher
+
+priv fn template_card(
+    key: str,
+    tpl_id: str,
+    label: str,
+    hint: str,
+    mark_color: ui.Color,
+    p: producer_studio.theme.Palette,
+    mut v: ui.View<producer_studio.state.Msg>
+) {
+    let st = v.style(ui.Style {
+        bg: .Some(p.panel_raised)
+        hover_bg: .Some(p.hover)
+        border: .Some(p.border)
+        border_w: 1.0
+        radius: 10.0
+        pad: ui.Insets.xy(12.0, 10.0)
+    })
+    v.col(key, ui.Box { w: .Fill, gap: 4.0, style: st }) { mut v =>
+        v.on_click(.CreateProjectFromTemplate { template: tpl_id.clone(), name: label.clone() })
+        v.row("${key}_h", ui.Box { w: .Fill, align: .Center, gap: 7.0 }) { mut v =>
+            producer_studio.icons.draw_dot(mut v, "${key}_d", 6.5, mark_color)
+            v.text("${key}_t", label, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.5) }))
+        }
+        v.text("${key}_s", hint, v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(11.0) }))
+    }
+}
+
+priv fn app_launch_card(
+    key: str,
+    title: str,
+    subtitle: str,
+    badge: str,
+    icon: producer_studio.icons.IconKind,
+    tint: ui.Color,
+    target: producer_studio.state.ActiveApp,
+    p: producer_studio.theme.Palette,
+    mut v: ui.View<producer_studio.state.Msg>
+) {
+    let st = v.style(ui.Style {
+        bg: .Some(p.panel_raised)
+        hover_bg: .Some(p.hover)
+        border: .Some(p.rim)
+        border_w: 1.0
+        radius: 12.0
+        pad: ui.Insets.all(14.0)
+    })
+    v.col(key, ui.Box { w: .Fill, gap: 8.0, style: st }) { mut v =>
+        v.on_click(.SetActiveApp { app: target })
+        v.row("${key}_h", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
+            producer_studio.icons.draw_icon(mut v, "${key}_ic", icon, 16.0, tint)
+            v.text("${key}_t", title, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(14.0) }))
+            v.spacer("${key}_sp", .Fill, .Fixed { pt: 1.0 })
+            producer_studio.theme.badge_pill_filled(mut v, "${key}_b", badge, p.muted, p.neutral_pill_bg)
+        }
+        v.text("${key}_d", subtitle, v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.0) }))
+    }
+}
+
+pub fn draw_launcher(
+    s: producer_studio.state.AppState,
+    p: producer_studio.theme.Palette,
+    center_w: f32,
+    mut v: ui.View<producer_studio.state.Msg>
+) {
+    let narrow = producer_studio.theme.is_narrow(center_w)
+    let pad_x: f32 = if narrow { 16.0 } else { 32.0 }
+    let comp_st = v.style(ui.Style {
+        bg: .Some(p.panel_raised)
+        border: .Some(p.rim_strong)
+        border_w: 1.0
+        radius: 14.0
+        pad: ui.Insets.all(14.0)
+    })
+    let metric_st = v.style(ui.Style {
+        bg: .Some(p.field)
+        border: .Some(p.border)
+        border_w: 1.0
+        radius: 10.0
+        pad: ui.Insets.xy(12.0, 9.0)
+    })
+
+    v.scroll("lch_sc", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.col("lch_root", ui.Box {
+            w: .Fill
+            pad: ui.Insets { top: 24.0, right: pad_x, bottom: 32.0, left: pad_x }
+            gap: 20.0
+        }) { mut v =>
+            // Hero heading + experience level indicator
+            v.col("lch_hero", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+                v.row("lch_hrow", ui.Box { w: .Fill, align: .Center, gap: 10.0 }) { mut v =>
+                    producer_studio.icons.draw_logo_mark(mut v, "lch_logo", 26.0)
+                    v.text("lch_title", "What are we creating?", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(26.0) }))
+                    v.spacer("lch_hsp", .Fill, .Fixed { pt: 1.0 })
+                    v.button_box("lch_cmd", "Ctrl+K", .Hug, .Hug, v.style(producer_studio.theme.subtle_btn_style(p)), .TogglePalette)
+                    v.button_box("lch_set", "Settings", .Hug, .Hug, v.style(producer_studio.theme.quiet_btn_style(p)), .SetMode { mode: .Settings })
+                }
+                v.text("lch_sub", "Describe your production or start directly in Live, Studio, or Edit. Every project shares one portable .producer package.", v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(13.0) }))
+            }
+
+            // Natural-language Producer Intelligence composer
+            v.col("lch_comp", ui.Box { w: .Fill, gap: 10.0, style: comp_st }) { mut v =>
+                producer_studio.theme.inset_text_field(
+                    mut v,
+                    "lch_brief",
+                    "e.g. Create a cinematic fantasy scene using my recorded green-screen performance in an ancient mountain fortress…",
+                    s.launcher_brief_field,
+                    38.0,
+                    p,
+                    |move change| .LauncherBriefChange { change }
+                )
+                v.row("lch_cact", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
+                    let lvl_lbl = producer_studio.state.experience_label(s.experience_level)
+                    producer_studio.theme.badge_pill_filled(mut v, "lch_lv", "Mode: $lvl_lbl", p.accent_text, p.accent_soft)
+                    if s.last_plan_summary.len() > 0 {
+                        v.text("lch_ps", s.last_plan_summary, v.style(ui.Style { color: .Some(p.ok), font: producer_studio.theme.font_body(11.5) }))
+                    }
+                    v.spacer("lch_csp", .Fill, .Fixed { pt: 1.0 })
+                    v.button_box("lch_go", "Configure project", .Hug, .Hug, v.style(producer_studio.theme.commit_btn_style(p)), .ConfigureFromBrief)
+                }
+            }
+
+            // Direct application entry cards (3 independently launchable apps sharing Producer Core)
+            v.col("lch_apps_w", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
+                v.text("lch_apps_h", "Applications", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(14.5) }))
+                if narrow {
+                    v.col("lch_apps_n", ui.Box { w: .Fill, gap: 10.0 }) { mut v =>
+                        app_launch_card("la_live", "Producer Live", "Real-time OBS 33 capture, scenes, audio & home studio.", "Live", .Broadcast, p.burnt, .Live, p, mut v)
+                        app_launch_card("la_stu", "Producer Studio", "Green screen, Blender 5.2 virtual sets, characters & scripts.", "Studio", .Cube, p.accent_text, .Studio, p, mut v)
+                        app_launch_card("la_edit", "Producer Edit", "Frame-accurate timeline, scopes, ripple/slip & MP4 export.", "Edit", .Film, p.forest, .Edit, p, mut v)
+                    }
+                } else {
+                    v.row("lch_apps_r", ui.Box { w: .Fill, gap: 12.0 }) { mut v =>
+                        app_launch_card("la_live", "Producer Live", "Real-time OBS 33 capture, scenes, audio & home studio.", "Live", .Broadcast, p.burnt, .Live, p, mut v)
+                        app_launch_card("la_stu", "Producer Studio", "Green screen, Blender 5.2 virtual sets, characters & scripts.", "Studio", .Cube, p.accent_text, .Studio, p, mut v)
+                        app_launch_card("la_edit", "Producer Edit", "Frame-accurate timeline, scopes, ripple/slip & MP4 export.", "Edit", .Film, p.forest, .Edit, p, mut v)
+                    }
+                }
+            }
+
+            // Active .producer package status strip
+            v.row("lch_stat", ui.Box { w: .Fill, gap: 10.0, align: .Center, style: metric_st }) { mut v =>
+                v.text("lch_pn", "Active project: ${s.project_summary.name}", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.0) }))
+                v.text("lch_pr", "rev ${s.project_summary.revision}", v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_num(11.5, false) }))
+                if !narrow {
+                    v.text("lch_pg", "${s.project_summary.node_count} nodes · ${s.project_summary.asset_count} assets · ${s.project_summary.clip_count} clips", v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_num(11.5, false) }))
+                }
+                v.spacer("lch_ssp", .Fill, .Fixed { pt: 1.0 })
+                if s.project_summary.stale_count > 0 {
+                    producer_studio.theme.badge_pill_filled(mut v, "lch_stl", "${s.project_summary.stale_count} stale render(s)", p.warn, p.warn_bg)
+                } else {
+                    producer_studio.theme.badge_pill_filled(mut v, "lch_cln", "Graph clean", p.ok, p.ok_bg)
+                }
+                v.text("lch_rq", "Queue: ${s.render_queue_count}", v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_num(11.5, false) }))
+            }
+
+            // All 12 intent-based templates
+            v.col("lch_tpl_w", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
+                v.text("lch_tpl_h", "Start from a template", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(14.5) }))
+                if narrow {
+                    v.col("lch_t_n1", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
+                        template_card("lt1", "movie", "Movie", "Narrative script, scenes & grade", p.accent, p, mut v)
+                        template_card("lt2", "animated_film", "Animated film", "Blender rigs, visemes & F-curves", p.olive, p, mut v)
+                        template_card("lt3", "livestream", "Livestream", "OBS scenes, audio & replay", p.burnt, p, mut v)
+                        template_card("lt4", "virtual_production", "Virtual production", "Green screen & 3D fortress sets", p.accent_text, p, mut v)
+                    }
+                } else {
+                    v.row("lch_tr1", ui.Box { w: .Fill, gap: 10.0 }) { mut v =>
+                        template_card("lt1", "movie", "Movie", "Narrative script & grade", p.accent, p, mut v)
+                        template_card("lt2", "animated_film", "Animated film", "Rigs, visemes & F-curves", p.olive, p, mut v)
+                        template_card("lt3", "livestream", "Livestream", "OBS capture & alerts", p.burnt, p, mut v)
+                        template_card("lt4", "youtube_video", "YouTube video", "Fast cut, captions & LUT", p.pumpkin, p, mut v)
+                    }
+                    v.row("lch_tr2", ui.Box { w: .Fill, gap: 10.0 }) { mut v =>
+                        template_card("lt5", "documentary", "Documentary", "Multicam interviews & QC", p.forest, p, mut v)
+                        template_card("lt6", "podcast", "Podcast", "Multi-track voice & sync", p.olive, p, mut v)
+                        template_card("lt7", "music_video", "Music video", "Beat-grid cuts & film stock", p.accent_text, p, mut v)
+                        template_card("lt8", "commercial", "Commercial", "Hero shots & tight pacing", p.pumpkin, p, mut v)
+                    }
+                    v.row("lch_tr3", ui.Box { w: .Fill, gap: 10.0 }) { mut v =>
+                        template_card("lt9", "educational_video", "Educational video", "Screen capture & voiceover", p.forest, p, mut v)
+                        template_card("lt10", "short_form", "Short-form content", "9:16 reframe & quick hooks", p.burnt, p, mut v)
+                        template_card("lt11", "virtual_production", "Virtual production", "Green screen & Blender sets", p.accent, p, mut v)
+                        template_card("lt12", "blank", "Blank project", "Empty portable .producer graph", p.muted, p, mut v)
+                    }
+                }
+            }
+        }
+    }
+}
