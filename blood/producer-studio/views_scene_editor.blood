@@ -269,9 +269,12 @@ pub fn draw_scene_canvas(
                 v.text("se_fhn", if s.obs_live_active { "Live OBS" } else { "Test session" }, v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_body(11.5) }))
             }
 
-            // Composited 16:9 Artboard (GPU images + DirectWrite text + optional guides & selection box)
+            // Composited 16:9 Artboard (clean dusk/night/black horizon matching 09-design-dark.png + added overlays)
             v.stack("se_board", ui.Box { w: .Fixed { pt: cw }, h: .Fixed { pt: ch }, style: board_st }) { mut v =>
-                // Layer 0: Base dark frame + media textures in layer order
+                // Layer 0: Smooth dusk/night/black horizon base matching Rust empty monitor
+                v.canvas_static("se_hz", ui.Size { w: cw, h: ch }) { mut c =>
+                    producer_studio.views_live_scopes.draw_horizon_backdrop(mut c, cw, ch, s.empty_monitor)
+                }
                 if has_sc && s.empty_monitor != "black" {
                     let sc = s.store.scenes[si]
                     for i in 0..sc.sources.len() {
@@ -282,25 +285,17 @@ pub fn draw_scene_canvas(
                         let ry = std.num.clamp<f32>(src.y * sy, -ch * 0.5, ch)
                         let rw = std.num.clamp<f32>(bw * sx, 24.0, cw)
                         let rh = std.num.clamp<f32>(bh * sy, 20.0, ch)
-                        if src.kind == "media" || src.kind == "camera" || src.kind == "display_capture" {
-                            if s.empty_monitor == "night" && i <= 1 {
-                                v.canvas_static("se_night_$i", ui.Size { w: cw, h: ch }) { mut c =>
-                                    cv_fill_rect(mut c, 0.0, 0.0, cw, ch * 0.50, ui.Color.from_rgb(0x04060Cu32, 1.0))
-                                    cv_fill_rect(mut c, 0.0, ch * 0.50, cw, ch * 0.50, ui.Color.from_rgb(0x14203Au32, 1.0))
-                                    c.tri_solid(ui.canvas.Pt { x: 0.0, y: ch * 0.68 }, ui.canvas.Pt { x: cw * 0.45, y: ch * 0.56 }, ui.canvas.Pt { x: cw, y: ch }, ui.Color.from_rgb(0x1F2D49u32, 1.0), 0u32)
-                                    c.tri_solid(ui.canvas.Pt { x: 0.0, y: ch * 0.78 }, ui.canvas.Pt { x: cw * 0.68, y: ch * 0.64 }, ui.canvas.Pt { x: cw, y: ch * 0.80 }, ui.Color.from_rgb(0x0E1628u32, 1.0), 0u32)
-                                    cv_fill_rect(mut c, 0.0, ch * 0.84, cw, ch * 0.16, ui.Color.from_rgb(0x080C15u32, 1.0))
-                                }
-                            } else {
-                                let img_id = media_tex_for_source(s, src.kind, i)
-                                if !img_id.is_none() {
-                                    v.col("se_img_p_$i", ui.Box {
-                                        w: .Fixed { pt: cw }
-                                        h: .Fixed { pt: ch }
-                                        pad: ui.Insets { top: std.num.max<f32>(0.0, ry), right: 0.0, bottom: 0.0, left: std.num.max<f32>(0.0, rx) }
-                                    }) { mut v =>
-                                        v.image_styled("se_img_$i", ui.Size { w: std.num.min<f32>(rw, cw - std.num.max<f32>(0.0, rx)), h: std.num.min<f32>(rh, ch - std.num.max<f32>(0.0, ry)) }, img_id, v.style(ui.Style { radius: if src.scale < 0.9 { 6.0 } else { 0.0 } }))
-                                    }
+                        if (src.kind == "camera" && (i > 0 || src.scale < 0.99 || src.x != 0.0 || src.y != 0.0))
+                            || (src.kind == "media" && (i > 1 || src.scale < 0.99 || src.x != 0.0 || src.y != 0.0))
+                            || src.kind == "display_capture" {
+                            let img_id = media_tex_for_source(s, src.kind, i)
+                            if !img_id.is_none() {
+                                v.col("se_img_p_$i", ui.Box {
+                                    w: .Fixed { pt: cw }
+                                    h: .Fixed { pt: ch }
+                                    pad: ui.Insets { top: std.num.max<f32>(0.0, ry), right: 0.0, bottom: 0.0, left: std.num.max<f32>(0.0, rx) }
+                                }) { mut v =>
+                                    v.image_styled("se_img_$i", ui.Size { w: std.num.min<f32>(rw, cw - std.num.max<f32>(0.0, rx)), h: std.num.min<f32>(rh, ch - std.num.max<f32>(0.0, ry)) }, img_id, v.style(ui.Style { radius: if src.scale < 0.9 { 6.0 } else { 0.0 } }))
                                 }
                             }
                         } else if src.kind == "shape" {
@@ -424,10 +419,13 @@ pub fn draw_scene_canvas(
                 producer_studio.theme.neutral_icon_btn(mut v, "pt_ash", .RectShape, 28.0, 14.0, p.muted, .AddSceneSource { kind: "shape", name: "Callout Frame" }, tool_ic_st)
                 v.col("pp_s2w", ui.Box { h: .Fixed { pt: 18.0 }, pad: ui.Insets.xy(3.0, 0.0) }) { mut v => producer_studio.theme.divider_v(mut v, "pp_s2", p) }
                 v.button_box("pt_gd", "Guides", .Hug, .Hug, g_st, .SetMonitorGuides { guides: next_guides })
-                v.button_box("pt_zm", if s.canvas_zoom == 100 { "Fit" } else { "${s.canvas_zoom}%" }, .Hug, .Hug, v.style(producer_studio.theme.quiet_btn_style(p)), .CycleCanvasZoom)
+                v.button_box("pt_zm_m", "−", .Hug, .Hug, v.style(producer_studio.theme.quiet_btn_style(p)), .StepCanvasZoom { delta: -25 })
+                v.button_box("pt_zm", if s.canvas_zoom == 100 { "Fit" } else { "${s.canvas_zoom}%" }, .Hug, .Hug, v.style(producer_studio.theme.quiet_btn_style(p)), .ResetCanvasZoom)
+                v.button_box("pt_zm_p", "+", .Hug, .Hug, v.style(producer_studio.theme.quiet_btn_style(p)), .StepCanvasZoom { delta: 25 })
                 v.col("pp_s3w", ui.Box { h: .Fixed { pt: 18.0 }, pad: ui.Insets.xy(3.0, 0.0) }) { mut v => producer_studio.theme.divider_v(mut v, "pp_s3", p) }
                 producer_studio.theme.neutral_icon_btn(mut v, "pt_un", .Undo, 28.0, 13.5, p.muted, .UndoSceneEdit, tool_ic_st)
                 v.button_box("pt_usd", "USD", .Hug, .Hug, v.style(producer_studio.theme.subtle_btn_style(p)), .ExportUsd)
+                v.button_box("pt_ins", "Inspector", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.right_panel_open)), .ToggleRightPanel)
             }
         }
     }

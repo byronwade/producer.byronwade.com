@@ -302,18 +302,24 @@ priv fn draw_docbar(
 
             v.spacer("dt_sp", .Fill, .Fixed { pt: 1.0 })
 
-            // Right: Contextual workspace tools + Split / Full
+            // Right: Contextual workspace tools + Split / Layout / Full
             match s.room {
                 .Live => {
                     v.button_box("dl_add", "+ Add", .Hug, .Hug, quiet_btn, .AddObsScene)
                     v.button_box("dl_ed", "Edit scene", .Hug, .Hug, quiet_btn, .GoRoom { room: .SceneCanvas })
-                    v.button_box("dl_send", "Send take to Edit", .Hug, .Hug, subtle_btn, .SendLiveTakeToEdit)
+                    v.button_box("dl_ch", "Live chat", .Hug, .Hug, quiet_btn, .ToggleSplitChat)
+                    v.button_box("dl_wh", "Where to stream", .Hug, .Hug, quiet_btn, .OpenSettingsTab { tab: .Streaming })
                 }
                 .SceneCanvas => {
                     v.button_box("dc_add", "+ Add", .Hug, .Hug, quiet_btn, .AddSceneSource { kind: "text", name: "Lower Third Title" })
+                    v.button_box("dc_dv", "Devices", .Hug, .Hug, quiet_btn, .OpenSettingsTab { tab: .Devices })
                     v.button_box("dc_ins", "Inspector", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.right_panel_open)), .ToggleRightPanel)
                 }
                 .Timeline => {
+                    v.button_box("de_tl", "Timeline", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.editor_view == .Timeline)), .SetEditorView { view: .Timeline })
+                    v.button_box("de_mg", "Motion Graph", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.editor_view == .MotionGraph)), .SetEditorView { view: .MotionGraph })
+                    v.button_box("de_ls", "Lip-Sync", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.editor_view == .LipSync)), .SetEditorView { view: .LipSync })
+                    v.button_box("de_cl", "+ Clip", .Hug, .Hug, quiet_btn, .AddTimelineClip)
                     v.button_box("de_sc", "Scopes", .Hug, .Hug, quiet_btn, .GoRoom { room: .Scopes })
                     if s.project_summary.stale_count > 0 {
                         v.button_box("de_rr", "Rerender stale", .Hug, .Hug, subtle_btn, .RunSelectiveRerender)
@@ -324,7 +330,7 @@ priv fn draw_docbar(
                     v.button_box("dw_sc", "Compile", .Hug, .Hug, quiet_btn, .RunScreenplayCompile)
                     v.button_box("dw_gs", "Green screen", .Hug, .Hug, quiet_btn, .RunGreenscreenComposite)
                     v.button_box("dw_bl", "Blender", .Hug, .Hug, quiet_btn, .RunBlenderFortressPlate)
-                    v.button_box("dw_up", "Update scene", .Hug, .Hug, commit_btn, .StudioMutateSceneTest)
+                    v.button_box("dw_up", "Update scene", .Hug, .Hug, subtle_btn, .StudioMutateSceneTest)
                 }
                 .Film => {
                     v.button_box("df_pp", "Export .ppm", .Hug, .Hug, quiet_btn, .ExportContactSheet)
@@ -333,6 +339,7 @@ priv fn draw_docbar(
             }
 
             v.button_box("dt_spl", "Split", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.split_chat)), .ToggleSplitChat)
+            v.button_box("dt_lay", "Layout", .Hug, .Hug, quiet_btn, .OpenSettingsTab { tab: .Layout })
             v.button_box("dt_ful", "Full", .Hug, .Hug, quiet_btn, .ToggleCinema)
         }
         producer_studio.theme.divider_h(mut v, "db_dv", p)
@@ -429,10 +436,10 @@ pub fn draw(s: producer_studio.state.AppState, mut v: ui.View<producer_studio.st
     // Global keyboard shortcuts
     v.key(ui.KeyIn.Char { ch: 'k' }, ui.Mods { cmd: true }, .TogglePalette)
     v.key(ui.KeyIn.Escape, ui.Mods {}, .DismissOverlayOrBack)
-    v.key(ui.KeyIn.Char { ch: '1' }, ui.Mods { cmd: true }, .SetActiveApp { app: .Launcher })
-    v.key(ui.KeyIn.Char { ch: '2' }, ui.Mods { cmd: true }, .SetActiveApp { app: .Live })
-    v.key(ui.KeyIn.Char { ch: '3' }, ui.Mods { cmd: true }, .SetActiveApp { app: .Studio })
-    v.key(ui.KeyIn.Char { ch: '4' }, ui.Mods { cmd: true }, .SetActiveApp { app: .Edit })
+    v.key(ui.KeyIn.Char { ch: '1' }, ui.Mods { cmd: true }, .GoRoom { room: .Home })
+    v.key(ui.KeyIn.Char { ch: '2' }, ui.Mods { cmd: true }, .GoRoom { room: .Live })
+    v.key(ui.KeyIn.Char { ch: '3' }, ui.Mods { cmd: true }, .GoRoom { room: .SceneCanvas })
+    v.key(ui.KeyIn.Char { ch: '4' }, ui.Mods { cmd: true }, .GoRoom { room: .Timeline })
     v.key(ui.KeyIn.Char { ch: '\\' }, ui.Mods { cmd: true }, .ToggleSidebar)
     v.key(ui.KeyIn.Char { ch: 'n' }, ui.Mods { cmd: true }, .NewChat)
     v.key(ui.KeyIn.Char { ch: '/' }, ui.Mods { cmd: true }, .ToggleSplitChat)
@@ -914,6 +921,52 @@ test "rust_ui_parity_navigation_hubs_and_split_chat" {
         assert !s.cinema_mode && s.room == .Settings
         producer_studio.state.update_state(mut s, .DismissOverlayOrBack)
         assert s.room == .Scopes
+
+        // New hub/room parity interactions: Activity filter, Library inspector/provenance/dupes,
+        // Connections media tools expand, Edit preset cycle, Canvas zoom, OpenSettingsTab, Monitor buttons
+        producer_studio.state.update_state(mut s, .SetMonitorChrome { chrome: "fixed" })
+        assert s.monitor_chrome == "fixed"
+        producer_studio.state.update_state(mut s, .ResetLookSettings)
+        assert s.monitor_chrome == "auto"
+
+        producer_studio.state.update_state(mut s, .GoRoom { room: .Activity })
+        producer_studio.state.update_state(mut s, .SetActivityFilter { filter: "artifact" })
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+        producer_studio.state.update_state(mut s, .SetActivityFilter { filter: "all" })
+
+        producer_studio.state.update_state(mut s, .GoRoom { room: .Library })
+        producer_studio.state.update_state(mut s, .CycleLibraryProvenance)
+        assert s.lib_provenance == "Real"
+        producer_studio.state.update_state(mut s, .SelectLibraryItem { idx: 0 })
+        assert s.lib_selected_idx == 0
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+        producer_studio.state.update_state(mut s, .ToggleLibraryDupes)
+        assert s.lib_dupes_only
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+        producer_studio.state.update_state(mut s, .ClearLibraryFilters)
+        assert s.lib_provenance == "all" && !s.lib_dupes_only && s.lib_selected_idx == -1
+
+        producer_studio.state.update_state(mut s, .GoRoom { room: .Connections })
+        producer_studio.state.update_state(mut s, .ToggleConnToolsExpanded)
+        assert s.conn_tools_expanded
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+
+        producer_studio.state.update_state(mut s, .GoRoom { room: .Timeline })
+        producer_studio.state.update_state(mut s, .CycleEditPreset)
+        assert s.edit_preset == "Broadcast Loudness"
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+
+        producer_studio.state.update_state(mut s, .GoRoom { room: .SceneCanvas })
+        producer_studio.state.update_state(mut s, .StepCanvasZoom { delta: 25 })
+        assert s.canvas_zoom == 125
+        producer_studio.state.update_state(mut s, .ResetCanvasZoom)
+        assert s.canvas_zoom == 100
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+
+        producer_studio.state.update_state(mut s, .OpenSettingsTab { tab: .Devices })
+        assert s.room == .Settings && s.settings_tab == .Devices && s.prev_room == .SceneCanvas
+        producer_studio.state.update_state(mut s, .BackFromSettings)
+        assert s.room == .SceneCanvas
 
         // Global sidebar & mic mute toggles
         let sb_was = s.sidebar_open

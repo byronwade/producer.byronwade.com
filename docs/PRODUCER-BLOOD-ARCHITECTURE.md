@@ -2,7 +2,7 @@
 
 **Status:**
 - **Current (shipped/active desktop product):** Rust + Tauri/WebView2 workspace (`Cargo.toml`, `crates/bloodshot-core`, `crates/libobs-sys`, `crates/obs-bridge`, `crates/producer-mcp`, `crates/studio-app`, `studio-ui/`).
-- **Experimental (self-contained under `blood/`):** Blood `v0.0.28` native suite (`producer-blood.exe`, `producer-live.exe`, `producer-studio.exe`, `producer-edit.exe`, `producer-mcp-blood.exe`) built with Direct3D 12 + DirectWrite + DirectComposition + zero WebView2 dependency.
+- **Experimental (self-contained under `blood/`):** Blood `v0.0.28` unified native desktop app (`producer-blood.exe`) + companion headless stdio MCP server (`producer-mcp-blood.exe`) built with Direct3D 12 + DirectWrite + DirectComposition + zero WebView2 dependency.
 
 Neither path replaces the other without a separate engineering proposal, full live-capture parity, and explicit release approval.
 
@@ -10,19 +10,13 @@ Neither path replaces the other without a separate engineering proposal, full li
 
 ```mermaid
 flowchart LR
-    U["Creator (Create / Direct / Pro)"] --> LCH["Producer Launcher (producer-blood.exe)"]
-    LCH --> LIVE["Producer Live (producer-live.exe)"]
-    LCH --> STU["Producer Studio (producer-studio.exe)"]
-    LCH --> EDT["Producer Edit (producer-edit.exe)"]
-    LIVE --> CORE["Producer Core (.producer package)"]
-    STU --> CORE
-    EDT --> CORE
+    U["Creator (Create / Direct / Pro)"] --> APP["Producer Blood (producer-blood.exe)"]
+    APP --> CORE["Producer Core (.producer package)"]
     AI["Producer Intelligence (16 roles, 10 steps)"] --> CORE
     MCP["producer-mcp-blood.exe (89 tools)"] --> CORE
-    STU --> BL["Blender 5.2.1 LTS Bridge (.blend / .usda / PNG)"]
-    STU --> FF["FFmpeg 9.1 / FFprobe 9.1 Bridge"]
-    EDT --> FF
-    LIVE --> OBS["OBS 33.0.3 Read-Only Probe (initialized=false)"]
+    APP --> BL["Blender 5.2.1 LTS Bridge (.blend / .usda / PNG)"]
+    APP --> FF["FFmpeg 9.1 / FFprobe 9.1 Bridge"]
+    APP --> OBS["OBS 33.0.3 Read-Only Probe (initialized=false)"]
 ```
 
 ## Product Boundaries
@@ -31,10 +25,10 @@ flowchart LR
    - Stores `project.json`, `graph.json`, `assets.json`, `timeline.json`, `continuity.json`, `render_queue.json`, and immutable revision snapshots under `history/rev-N.json`.
    - Content-addresses media with pure SHA-256 (`sha256.blood`), keeping original camera/Live recordings immutable.
    - Propagates `stale_render` downstream from Studio scene mutations to `render_output` / `timeline_instance` nodes without altering editorial clip timings (`start_s`, `duration_s`) or clean unaffected shots.
-2. **Launcher & 3 Standalone Apps:**
+2. **Single Unified Desktop Program:**
    - Blood `v0.0.28` requires `std.sys.Host` to be granted only inside a `pub fn main()` belonging to a package with zero workspace dependents.
-   - `producer-studio` is therefore a shared library (no `entry`), wrapped by four thin program-root packages (`producer-app`, `producer-live-app`, `producer-studio-app`, `producer-edit-app`).
-   - All four apps share the same `Producer Core`, `Ctrl+K` command palette, `Create | Direct | Pro` progressive-disclosure modes, and Thorbis Design tokens.
+   - `producer-studio` is therefore a shared library (no `entry`), wrapped by the single desktop program-root package `producer-app` → `blood/producer-blood.exe` (mirroring Rust's `producer.exe` + `producer-mcp.exe`). The 3 redundant split packages (`producer-live-app`, `producer-studio-app`, `producer-edit-app`) and unused `views_launcher.blood` were removed.
+   - All rooms (Home, Record & live, Scene canvas, Edit, Film desk, 3D Studio, Video scopes, Vector art, 7 Hubs, 13 Settings pages) share the same `Producer Core`, `Ctrl+K` command palette, `Create | Direct | Pro` progressive-disclosure modes, and Thorbis Design tokens.
 3. **Producer Intelligence & 89-Tool MCP:**
    - Exposes 89 strict-schema stdio JSON-RPC 2.0 tools (including 17 new `.producer`, screenplay/continuity, FFmpeg/Blender, render-queue, and 10-step planner tools).
    - Zero live paid API calls, zero unauthorized uploads, and explicit limitation reporting on every dry-run/executed plan.
@@ -73,12 +67,9 @@ flowchart LR
 ## Measured Verification Baselines
 
 Hardware: `NVIDIA GeForce RTX 3080` (`10,240 MiB` VRAM), Windows, Python `3.12.10`, Node `v22.21.1`.
-Key commits on branch `t3/merge-cleanup-rebuild-producer`: `138764e` (merged unmerged tooling/`blood/`/`scene_speed.rs`), `ab65dd5` (Thorbis sync + `producer-core` + FFmpeg/Blender bridges), `94f1ac7` (Launcher/Live/Studio/Edit + Palette + 89-tool MCP + 4 program-root packages), `d1870b8` (initial Thorbis UI + 6-suite acceptance), `0d957cd` (1:1 Rust-UI structural parity rebuild), `edf9f9d` (Settings-from-Home fix + Canvas/Look/Productions polish + `producer_core` secret boundary fix), `00497a9` (Edit Monitor/waveforms + Live guides + `obs_bridge.store` secret boundary fix + `verify_live_window.py`), `144221e` (16-tool catalog / 21-connected-media-tools / 89-tool MCP parity), `3277db7` (global shortcuts / Settings `Layout` & `Shortcuts` / 4-app interactive Win32 soak), plus this 13/13 Settings Rust-parity & keyword search commit. All four `app/fast-scenes` (`1aeb67a`, `5f3b112`, `d2267b0`, `e2b2483`) Rust fixes are confirmed already present in `HEAD`.
+Key commits on branch `t3/merge-cleanup-rebuild-producer`: `138764e` (merged unmerged tooling/`blood/`/`scene_speed.rs`), `ab65dd5` (Thorbis sync + `producer-core` + FFmpeg/Blender bridges), `94f1ac7` (initial multi-app + Palette + 89-tool MCP), `d1870b8` (initial Thorbis UI + 6-suite acceptance), `0d957cd` (1:1 Rust-UI structural parity rebuild), `edf9f9d` (Settings-from-Home fix + Canvas/Look/Productions polish + `producer_core` secret boundary fix), `00497a9` (Edit Monitor/waveforms + Live guides + `obs_bridge.store` secret boundary fix + `verify_live_window.py`), `144221e` (16-tool catalog / 21-connected-media-tools / 89-tool MCP parity), `3277db7` (global shortcuts / Settings `Layout` & `Shortcuts` / interactive Win32 soak), `7e7766c` (13/13 Settings pages & keyword search), plus this consolidation to one unified `producer-blood.exe` + full Rust page-parity polish commit. All four `app/fast-scenes` (`1aeb67a`, `5f3b112`, `d2267b0`, `e2b2483`) Rust fixes are confirmed already present in `HEAD`.
 
-- `blood/producer-blood.exe`: `4,326,400` bytes
-- `blood/producer-live.exe`: `4,316,672` bytes
-- `blood/producer-studio.exe`: `4,320,768` bytes
-- `blood/producer-edit.exe`: `4,319,232` bytes
+- `blood/producer-blood.exe`: `4,362,240` bytes
 - `blood/producer-mcp-blood.exe`: `2,050,560` bytes
 - `target/release/producer.exe`: `39,137,280` bytes (clean, zero personal paths; embeds `studio-ui/harness.css` + `studio-ui/sidebar.js` Settings-from-Home fix)
 - `target/release/producer-mcp.exe`: `6,469,120` bytes (clean, zero personal paths)
@@ -87,8 +78,8 @@ Key commits on branch `t3/merge-cleanup-rebuild-producer`: `138764e` (merged unm
 - `blood/design/verify_thorbis_sync.py`: `PASS` (`exact_match`, `240pt` sidebar + floating `14px` sheet + `Ctrl+K` focus ring + zero nav blue washes)
 - `blood/verify_parity.py`: `8/8` match
 - `blood/verify_blood_slice.py`: `121/121` stdio E2E checks (16-tool `producer_tooling_status` verified)
-- `blood/verify_acceptance.py`: `6/6` suites passed, 15 headless D3D12 PNGs plus dedicated `settings-recording-dark-1440.png` (`802 us`), `settings-streaming-dark-1440.png` (`664 us`), `settings-privacy-dark-1440.png` (`828 us`), and `settings-files-dark-1440.png` (`863 us`) visually inspected at high resolution (see [blood/MIGRATION.md](../blood/MIGRATION.md) for per-suite byte counts and durations)
-- `blood/verify_live_window.py`: `PASS` (`apps_verified: 4`: `producer-blood.exe` interactive keys/resize/hang-check + `producer-live.exe`, `producer-studio.exe`, `producer-edit.exe`, all `1280x800`, `hung: false`, `exit_code: 0`)
+- `blood/verify_acceptance.py`: `6/6` suites passed, **20** headless D3D12 PNGs from the unified `producer-blood.exe` visually inspected across Live, Canvas, Edit, Film, Studio, Scopes, Activity, Library, Automations, Connections, Settings Look, and Palette (see [blood/MIGRATION.md](../blood/MIGRATION.md) for per-suite byte counts and durations)
+- `blood/verify_live_window.py`: `PASS` (`rooms_verified: 4`: unified `producer-blood.exe` across `Home` with interactive keys/resize, `Live`, `Canvas`, and `Edit`, all `1280x800`, `hung: false`, `exit_code: 0`)
 - `cargo check --workspace --tests --examples`: `PASS` (`49.34s`)
 - `cargo test --locked -p producer-mcp`: `25` passed, `0` failed, `1` ignored (`12` unit + `1` golden + `12` rpc)
 - `cargo test --locked -p studio-app --lib -- tooling security`: `16` passed, `0` failed

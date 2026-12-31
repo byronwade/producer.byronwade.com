@@ -153,17 +153,17 @@ pub fn draw_framer_topbar(
                 v.text("tbm_lt", if s.store.streaming { "On air" } else { "Go live" }, v.style(ui.Style { color: .Some(cta_fg), font: producer_studio.theme.font_strong(12.0) }))
             }
         } else {
-            // Desktop: tabs on Home/Hubs/Settings; Project / Document breadcrumb on Workspace rooms
+            // Desktop: tabs on Settings only; clean + on Home and Hubs; Project / Document breadcrumb on Workspace rooms
             if hub_mode {
-                if s.room == .Home {
-                    producer_studio.theme.neutral_icon_btn(mut v, "tb_newtab", .Plus, 28.0, 14.0, p.muted, .ToggleStudioToolsMenu, quiet_icon_st)
-                } else {
+                if s.room == .Settings {
                     title_open_tab("tt_lv", .Broadcast, "Record & live", .Live, p, mut v)
                     title_open_tab("tt_cv", .Layers, "Canvas", .SceneCanvas, p, mut v)
                     title_open_tab("tt_ed", .Timeline, "Edit", .Timeline, p, mut v)
                     title_open_tab("tt_3d", .Cube, "3D Studio", .Workflows, p, mut v)
                     title_open_tab("tt_sc", .Scopes, "Video scopes", .Scopes, p, mut v)
                     producer_studio.theme.neutral_icon_btn(mut v, "tb_pl", .Plus, 26.0, 13.5, p.muted, .ToggleStudioToolsMenu, quiet_icon_st)
+                } else {
+                    producer_studio.theme.neutral_icon_btn(mut v, "tb_newtab", .Plus, 28.0, 14.0, p.muted, .ToggleStudioToolsMenu, quiet_icon_st)
                 }
             } else {
                 v.row("mode_trig", ui.Box { w: .Hug, h: .Fixed { pt: 30.0 }, align: .Center, gap: 6.0, style: trig_st }) { mut v =>

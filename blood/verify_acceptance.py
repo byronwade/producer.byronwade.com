@@ -1,8 +1,7 @@
 """Mandatory 6-suite acceptance verifier for Producer on Blood (Experimental v0.0.28).
 
-Exercises the compiled standalone Blood executables (`producer-mcp-blood.exe`,
-`producer-blood.exe`, `producer-live.exe`, `producer-studio.exe`, `producer-edit.exe`),
-real FFmpeg 9.1 / FFprobe 9.1, and real headless Blender 5.2 LTS Cycles renders.
+Exercises the unified compiled standalone Blood executables (`producer-mcp-blood.exe`,
+`producer-blood.exe`), real FFmpeg 9.1 / FFprobe 9.1, and real headless Blender 5.2 LTS Cycles renders.
 
 Temporary projects and media live in an isolated TemporaryDirectory that is removed on exit;
 inspectable headless D3D12 PNG screenshots are written under `target/blood-verify/`.
@@ -22,9 +21,6 @@ BLOOD_DIR = Path(__file__).resolve().parent
 REPO_ROOT = BLOOD_DIR.parent
 MCP_EXE = BLOOD_DIR / "producer-mcp-blood.exe"
 APP_EXE = BLOOD_DIR / "producer-blood.exe"
-LIVE_EXE = BLOOD_DIR / "producer-live.exe"
-STUDIO_EXE = BLOOD_DIR / "producer-studio.exe"
-EDIT_EXE = BLOOD_DIR / "producer-edit.exe"
 VERIFY_DIR = REPO_ROOT / "target" / "blood-verify"
 
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
@@ -349,21 +345,26 @@ def suite_5_visual_and_binaries(td: Path) -> dict:
     ui_state = td / "ui_state"
     ui_state.mkdir(parents=True, exist_ok=True)
     renders = [
-        ("home-dark-1440.png", [APP_EXE, "--app", "launcher", "--theme", "dark", "--width", "1440", "--height", "900"]),
-        ("home-light-1440.png", [APP_EXE, "--app", "launcher", "--theme", "light", "--width", "1440", "--height", "900"]),
-        ("home-obsidian-1440.png", [APP_EXE, "--app", "launcher", "--theme", "obsidian", "--width", "1440", "--height", "900"]),
-        ("home-dark-390.png", [APP_EXE, "--app", "launcher", "--theme", "dark", "--width", "390", "--height", "844"]),
+        ("home-dark-1440.png", [APP_EXE, "--room", "home", "--theme", "dark", "--width", "1440", "--height", "900"]),
+        ("home-light-1440.png", [APP_EXE, "--room", "home", "--theme", "light", "--width", "1440", "--height", "900"]),
+        ("home-obsidian-1440.png", [APP_EXE, "--room", "home", "--theme", "obsidian", "--width", "1440", "--height", "900"]),
+        ("home-dark-390.png", [APP_EXE, "--room", "home", "--theme", "dark", "--width", "390", "--height", "844"]),
+        ("activity-dark-1440.png", [APP_EXE, "--room", "activity", "--theme", "dark", "--width", "1440", "--height", "900"]),
         ("productions-dark-1440.png", [APP_EXE, "--room", "productions", "--theme", "dark", "--width", "1440", "--height", "900"]),
+        ("library-dark-1440.png", [APP_EXE, "--room", "library", "--theme", "dark", "--width", "1440", "--height", "900"]),
+        ("team-dark-1440.png", [APP_EXE, "--room", "team", "--theme", "dark", "--width", "1440", "--height", "900"]),
         ("automations-dark-1440.png", [APP_EXE, "--room", "automations", "--theme", "dark", "--width", "1440", "--height", "900"]),
+        ("workspaces-dark-1440.png", [APP_EXE, "--room", "workspaces", "--theme", "dark", "--width", "1440", "--height", "900"]),
         ("connections-dark-1440.png", [APP_EXE, "--room", "connections", "--theme", "dark", "--width", "1440", "--height", "900"]),
-        ("live-dark-1440.png", [LIVE_EXE, "--theme", "dark", "--width", "1440", "--height", "900"]),
+        ("live-dark-1440.png", [APP_EXE, "--room", "live", "--theme", "dark", "--width", "1440", "--height", "900"]),
         ("canvas-dark-1440.png", [APP_EXE, "--room", "canvas", "--theme", "dark", "--width", "1440", "--height", "900"]),
-        ("studio-dark-1440.png", [STUDIO_EXE, "--theme", "dark", "--width", "1440", "--height", "900"]),
-        ("edit-dark-1440.png", [EDIT_EXE, "--theme", "dark", "--width", "1440", "--height", "900"]),
+        ("studio-dark-1440.png", [APP_EXE, "--room", "workflows", "--theme", "dark", "--width", "1440", "--height", "900"]),
+        ("edit-dark-1440.png", [APP_EXE, "--room", "edit", "--theme", "dark", "--width", "1440", "--height", "900"]),
+        ("film-dark-1440.png", [APP_EXE, "--room", "film", "--theme", "dark", "--width", "1440", "--height", "900"]),
         ("scopes-split-dark-1440.png", [APP_EXE, "--room", "scopes", "--split", "--theme", "dark", "--width", "1440", "--height", "900"]),
         ("settings-look-dark-1440.png", [APP_EXE, "--room", "settings", "--settings-tab", "look", "--theme", "dark", "--width", "1440", "--height", "900"]),
         ("settings-tooling-dark-1440.png", [APP_EXE, "--room", "settings", "--settings-tab", "tooling", "--theme", "dark", "--width", "1440", "--height", "900"]),
-        ("palette-dark-1440.png", [APP_EXE, "--app", "launcher", "--palette-open", "--theme", "dark", "--width", "1440", "--height", "900"]),
+        ("palette-dark-1440.png", [APP_EXE, "--room", "home", "--palette-open", "--theme", "dark", "--width", "1440", "--height", "900"]),
     ]
     out = {}
     for fname, base_cmd in renders:
@@ -460,7 +461,7 @@ def suite_6_reliability_and_safety(client: McpClient, td: Path) -> dict:
 
 
 def main() -> int:
-    for exe in (MCP_EXE, APP_EXE, LIVE_EXE, STUDIO_EXE, EDIT_EXE):
+    for exe in (MCP_EXE, APP_EXE):
         assert exe.is_file(), f"Missing binary: {exe}"
 
     results = {}

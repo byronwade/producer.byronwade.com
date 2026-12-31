@@ -298,13 +298,12 @@ pub fn draw_workflows(
                 }
                 .Runs => {
                     v.row("wr_top", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
-                        v.col("wr_tl", ui.Box { gap: 2.0 }) { mut v =>
+                        v.col("wr_tl", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
                             v.text("wr_h", "Production runs & checkpoints", h1)
                             v.text("wr_s", "Interrupted local jobs resume from saved checkpoints.", quiet)
                         }
-                        v.spacer("wr_tsp", .Fill, .Fixed { pt: 1.0 })
-                        v.button_box("wr_rev", "Review renders →", .Hug, .Hug, subtle, .SetWfTab { tab: .Quality })
-                        v.button_box("wr_bl", "Run Blender 5.2 Cycles Render", .Hug, .Hug, pri, .RunBlenderTestRender)
+                        v.button_box("wr_rev", "Review renders", .Hug, .Hug, subtle, .SetWfTab { tab: .Quality })
+                        v.button_box("wr_bl", "Run Cycles render", .Hug, .Hug, pri, .RunBlenderTestRender)
                     }
                     v.col("wr_list", ui.Box { w: .Fill, style: group_st }) { mut v =>
                         for i in 0..s.store.runs.len() {

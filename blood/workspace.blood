@@ -6,9 +6,6 @@ Workspace {
         "producer-mcp"
         "producer-studio"
         "producer-app"
-        "producer-live-app"
-        "producer-studio-app"
-        "producer-edit-app"
         "windows-spike"
     ]
 }

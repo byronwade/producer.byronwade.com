@@ -471,10 +471,11 @@ pub fn draw_icon<Msg>(mut v: ui.View<Msg>, key: str, kind: IconKind, size: f32, 
                 c.line(ui.canvas.Pt { x: 4.0 * sc, y: 13.4 * sc }, ui.canvas.Pt { x: 4.0 * sc, y: 2.6 * sc }, st)
             }
             .Cursor => {
-                c.line(ui.canvas.Pt { x: 4.0 * sc, y: 2.4 * sc }, ui.canvas.Pt { x: 4.0 * sc, y: 13.2 * sc }, st)
-                c.line(ui.canvas.Pt { x: 4.0 * sc, y: 2.4 * sc }, ui.canvas.Pt { x: 12.4 * sc, y: 9.0 * sc }, st)
-                c.line(ui.canvas.Pt { x: 12.4 * sc, y: 9.0 * sc }, ui.canvas.Pt { x: 8.0 * sc, y: 9.6 * sc }, st)
-                c.line(ui.canvas.Pt { x: 8.0 * sc, y: 9.6 * sc }, ui.canvas.Pt { x: 4.0 * sc, y: 13.2 * sc }, st)
+                c.line(ui.canvas.Pt { x: 4.0 * sc, y: 2.4 * sc }, ui.canvas.Pt { x: 4.0 * sc, y: 12.6 * sc }, st)
+                c.line(ui.canvas.Pt { x: 4.0 * sc, y: 2.4 * sc }, ui.canvas.Pt { x: 11.8 * sc, y: 8.6 * sc }, st)
+                c.line(ui.canvas.Pt { x: 11.8 * sc, y: 8.6 * sc }, ui.canvas.Pt { x: 8.0 * sc, y: 9.2 * sc }, st)
+                c.line(ui.canvas.Pt { x: 8.0 * sc, y: 9.2 * sc }, ui.canvas.Pt { x: 4.0 * sc, y: 12.6 * sc }, st)
+                c.line(ui.canvas.Pt { x: 8.0 * sc, y: 9.2 * sc }, ui.canvas.Pt { x: 10.6 * sc, y: 13.4 * sc }, st)
             }
             .Hand => {
                 rbox(mut c, 5.2 * sc, 6.2 * sc, 11.4 * sc, 13.2 * sc, st)

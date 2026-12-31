@@ -150,6 +150,8 @@ pub enum Msg {
     ToggleRightPanel
     SetCanvasTool { tool: CanvasTool }
     CycleCanvasZoom
+    StepCanvasZoom { delta: i32 }
+    ResetCanvasZoom
     SetAssetsSubView { is_art: bool }
 
     // Scene Editor (1920x1080 composited canvas + transforms)
@@ -191,6 +193,7 @@ pub enum Msg {
     ToggleReducedMotion
     SetMonitorGuides { guides: str }
     SetEmptyMonitor { scenery: str }
+    SetMonitorChrome { chrome: str }
     ResetLookSettings
     DismissToast
     ReloadDisk
@@ -300,7 +303,14 @@ pub enum Msg {
     // Productions, Library, Workspaces
     SelectProduction { idx: u64 }
     CreateProduction { kind: str }
+    SetActivityFilter { filter: str }
     SetLibraryFilter { kind: str }
+    CycleLibraryProvenance
+    SelectLibraryItem { idx: i32 }
+    ToggleLibraryDupes
+    ClearLibraryFilters
+    ToggleConnToolsExpanded
+    CycleEditPreset
     LibSearchChange { change: ui.FieldChange }
     ScanLibrary
     FindDuplicates
@@ -314,6 +324,7 @@ pub enum Msg {
 
     // Settings, Connected Apps MCP & Tooling Installer
     SetSettingsTab { tab: SettingsTab }
+    OpenSettingsTab { tab: SettingsTab }
     SettingsSearchChange { change: ui.FieldChange }
     ClearSettingsSearch
     SetRecHeight { height: u32 }
@@ -685,6 +696,7 @@ pub struct AppState {
     pub high_contrast: bool
     pub monitor_guides: str
     pub empty_monitor: str
+    pub monitor_chrome: str
     pub accent_kind: producer_studio.theme.AccentKind
     pub density_kind: producer_studio.theme.DensityKind
     pub sidebar_open: bool
@@ -768,7 +780,13 @@ pub struct AppState {
     pub wf_validation_err: str
 
     // Hubs
+    pub activity_filter: str
     pub lib_filter: str
+    pub lib_provenance: str
+    pub lib_selected_idx: i32
+    pub lib_dupes_only: bool
+    pub conn_tools_expanded: bool
+    pub edit_preset: str
     pub lib_search_field: ui.TextField
     pub ws_instr_field: ui.TextField
     pub mem_note_field: ui.TextField
@@ -1014,6 +1032,7 @@ pub fn init_state(opts: LaunchOpts, live_probe: bool) -> AppState needs { obs_br
         high_contrast: false
         monitor_guides: "off"
         empty_monitor: "dusk"
+        monitor_chrome: "auto"
         accent_kind: opts.accent
         density_kind: producer_studio.theme.density_from_str(store.prefs.density)
         sidebar_open: true
@@ -1079,7 +1098,13 @@ pub fn init_state(opts: LaunchOpts, live_probe: bool) -> AppState needs { obs_br
         stage_checkpoints: true
         wf_dirty: false
         wf_validation_err: ""
+        activity_filter: "all"
         lib_filter: "all"
+        lib_provenance: "all"
+        lib_selected_idx: -1
+        lib_dupes_only: false
+        conn_tools_expanded: false
+        edit_preset: "CrispVoice"
         lib_search_field: ui.TextField {}
         ws_instr_field: ui.TextField {}
         mem_note_field: ui.TextField {}
@@ -1208,6 +1233,11 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
         .CycleCanvasZoom => {
             s.canvas_zoom = if s.canvas_zoom == 50 { 75 } else if s.canvas_zoom == 75 { 100 } else if s.canvas_zoom == 100 { 125 } else { 50 }
         }
+        .StepCanvasZoom { delta } => {
+            let next = std.num.clamp<i32>(s.canvas_zoom.to_i32() + delta, 50, 150)
+            s.canvas_zoom = next.to_u32()
+        }
+        .ResetCanvasZoom => { s.canvas_zoom = 100 }
         .SetAssetsSubView { is_art } => {
             s.assets_art_view = is_art
             s.room = if is_art { .Art } else { .Library }
@@ -1496,6 +1526,9 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
         .SetEmptyMonitor { scenery } => {
             s.empty_monitor = scenery
         }
+        .SetMonitorChrome { chrome } => {
+            s.monitor_chrome = chrome
+        }
         .ResetLookSettings => {
             s.theme_kind = .Dark
             s.theme_auto = false
@@ -1508,6 +1541,7 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
             s.store.prefs.reduced_motion = false
             s.monitor_guides = "off"
             s.empty_monitor = "dusk"
+            s.monitor_chrome = "auto"
             persist_store(s)
             set_toast(mut s, "Look settings reset to defaults.", false)
         }
@@ -2105,7 +2139,36 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
             persist_store(s)
             set_toast(mut s, "Created new $kind production.", false)
         }
-        .SetLibraryFilter { kind } => { s.lib_filter = kind }
+        .SetActivityFilter { filter } => { s.activity_filter = filter }
+        .SetLibraryFilter { kind } => { s.lib_filter = kind; s.lib_dupes_only = false; s.lib_selected_idx = -1 }
+        .CycleLibraryProvenance => {
+            s.lib_provenance = if s.lib_provenance == "all" { "Real" }
+                else if s.lib_provenance == "Real" { "Generated" }
+                else if s.lib_provenance == "Generated" { "Synthetic" }
+                else { "all" }
+            s.lib_selected_idx = -1
+        }
+        .SelectLibraryItem { idx } => {
+            s.lib_selected_idx = if s.lib_selected_idx == idx { -1 } else { idx }
+        }
+        .ToggleLibraryDupes => {
+            s.lib_dupes_only = !s.lib_dupes_only
+            s.lib_selected_idx = -1
+        }
+        .ClearLibraryFilters => {
+            s.lib_filter = "all"
+            s.lib_provenance = "all"
+            s.lib_dupes_only = false
+            s.lib_selected_idx = -1
+            s.lib_search_field.set("")
+        }
+        .ToggleConnToolsExpanded => { s.conn_tools_expanded = !s.conn_tools_expanded }
+        .CycleEditPreset => {
+            s.edit_preset = if s.edit_preset == "CrispVoice" { "Broadcast Loudness" }
+                else if s.edit_preset == "Broadcast Loudness" { "Tighten Pauses" }
+                else if s.edit_preset == "Tighten Pauses" { "Auto Captions" }
+                else { "CrispVoice" }
+        }
         .LibSearchChange { change } => { let _ = s.lib_search_field.apply_change(change) }
         .ScanLibrary => { set_toast(mut s, "Scanned library: ${s.store.library.len()} items indexed locally.", false) }
         .FindDuplicates => {
@@ -2167,6 +2230,15 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
         }
         .SetSettingsTab { tab } => {
             s.settings_tab = tab
+            if tab == .ConnectedApps { s.proposals = obs_bridge.studio_store.load_proposals(s.state_dir) }
+        }
+        .OpenSettingsTab { tab } => {
+            if s.room != .Settings { s.prev_room = s.room }
+            s.mode = .Settings
+            s.room = .Settings
+            s.settings_tab = tab
+            s.mode_menu_open = false
+            s.studio_tools_menu_open = false
             if tab == .ConnectedApps { s.proposals = obs_bridge.studio_store.load_proposals(s.state_dir) }
         }
         .SettingsSearchChange { change } => { let _ = s.settings_search_field.apply_change(change) }

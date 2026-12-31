@@ -1,9 +1,9 @@
-"""Bounded visible-window interactive soak verifier for all 4 Blood Producer desktop apps (Windows).
+"""Bounded visible-window interactive soak verifier for the unified Blood Producer app (Windows).
 
-Verifies `producer-blood.exe`, `producer-live.exe`, `producer-studio.exe`, and `producer-edit.exe`:
-- Visible top-level Win32 window appears with expected title and client size >= 640x400.
+Verifies `producer-blood.exe` across 4 startup rooms (Home, Live, Canvas, Edit):
+- Visible top-level Win32 window appears with title "Producer" and client size >= 640x400.
 - Exercises interactive WM_KEYDOWN/WM_KEYUP (Tab, Escape) and non-focus-stealing SetWindowPos
-  resize (1280x800 -> 1024x700 -> 1280x800) on `producer-blood.exe`.
+  resize (1280x800 -> 1024x700 -> 1280x800) on the Home launch.
 - Checks `IsHungAppWindow(hwnd) == 0` and live process stability during the soak.
 - Sends WM_CLOSE and confirms clean exit code 0 within 8.0s.
 """
@@ -29,11 +29,11 @@ SWP_NOMOVE = 0x0002
 SWP_NOZORDER = 0x0004
 SWP_NOACTIVATE = 0x0010
 
-APPS = [
-    ("producer-blood.exe", "Producer", True, 2.0),
-    ("producer-live.exe", "Producer Live", False, 1.0),
-    ("producer-studio.exe", "Producer Studio", False, 1.0),
-    ("producer-edit.exe", "Producer Edit", False, 1.0),
+ROOMS = [
+    ("Home", ["--room", "home"], True, 2.0),
+    ("Live", ["--room", "live"], False, 1.0),
+    ("Canvas", ["--room", "canvas"], False, 1.0),
+    ("Edit", ["--room", "edit"], False, 1.0),
 ]
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
@@ -87,13 +87,14 @@ def find_visible_window(target_pid: int) -> tuple[int, str, int, int] | None:
     return found[0] if found else None
 
 
-def verify_app(exe_name: str, expected_title: str, interactive: bool, soak_s: float, state_dir: Path) -> dict:
-    exe = HERE / exe_name
+def verify_room(room_name: str, extra_args: list[str], interactive: bool, soak_s: float, state_dir: Path) -> dict:
+    exe = HERE / "producer-blood.exe"
     if not exe.is_file():
         raise FileNotFoundError(f"Missing executable: {exe}")
     state_dir.mkdir(parents=True, exist_ok=True)
     cmd = [
         str(exe),
+        *extra_args,
         "--mock-tooling",
         "--state-dir", str(state_dir),
         "--width", "1280",
@@ -105,17 +106,17 @@ def verify_app(exe_name: str, expected_title: str, interactive: bool, soak_s: fl
         win = None
         while time.monotonic() < deadline:
             if proc.poll() is not None:
-                raise RuntimeError(f"{exe_name} exited early with code {proc.returncode}")
+                raise RuntimeError(f"{room_name} exited early with code {proc.returncode}")
             win = find_visible_window(proc.pid)
             if win is not None:
                 break
             time.sleep(0.1)
         if win is None:
-            raise TimeoutError(f"{exe_name}: no visible top-level window >= 640x400 within 8.0s")
+            raise TimeoutError(f"{room_name}: no visible top-level window >= 640x400 within 8.0s")
 
         hwnd, title, width, height = win
-        if title != expected_title:
-            raise RuntimeError(f"{exe_name}: expected title {expected_title!r}, got {title!r}")
+        if title != "Producer":
+            raise RuntimeError(f"{room_name}: expected title 'Producer', got {title!r}")
 
         resized = False
         keys_posted = False
@@ -140,19 +141,20 @@ def verify_app(exe_name: str, expected_title: str, interactive: bool, soak_s: fl
         soak_end = time.monotonic() + soak_s
         while time.monotonic() < soak_end:
             if proc.poll() is not None:
-                raise RuntimeError(f"{exe_name} exited during soak with code {proc.returncode}")
+                raise RuntimeError(f"{room_name} exited during soak with code {proc.returncode}")
             if user32.IsHungAppWindow(wintypes.HWND(hwnd)):
-                raise RuntimeError(f"{exe_name} reported hung window during soak")
+                raise RuntimeError(f"{room_name} reported hung window during soak")
             time.sleep(0.2)
 
         if not user32.PostMessageW(wintypes.HWND(hwnd), WM_CLOSE, 0, 0):
             raise OSError(f"PostMessageW(WM_CLOSE) failed: {ctypes.get_last_error()}")
         exit_code = proc.wait(timeout=8.0)
         if exit_code != 0:
-            raise RuntimeError(f"{exe_name}: expected exit code 0 on WM_CLOSE, got {exit_code}")
+            raise RuntimeError(f"{room_name}: expected exit code 0 on WM_CLOSE, got {exit_code}")
 
         return {
-            "exe": exe_name,
+            "exe": "producer-blood.exe",
+            "room": room_name,
             "title": title,
             "client_size": f"{width}x{height}",
             "keys_posted": keys_posted,
@@ -174,10 +176,10 @@ def main() -> int:
     results = []
     with tempfile.TemporaryDirectory(prefix="producer-blood-win-") as raw_td:
         root = Path(raw_td)
-        for exe_name, expected_title, interactive, soak_s in APPS:
-            res = verify_app(exe_name, expected_title, interactive, soak_s, root / exe_name.replace(".exe", ""))
+        for room_name, extra_args, interactive, soak_s in ROOMS:
+            res = verify_room(room_name, extra_args, interactive, soak_s, root / room_name.lower())
             results.append(res)
-    print(json.dumps({"passed": True, "apps_verified": len(results), "results": results}))
+    print(json.dumps({"passed": True, "rooms_verified": len(results), "results": results}))
     return 0
 
 

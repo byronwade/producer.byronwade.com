@@ -220,7 +220,7 @@ pub fn default_studio_state() -> StudioState {
     StudioState {
         revision: 1
         active_scene_id: "s1"
-        transition_name: "Fade"
+        transition_name: "Cut"
         transition_ms: 300
         recording: false
         streaming: false
@@ -231,7 +231,7 @@ pub fn default_studio_state() -> StudioState {
                 sources: [
                     SourceItem { id: "src1", name: "Main Camera (OBS)", kind: "camera", visible: true, x: 0.0, y: 0.0, scale: 1.0, crop_px: 0, filter_name: "Chroma Key", filter_enabled: true }
                     SourceItem { id: "src2", name: "Studio Backdrop", kind: "media", visible: true, x: 0.0, y: 0.0, scale: 1.0, crop_px: 0, filter_name: "AgX Kodak 5219", filter_enabled: true }
-                    SourceItem { id: "src3", name: "Lower Third Title", kind: "text", visible: true, x: 48.0, y: 580.0, scale: 1.0, crop_px: 0, filter_name: "Soft Drop", filter_enabled: false }
+                    SourceItem { id: "src3", name: "Lower Third Title", kind: "text", visible: false, x: 48.0, y: 580.0, scale: 1.0, crop_px: 0, filter_name: "Soft Drop", filter_enabled: false }
                 ]
             }
             SceneItem {

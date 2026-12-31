@@ -122,27 +122,21 @@ pub fn draw_edit_deck_panel(
                 v.col("edd_pr", ui.Box { w: .Fill, gap: 5.0 }) { mut v =>
                     v.text("eddp_l", "Processing preset", lbl)
                     v.row("eddp_b", ui.Box { w: .Fill, align: .Center, style: field_st }) { mut v =>
-                        v.text("eddp_t", "CrispVoice", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_body(12.0) }))
+                        v.on_click(.CycleEditPreset)
+                        v.text("eddp_t", s.edit_preset, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_body(12.0) }))
                         v.spacer("eddp_sp", .Fill, .Fixed { pt: 1.0 })
                         producer_studio.icons.draw_icon(mut v, "eddp_c", .ChevronDown, 11.0, p.muted)
                     }
-                    v.text("eddp_h", "Clean up speech and balance loudness.", quiet)
+                    let p_desc = if s.edit_preset == "Broadcast Loudness" { "Normalize integrated loudness to -16 LUFS." }
+                        else if s.edit_preset == "Tighten Pauses" { "Shorten dead air and quiet room gaps." }
+                        else if s.edit_preset == "Auto Captions" { "Transcribe words into timed .srt captions." }
+                        else { "Clean up speech and balance loudness." }
+                    v.text("eddp_h", p_desc, quiet)
                 }
                 v.button_box("edd_q", "Queue processing", .Fill, .Hug, subtle, .RunSelectiveRerender)
+                v.text("edd_note", "Processes the full source as a new file.", v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_body(11.5) }))
                 producer_studio.theme.divider_h(mut v, "edd_d1", p)
-                v.col("edd_lv", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
-                    v.text("eddl_l", "Experience level", lbl)
-                    v.row("eddl_r", ui.Box { w: .Fill, gap: 2.0, pad: ui.Insets.all(2.0), style: v.style(ui.Style { bg: .Some(p.field), border: .Some(p.border), border_w: 1.0, radius: 8.0 }) }) { mut v =>
-                        v.button_box("el_c", "Create", .Fill, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.experience_level == .Create)), .SetExperienceLevel { level: .Create })
-                        v.button_box("el_d", "Direct", .Fill, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.experience_level == .Direct)), .SetExperienceLevel { level: .Direct })
-                        v.button_box("el_p", "Pro", .Fill, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.experience_level == .Professional)), .SetExperienceLevel { level: .Professional })
-                    }
-                }
-                producer_studio.theme.divider_h(mut v, "edd_d2", p)
-                v.col("edd_info", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
-                    v.text("eddi_t", s.project_summary.name, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.5) }))
-                    v.text("eddi_m", "rev ${s.project_summary.revision} · ${s.project_summary.clip_count} clips · ${s.project_summary.stale_count} stale", v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_mono(10.5) }))
-                }
+                v.text("edd_tools", "▾  21 connected media tools ready", v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(11.5) }))
             }
         }
     }
@@ -534,8 +528,8 @@ pub fn draw_timeline(
     let pri = v.style(producer_studio.theme.commit_btn_style(p))
     let group_st = v.style(producer_studio.theme.group_card_style(p))
     let tw = std.num.clamp<f32>(vw - (if narrow { 134.0 } else { 156.0 }), 176.0, 820.0)
-    let mw = std.num.clamp<f32>(vw - (if narrow { 40.0 } else { 88.0 }), 260.0, 480.0)
-    let mh = std.f32.round(mw * 0.5625)
+    let mw = std.num.clamp<f32>(vw - (if narrow { 40.0 } else { 88.0 }), 260.0, 362.0)
+    let mh = std.num.min<f32>(204.0, std.f32.round(mw * 0.5625))
     let eases = producer_studio.state.ease_names()
     let (act_label, act_track, act_idx) = active_timeline_clip(s)
     let act_col = if act_track == "V2" { ui.Color.from_rgb(0xA855F7u32, 1.0) }
@@ -638,7 +632,7 @@ pub fn draw_timeline(
                             v.button_box("tl_sp", "Split", .Hug, .Hug, subtle, .SplitClipAtPlayhead)
                             v.button_box("tl_rip", "Ripple", .Hug, .Hug, subtle, .EditTimelineOp { op: "ripple", delta: -0.5 })
                             v.button_box("tl_spd", "Speed", .Hug, .Hug, subtle, .EditTimelineOp { op: "speed", delta: 1.25 })
-                            v.button_box("tl_add", "+ Clip", .Hug, .Hug, pri, .AddTimelineClip)
+                            v.button_box("tl_add", "+ Clip", .Hug, .Hug, subtle, .AddTimelineClip)
                         }
                     }
                 } else {
@@ -655,7 +649,7 @@ pub fn draw_timeline(
                             v.button_box("tl_sp", "Split", .Hug, .Hug, subtle, .SplitClipAtPlayhead)
                             v.button_box("tl_rip", "Ripple", .Hug, .Hug, subtle, .EditTimelineOp { op: "ripple", delta: -0.5 })
                             v.button_box("tl_spd", "Speed", .Hug, .Hug, subtle, .EditTimelineOp { op: "speed", delta: 1.25 })
-                            v.button_box("tl_add", "+ Clip", .Hug, .Hug, pri, .AddTimelineClip)
+                            v.button_box("tl_add", "+ Clip", .Hug, .Hug, subtle, .AddTimelineClip)
                         }
                     }
                 }

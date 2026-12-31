@@ -83,7 +83,7 @@ pub fn draw_palette_overlay(
             producer_studio.theme.inset_text_field_focused(
                 mut v,
                 "pal_in",
-                "Jump to an app, mode, or action…",
+                "Jump to a room, hub, or action…",
                 s.palette_query_field,
                 36.0,
                 p,
@@ -95,10 +95,19 @@ pub fn draw_palette_overlay(
             v.scroll("pal_sc", ui.Box { w: .Fill, h: .Fixed { pt: 364.0 } }) { mut v =>
                 v.col("pal_list", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
                     if no_q { palette_group_label("pg_pl", "Places", p, mut v) }
-                    palette_row("pc_lch", "Open Launcher", "Ctrl+1", .Home, p.olive, no_q, q_low, .SetActiveApp { app: .Launcher }, p, mut v)
-                    palette_row("pc_liv", "Switch to Producer Live", "Ctrl+2", .Broadcast, p.burnt, false, q_low, .SetActiveApp { app: .Live }, p, mut v)
-                    palette_row("pc_stu", "Switch to Producer Studio", "Ctrl+3", .Cube, p.accent_text, false, q_low, .SetActiveApp { app: .Studio }, p, mut v)
-                    palette_row("pc_edi", "Switch to Producer Edit", "Ctrl+4", .Film, p.forest, false, q_low, .SetActiveApp { app: .Edit }, p, mut v)
+                    palette_row("pc_hm", "Home", "Ctrl+1", .Home, p.olive, no_q, q_low, .GoRoom { room: .Home }, p, mut v)
+                    palette_row("pc_liv", "Record & live", "Ctrl+2", .Broadcast, p.burnt, false, q_low, .GoRoom { room: .Live }, p, mut v)
+                    palette_row("pc_can", "Scene canvas", "Ctrl+3", .Layers, p.accent_text, false, q_low, .GoRoom { room: .SceneCanvas }, p, mut v)
+                    palette_row("pc_edi", "Edit timeline", "Ctrl+4", .Timeline, p.forest, false, q_low, .GoRoom { room: .Timeline }, p, mut v)
+                    palette_row("pc_flm", "Film desk", "", .Film, p.pumpkin, false, q_low, .GoRoom { room: .Film }, p, mut v)
+                    palette_row("pc_3d", "3D Studio", "", .Cube, p.accent_text, false, q_low, .GoRoom { room: .Workflows }, p, mut v)
+                    palette_row("pc_scp", "Video scopes", "", .Scopes, p.muted, false, q_low, .GoRoom { room: .Scopes }, p, mut v)
+                    palette_row("pc_art", "Vector art", "", .Brush, p.muted, false, q_low, .GoRoom { room: .Art }, p, mut v)
+                    palette_row("pc_pr", "Productions", "", .Productions, p.muted, false, q_low, .GoRoom { room: .Productions }, p, mut v)
+                    palette_row("pc_lb", "Library", "", .Library, p.muted, false, q_low, .GoRoom { room: .Library }, p, mut v)
+                    palette_row("pc_au", "Automations", "", .Automations, p.muted, false, q_low, .GoRoom { room: .Automations }, p, mut v)
+                    palette_row("pc_ws", "Workspaces", "", .Workspaces, p.muted, false, q_low, .GoRoom { room: .Workspaces }, p, mut v)
+                    palette_row("pc_cn", "Connections", "", .Link, p.muted, false, q_low, .GoRoom { room: .Connections }, p, mut v)
 
                     if no_q { palette_group_label("pg_ex", "Experience", p, mut v) }
                     palette_row("pc_ec", "Create (guided)", "", .Sparkle, p.muted, false, q_low, .SetExperienceLevel { level: .Create }, p, mut v)
@@ -106,7 +115,7 @@ pub fn draw_palette_overlay(
                     palette_row("pc_ep", "Professional (full)", "", .Layout, p.muted, false, q_low, .SetExperienceLevel { level: .Professional }, p, mut v)
 
                     if no_q { palette_group_label("pg_pr", "Production", p, mut v) }
-                    palette_row("pc_tke", "Send live take to Producer Edit", "", .ArrowRight, p.muted, false, q_low, .SendLiveTakeToEdit, p, mut v)
+                    palette_row("pc_tke", "Send live take to Edit", "", .ArrowRight, p.muted, false, q_low, .SendLiveTakeToEdit, p, mut v)
                     palette_row("pc_mut", "Mutate Studio scene (invalidation check)", "", .Branch, p.muted, false, q_low, .StudioMutateSceneTest, p, mut v)
                     palette_row("pc_scr", "Compile screenplay into graph", "", .Doc, p.muted, false, q_low, .RunScreenplayCompile, p, mut v)
                     palette_row("pc_cnt", "Run continuity audit", "", .Check, p.muted, false, q_low, .RunContinuityAudit, p, mut v)

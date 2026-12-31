@@ -224,7 +224,7 @@ priv fn draw_histogram(tel: obs_bridge.scopes.ScopeTelemetry, sw: f32, sh: f32, 
         let ax = ui.canvas.StrokeStyle { width: 1.0, ink: axis_ink }
         c.line(ui.canvas.Pt { x: 12.0, y: sh - 12.0 }, ui.canvas.Pt { x: sw - 12.0, y: sh - 12.0 }, ax)
         c.line(ui.canvas.Pt { x: 12.0, y: 8.0 }, ui.canvas.Pt { x: 12.0, y: sh - 12.0 }, ax)
-        let bar_st = ui.canvas.StrokeStyle { width: std.num.max<f32>(2.0, bw - 0.5), ink: bar_ink }
+        let bar_st = ui.canvas.StrokeStyle { width: std.num.clamp<f32>(bw * 0.42, 1.4, 2.8), ink: bar_ink }
         for i in 0..tel.histogram.len() {
             let h_frac = tel.histogram[i].to_f32() / max_v.to_f32()
             let bh = h_frac * (sh - 24.0)
@@ -484,6 +484,99 @@ priv fn live_cue_card(
     }
 }
 
+priv fn hz_box(mut c: ui.canvas.Ctx, x: f32, y: f32, w: f32, h: f32, ink: ui.Color) {
+    let p0 = ui.canvas.Pt { x, y }
+    let p1 = ui.canvas.Pt { x: x + w, y }
+    let p2 = ui.canvas.Pt { x: x + w, y: y + h }
+    let p3 = ui.canvas.Pt { x, y: y + h }
+    c.tri_solid(p0, p1, p2, ink, 0u32)
+    c.tri_solid(p0, p2, p3, ink, 0u32)
+}
+
+priv fn hz_disc(mut c: ui.canvas.Ctx, cx: f32, cy: f32, r: f32, ink: ui.Color) {
+    let segs: u64 = 16
+    let ctr = ui.canvas.Pt { x: cx, y: cy }
+    for i in 0..segs {
+        let a0 = (i.to_f32() / segs.to_f32()) * 6.2831853
+        let a1 = ((i + 1).to_f32() / segs.to_f32()) * 6.2831853
+        let p0 = ui.canvas.Pt { x: cx + std.f32.cos(a0) * r, y: cy + std.f32.sin(a0) * r }
+        let p1 = ui.canvas.Pt { x: cx + std.f32.cos(a1) * r, y: cy + std.f32.sin(a1) * r }
+        c.tri_solid(ctr, p0, p1, ink, 0u32)
+    }
+}
+
+priv fn hz_ridge(mut c: ui.canvas.Ctx, w: f32, h: f32, base_y: f32, p1: f32, p2: f32, p3: f32, p4: f32, ink: ui.Color) {
+    let bot = ui.canvas.Pt { x: w, y: h }
+    let botl = ui.canvas.Pt { x: 0.0, y: h }
+    let a = ui.canvas.Pt { x: 0.0, y: h * base_y }
+    let b = ui.canvas.Pt { x: w * 0.22, y: h * p1 }
+    let m = ui.canvas.Pt { x: w * 0.48, y: h * p2 }
+    let d = ui.canvas.Pt { x: w * 0.74, y: h * p3 }
+    let e = ui.canvas.Pt { x: w, y: h * p4 }
+    let ml = ui.canvas.Pt { x: w * 0.22, y: h }
+    let mm = ui.canvas.Pt { x: w * 0.48, y: h }
+    let mr = ui.canvas.Pt { x: w * 0.74, y: h }
+    c.tri_solid(a, b, ml, ink, 0u32)
+    c.tri_solid(a, ml, botl, ink, 0u32)
+    c.tri_solid(b, m, mm, ink, 0u32)
+    c.tri_solid(b, mm, ml, ink, 0u32)
+    c.tri_solid(m, d, mr, ink, 0u32)
+    c.tri_solid(m, mr, mm, ink, 0u32)
+    c.tri_solid(d, e, bot, ink, 0u32)
+    c.tri_solid(d, bot, mr, ink, 0u32)
+}
+
+pub fn draw_horizon_backdrop(mut c: ui.canvas.Ctx, w: f32, h: f32, scenery: str) {
+    if scenery == "black" {
+        hz_box(mut c, 0.0, 0.0, w, h, ui.Color.from_rgb(0x050507u32, 1.0))
+        return
+    }
+    if scenery == "night" {
+        let stops: [u32; 4] = [0x04060Cu32, 0x0C1426u32, 0x14203Au32, 0x2C4161u32]
+        let bands: u64 = 12
+        let bh = h / bands.to_f32() + 0.8
+        for i in 0..bands {
+            let t = i.to_f32() / (bands - 1).to_f32()
+            let seg = t * 3.0
+            let idx = if seg >= 3.0 { 2u64 } else { seg.to_u64() }
+            let frac = seg - idx.to_f32()
+            let ink = ui.Color.mix_srgb(ui.Color.from_rgb(stops[idx], 1.0), ui.Color.from_rgb(stops[idx + 1], 1.0), frac)
+            hz_box(mut c, 0.0, i.to_f32() * (h / bands.to_f32()), w, bh, ink)
+        }
+        let mx = w * 0.74
+        let my = h * 0.42
+        let mr = h * 0.068
+        hz_disc(mut c, mx, my, mr * 2.2, ui.Color.from_rgb(0x9AB4D6u32, 0.14))
+        hz_disc(mut c, mx, my, mr * 1.45, ui.Color.from_rgb(0xC6D8F0u32, 0.24))
+        hz_disc(mut c, mx, my, mr, ui.Color.from_rgb(0xE6EEF8u32, 1.0))
+        hz_ridge(mut c, w, h, 0.62, 0.56, 0.60, 0.55, 0.61, ui.Color.from_rgb(0x1F2D49u32, 1.0))
+        hz_ridge(mut c, w, h, 0.72, 0.68, 0.73, 0.67, 0.71, ui.Color.from_rgb(0x131C30u32, 1.0))
+        hz_ridge(mut c, w, h, 0.84, 0.80, 0.86, 0.82, 0.85, ui.Color.from_rgb(0x080C15u32, 1.0))
+        return
+    }
+    let stops: [u32; 6] = [0x1A2033u32, 0x3E3B56u32, 0x7A566Bu32, 0xC07A74u32, 0xF0A474u32, 0xEF945Cu32]
+    let bands: u64 = 16
+    let bh = h / bands.to_f32() + 0.8
+    for i in 0..bands {
+        let t = i.to_f32() / (bands - 1).to_f32()
+        let seg = t * 5.0
+        let idx = if seg >= 5.0 { 4u64 } else { seg.to_u64() }
+        let frac = seg - idx.to_f32()
+        let ink = ui.Color.mix_srgb(ui.Color.from_rgb(stops[idx], 1.0), ui.Color.from_rgb(stops[idx + 1], 1.0), frac)
+        hz_box(mut c, 0.0, i.to_f32() * (h / bands.to_f32()), w, bh, ink)
+    }
+    let sx = w * 0.74
+    let sy = h * 0.44
+    let sr = h * 0.072
+    hz_disc(mut c, sx, sy, sr * 2.5, ui.Color.from_rgb(0xFFD9A3u32, 0.14))
+    hz_disc(mut c, sx, sy, sr * 1.55, ui.Color.from_rgb(0xFFE7BEu32, 0.28))
+    hz_disc(mut c, sx, sy, sr, ui.Color.from_rgb(0xFFF3CFu32, 1.0))
+    hz_ridge(mut c, w, h, 0.54, 0.49, 0.55, 0.51, 0.56, ui.Color.from_rgb(0x80566Au32, 1.0))
+    hz_ridge(mut c, w, h, 0.64, 0.60, 0.66, 0.61, 0.63, ui.Color.from_rgb(0x5B445Cu32, 1.0))
+    hz_ridge(mut c, w, h, 0.75, 0.71, 0.78, 0.72, 0.74, ui.Color.from_rgb(0x352D43u32, 1.0))
+    hz_ridge(mut c, w, h, 0.86, 0.82, 0.88, 0.84, 0.87, ui.Color.from_rgb(0x131620u32, 1.0))
+}
+
 pub fn draw_live(
     s: producer_studio.state.AppState,
     p: producer_studio.theme.Palette,
@@ -520,36 +613,14 @@ pub fn draw_live(
                 justify: .Center
                 style: mat_st
             }) { mut v =>
-                let iw = std.num.min<f32>(mon_w, std.f32.round(mon_h * 1.777))
+                let iw = mon_w
                 v.stack("lm_stack", ui.Box { w: .Fixed { pt: iw }, h: .Fixed { pt: mon_h }, style: v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x050507u32, 1.0)), clip_children: true }) }) { mut v =>
                     if s.obs_live_active && !s.tex.monitor.is_none() {
                         v.image_styled("lm_img", ui.Size { w: iw, h: mon_h }, s.tex.monitor, v.style(ui.Style { radius: 0.0 }))
-                    } else if s.empty_monitor == "black" {
-                        v.rect("lm_blk", ui.Box { w: .Fixed { pt: iw }, h: .Fixed { pt: mon_h }, style: v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x050507u32, 1.0)) }) })
-                    } else if s.empty_monitor == "night" {
-                        v.canvas_static("lm_ngt", ui.Size { w: iw, h: mon_h }) { mut c =>
-                            let p0 = ui.canvas.Pt { x: 0.0, y: 0.0 }
-                            let p1 = ui.canvas.Pt { x: iw, y: 0.0 }
-                            let p2 = ui.canvas.Pt { x: iw, y: mon_h * 0.50 }
-                            let p3 = ui.canvas.Pt { x: 0.0, y: mon_h * 0.50 }
-                            let sky1 = ui.Color.from_rgb(0x04060Cu32, 1.0)
-                            c.tri_solid(p0, p1, p2, sky1, 0u32)
-                            c.tri_solid(p0, p2, p3, sky1, 0u32)
-                            let p4 = ui.canvas.Pt { x: iw, y: mon_h }
-                            let p5 = ui.canvas.Pt { x: 0.0, y: mon_h }
-                            let sky2 = ui.Color.from_rgb(0x14203Au32, 1.0)
-                            c.tri_solid(p3, p2, p4, sky2, 0u32)
-                            c.tri_solid(p3, p4, p5, sky2, 0u32)
-                            c.tri_solid(ui.canvas.Pt { x: 0.0, y: mon_h * 0.68 }, ui.canvas.Pt { x: iw * 0.45, y: mon_h * 0.56 }, ui.canvas.Pt { x: iw, y: mon_h }, ui.Color.from_rgb(0x1F2D49u32, 1.0), 0u32)
-                            c.tri_solid(ui.canvas.Pt { x: 0.0, y: mon_h * 0.78 }, ui.canvas.Pt { x: iw * 0.68, y: mon_h * 0.64 }, ui.canvas.Pt { x: iw, y: mon_h * 0.80 }, ui.Color.from_rgb(0x0E1628u32, 1.0), 0u32)
-                            let m0 = ui.canvas.Pt { x: 0.0, y: mon_h * 0.84 }
-                            let m1 = ui.canvas.Pt { x: iw, y: mon_h * 0.84 }
-                            let fg_h = ui.Color.from_rgb(0x080C15u32, 1.0)
-                            c.tri_solid(m0, m1, p4, fg_h, 0u32)
-                            c.tri_solid(m0, p4, p5, fg_h, 0u32)
+                    } else {
+                        v.canvas_static("lm_hz", ui.Size { w: iw, h: mon_h }) { mut c =>
+                            draw_horizon_backdrop(mut c, iw, mon_h, s.empty_monitor)
                         }
-                    } else if !mon_img.is_none() {
-                        v.image_styled("lm_img", ui.Size { w: iw, h: mon_h }, mon_img, v.style(ui.Style { radius: 0.0 }))
                     }
                     if s.monitor_guides != "off" {
                         v.canvas_static("lm_guides", ui.Size { w: iw, h: mon_h }) { mut c =>
@@ -574,17 +645,17 @@ pub fn draw_live(
             v.col("lv_dock", ui.Box { w: .Fill, gap: 10.0, pad: ui.Insets.xy(14.0, 12.0) }) { mut v =>
                 if narrow {
                     v.col("lv_cues_n", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
-                        live_cue_card("lc1", .Info, "Starting soon", "Ctrl+Shift+1", s.active_live_cue == "Starting soon", p, mut v)
+                        live_cue_card("lc1", .Activity, "Starting soon", "Ctrl+Shift+1", s.active_live_cue == "Starting soon", p, mut v)
                         live_cue_card("lc2", .Layout, "Be right back", "Ctrl+Shift+B", s.active_live_cue == "Be right back", p, mut v)
-                        live_cue_card("lc3", .Close, "Stream ending", "Ctrl+Shift+2", s.active_live_cue == "Stream ending", p, mut v)
-                        live_cue_card("lc4", .Bookmark, "Mark this moment", "Ctrl+Shift+H", s.active_live_cue == "Mark this moment", p, mut v)
+                        live_cue_card("lc3", .Bookmark, "Stream ending", "Ctrl+Shift+2", s.active_live_cue == "Stream ending", p, mut v)
+                        live_cue_card("lc4", .Sparkle, "Mark this moment", "Ctrl+Shift+H", s.active_live_cue == "Mark this moment", p, mut v)
                     }
                 } else {
                     v.row("lv_cues", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
-                        live_cue_card("lc1", .Info, "Starting soon", "Ctrl+Shift+1", s.active_live_cue == "Starting soon", p, mut v)
+                        live_cue_card("lc1", .Activity, "Starting soon", "Ctrl+Shift+1", s.active_live_cue == "Starting soon", p, mut v)
                         live_cue_card("lc2", .Layout, "Be right back", "Ctrl+Shift+B", s.active_live_cue == "Be right back", p, mut v)
-                        live_cue_card("lc3", .Close, "Stream ending", "Ctrl+Shift+2", s.active_live_cue == "Stream ending", p, mut v)
-                        live_cue_card("lc4", .Bookmark, "Mark this moment", "Ctrl+Shift+H", s.active_live_cue == "Mark this moment", p, mut v)
+                        live_cue_card("lc3", .Bookmark, "Stream ending", "Ctrl+Shift+2", s.active_live_cue == "Stream ending", p, mut v)
+                        live_cue_card("lc4", .Sparkle, "Mark this moment", "Ctrl+Shift+H", s.active_live_cue == "Mark this moment", p, mut v)
                         producer_studio.theme.neutral_icon_btn(mut v, "lc_add", .Plus, 32.0, 14.0, p.muted, .TriggerSoundPad { pad: "Custom cue" }, v.style(producer_studio.theme.circle_icon_btn_style(p)))
                     }
                 }

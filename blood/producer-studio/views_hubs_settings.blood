@@ -396,6 +396,21 @@ pub fn draw_productions(
     }
 }
 
+priv fn format_bytes_human(b: u64) -> str {
+    if b >= 1048576 { "${b / 1048576} MB" }
+    else if b >= 1024 { "${b / 1024} KB" }
+    else { "$b B" }
+}
+
+priv fn activity_category(entry: str) -> str {
+    let low = std.text.ascii_lower_str(entry)
+    if low.contains("production") { "production" }
+    else if low.contains("workspace") { "workspace" }
+    else if low.contains("memory") { "memory" }
+    else if low.contains("scene") || low.contains("clip") || low.contains("film") || low.contains("workflow") || low.contains("edit") || low.contains("export") { "artifact" }
+    else { "system" }
+}
+
 pub fn draw_library(
     s: producer_studio.state.AppState,
     p: producer_studio.theme.Palette,
@@ -403,12 +418,18 @@ pub fn draw_library(
 ) {
     let h1 = v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(28.0) })
     let quiet = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.5) })
+    let mono = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_mono(11.0) })
     let pri = v.style(producer_studio.theme.commit_btn_style(p))
     let subtle = v.style(producer_studio.theme.subtle_btn_style(p))
+    let dup_st = v.style(if s.lib_dupes_only {
+        ui.Style { bg: .Some(p.selected), hover_bg: .Some(p.selected), border: .Some(p.rim_strong), border_w: 1.0, radius: 9.0, pad: ui.Insets.xy(12.0, 6.5), color: .Some(p.fg), font: producer_studio.theme.font_center(12.0, true) }
+    } else {
+        producer_studio.theme.subtle_btn_style(p)
+    })
     let srch_st = v.style(ui.Style {
         bg: .Some(p.field)
-        border: .Some(p.accent_border)
-        border_w: 1.2
+        border: .Some(p.rim)
+        border_w: 1.0
         radius: 10.0
         pad: ui.Insets.xy(12.0, 2.0)
     })
@@ -418,6 +439,10 @@ pub fn draw_library(
         border_w: 1.0
         radius: 10.0
     })
+    let insp_st = v.style(producer_studio.theme.surface_card(p, 16.0))
+    let prov_lbl = if s.lib_provenance == "all" { "All provenance" } else { s.lib_provenance.clone() }
+    let q = s.lib_search_field.value.trim()
+    let q_low = std.text.ascii_lower_str(q)
 
     v.scroll("lb_sc", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         v.col("lb_wrap", ui.Box { w: .Fill, pad: ui.Insets.xy(32.0, 26.0), gap: 16.0 }) { mut v =>
@@ -432,7 +457,7 @@ pub fn draw_library(
                     producer_studio.icons.draw_icon(mut v, "lbs_i", .Refresh, 13.0, p.muted)
                     v.text("lbs_t", "Scan library", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.0) }))
                 }
-                v.button_box("lb_dup", "Find duplicates", .Hug, .Hug, subtle, .FindDuplicates)
+                v.button_box("lb_dup", "Find duplicates", .Hug, .Hug, dup_st, .ToggleLibraryDupes)
                 v.row("lb_imp", ui.Box { w: .Hug, align: .Center, gap: 6.0, style: pri }) { mut v =>
                     v.on_click(.ImportMediaDialog)
                     producer_studio.icons.draw_icon(mut v, "lbi_i", .Plus, 13.0, p.cta_fg)
@@ -440,46 +465,97 @@ pub fn draw_library(
                 }
             }
 
-            // Cobalt-rimmed search bar matching 03-library-hub-dark.png
             v.row("lb_q_row", ui.Box { w: .Fill, gap: 10.0, align: .Center }) { mut v =>
                 v.row("lb_q_box", ui.Box { w: .Fill, align: .Center, gap: 8.0, style: srch_st }) { mut v =>
                     producer_studio.icons.draw_icon(mut v, "lbq_ic", .Search, 14.0, p.muted)
                     producer_studio.theme.borderless_text_field(mut v, "lb_q", "Search files, tags and transcripts", s.lib_search_field, 32.0, 13.0, p, |move change| .LibSearchChange { change })
                 }
                 v.row("lb_prov", ui.Box { w: .Hug, align: .Center, gap: 6.0, style: subtle }) { mut v =>
-                    v.text("lbp_t", "All provenance", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_body(12.0) }))
+                    v.on_click(.CycleLibraryProvenance)
+                    v.text("lbp_t", prov_lbl, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_body(12.0) }))
                     producer_studio.icons.draw_icon(mut v, "lbp_c", .ChevronDown, 11.5, p.muted)
                 }
             }
 
-            v.row("lb_flt", ui.Box { gap: 4.0 }) { mut v =>
-                let flts: [str; 6] = ["all", "footage", "audio", "3d", "luts", "renders"]
-                let lbls: [str; 6] = ["All", "Footage", "Audio", "3D", "LUTs", "Renders"]
-                for i in 0..6u64 {
+            v.row("lb_flt", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                let flts: [str; 11] = ["all", "footage", "audio", "images", "illustrations", "vectors", "3d", "scripts", "boards", "luts", "renders"]
+                let lbls: [str; 11] = ["All", "Footage", "Audio", "Images", "Illustrations", "Vectors", "3D", "Scripts", "Boards", "LUTs", "Renders"]
+                for i in 0..11u64 {
                     let f = flts[i].clone()
-                    v.button_box("lf_$i", lbls[i], .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.lib_filter == f)), .SetLibraryFilter { kind: f })
+                    let cnt: u64 = 0
+                    for it in s.store.library {
+                        if f == "all" || it.kind == f { cnt += 1 }
+                    }
+                    let txt = if cnt > 0 { "${lbls[i]} $cnt" } else { lbls[i].clone() }
+                    v.button_box("lf_$i", txt, .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.lib_filter == f && !s.lib_dupes_only)), .SetLibraryFilter { kind: f })
                 }
             }
             producer_studio.theme.divider_h(mut v, "lb_d0", p)
 
-            // Borderless rows with 36x36 rounded icon thumbnails matching 03-library-hub-dark.png
-            for i in 0..s.store.library.len() {
-                let it = s.store.library[i]
-                if s.lib_filter != "all" && it.kind != s.lib_filter { continue }
-                let q = s.lib_search_field.value.trim()
-                if q.len() > 0 && !std.text.ascii_lower_str(it.name).contains(std.text.ascii_lower_str(q)) { continue }
-                v.row("li_$i", ui.Box { w: .Fill, align: .Center, gap: 14.0, pad: ui.Insets.xy(4.0, 11.0) }) { mut v =>
-                    v.row("lith_$i", ui.Box { w: .Fixed { pt: 38.0 }, h: .Fixed { pt: 38.0 }, align: .Center, justify: .Center, style: thumb_st }) { mut v =>
-                        producer_studio.icons.draw_icon(mut v, "lit_$i", lib_kind_icon(it.kind), 17.0, if it.kind == "footage" { p.accent_text } else if it.kind == "audio" { p.ok } else { p.muted })
+            let has_sel = s.lib_selected_idx >= 0 && s.lib_selected_idx.to_u64() < s.store.library.len()
+            v.row("lb_split", ui.Box { w: .Fill, align: .Start, gap: 20.0 }) { mut v =>
+                v.col("lb_rows", ui.Box { w: .Fill, gap: 0.0 }) { mut v =>
+                    let shown: u64 = 0
+                    for i in 0..s.store.library.len() {
+                        let it = s.store.library[i]
+                        if s.lib_dupes_only {
+                            if it.duplicate_of.len() == 0 { continue }
+                        } else if s.lib_filter != "all" && it.kind != s.lib_filter {
+                            continue
+                        }
+                        if s.lib_provenance != "all" && it.provenance != s.lib_provenance { continue }
+                        if q_low.len() > 0 && !std.text.ascii_lower_str(it.name).contains(q_low) { continue }
+                        shown += 1
+                        let sel = s.lib_selected_idx == i.to_i32()
+                        let row_st = v.style(ui.Style {
+                            bg: .Some(if sel { p.selected } else { ui.Color.clear() })
+                            hover_bg: .Some(if sel { p.selected } else { p.hover })
+                            radius: 9.0
+                            pad: ui.Insets.xy(8.0, 10.0)
+                        })
+                        v.row("li_$i", ui.Box { w: .Fill, align: .Center, gap: 14.0, style: row_st }) { mut v =>
+                            v.on_click(.SelectLibraryItem { idx: i.to_i32() })
+                            v.row("lith_$i", ui.Box { w: .Fixed { pt: 38.0 }, h: .Fixed { pt: 38.0 }, align: .Center, justify: .Center, style: thumb_st }) { mut v =>
+                                producer_studio.icons.draw_icon(mut v, "lit_$i", lib_kind_icon(it.kind), 17.0, if it.kind == "footage" { p.accent_text } else if it.kind == "audio" { p.ok } else { p.muted })
+                            }
+                            v.col("lim_$i", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                                v.text("lin_$i", it.name, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.5) }))
+                                v.text("lid_$i", "${it.kind} · ${format_bytes_human(it.bytes)}${if it.duplicate_of.len() > 0 { " · dup of ${it.duplicate_of}" } else { "" }}", quiet)
+                            }
+                            v.text("lip_$i", it.provenance, quiet)
+                        }
+                        producer_studio.theme.divider_h(mut v, "lidiv_$i", p)
                     }
-                    v.col("lim_$i", ui.Box { gap: 2.0 }) { mut v =>
-                        v.text("lin_$i", it.name, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.5) }))
-                        v.text("lid_$i", "${it.kind} · ${it.bytes} B${if it.duplicate_of.len() > 0 { " · dup of ${it.duplicate_of}" } else { "" }}", quiet)
+                    if shown == 0 {
+                        v.col("lb_emp", ui.Box { w: .Fill, align: .Center, gap: 10.0, pad: ui.Insets.xy(20.0, 36.0) }) { mut v =>
+                            v.text("lbe_h", if s.lib_dupes_only { "No duplicate files found" } else { "No matching files" }, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(16.0) }))
+                            v.text("lbe_s", if s.lib_dupes_only { "No duplicates flagged in the local index." } else { "Try a shorter search or clear the filters." }, quiet)
+                            v.button_box("lbe_clr", "Clear filters", .Hug, .Hug, subtle, .ClearLibraryFilters)
+                        }
                     }
-                    v.spacer("lisp_$i", .Fill, .Fixed { pt: 1.0 })
-                    v.text("lip_$i", it.provenance, quiet)
                 }
-                producer_studio.theme.divider_h(mut v, "lidiv_$i", p)
+                if has_sel {
+                    let sel_it = s.store.library[s.lib_selected_idx.to_u64()]
+                    v.col("lb_insp", ui.Box { w: .Fixed { pt: 290.0 }, gap: 10.0, style: insp_st }) { mut v =>
+                        v.row("lbi_hdr", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
+                            v.text("lbi_t", "File details", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.5) }))
+                            v.spacer("lbi_sp", .Fill, .Fixed { pt: 1.0 })
+                            producer_studio.theme.neutral_icon_btn(mut v, "lbi_x", .Close, 24.0, 12.0, p.muted, .SelectLibraryItem { idx: -1 }, v.style(producer_studio.theme.circle_icon_btn_style(p)))
+                        }
+                        v.text("lbi_nm", sel_it.name, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(15.0) }))
+                        v.text("lbi_sz", "${sel_it.kind} · ${format_bytes_human(sel_it.bytes)}", mono)
+                        producer_studio.theme.divider_h(mut v, "lbi_dv", p)
+                        v.text("lbi_pth", "Path ref: ${sel_it.path}", quiet)
+                        v.text("lbi_prv", "Provenance: ${sel_it.provenance}", quiet)
+                        if sel_it.duplicate_of.len() > 0 {
+                            producer_studio.theme.badge_pill_filled(mut v, "lbi_dp", "Duplicate of ${sel_it.duplicate_of}", p.warn, p.warn_bg)
+                        }
+                        v.row("lbi_acts", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
+                            v.button_box("lbi_tl", "Open timeline", .Hug, .Hug, subtle, .GoRoom { room: .Timeline })
+                            v.button_box("lbi_ar", "New illustration", .Hug, .Hug, v.style(producer_studio.theme.quiet_btn_style(p)), .GoRoom { room: .Art })
+                        }
+                    }
+                }
             }
         }
     }
@@ -622,6 +698,7 @@ priv fn auto_wf_row(
     title: str,
     desc: str,
     meta: str,
+    warn_meta: str,
     img_id: ui.ImageId,
     p: producer_studio.theme.Palette,
     mut v: ui.View<producer_studio.state.Msg>
@@ -635,7 +712,12 @@ priv fn auto_wf_row(
         v.col("${key}_tx", ui.Box { w: .Fill, gap: 2.5 }) { mut v =>
             v.text("${key}_t", title, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(14.5) }))
             v.text("${key}_d", desc, v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.5) }))
-            v.text("${key}_m", meta, v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_mono(11.0) }))
+            v.row("${key}_mr", ui.Box { w: .Hug, align: .Center, gap: 6.0 }) { mut v =>
+                v.text("${key}_m", meta, v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_mono(11.0) }))
+                if warn_meta.len() > 0 {
+                    v.text("${key}_mw", warn_meta, v.style(ui.Style { color: .Some(p.warn), font: producer_studio.theme.font_strong(11.0) }))
+                }
+            }
         }
         v.button_box("${key}_u", "Use in chat", .Hug, .Hug, quiet_btn, .AttachWorkflowToChat)
         v.button_box("${key}_dp", "Duplicate", .Hug, .Hug, quiet_btn, .DuplicateWorkflow)
@@ -693,10 +775,10 @@ pub fn draw_automations(
                 v.spacer("au_wsp", .Fill, .Fixed { pt: 1.0 })
                 v.text("au_loc", "Local only", v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.0) }))
             }
-            auto_wf_row("aw_1", "Local Cinematic 3D Studio", "Concept to fully editable Cycles character, strictly local", "8/8 stages · 11 tools · v1 · 3 license checks", s.tex.studio3d, p, mut v)
-            auto_wf_row("aw_2", "Animated Character Shot", "Storyboard, rig performance, and local Blender shot render", "3/3 stages · 2 tools · v1", s.tex.animate, p, mut v)
-            auto_wf_row("aw_3", "Film Rough Cut", "Transcript, cuts, color grade, loudness, and review copy", "3/3 stages · v1", s.tex.film, p, mut v)
-            auto_wf_row("aw_4", "Live Show Director", "Scene prep, mic check, overlays, and safe broadcast checklist", "2/2 stages · v1", s.tex.stream, p, mut v)
+            auto_wf_row("aw_1", "Local Cinematic 3D Studio", "Concept to fully editable Cycles character, strictly local", "8/8 stages · 11 tools · v1 ·", "3 license checks", s.tex.studio3d, p, mut v)
+            auto_wf_row("aw_2", "Animated Character Shot", "Storyboard, rig performance, and local Blender shot render", "3/3 stages · 2 tools · v1", "", s.tex.animate, p, mut v)
+            auto_wf_row("aw_3", "Film Rough Cut", "Transcript, cuts, color grade, loudness, and review copy", "3/3 stages · v1", "", s.tex.film, p, mut v)
+            auto_wf_row("aw_4", "Live Show Director", "Scene prep, mic check, overlays, and safe broadcast checklist", "2/2 stages · v1", "", s.tex.stream, p, mut v)
             v.row("au_btns", ui.Box { gap: 8.0 }) { mut v =>
                 v.button_box("au_lib", "Workflow library", .Hug, .Hug, subtle, .GoRoom { room: .Workflows })
                 v.button_box("au_mac", "+ New macro", .Hug, .Hug, subtle, .DuplicateWorkflow)
@@ -705,8 +787,13 @@ pub fn draw_automations(
             auto_tool_row("at_1", .Timeline, "Find cuts", "Locate hard cuts, dissolves and fades.", "Open timeline", .Timeline, p, mut v)
             auto_tool_row("at_2", .Mic, "Transcribe words", "Turn speech into a timecoded transcript.", "Open timeline", .Timeline, p, mut v)
             auto_tool_row("at_3", .AudioWave, "Tighten pauses", "Review quiet sections before cutting.", "Open timeline", .Timeline, p, mut v)
+            auto_tool_row("at_4", .Activity, "Find beats", "Mark beats and downbeats on a timeline.", "Open timeline", .Timeline, p, mut v)
             v.text("au_fn_h", "Finishing", v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_strong(12.5) }))
-            auto_tool_row("at_4", .Scopes, "Live video scopes", "Inspect levels, color and distribution.", "Open scopes", .Scopes, p, mut v)
+            auto_tool_row("at_5", .Palette, "Auto color", "Measure exposure and white balance.", "Open timeline", .Timeline, p, mut v)
+            auto_tool_row("at_6", .Scopes, "Live video scopes", "Inspect levels, color and distribution.", "Open scopes", .Scopes, p, mut v)
+            v.text("au_dl_h", "Delivery", v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_strong(12.5) }))
+            auto_tool_row("at_7", .Film, "Check file", "Look for black frames, silence and frozen video.", "Open timeline", .Timeline, p, mut v)
+            auto_tool_row("at_8", .Download, "Make versions", "Prepare vertical, square, audio and master copies.", "Open timeline", .Timeline, p, mut v)
         }
     }
 }
@@ -754,32 +841,40 @@ pub fn draw_connections(
             if narrow {
                 v.col("cn_cols_n", ui.Box { w: .Fill, gap: 18.0 }) { mut v =>
                     v.text("cn_s1", "Services", grp_st)
-                    conn_service_row("cs_ai", .ChatBubble, "AI providers & models", "Choose an account or a local model.", .RunQuickAction { action: "open_mcp" }, p, mut v)
-                    conn_service_row("cs_mcp", .Link, "Connected apps", "Pair an MCP client and review edit permissions.", .RunQuickAction { action: "open_mcp" }, p, mut v)
-                    conn_service_row("cs_str", .Broadcast, "Streaming channels", "Set up destinations for your live output.", .GoRoom { room: .Live }, p, mut v)
+                    conn_service_row("cs_ai", .ChatBubble, "AI providers & models", "Choose an account or a local model.", .OpenSettingsTab { tab: .Account }, p, mut v)
+                    conn_service_row("cs_mcp", .Link, "Connected apps", "Pair an MCP client and review edit permissions.", .OpenSettingsTab { tab: .ConnectedApps }, p, mut v)
+                    conn_service_row("cs_str", .Broadcast, "Streaming channels", "Set up destinations for your live output.", .OpenSettingsTab { tab: .Streaming }, p, mut v)
                     v.text("cn_s2", "Studio", grp_st)
-                    conn_service_row("cs_cam", .Video, "Cameras & microphones", "Select capture devices and route audio.", .GoRoom { room: .Live }, p, mut v)
+                    conn_service_row("cs_cam", .Video, "Cameras & microphones", "Select capture devices and route audio.", .OpenSettingsTab { tab: .Devices }, p, mut v)
                     conn_service_row("cs_lt", .Sparkle, "Studio lighting", "Plan lighting or configure a local device.", .GoRoom { room: .SceneCanvas }, p, mut v)
-                    conn_service_row("cs_eng", .Folder, "Processing engine", "Choose the folder for external media tools.", .RunQuickAction { action: "open_tooling" }, p, mut v)
+                    conn_service_row("cs_eng", .Folder, "Processing engine", "Choose the folder for external media tools.", .OpenSettingsTab { tab: .Files }, p, mut v)
                 }
             } else {
                 v.row("cn_cols", ui.Box { w: .Fill, align: .Start, gap: 40.0 }) { mut v =>
                     v.col("cn_c1", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
                         v.text("cn_s1", "Services", grp_st)
-                        conn_service_row("cs_ai", .ChatBubble, "AI providers & models", "Choose an account or a local model.", .RunQuickAction { action: "open_mcp" }, p, mut v)
-                        conn_service_row("cs_mcp", .Link, "Connected apps", "Pair an MCP client and review edit permissions.", .RunQuickAction { action: "open_mcp" }, p, mut v)
-                        conn_service_row("cs_str", .Broadcast, "Streaming channels", "Set up destinations for your live output.", .GoRoom { room: .Live }, p, mut v)
+                        conn_service_row("cs_ai", .ChatBubble, "AI providers & models", "Choose an account or a local model.", .OpenSettingsTab { tab: .Account }, p, mut v)
+                        conn_service_row("cs_mcp", .Link, "Connected apps", "Pair an MCP client and review edit permissions.", .OpenSettingsTab { tab: .ConnectedApps }, p, mut v)
+                        conn_service_row("cs_str", .Broadcast, "Streaming channels", "Set up destinations for your live output.", .OpenSettingsTab { tab: .Streaming }, p, mut v)
                     }
                     v.col("cn_c2", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
                         v.text("cn_s2", "Studio", grp_st)
-                        conn_service_row("cs_cam", .Video, "Cameras & microphones", "Select capture devices and route audio.", .GoRoom { room: .Live }, p, mut v)
+                        conn_service_row("cs_cam", .Video, "Cameras & microphones", "Select capture devices and route audio.", .OpenSettingsTab { tab: .Devices }, p, mut v)
                         conn_service_row("cs_lt", .Sparkle, "Studio lighting", "Plan lighting or configure a local device.", .GoRoom { room: .SceneCanvas }, p, mut v)
-                        conn_service_row("cs_eng", .Folder, "Processing engine", "Choose the folder for external media tools.", .RunQuickAction { action: "open_tooling" }, p, mut v)
+                        conn_service_row("cs_eng", .Folder, "Processing engine", "Choose the folder for external media tools.", .OpenSettingsTab { tab: .Files }, p, mut v)
                     }
                 }
             }
             producer_studio.theme.divider_h(mut v, "cn_dv", p)
-            v.text("cn_mp", if s.tooling.connected_media_tools.len() > 0 { "▸  ${s.tooling.connected_media_tools.len()}/21 connected media tools compiled locally" } else { "▸  21 connected media tools indexed (crates/CONNECTED.md)" }, quiet)
+            let arrow = if s.conn_tools_expanded { "▾" } else { "▸" }
+            let mp_lbl = if s.tooling.connected_media_tools.len() > 0 { "$arrow  ${s.tooling.connected_media_tools.len()}/21 connected media tools compiled locally" } else { "$arrow  21 connected media tools indexed (crates/CONNECTED.md)" }
+            v.row("cn_mp_r", ui.Box { w: .Hug, align: .Center, style: v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(p.hover), radius: 7.0, pad: ui.Insets.xy(8.0, 5.0) }) }) { mut v =>
+                v.on_click(.ToggleConnToolsExpanded)
+                v.text("cn_mp", mp_lbl, quiet)
+            }
+            if s.conn_tools_expanded {
+                v.text("cn_mp_list", "media-tools · media-deliver · media-transcript · media-captions · media-textedit · media-color · media-voice · media-sync · media-steady · media-reframe · media-speakers · media-proxy · media-thumbs · media-interchange · media-music · media-library · media-check · media-assemble · media-notes · media-master · bloodshot-qa", v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_mono(11.0) }))
+            }
         }
     }
 }
@@ -787,22 +882,52 @@ pub fn draw_connections(
 pub fn draw_activity(s: producer_studio.state.AppState, p: producer_studio.theme.Palette, mut v: ui.View<producer_studio.state.Msg>) {
     let h1 = v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(28.0) })
     let quiet = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.5) })
+    let subtle = v.style(producer_studio.theme.subtle_btn_style(p))
     let group_st = v.style(producer_studio.theme.group_card_style(p))
     let thumb_st = v.style(ui.Style { bg: .Some(p.field), radius: 8.0 })
     v.scroll("ac_sc", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         v.col("ac_wrap", ui.Box { w: .Fill, pad: ui.Insets.xy(32.0, 26.0), gap: 16.0 }) { mut v =>
-            v.col("ac_hd", ui.Box { gap: 3.0 }) { mut v =>
-                v.text("ac_h", "Activity", h1)
-                v.text("ac_e", "Persisted local operations under ${s.state_dir}", quiet)
+            v.row("ac_top", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
+                v.col("ac_hd", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
+                    v.text("ac_h", "Activity", h1)
+                    v.text("ac_e", "Changes to productions, workspace notes and tools.", quiet)
+                }
+                v.button_box("ac_bk", "Back to chat", .Hug, .Hug, subtle, .GoRoom { room: .Home })
+                v.button_box("ac_rf", "Refresh", .Hug, .Hug, subtle, .ReloadDisk)
             }
+            v.row("ac_chips", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
+                let flts: [str; 6] = ["all", "artifact", "workspace", "memory", "production", "system"]
+                let lbls: [str; 6] = ["All", "Edits", "Workspaces", "Memory", "Productions", "System"]
+                for i in 0..6u64 {
+                    let f = flts[i].clone()
+                    v.button_box("af_$i", lbls[i], .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.activity_filter == f)), .SetActivityFilter { filter: f })
+                }
+            }
+            v.text("ac_day", "Today", v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_strong(12.5) }))
             v.col("ac_list", ui.Box { w: .Fill, style: group_st }) { mut v =>
+                let shown: u64 = 0
                 for i in 0..s.store.activity_log.len() {
-                    if i > 0 { producer_studio.theme.divider_h(mut v, "aldiv_$i", p) }
+                    let entry = s.store.activity_log[i]
+                    let cat = activity_category(entry)
+                    if s.activity_filter != "all" && s.activity_filter != cat { continue }
+                    if shown > 0 { producer_studio.theme.divider_h(mut v, "aldiv_$i", p) }
+                    shown += 1
                     v.row("alr_$i", ui.Box { w: .Fill, align: .Center, gap: 12.0, pad: ui.Insets.xy(16.0, 12.0) }) { mut v =>
+                        v.text("altm_$i", "Now", v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_mono(11.0) }))
                         v.row("al_th_$i", ui.Box { w: .Fixed { pt: 30.0 }, h: .Fixed { pt: 30.0 }, align: .Center, justify: .Center, style: thumb_st }) { mut v =>
-                            producer_studio.icons.draw_icon(mut v, "ali_$i", .Activity, 14.0, p.accent_text)
+                            producer_studio.icons.draw_icon(mut v, "ali_$i", .Activity, 14.0, p.muted)
                         }
-                        v.text("al_$i", s.store.activity_log[i], v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_body(13.0) }))
+                        v.col("alm_$i", ui.Box { w: .Fill, gap: 1.5 }) { mut v =>
+                            v.text("al_$i", entry, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_body(13.0) }))
+                            v.text("alc_$i", cat, v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_body(11.5) }))
+                        }
+                    }
+                }
+                if shown == 0 {
+                    v.col("ac_emp", ui.Box { w: .Fill, align: .Center, gap: 10.0, pad: ui.Insets.xy(20.0, 32.0) }) { mut v =>
+                        v.text("ace_h", "No matching events", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(15.0) }))
+                        v.text("ace_s", "Try another category or show all activity.", quiet)
+                        v.button_box("ace_all", "Show all", .Hug, .Hug, subtle, .SetActivityFilter { filter: "all" })
                     }
                 }
             }
@@ -886,12 +1011,17 @@ priv fn draw_mini_studio(
     cv_box(mut c, 30.5 * sx, 11.5 * sy, 33.5 * sx, 96.5 * sy, rail)
 
     if split_dark {
-        // Diagonal light/dark split matching Match Windows card in 13-settings-look-dark.png
+        // Razor-straight diagonal light/dark split matching Match Windows card in 13-settings-look-dark.png
         let d_bg = ui.Color.from_rgb(0x0F0F0Fu32, 1.0)
         let d_rail = ui.Color.from_rgb(0x1B1B1Bu32, 1.0)
-        c.tri_solid(ui.canvas.Pt { x: w * 0.56, y: 0.0 }, ui.canvas.Pt { x: w, y: 0.0 }, ui.canvas.Pt { x: w, y: h }, d_bg, 0u32)
-        c.tri_solid(ui.canvas.Pt { x: w * 0.56, y: 0.0 }, ui.canvas.Pt { x: w, y: h }, ui.canvas.Pt { x: w * 0.36, y: h }, d_bg, 0u32)
-        cv_box(mut c, w * 0.52, 0.0, w * 0.48, 11.0 * sy, d_rail)
+        let top_x = w * 0.58
+        let bot_x = w * 0.38
+        let tb_y = 11.0 * sy
+        let tb_x = top_x + (bot_x - top_x) * (tb_y / h)
+        c.tri_solid(ui.canvas.Pt { x: top_x, y: 0.0 }, ui.canvas.Pt { x: w, y: 0.0 }, ui.canvas.Pt { x: w, y: h }, d_bg, 0u32)
+        c.tri_solid(ui.canvas.Pt { x: top_x, y: 0.0 }, ui.canvas.Pt { x: w, y: h }, ui.canvas.Pt { x: bot_x, y: h }, d_bg, 0u32)
+        c.tri_solid(ui.canvas.Pt { x: top_x, y: 0.0 }, ui.canvas.Pt { x: w, y: 0.0 }, ui.canvas.Pt { x: w, y: tb_y }, d_rail, 0u32)
+        c.tri_solid(ui.canvas.Pt { x: top_x, y: 0.0 }, ui.canvas.Pt { x: w, y: tb_y }, ui.canvas.Pt { x: tb_x, y: tb_y }, d_rail, 0u32)
     }
 
     // Mini sidebar bars
@@ -1428,18 +1558,6 @@ pub fn draw_settings(
                                     v.button_box("dn_s", "Large", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.density_kind == .Spacious)), .SetDensity { density: .Spacious })
                                 }
                             }
-                            producer_studio.theme.divider_h(mut v, "lk_dlv", p)
-                            v.row("lkl_row", ui.Box { w: .Fill, align: .Center, gap: 12.0 }) { mut v =>
-                                v.col("lkl_meta", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
-                                    v.text("lkl_l", "Experience level", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.5) }))
-                                    v.text("lkl_s", "Controls progressive disclosure in Studio and Edit.", quiet)
-                                }
-                                v.row("lkl_r", ui.Box { w: .Hug, gap: 2.0, pad: ui.Insets.all(2.0), style: v.style(ui.Style { bg: .Some(p.field), border: .Some(p.rim), border_w: 1.0, radius: 9.0 }) }) { mut v =>
-                                    v.button_box("sl_cr", "Create", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.experience_level == .Create)), .SetExperienceLevel { level: .Create })
-                                    v.button_box("sl_dr", "Direct", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.experience_level == .Direct)), .SetExperienceLevel { level: .Direct })
-                                    v.button_box("sl_pr", "Pro", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.experience_level == .Professional)), .SetExperienceLevel { level: .Professional })
-                                }
-                            }
                         }
                         v.text("lk_ea", "Easier to see", h2)
                         v.col("lk_ac", ui.Box { w: .Fill, gap: 12.0, style: card }) { mut v =>
@@ -1485,6 +1603,17 @@ pub fn draw_settings(
                                     monitor_thumb_card("sc_blk", "Black", "black", "off", s.empty_monitor == "black", .SetEmptyMonitor { scenery: "black" }, p, mut v)
                                 }
                             }
+                            producer_studio.theme.divider_h(mut v, "lk_d_chr", p)
+                            v.row("lkc_row", ui.Box { w: .Fill, align: .Center, gap: 12.0 }) { mut v =>
+                                v.col("lkc_meta", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                                    v.text("lkc_l", "Monitor buttons", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.5) }))
+                                    v.text("lkc_s", "Overlay transport controls on the monitor.", quiet)
+                                }
+                                v.row("lkc_r", ui.Box { w: .Hug, gap: 2.0, pad: ui.Insets.all(2.0), style: v.style(ui.Style { bg: .Some(p.field), border: .Some(p.rim), border_w: 1.0, radius: 9.0 }) }) { mut v =>
+                                    v.button_box("mc_au", "On hover", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.monitor_chrome == "auto")), .SetMonitorChrome { chrome: "auto" })
+                                    v.button_box("mc_fx", "Always", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.monitor_chrome == "fixed")), .SetMonitorChrome { chrome: "fixed" })
+                                }
+                            }
                         }
                     }
                     .Layout => {
@@ -1526,15 +1655,15 @@ pub fn draw_settings(
                         }
                         v.text("sh_nav_h", "Navigation & chrome", h2)
                         v.col("sh_nav", ui.Box { w: .Fill, gap: 11.0, style: card }) { mut v =>
-                            shortcut_row("sk_pal", "Command palette", "Jump to an app, mode, or action.", "Ctrl+K", p, mut v)
+                            shortcut_row("sk_pal", "Command palette", "Jump to a room, hub, or action.", "Ctrl+K", p, mut v)
                             producer_studio.theme.divider_h(mut v, "sk_nd1", p)
-                            shortcut_row("sk_lch", "Open Launcher", "Return to Home and project templates.", "Ctrl+1", p, mut v)
+                            shortcut_row("sk_lch", "Home", "Return to Home and quick actions.", "Ctrl+1", p, mut v)
                             producer_studio.theme.divider_h(mut v, "sk_nd2", p)
-                            shortcut_row("sk_liv", "Producer Live", "Open live capture and scene switcher.", "Ctrl+2", p, mut v)
+                            shortcut_row("sk_liv", "Record & live", "Open live capture and scene switcher.", "Ctrl+2", p, mut v)
                             producer_studio.theme.divider_h(mut v, "sk_nd3", p)
-                            shortcut_row("sk_stu", "Producer Studio", "Open 3D Studio and AI workflows.", "Ctrl+3", p, mut v)
+                            shortcut_row("sk_stu", "Scene canvas", "Open the 1920×1080 scene editor.", "Ctrl+3", p, mut v)
                             producer_studio.theme.divider_h(mut v, "sk_nd4", p)
-                            shortcut_row("sk_edi", "Producer Edit", "Open monitor and multitrack timeline.", "Ctrl+4", p, mut v)
+                            shortcut_row("sk_edi", "Edit timeline", "Open monitor and multitrack timeline.", "Ctrl+4", p, mut v)
                             producer_studio.theme.divider_h(mut v, "sk_nd5", p)
                             shortcut_row("sk_sb", "Show or hide sidebar", "Collapse between 240pt and 56pt rail.", "Ctrl+\\", p, mut v)
                             producer_studio.theme.divider_h(mut v, "sk_nd6", p)

@@ -1,7 +1,0 @@
-namespace producer_live_app
-
-pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
-    provide { std.Unsafe, obs_bridge.obs.ObsWin, obs_bridge.media.NativeWin, std.sys.Host, ui.WindowHost } {
-        producer_studio.run_app(.Some(.Live), "Producer Live")
-    }
-}
