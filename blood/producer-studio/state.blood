@@ -72,6 +72,7 @@ pub enum CanvasTool {
 pub enum Room {
     Home
     Live
+    SceneCanvas
     Scopes
     Film
     Art
@@ -79,7 +80,10 @@ pub enum Room {
     Workflows
     Productions
     Library
+    Team
+    Automations
     Workspaces
+    Connections
     Activity
     Settings
 }
@@ -168,6 +172,11 @@ pub enum Msg {
     GoRoom { room: Room }
     ToggleSidebar
     ToggleRoomsDrawer
+    ToggleStudioToolsMenu
+    CloseStudioToolsMenu
+    BackFromSettings
+    ToggleLiveMixer
+    TriggerLiveCue { label: str }
     ToggleCinema
     ToggleTeleprompter
     ToggleShortcuts
@@ -374,9 +383,9 @@ pub fn LaunchOpts.default() -> LaunchOpts {
         projects_grid: false
         left_tab: .Layers
         right_tab: .Agent
-        right_open: true
+        right_open: false
         menu_open: false
-        room: .Live
+        room: .Home
         theme: .Dark
         accent: .Cobalt
         film_view: .Script
@@ -384,7 +393,7 @@ pub fn LaunchOpts.default() -> LaunchOpts {
         scene_aspect: "16:9"
         run_qc: false
         wf_tab: .Pipeline
-        settings_tab: .Tooling
+        settings_tab: .Look
         split_chat: false
         width: 1440.0
         height: 900.0
@@ -436,9 +445,9 @@ pub fn parse_launch_opts() -> LaunchOpts needs { std.sys.Env } {
     let projects_grid = false
     let left_tab: LeftPaneTab = .Layers
     let right_tab: RightPaneTab = .Agent
-    let right_open = true
+    let right_open = false
     let menu_open = false
-    let room: Room = .Live
+    let room: Room = .Home
     let theme: producer_studio.theme.ThemeKind = .Dark
     let accent: producer_studio.theme.AccentKind = .Cobalt
     let film_view: FilmView = .Script
@@ -446,7 +455,7 @@ pub fn parse_launch_opts() -> LaunchOpts needs { std.sys.Env } {
     let scene_aspect: str = "16:9"
     let run_qc = false
     let wf_tab: WfTab = .Pipeline
-    let settings_tab: SettingsTab = .Tooling
+    let settings_tab: SettingsTab = .Look
     let split_chat = false
     let width: f32 = 1440.0
     let height: f32 = 900.0
@@ -458,10 +467,10 @@ pub fn parse_launch_opts() -> LaunchOpts needs { std.sys.Env } {
         let a = args[i]
         if a == "--app" && i + 1 < args.len() {
             let av = std.text.ascii_lower_str(args[i + 1])
-            if av == "live" { active_app = .Live; mode = .LiveStreaming }
-            else if av == "studio" { active_app = .Studio; mode = .Projects; project_tab = .Studio3D }
-            else if av == "edit" { active_app = .Edit; mode = .Projects; project_tab = .Editor }
-            else { active_app = .Launcher }
+            if av == "live" { active_app = .Live; mode = .LiveStreaming; room = .Live; live_tab = .ControlRoom }
+            else if av == "studio" { active_app = .Studio; mode = .Projects; project_tab = .Studio3D; room = .Workflows }
+            else if av == "edit" { active_app = .Edit; mode = .Projects; project_tab = .Editor; room = .Timeline }
+            else { active_app = .Launcher; mode = .Projects; room = .Home }
             app_explicit = true
             i += 2; continue
         }
@@ -476,8 +485,8 @@ pub fn parse_launch_opts() -> LaunchOpts needs { std.sys.Env } {
         if a == "--palette-open" { palette_open = true; i += 1; continue }
         if a == "--mode" && i + 1 < args.len() {
             let mv = args[i + 1]
-            if mv == "live" || mv == "streaming" { mode = .LiveStreaming; if !app_explicit { active_app = .Live } }
-            else if mv == "settings" { mode = .Settings }
+            if mv == "live" || mv == "streaming" { mode = .LiveStreaming; room = .Live; if !app_explicit { active_app = .Live } }
+            else if mv == "settings" { mode = .Settings; room = .Settings }
             else { mode = .Projects; if !app_explicit { active_app = .Studio } }
             i += 2; continue
         }
@@ -487,16 +496,17 @@ pub fn parse_launch_opts() -> LaunchOpts needs { std.sys.Env } {
             else if tv == "film" { project_tab = .Film; room = .Film }
             else if tv == "3d" || tv == "workflows" || tv == "studio3d" { project_tab = .Studio3D; room = .Workflows }
             else if tv == "scopes" { project_tab = .Scopes; room = .Scopes }
-            else if tv == "assets" || tv == "library" || tv == "art" { project_tab = .Assets; room = .Library }
-            else { project_tab = .SceneEditor; room = .Live }
+            else if tv == "assets" || tv == "library" { project_tab = .Assets; room = .Library }
+            else if tv == "art" { project_tab = .Assets; room = .Art }
+            else { project_tab = .SceneEditor; room = .SceneCanvas }
             i += 2; continue
         }
         if a == "--live-tab" && i + 1 < args.len() {
             let lv = args[i + 1]
-            if lv == "scene" { live_tab = .SceneEditor }
-            else if lv == "mixer" || lv == "audio" { live_tab = .AudioMixer }
-            else if lv == "scopes" { live_tab = .Scopes }
-            else { live_tab = .ControlRoom }
+            if lv == "scene" { live_tab = .SceneEditor; room = .SceneCanvas }
+            else if lv == "mixer" || lv == "audio" { live_tab = .AudioMixer; room = .Live }
+            else if lv == "scopes" { live_tab = .Scopes; room = .Scopes }
+            else { live_tab = .ControlRoom; room = .Live }
             i += 2; continue
         }
         if a == "--projects-grid" { projects_grid = true; mode = .Projects; i += 1; continue }
@@ -517,18 +527,23 @@ pub fn parse_launch_opts() -> LaunchOpts needs { std.sys.Env } {
         }
         if a == "--room" && i + 1 < args.len() {
             let rv = args[i + 1]
-            if rv == "film" { room = .Film; mode = .Projects; project_tab = .Film }
-            else if rv == "workflows" { room = .Workflows; mode = .Projects; project_tab = .Studio3D }
-            else if rv == "scopes" || rv == "lab" { room = .Scopes; mode = .Projects; project_tab = .Scopes }
-            else if rv == "live" { room = .Live; mode = .LiveStreaming; live_tab = .ControlRoom }
-            else if rv == "timeline" { room = .Timeline; mode = .Projects; project_tab = .Editor }
-            else if rv == "art" { room = .Art; mode = .Projects; project_tab = .Assets }
-            else if rv == "productions" { room = .Productions; mode = .Projects; projects_grid = true }
-            else if rv == "library" { room = .Library; mode = .Projects; project_tab = .Assets }
-            else if rv == "workspaces" { room = .Workspaces; mode = .Projects; projects_grid = true }
-            else if rv == "activity" { room = .Activity; mode = .Projects; projects_grid = true }
+            if rv == "home" { room = .Home; mode = .Projects; active_app = .Launcher }
+            else if rv == "film" { room = .Film; mode = .Projects; project_tab = .Film; active_app = .Edit }
+            else if rv == "workflows" || rv == "3d" { room = .Workflows; mode = .Projects; project_tab = .Studio3D; active_app = .Studio }
+            else if rv == "scopes" || rv == "lab" { room = .Scopes; mode = .Projects; project_tab = .Scopes; active_app = .Edit }
+            else if rv == "live" { room = .Live; mode = .LiveStreaming; live_tab = .ControlRoom; active_app = .Live }
+            else if rv == "canvas" || rv == "design" { room = .SceneCanvas; mode = .Projects; project_tab = .SceneEditor; active_app = .Studio }
+            else if rv == "edit" || rv == "timeline" { room = .Timeline; mode = .Projects; project_tab = .Editor; active_app = .Edit }
+            else if rv == "art" { room = .Art; mode = .Projects; project_tab = .Assets; active_app = .Studio }
+            else if rv == "productions" { room = .Productions; mode = .Projects; active_app = .Launcher }
+            else if rv == "library" { room = .Library; mode = .Projects; project_tab = .Assets; active_app = .Launcher }
+            else if rv == "team" { room = .Team; mode = .Projects; active_app = .Launcher }
+            else if rv == "automations" { room = .Automations; mode = .Projects; active_app = .Launcher }
+            else if rv == "workspaces" { room = .Workspaces; mode = .Projects; active_app = .Launcher }
+            else if rv == "connections" { room = .Connections; mode = .Projects; active_app = .Launcher }
+            else if rv == "activity" { room = .Activity; mode = .Projects; active_app = .Launcher }
             else if rv == "settings" || rv == "system" { room = .Settings; mode = .Settings }
-            else { room = .Live; mode = .Projects; project_tab = .SceneEditor }
+            else { room = .Home; mode = .Projects; active_app = .Launcher }
             i += 2; continue
         }
         if a == "--theme" && i + 1 < args.len() {
@@ -623,6 +638,10 @@ pub struct AppState {
     pub right_pane_tab: RightPaneTab
     pub right_panel_open: bool
     pub mode_menu_open: bool
+    pub studio_tools_menu_open: bool
+    pub live_mixer_open: bool
+    pub prev_room: Room
+    pub active_live_cue: str
     pub canvas_tool: CanvasTool
     pub canvas_zoom: u32
     pub assets_art_view: bool
@@ -918,6 +937,10 @@ pub fn init_state(opts: LaunchOpts, live_probe: bool) -> AppState needs { obs_br
         right_pane_tab: opts.right_tab
         right_panel_open: opts.right_open
         mode_menu_open: opts.menu_open
+        studio_tools_menu_open: false
+        live_mixer_open: false
+        prev_room: .Home
+        active_live_cue: ""
         canvas_tool: .Select
         canvas_zoom: 100
         assets_art_view: false
@@ -1017,17 +1040,22 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
         .ToggleModeMenu => { s.mode_menu_open = !s.mode_menu_open }
         .CloseModeMenu => { s.mode_menu_open = false }
         .SetMode { mode } => {
+            if mode == .Settings && s.room != .Settings {
+                s.prev_room = s.room
+            }
             s.mode = mode
             s.mode_menu_open = false
+            s.studio_tools_menu_open = false
             match mode {
                 .LiveStreaming => {
-                    s.room = if s.live_tab == .Scopes { .Scopes } else { .Live }
+                    s.active_app = .Live
+                    s.room = if s.live_tab == .Scopes { .Scopes } else if s.live_tab == .SceneEditor { .SceneCanvas } else { .Live }
                     s.tex.monitor_dirty = true
                 }
                 .Projects => {
                     s.projects_grid_open = false
                     s.room = match s.project_tab {
-                        .SceneEditor => .Live
+                        .SceneEditor => .SceneCanvas
                         .Editor => .Timeline
                         .Film => .Film
                         .Studio3D => .Workflows
@@ -1047,20 +1075,27 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
             s.projects_grid_open = false
             s.project_tab = tab
             s.mode_menu_open = false
+            s.studio_tools_menu_open = false
             s.room = match tab {
-                .SceneEditor => .Live
+                .SceneEditor => .SceneCanvas
                 .Editor => .Timeline
                 .Film => .Film
                 .Studio3D => .Workflows
                 .Scopes => .Scopes
                 .Assets => if s.assets_art_view { .Art } else { .Library }
             }
+            match tab {
+                .Editor | .Film | .Scopes => { s.active_app = .Edit }
+                _ => { s.active_app = .Studio }
+            }
             if tab == .Scopes || tab == .SceneEditor { s.tex.monitor_dirty = true }
         }
         .ToggleProjectsGrid => {
             s.mode = .Projects
             s.projects_grid_open = !s.projects_grid_open
+            s.room = if s.projects_grid_open { .Productions } else { .SceneCanvas }
             s.mode_menu_open = false
+            s.studio_tools_menu_open = false
         }
         .OpenProject { idx } => {
             if idx < s.store.productions.len() {
@@ -1070,14 +1105,20 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
             s.mode = .Projects
             s.projects_grid_open = false
             s.project_tab = .SceneEditor
+            s.room = .SceneCanvas
+            s.active_app = .Studio
             s.mode_menu_open = false
+            s.studio_tools_menu_open = false
             s.tex.monitor_dirty = true
         }
         .SetLiveTab { tab } => {
             s.mode = .LiveStreaming
+            s.active_app = .Live
             s.live_tab = tab
             s.mode_menu_open = false
-            s.room = if tab == .Scopes { .Scopes } else { .Live }
+            s.studio_tools_menu_open = false
+            if tab == .AudioMixer { s.live_mixer_open = true }
+            s.room = if tab == .Scopes { .Scopes } else if tab == .SceneEditor { .SceneCanvas } else { .Live }
             s.tex.monitor_dirty = true
         }
         .SetLeftPaneTab { tab } => { s.left_pane_tab = tab }
@@ -1283,23 +1324,40 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
         }
         .SceneSearchChange { change } => { let _ = s.scene_search_field.apply_change(change) }
         .GoRoom { room } => {
+            if room == .Settings && s.room != .Settings {
+                s.prev_room = s.room
+            }
             s.room = room
             s.mode_menu_open = false
+            s.studio_tools_menu_open = false
+            s.projects_grid_open = false
             match room {
                 .Settings => { s.mode = .Settings; s.proposals = obs_bridge.studio_store.load_proposals(s.state_dir) }
-                .Live => { s.mode = .LiveStreaming; s.live_tab = .ControlRoom; s.tex.monitor_dirty = true }
-                .Film => { s.mode = .Projects; s.projects_grid_open = false; s.project_tab = .Film }
-                .Timeline => { s.mode = .Projects; s.projects_grid_open = false; s.project_tab = .Editor }
-                .Workflows => { s.mode = .Projects; s.projects_grid_open = false; s.project_tab = .Studio3D }
-                .Scopes => { s.mode = .Projects; s.projects_grid_open = false; s.project_tab = .Scopes; s.tex.monitor_dirty = true }
-                .Art => { s.mode = .Projects; s.projects_grid_open = false; s.project_tab = .Assets; s.assets_art_view = true }
-                .Library => { s.mode = .Projects; s.projects_grid_open = false; s.project_tab = .Assets; s.assets_art_view = false }
-                .Productions | .Workspaces | .Activity => { s.mode = .Projects; s.projects_grid_open = true }
-                .Home => { s.mode = .Projects; s.projects_grid_open = false; s.project_tab = .SceneEditor }
+                .Live => { s.mode = .LiveStreaming; s.active_app = .Live; s.live_tab = .ControlRoom; s.tex.monitor_dirty = true }
+                .SceneCanvas => { s.mode = .Projects; s.active_app = .Studio; s.project_tab = .SceneEditor; s.tex.monitor_dirty = true }
+                .Film => { s.mode = .Projects; s.active_app = .Edit; s.project_tab = .Film }
+                .Timeline => { s.mode = .Projects; s.active_app = .Edit; s.project_tab = .Editor }
+                .Workflows => { s.mode = .Projects; s.active_app = .Studio; s.project_tab = .Studio3D }
+                .Scopes => { s.mode = .Projects; s.active_app = .Edit; s.project_tab = .Scopes; s.tex.monitor_dirty = true }
+                .Art => { s.mode = .Projects; s.active_app = .Studio; s.project_tab = .Assets; s.assets_art_view = true }
+                .Library => { s.mode = .Projects; s.active_app = .Launcher; s.project_tab = .Assets; s.assets_art_view = false }
+                .Productions | .Team | .Automations | .Workspaces | .Connections | .Activity => { s.mode = .Projects; s.active_app = .Launcher }
+                .Home => { s.mode = .Projects; s.active_app = .Launcher }
             }
         }
         .ToggleSidebar => { s.sidebar_open = !s.sidebar_open }
         .ToggleRoomsDrawer => { s.rooms_drawer_open = !s.rooms_drawer_open }
+        .ToggleStudioToolsMenu => { s.studio_tools_menu_open = !s.studio_tools_menu_open; s.mode_menu_open = false }
+        .CloseStudioToolsMenu => { s.studio_tools_menu_open = false }
+        .BackFromSettings => {
+            let dest: Room = if s.prev_room == .Settings { .Home } else { s.prev_room }
+            update_state(mut s, .GoRoom { room: dest })
+        }
+        .ToggleLiveMixer => { s.live_mixer_open = !s.live_mixer_open }
+        .TriggerLiveCue { label } => {
+            s.active_live_cue = label.clone()
+            set_toast(mut s, "Cue: $label", false)
+        }
         .ToggleCinema => { s.cinema_mode = !s.cinema_mode }
         .ToggleTeleprompter => { s.teleprompter_open = !s.teleprompter_open }
         .ToggleShortcuts => { s.shortcuts_open = !s.shortcuts_open }
@@ -1383,10 +1441,16 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
         .SetHomeFilter { filter } => { s.home_filter = filter }
         .NewChat => {
             let tid = "th${s.store.threads.len() + 1}"
-            s.store.threads.push(obs_bridge.studio_store.ChatThread { id: tid.clone(), title: "New Agent chat", subtitle: "Local AI ready", messages: [] })
+            s.store.threads.push(obs_bridge.studio_store.ChatThread { id: tid.clone(), title: "New chat", subtitle: "Local AI ready", messages: [] })
             s.store.active_thread_id = tid
             s.right_pane_tab = .Agent
-            s.right_panel_open = true
+            if s.room == .Home || s.room == .Activity || s.room == .Productions || s.room == .Library || s.room == .Team || s.room == .Automations || s.room == .Workspaces || s.room == .Connections {
+                s.room = .Home
+                s.mode = .Projects
+                s.active_app = .Launcher
+            } else {
+                s.split_chat = true
+            }
             persist_store(s)
         }
         .SelectThread { idx } => {
@@ -1403,7 +1467,11 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
         .RunCommand => {
             let text = s.cmd_field.value.trim().clone()
             if text.len() > 0 {
+                let was_home = s.room == .Home
                 producer_studio.director.run_director_prompt(mut s, text)
+                if was_home && s.room != .Home && s.room != .Settings {
+                    s.split_chat = true
+                }
                 s.cmd_field.set("")
                 persist_store(s)
             }
@@ -1900,7 +1968,8 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
                 s.mode = .Projects
                 s.projects_grid_open = false
                 s.project_tab = .SceneEditor
-                s.room = .Live
+                s.room = .SceneCanvas
+                s.active_app = .Studio
             }
         }
         .CreateProduction { kind } => {
@@ -2019,12 +2088,14 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
         .SetActiveApp { app } => {
             s.active_app = app
             s.mode_menu_open = false
+            s.studio_tools_menu_open = false
             s.palette_open = false
+            s.projects_grid_open = false
             match app {
-                .Launcher => { s.mode = .Projects }
-                .Live => { s.mode = .LiveStreaming; s.room = .Live; s.tex.monitor_dirty = true }
-                .Studio => { s.mode = .Projects; s.projects_grid_open = false; s.project_tab = .Studio3D; s.room = .Workflows }
-                .Edit => { s.mode = .Projects; s.projects_grid_open = false; s.project_tab = .Editor; s.room = .Timeline }
+                .Launcher => { s.mode = .Projects; s.room = .Home }
+                .Live => { s.mode = .LiveStreaming; s.live_tab = .ControlRoom; s.room = .Live; s.tex.monitor_dirty = true }
+                .Studio => { s.mode = .Projects; s.project_tab = .Studio3D; s.room = .Workflows }
+                .Edit => { s.mode = .Projects; s.project_tab = .Editor; s.room = .Timeline }
             }
         }
         .SetExperienceLevel { level } => {
@@ -2051,9 +2122,9 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
                     s.project_summary = sum
                     s.render_queue_count = producer_core.scheduler.load_queue(s.project_dir).jobs.len()
                     let target = producer_core.project.default_app_for_template(template)
-                    if target == "live" { s.active_app = .Live; s.mode = .LiveStreaming }
-                    else if target == "edit" { s.active_app = .Edit; s.mode = .Projects; s.project_tab = .Editor }
-                    else { s.active_app = .Studio; s.mode = .Projects; s.project_tab = .Studio3D }
+                    if target == "live" { s.active_app = .Live; s.mode = .LiveStreaming; s.live_tab = .ControlRoom; s.room = .Live }
+                    else if target == "edit" { s.active_app = .Edit; s.mode = .Projects; s.project_tab = .Editor; s.room = .Timeline }
+                    else { s.active_app = .Studio; s.mode = .Projects; s.project_tab = .Studio3D; s.room = .Workflows }
                     set_toast(mut s, "Created .producer project '$name' ($template).", false)
                 }
                 .Err(e) => set_toast(mut s, e, true)
@@ -2070,9 +2141,9 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
                     }
                     s.last_plan_summary = "Planned ${plan.recommended_template} (${plan.steps.len()} steps, rev ${plan.project_revision_after})"
                     s.active_app = if plan.recommended_app == "live" { .Live } else if plan.recommended_app == "edit" { .Edit } else { .Studio }
-                    if s.active_app == .Live { s.mode = .LiveStreaming }
-                    else if s.active_app == .Edit { s.mode = .Projects; s.project_tab = .Editor }
-                    else { s.mode = .Projects; s.project_tab = .Studio3D }
+                    if s.active_app == .Live { s.mode = .LiveStreaming; s.live_tab = .ControlRoom; s.room = .Live }
+                    else if s.active_app == .Edit { s.mode = .Projects; s.project_tab = .Editor; s.room = .Timeline }
+                    else { s.mode = .Projects; s.project_tab = .Studio3D; s.room = .Workflows }
                     set_toast(mut s, "Intelligence configured ${plan.recommended_template} (scene ${plan.created_scene_id}).", false)
                 }
                 .Err(e) => set_toast(mut s, e, true)
@@ -2086,6 +2157,7 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
                     s.active_app = .Edit
                     s.mode = .Projects
                     s.project_tab = .Editor
+                    s.room = .Timeline
                     s.palette_open = false
                     set_toast(mut s, "Registered live take in Edit ($clip_id) without manual export.", false)
                 }

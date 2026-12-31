@@ -349,18 +349,21 @@ def suite_5_visual_and_binaries(td: Path) -> dict:
     ui_state = td / "ui_state"
     ui_state.mkdir(parents=True, exist_ok=True)
     renders = [
-        ("launcher-dark-1440.png", [APP_EXE, "--app", "launcher", "--theme", "dark", "--width", "1440", "--height", "900"]),
-        ("launcher-light-1440.png", [APP_EXE, "--app", "launcher", "--theme", "light", "--width", "1440", "--height", "900"]),
-        ("launcher-obsidian-1440.png", [APP_EXE, "--app", "launcher", "--theme", "obsidian", "--width", "1440", "--height", "900"]),
+        ("home-dark-1440.png", [APP_EXE, "--app", "launcher", "--theme", "dark", "--width", "1440", "--height", "900"]),
+        ("home-light-1440.png", [APP_EXE, "--app", "launcher", "--theme", "light", "--width", "1440", "--height", "900"]),
+        ("home-obsidian-1440.png", [APP_EXE, "--app", "launcher", "--theme", "obsidian", "--width", "1440", "--height", "900"]),
+        ("home-dark-390.png", [APP_EXE, "--app", "launcher", "--theme", "dark", "--width", "390", "--height", "844"]),
+        ("productions-dark-1440.png", [APP_EXE, "--room", "productions", "--theme", "dark", "--width", "1440", "--height", "900"]),
+        ("automations-dark-1440.png", [APP_EXE, "--room", "automations", "--theme", "dark", "--width", "1440", "--height", "900"]),
+        ("connections-dark-1440.png", [APP_EXE, "--room", "connections", "--theme", "dark", "--width", "1440", "--height", "900"]),
         ("live-dark-1440.png", [LIVE_EXE, "--theme", "dark", "--width", "1440", "--height", "900"]),
+        ("canvas-dark-1440.png", [APP_EXE, "--room", "canvas", "--theme", "dark", "--width", "1440", "--height", "900"]),
         ("studio-dark-1440.png", [STUDIO_EXE, "--theme", "dark", "--width", "1440", "--height", "900"]),
-        ("studio-light-1440.png", [STUDIO_EXE, "--theme", "light", "--width", "1440", "--height", "900"]),
         ("edit-dark-1440.png", [EDIT_EXE, "--theme", "dark", "--width", "1440", "--height", "900"]),
-        ("edit-light-1440.png", [EDIT_EXE, "--theme", "light", "--width", "1440", "--height", "900"]),
-        ("edit-dark-390.png", [EDIT_EXE, "--theme", "dark", "--width", "390", "--height", "844"]),
+        ("scopes-split-dark-1440.png", [APP_EXE, "--room", "scopes", "--split", "--theme", "dark", "--width", "1440", "--height", "900"]),
+        ("settings-look-dark-1440.png", [APP_EXE, "--room", "settings", "--settings-tab", "look", "--theme", "dark", "--width", "1440", "--height", "900"]),
+        ("settings-tooling-dark-1440.png", [APP_EXE, "--room", "settings", "--settings-tab", "tooling", "--theme", "dark", "--width", "1440", "--height", "900"]),
         ("palette-dark-1440.png", [APP_EXE, "--app", "launcher", "--palette-open", "--theme", "dark", "--width", "1440", "--height", "900"]),
-        ("palette-light-1440.png", [APP_EXE, "--app", "launcher", "--palette-open", "--theme", "light", "--width", "1440", "--height", "900"]),
-        ("settings-dark-1440.png", [APP_EXE, "--mode", "settings", "--theme", "dark", "--width", "1440", "--height", "900"]),
     ]
     out = {}
     for fname, base_cmd in renders:

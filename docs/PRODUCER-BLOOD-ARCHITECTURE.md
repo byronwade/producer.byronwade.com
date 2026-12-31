@@ -44,7 +44,7 @@ flowchart LR
 
 ## Blood `v0.0.28` Capabilities & Pre-Alpha Limits
 
-- **Verified working:** Native Windows x86_64 builds (`clang 22.1.8` + `lld-link`), D3D12 + DirectWrite headless PNG rendering (`~724–2,176 us` GPU submit on host RTX 3080), Win32 `LoadLibraryExW` OBS probing, Win32 JobObject-contained subprocess bridges for FFmpeg 9.1 and Blender 5.2, strict JSON codecs, and workspace-scoped native unit tests.
+- **Verified working:** Native Windows x86_64 builds (`clang 22.1.8` + `lld-link`), D3D12 + DirectWrite headless PNG rendering (`~538–912 us` GPU submit on host RTX 3080), Win32 `LoadLibraryExW` OBS probing, Win32 JobObject-contained subprocess bridges for FFmpeg 9.1 and Blender 5.2, strict JSON codecs, and workspace-scoped native unit tests.
 - **Deliberately avoided / limits:**
   - Pre-alpha language; no backward-compatibility guarantees prior to `1.0`.
   - Unaudited built-in networking/crypto (`http`, `tls`, `tls.io`, `crypto.awslc`, `tls.awslc`) are never imported.
@@ -73,21 +73,21 @@ flowchart LR
 ## Measured Verification Baselines
 
 Hardware: `NVIDIA GeForce RTX 3080` (`10,240 MiB` VRAM), Windows, Python `3.12.10`, Node `v22.21.1`.
-Key commits on branch `t3/merge-cleanup-rebuild-producer`: `138764e` (merged unmerged tooling/`blood/`/`scene_speed.rs`), `ab65dd5` (Thorbis sync + `producer-core` + FFmpeg/Blender bridges), `94f1ac7` (Launcher/Live/Studio/Edit + Palette + 89-tool MCP + 4 program-root packages).
+Key commits on branch `t3/merge-cleanup-rebuild-producer`: `138764e` (merged unmerged tooling/`blood/`/`scene_speed.rs`), `ab65dd5` (Thorbis sync + `producer-core` + FFmpeg/Blender bridges), `94f1ac7` (Launcher/Live/Studio/Edit + Palette + 89-tool MCP + 4 program-root packages), `d1870b8` (initial Thorbis UI + 6-suite acceptance), plus this Rust-UI parity rebuild.
 
-- `blood/producer-blood.exe`: `3,984,896` bytes
-- `blood/producer-live.exe`: `3,980,800` bytes
-- `blood/producer-studio.exe`: `3,972,096` bytes
-- `blood/producer-edit.exe`: `3,992,576` bytes
+- `blood/producer-blood.exe`: `4,115,968` bytes
+- `blood/producer-live.exe`: `4,107,264` bytes
+- `blood/producer-studio.exe`: `4,109,312` bytes
+- `blood/producer-edit.exe`: `4,118,528` bytes
 - `blood/producer-mcp-blood.exe`: `2,046,976` bytes
 - `target/release/producer.exe`: `39,137,280` bytes (clean, zero personal paths)
 - `target/release/producer-mcp.exe`: `6,469,120` bytes (clean, zero personal paths)
 - `blood check --all-errors`: `ok: check` (exit 0)
-- `blood test --show-output`: `46/46` passed
-- `blood/design/verify_thorbis_sync.py`: `PASS` (`exact_match`, floating `14px` sheet + `Ctrl+K` focus ring + zero nav blue washes)
+- `blood test --show-output`: `47/47` passed
+- `blood/design/verify_thorbis_sync.py`: `PASS` (`exact_match`, `240pt` sidebar + floating `14px` sheet + `Ctrl+K` focus ring + zero nav blue washes)
 - `blood/verify_parity.py`: `8/8` match
 - `blood/verify_blood_slice.py`: `121/121` stdio E2E checks
-- `blood/verify_acceptance.py`: `6/6` suites passed, 12 headless D3D12 PNGs visually inspected across Dark, Obsidian, Light, and `390px` mobile (see [blood/MIGRATION.md](../blood/MIGRATION.md) for per-suite byte counts and durations)
+- `blood/verify_acceptance.py`: `6/6` suites passed, 15 headless D3D12 PNGs visually inspected side-by-side against Rust `studio-ui/` across Home (Dark/Obsidian/Light/`390px`), Hubs, Live, Canvas, Studio, Edit, Column-2 Split Chat + Scopes, Settings (Look/Tooling), and `Ctrl+K` Palette (see [blood/MIGRATION.md](../blood/MIGRATION.md) for per-suite byte counts and durations)
 - `cargo check --workspace --tests --examples`: `PASS` (`17.83s`)
 - `cargo test --locked -p producer-mcp`: `25` passed, `0` failed, `1` ignored (`12` unit + `1` golden + `12` rpc)
 - `cargo test --locked -p studio-app --lib -- tooling security`: `16` passed, `0` failed

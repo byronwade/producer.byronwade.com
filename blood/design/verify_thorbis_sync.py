@@ -119,9 +119,9 @@ def main() -> int:
             report["theme_mismatches"].append(msg)
             errors.append(msg)
 
-    # Check Thorbis layout metrics
-    if "left_w: f32 = if show_left { 232.0 }" not in main_text:
-        msg = "main.blood left sidebar width should match Thorbis 232.0pt"
+    # Check Thorbis layout metrics (240px sidebar matching Rust --side: 240px)
+    if "if s.sidebar_open || s.room == .Settings { 240.0 } else { 56.0 }" not in main_text:
+        msg = "main.blood left sidebar width should match Rust/Thorbis 240.0pt"
         report["layout_mismatches"].append(msg)
         errors.append(msg)
     if "right_w: f32 = if show_right { 320.0 }" not in main_text:

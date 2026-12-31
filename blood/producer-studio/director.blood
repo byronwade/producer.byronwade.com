@@ -137,15 +137,17 @@ pub fn run_director_prompt(mut s: producer_studio.state.AppState, text: str) nee
 }
 
 pub fn run_quick_action(mut s: producer_studio.state.AppState, action: str) needs { obs_bridge.obs.ObsWin, obs_bridge.media.NativeWin, std.sys.Env, std.sys.Fs, std.sys.Process } {
-    if action == "live_show" { s.mode = .LiveStreaming; s.live_tab = .ControlRoom; s.room = .Live }
-    else if action == "live_mixer" { s.mode = .LiveStreaming; s.live_tab = .AudioMixer; s.room = .Live }
-    else if action == "scene_editor" { s.mode = .Projects; s.projects_grid_open = false; s.project_tab = .SceneEditor }
-    else if action == "art_illustrate" { s.mode = .Projects; s.projects_grid_open = false; s.project_tab = .Assets; s.assets_art_view = true; s.room = .Art }
-    else if action == "film_storyboard" { s.mode = .Projects; s.projects_grid_open = false; s.project_tab = .Film; s.film_view = .Storyboard; s.room = .Film }
-    else if action == "film_timeline" { s.mode = .Projects; s.projects_grid_open = false; s.project_tab = .Editor; s.room = .Timeline }
-    else if action == "wf_3d_scene" { s.mode = .Projects; s.projects_grid_open = false; s.project_tab = .Studio3D; s.wf_tab = .Runs; s.room = .Workflows }
-    else if action == "wf_ai_workflows" { s.mode = .Projects; s.projects_grid_open = false; s.project_tab = .Studio3D; s.wf_tab = .Pipeline; s.room = .Workflows }
-    else if action == "open_scopes" { s.mode = .Projects; s.projects_grid_open = false; s.project_tab = .Scopes; s.room = .Scopes; s.tex.monitor_dirty = true }
-    else if action == "open_tooling" { s.mode = .Settings; s.settings_tab = .Tooling; s.room = .Settings }
-    else if action == "open_mcp" { s.mode = .Settings; s.settings_tab = .ConnectedApps; s.room = .Settings }
+    if action == "live_show" { s.mode = .LiveStreaming; s.active_app = .Live; s.live_tab = .ControlRoom; s.room = .Live; s.tex.monitor_dirty = true }
+    else if action == "live_mixer" { s.mode = .LiveStreaming; s.active_app = .Live; s.live_tab = .ControlRoom; s.live_mixer_open = true; s.room = .Live; s.tex.monitor_dirty = true }
+    else if action == "scene_editor" { s.mode = .Projects; s.active_app = .Studio; s.projects_grid_open = false; s.project_tab = .SceneEditor; s.room = .SceneCanvas; s.tex.monitor_dirty = true }
+    else if action == "art_illustrate" { s.mode = .Projects; s.active_app = .Studio; s.projects_grid_open = false; s.project_tab = .Assets; s.assets_art_view = true; s.room = .Art }
+    else if action == "film_storyboard" { s.mode = .Projects; s.active_app = .Edit; s.projects_grid_open = false; s.project_tab = .Film; s.film_view = .Storyboard; s.room = .Film }
+    else if action == "film_timeline" { s.mode = .Projects; s.active_app = .Edit; s.projects_grid_open = false; s.project_tab = .Editor; s.room = .Timeline }
+    else if action == "wf_3d_scene" { s.mode = .Projects; s.active_app = .Studio; s.projects_grid_open = false; s.project_tab = .Studio3D; s.wf_tab = .Runs; s.room = .Workflows }
+    else if action == "wf_ai_workflows" { s.mode = .Projects; s.active_app = .Studio; s.projects_grid_open = false; s.project_tab = .Studio3D; s.wf_tab = .Pipeline; s.room = .Workflows }
+    else if action == "open_scopes" { s.mode = .Projects; s.active_app = .Edit; s.projects_grid_open = false; s.project_tab = .Scopes; s.room = .Scopes; s.tex.monitor_dirty = true }
+    else if action == "open_tooling" { if s.room != .Settings { s.prev_room = s.room }; s.mode = .Settings; s.settings_tab = .Tooling; s.room = .Settings }
+    else if action == "open_mcp" { if s.room != .Settings { s.prev_room = s.room }; s.mode = .Settings; s.settings_tab = .ConnectedApps; s.room = .Settings }
+    else if action == "open_connections" { s.mode = .Projects; s.active_app = .Launcher; s.room = .Connections }
+    else if action == "open_automations" { s.mode = .Projects; s.active_app = .Launcher; s.room = .Automations }
 }

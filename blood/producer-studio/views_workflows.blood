@@ -56,6 +56,40 @@ priv fn stage_num_str(order: u64) -> str {
     if order < 10 { "0$order" } else { "$order" }
 }
 
+pub fn draw_workflows_left_rail(
+    s: producer_studio.state.AppState,
+    p: producer_studio.theme.Palette,
+    mut v: ui.View<producer_studio.state.Msg>
+) {
+    if s.workflows.len() == 0 { return }
+    let wf = s.workflows[if s.wf_idx < s.workflows.len() { s.wf_idx } else { 0 }]
+    let st_idx = if s.stage_idx < wf.stages.len() { s.stage_idx } else { 0 }
+    v.col("wf_lrail", ui.Box { w: .Fill, h: .Fill, gap: 2.0, pad: ui.Insets.xy(10.0, 6.0) }) { mut v =>
+        v.row("wfl_h", ui.Box { w: .Fill, align: .Center, pad: ui.Insets.xy(8.0, 6.0) }) { mut v =>
+            v.text("wfl_ht", "Stages (${wf.stages.len()})", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.0) }))
+            v.spacer("wfl_sp", .Fill, .Fixed { pt: 1.0 })
+            producer_studio.theme.neutral_icon_btn(mut v, "wfl_dup", .Plus, 24.0, 12.5, p.muted, .DuplicateWorkflow, v.style(producer_studio.theme.circle_icon_btn_style(p)))
+        }
+        v.scroll("wfl_sc", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.col("wfl_list", ui.Box { w: .Fill, gap: 2.0, pad: ui.Insets { top: 2.0, right: 0.0, bottom: 10.0, left: 0.0 } }) { mut v =>
+                for i in 0..wf.stages.len() {
+                    let sg = wf.stages[i]
+                    let act = i == st_idx
+                    let r_short = if sg.role.len() > 22 { "${sg.role[0..21]}…" } else { sg.role.clone() }
+                    v.row("wfs_$i", ui.Box { w: .Fill, align: .Center, gap: 8.0, style: v.style(ui.Style { bg: .Some(if act { p.selected } else { ui.Color.clear() }), hover_bg: .Some(p.hover), radius: 7.5, pad: ui.Insets.xy(8.0, 6.5) }) }) { mut v =>
+                        v.on_click(.SelectStage { idx: i })
+                        v.text("wfsn_$i", stage_num_str(sg.order.to_u64()), v.style(ui.Style { color: .Some(if act { p.fg } else { p.faint }), font: producer_studio.theme.font_num(11.0, act) }))
+                        v.col("wfsm_$i", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
+                            v.text("wfst_$i", sg.title, v.style(ui.Style { color: .Some(if act { p.fg } else { p.body }), font: if act { producer_studio.theme.font_strong(12.5) } else { producer_studio.theme.font_body(12.5) } }))
+                            v.text("wfsr_$i", r_short, v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_body(10.5) }))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 pub fn draw_workflows(
     s: producer_studio.state.AppState,
     p: producer_studio.theme.Palette,

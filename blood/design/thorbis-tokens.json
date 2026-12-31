@@ -7,9 +7,9 @@
   "pinned_date": "2026-12-31",
   "principle": "Quiet chrome. Precise work.",
   "layout": {
-    "sidebar_pt": 232.0,
+    "sidebar_pt": 240.0,
     "location_bar_pt": 44.0,
-    "view_bar_pt": 36.0,
+    "view_bar_pt": 40.0,
     "inspector_pt": 320.0,
     "grid_pt": 4.0,
     "control_heights_pt": [28.0, 32.0, 36.0, 44.0],

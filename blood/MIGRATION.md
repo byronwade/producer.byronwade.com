@@ -29,10 +29,10 @@ Built executables (`*.exe`) are ignored via [blood/.gitignore](.gitignore).
 
 | Binary | Entry Point | Exact Size (bytes) | Role |
 |---|---|---:|---|
-| `blood/producer-blood.exe` | `producer_app.main` | **3,984,896** (3.80 MiB) | Unified Launcher + Live + Studio + Edit desktop app (D3D12 + DirectWrite + DirectComposition) |
-| `blood/producer-live.exe` | `producer_live_app.main` | **3,980,800** (3.80 MiB) | Standalone Producer Live window (`--app live` default) |
-| `blood/producer-studio.exe` | `producer_studio_app.main` | **3,972,096** (3.79 MiB) | Standalone Producer Studio window (`--app studio` default) |
-| `blood/producer-edit.exe` | `producer_edit_app.main` | **3,992,576** (3.81 MiB) | Standalone Producer Edit window (`--app edit` default) |
+| `blood/producer-blood.exe` | `producer_app.main` | **4,115,968** (3.93 MiB) | Unified Home + Live + Studio + Edit + 7 Hubs desktop app (D3D12 + DirectWrite + DirectComposition) |
+| `blood/producer-live.exe` | `producer_live_app.main` | **4,107,264** (3.92 MiB) | Standalone Producer Live window (`--app live` default) |
+| `blood/producer-studio.exe` | `producer_studio_app.main` | **4,109,312** (3.92 MiB) | Standalone Producer Studio window (`--app studio` default) |
+| `blood/producer-edit.exe` | `producer_edit_app.main` | **4,118,528** (3.93 MiB) | Standalone Producer Edit window (`--app edit` default) |
 | `blood/producer-mcp-blood.exe` | `producer_mcp.main` | **2,046,976** (1.95 MiB) | Standalone **89-tool** MCP (`2026-07-28` / `2025-11-25`) stdio server |
 
 ## Completed Modules
@@ -58,25 +58,33 @@ Built executables (`*.exe`) are ignored via [blood/.gitignore](.gitignore).
 - Strict schemas (`additionalProperties: false`, `title`, `annotations`, `outputSchema` on v1.0.0 and core tools, guided error recovery codes).
 - Adds **17 core tools** in `tools_core.blood` (`project_*`, `screenplay_compile`, `continuity_audit`, `studio_composite_greenscreen`, `studio_render_blender_scene`, `studio_retarget_character`, `edit_timeline_op`, `edit_export_sequence`, `render_queue_*`, `intelligence_plan_and_execute`), bringing total tools from 72 → **89**.
 
-### 5. `blood/producer-studio/` — Thorbis Design System UI (Launcher, Live, Studio, Edit, `Ctrl+K`)
-- Token sync pinned in [design/thorbis-tokens.json](design/thorbis-tokens.json) and enforced by [design/verify_thorbis_sync.py](design/verify_thorbis_sync.py) (dark `#0A0A0A`/`#171717`/`#F7F4EE`/`#507CF0`, obsidian `#000000`/`#121212`, light `#F7F4EE`/`#FDFCFA`/`#2B251F`/`#325FD0`, quiet place marks, `232pt` sidebar, `320pt` inspector, `44pt` location bar, `36pt` view bar, sentence-case chrome, zero forbidden legacy Framer hexes, floating `14px` sheet, `inset_text_field_focused` electric-blue ring, zero blue row washes in nav rails or settings nav).
-- Typography & primitives (`theme.blood`): `ui.FACE_MEDIUM` (500 weight) for headings/rows/chrome/commits, `ui.FACE_TABULAR_MONO` for numbers/timecodes/shortcuts, ink bevel-lift `commit_btn_style`, `floating_sheet_style` (`radius: 14.0`), `circle_icon_btn_style`, calm `status_word`, electric-blue toggle track, neutral `selected` fill for active rows.
-- True inverted-L shell (`main.blood` + `chrome.blood`): full-height `232pt` sidebar on canvas with quiet place marks (`Launcher`/`Live`/`Studio`/`Edit`), contextual middle rail, and pinned footer (`Settings` hidden inside Settings + circular Theme toggle); quiet `44pt` breadcrumb Location Bar with zero bottom divider and Live-only transport buttons; floating `14px` sheet holding the `36pt` View Bar flush with the `320pt` `Agent | Inspector` header; quiet `24pt` statusbar; clean `390px` mobile nav.
+### 5. `blood/producer-studio/` — Rust-Parity UI + Thorbis Design System Tokens
+- Token sync pinned in [design/thorbis-tokens.json](design/thorbis-tokens.json) and enforced by [design/verify_thorbis_sync.py](design/verify_thorbis_sync.py) (dark `#0A0A0A`/`#171717`/`#F7F4EE`/`#507CF0`, obsidian `#000000`/`#121212`, light `#F7F4EE`/`#FDFCFA`/`#2B251F`/`#325FD0`, quiet place marks, `240pt` sidebar matching Rust `--side: 240px`, `320pt` inspector, `44pt` titlebar, `40pt` docbar, sentence-case chrome, zero forbidden legacy Framer hexes, floating `14px` sheet, `inset_text_field_focused` electric-blue ring, zero blue row washes in nav rails or settings nav).
+- Exact Rust shell geometry (`main.blood` + `chrome.blood`), verified side-by-side against live Rust `studio-ui/` screenshots (`target/rust-ui-ref/`):
+  - **240pt Left Primary Sidebar** (collapsible to `56pt` mini rail): `24×24` Producer logo + collapse toggle, `Home` + `Studio tools` grid menu (`Live`, `Canvas`, `Edit`, `Film`, `3D Studio`, `Scopes`, `Vector art`, `Create | Direct | Pro` Experience Levels, `Ctrl+K`), primary nav (`New chat`, `Search`, `Activity` | `Productions`, `Library`, `Team`, `Automations`, `Workspaces`), `Recent conversations` + `Ask Producer` split-chat button, and pinned footer (`Teleprompter` toggle + `Local Studio` account + round `Connections` & `Settings` buttons).
+  - **44pt Top Titlebar** on canvas: open-view tabs (`Record & live`, `Canvas`, `Edit`, `3D Studio`, `Video scopes`, `+`) on Home/Hubs/Settings, clickable `<Project> v / <Document> v` breadcrumb on Workspace rooms, and fixed-width right-aligned `Mic` mute + `Record` (`100pt`) & `Go live` (`104pt`) pair (`Go live` uses ink commit fill on Home/Hubs/Live/SceneCanvas and subtle fill elsewhere).
+  - **320pt Column-2 Docked Chat sheet** (between sidebar and main sheet, toggled via `Split` or `Ask Producer`), matching Rust's `#aiPanel` empty state, starter actions, message bubbles, undoable tool cards, and composer.
+  - **40pt Docbar** inside the floating `14px` sheet on workspace rooms only (`Record & live`, `Canvas`, `Edit`, room tab, `+`, contextual actions, `Split`, `Full`).
+  - **25pt Statusbar** with amber `• N tool update(s)` pill and `?` button; **5-tab mobile bottom nav** (`Home`, `Productions`, `Library`, `Workspaces`, `More`) at `390×844`.
+- **Rust-Matched Home, Rooms, Hubs & Settings:**
+  - `views_home_chat.blood`: *"What are we making?"* centered composer, `All | Stream | Animate | Film | 3D Studio` mode tabs (4-up desktop cards, 4 horizontal split rows fitting on `390×844`, and 2-column focused studio spotlight on tab selection).
+  - `views_live_scopes.blood`: `250pt` numbered `Scenes` + `Sound` deck, full-bleed dusk Program Monitor, 4 quick-cue cards, transport strip, and collapsible 6-track Audio Mixer drawer.
+  - `views_scene_editor.blood`: `250pt` `Scenes` expandable layer tree, serene dusk horizon backdrop with `1920 × 1080` / `Test session` captions, and floating bottom canvas toolbar.
+  - `views_creative.blood` + `views_workflows.blood`: `250pt` `Media` deck (`CrispVoice`, `Queue processing`, `Create | Direct | Pro` Experience Levels, `.producer` rev/stale summary) beside the Timeline/Motion/Lip-Sync editor; `250pt` `Stages` rail for 3D Studio workflows and `Scenes`/`Shots` rail for Film Desk.
+  - `views_hubs_settings.blood`: all 7 hubs (`Activity`, `Productions`, `Library`, `Team`, `Automations` with 4 illustrated AI workflow rows + Editing/Finishing tool rows, `Workspaces`, `Connections` 2-column Services/Studio patchbay), `< Back to work` Settings sidebar (`240pt`), `Look` page (3 theme cards, single-line `Cobalt | Amber | Emerald | Rose` swatches, `Size`, `Experience level`, `Less motion`), `Tooling & updates`, and `Connected apps (MCP)`.
 - `views_palette.blood`: `Ctrl+K` palette matching Thorbis `tw-d-cmd.png` / `tw-l-cmd.png` (translucent mix scrim — never blurred, `2px` electric-blue input focus ring, grouped rows, right-aligned mono shortcuts, instant zero-animation toggle).
-- `views_launcher.blood`: calm `32px` editorial heading (*"What are we creating?"*), single ink commit brief composer, 3 clean app cards, `Harbor Signal` record strip, and all 12 intent templates across desktop and mobile.
-- Workbench polish (`views_agent_inspector.blood`, `views_creative.blood`, `views_live_scopes.blood`, `views_workflows.blood`, `views_scene_editor.blood`, `views_hubs_settings.blood`): neutral F-pattern clip rows, `390px` timeline ruler clipping resolved (full `00:00  00:06  00:12  00:20` visible), crisp `#4A433B` Light-mode `Captions` clip bar/dot, `status_word` badges, `1px` Program Monitor rim, `< Back to studio` row in Settings.
 
 ## Verified Results (this build)
 
 | Check | Result |
 |---|---|
 | `blood check --all-errors` | `ok: check` (exit 0) |
-| `blood test --show-output` | **46/46 passed**, 0 failed, 0 skipped, 0 refused |
+| `blood test --show-output` | **47/47 passed**, 0 failed, 0 skipped, 0 refused |
 | `python -B blood/design/verify_thorbis_sync.py` | **PASS** (`source_status: "exact_match"`) |
 | `python -B blood/verify_parity.py` | **8/8 match** |
 | `python -B blood/verify_blood_slice.py` | **121/121** stdio E2E checks (89 tools, 10 `mcp_eval.xml` QAs, 16 core E2E checks) |
-| `python -B blood/verify_acceptance.py` | **6/6 suites passed**: cross-app graph & selective rerender (`queued: 1`, `skipped_clean: 1`), real Blender 5.2 fortress plate (`640×360`, `.blend` 122,530 B, `.usda` 299,003 B) + FFmpeg green-screen/LUT composite + multi-segment concat `.mp4` (108,440 B, `3.96s`), real viseme digital character (12 keys, `.blend` 114,312 B, `.mp4` 9,724 B, `1.0s`), 10-step AI plan/execute/undo (`limitations: 4`, `rev 1 → 3 → 1`, `nodes_delta: 7`), **12 headless D3D12 PNGs** visually inspected (`launcher-{dark,light,obsidian}-1440`, `live-dark-1440`, `studio-{dark,light}-1440`, `edit-{dark,light}-1440`, `edit-dark-390`, `palette-{dark,light}-1440`, `settings-dark-1440`), reliability/corrupt JSON/missing asset/job lifecycle/OBS safety (`obs_initialized: false`) |
-| Final polish re-render GPU submit telemetry | `settings-dark-1440.png`: `724 us` (`1440×900@2x`); `edit-light-1440.png`: `761 us` (`1440×900@2x`) |
+| `python -B blood/verify_acceptance.py` | **6/6 suites passed**: cross-app graph & selective rerender (`queued: 1`, `skipped_clean: 1`), real Blender 5.2 fortress plate (`640×360`, `.blend` 122,574 B, `.usda` 299,003 B) + FFmpeg green-screen/LUT composite + multi-segment concat `.mp4` (108,397 B, `3.96s`), real viseme digital character (12 keys, `.blend` 114,304 B, `.mp4` 9,724 B, `1.0s`), 10-step AI plan/execute/undo (`limitations: 4`, `rev 1 → 3 → 1`, `nodes_delta: 7`), **15 headless D3D12 PNGs** visually inspected side-by-side against Rust `studio-ui/` (`home-{dark,light,obsidian}-1440`, `home-dark-390`, `productions-dark-1440`, `automations-dark-1440`, `connections-dark-1440`, `live-dark-1440`, `canvas-dark-1440`, `studio-dark-1440`, `edit-dark-1440`, `scopes-split-dark-1440`, `settings-look-dark-1440`, `settings-tooling-dark-1440`, `palette-dark-1440`), reliability/corrupt JSON/missing asset/job lifecycle/OBS safety (`obs_initialized: false`) |
+| Final polish re-render GPU submit telemetry | `settings-look-dark-1440.png`: `538 us` (`1440×900@2x`); `home-dark-390.png`: `912 us` (`390×844@2x`) |
 | Rust `cargo check --workspace --tests --examples` | **PASS** (`17.83s`) |
 | Rust `cargo test --locked -p producer-mcp` | **25 passed**, 0 failed, 1 ignored (`12` unit + `1` golden + `12` rpc) |
 | Rust `cargo test --locked -p studio-app --lib -- tooling security` | **16 passed**, 0 failed |

@@ -77,145 +77,70 @@ pub fn draw_scene_left_rail(
     p: producer_studio.theme.Palette,
     mut v: ui.View<producer_studio.state.Msg>
 ) {
-    let rail_st = v.style(ui.Style { bg: .Some(p.canvas) })
-    let srch_st = v.style(ui.Style {
-        bg: .Some(p.field)
-        border: .Some(p.border)
-        border_w: 1.0
-        radius: 7.5
-        pad: ui.Insets.xy(8.0, 1.5)
-    })
-    let ic_btn = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(p.hover), radius: 5.5 })
+    let rail_st = v.style(ui.Style { bg: .Some(p.sheet) })
+    let ic_btn = v.style(producer_studio.theme.circle_icon_btn_style(p))
     let si = producer_studio.state.active_scene_index(s)
     let has_sc = s.store.scenes.len() > 0
 
-    v.row("se_rail_outer", ui.Box { w: .Fixed { pt: 232.0 }, h: .Fill }) { mut v =>
+    // Rust-parity 250pt Scenes tree inside the floating sheet matching 09-design-dark.png
+    v.row("se_rail_outer", ui.Box { w: .Fixed { pt: 250.0 }, h: .Fill }) { mut v =>
         v.col("se_rail", ui.Box { w: .Fill, h: .Fill, style: rail_st }) { mut v =>
-            // Framer 3-tab header: Scenes | Layers | Assets
-            v.row("se_ltabs", ui.Box { w: .Fill, h: .Fixed { pt: 40.0 }, align: .Center, gap: 4.0, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
-                v.button_box("slt_sc", "Scenes", .Fill, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.left_pane_tab == .Scenes)), .SetLeftPaneTab { tab: .Scenes })
-                v.button_box("slt_ly", "Layers", .Fill, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.left_pane_tab == .Layers)), .SetLeftPaneTab { tab: .Layers })
-                v.button_box("slt_as", "Assets", .Fill, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.left_pane_tab == .Assets)), .SetLeftPaneTab { tab: .Assets })
+            v.row("se_rh", ui.Box { w: .Fill, h: .Fixed { pt: 42.0 }, align: .Center, gap: 4.0, pad: ui.Insets.xy(14.0, 0.0) }) { mut v =>
+                v.text("se_rht", "Scenes", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.0) }))
+                v.spacer("se_rhsp", .Fill, .Fixed { pt: 1.0 })
+                producer_studio.theme.neutral_icon_btn(mut v, "se_scadd", .Plus, 24.0, 13.0, p.muted, .AddObsScene, ic_btn)
             }
-            producer_studio.theme.divider_h(mut v, "se_ld1", p)
-
-            // Search box
-            v.col("se_srch_w", ui.Box { w: .Fill, pad: ui.Insets.xy(10.0, 8.0) }) { mut v =>
-                v.row("se_srch", ui.Box { w: .Fill, align: .Center, gap: 6.0, style: srch_st }) { mut v =>
-                    producer_studio.icons.draw_icon(mut v, "se_sic", .Search, 12.5, p.faint)
-                    producer_studio.theme.borderless_text_field(
-                        mut v,
-                        "se_sin",
-                        "Search…",
-                        s.scene_search_field,
-                        25.0,
-                        12.0,
-                        p,
-                        |move change| .SceneSearchChange { change }
-                    )
-                }
-            }
-
-            let q = std.text.ascii_lower_str(s.scene_search_field.value.trim())
-
             v.scroll("se_lscroll", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-                v.col("se_lbody", ui.Box { w: .Fill, pad: ui.Insets { top: 2.0, right: 10.0, bottom: 14.0, left: 10.0 }, gap: 4.0 }) { mut v =>
-                    match s.left_pane_tab {
-                        .Scenes => {
-                            v.row("se_sch", ui.Box { w: .Fill, align: .Center, pad: ui.Insets.xy(4.0, 4.0) }) { mut v =>
-                                v.text("se_scht", "Scenes", v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_strong(11.5) }))
-                                v.spacer("se_schsp", .Fill, .Fixed { pt: 1.0 })
-                                producer_studio.theme.neutral_icon_btn(mut v, "se_scadd", .Plus, 22.0, 12.5, p.muted, .AddObsScene, ic_btn)
-                            }
-                            for i in 0..s.store.scenes.len() {
-                                let sc = s.store.scenes[i]
-                                if q.len() > 0 && !std.text.ascii_lower_str(sc.name).contains(q) { continue }
-                                let act = i == si
-                                let st = v.style(ui.Style {
-                                    bg: .Some(if act { p.selected } else { ui.Color.clear() })
-                                    hover_bg: .Some(if act { p.selected } else { p.hover })
-                                    radius: 7.5
-                                    pad: ui.Insets.xy(8.0, 7.0)
-                                })
-                                let short_n = if sc.name.len() > 21 { "${sc.name[0..20]}…" } else { sc.name.clone() }
-                                v.row("sesc_$i", ui.Box { w: .Fill, align: .Center, gap: 7.0, style: st }) { mut v =>
-                                    v.on_click(.SelectObsScene { idx: i })
-                                    producer_studio.icons.draw_icon(mut v, "sesci_$i", .Layers, 13.0, if act { p.accent_text } else { p.muted })
-                                    v.text("sesct_$i", short_n, v.style(ui.Style { color: .Some(if act { p.fg } else { p.body }), font: if act { producer_studio.theme.font_strong(12.0) } else { producer_studio.theme.font_body(12.0) } }))
-                                    v.spacer("sescs_$i", .Fill, .Fixed { pt: 1.0 })
-                                    v.text("sescn_$i", "${sc.sources.len()}", v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_num(11.0, false) }))
-                                }
+                v.col("se_lbody", ui.Box { w: .Fill, pad: ui.Insets { top: 2.0, right: 10.0, bottom: 14.0, left: 10.0 }, gap: 2.0 }) { mut v =>
+                    for i in 0..s.store.scenes.len() {
+                        let sc = s.store.scenes[i]
+                        let is_act = i == si
+                        let row_st = v.style(ui.Style {
+                            bg: .Some(if is_act { p.selected } else { ui.Color.clear() })
+                            hover_bg: .Some(if is_act { p.selected } else { p.hover })
+                            radius: 8.0
+                            pad: ui.Insets.xy(8.0, 7.0)
+                        })
+                        let short_n = if sc.name.len() > 21 { "${sc.name[0..20]}…" } else { sc.name.clone() }
+                        v.row("sesc_$i", ui.Box { w: .Fill, align: .Center, gap: 6.0, style: row_st }) { mut v =>
+                            v.on_click(.SelectObsScene { idx: i })
+                            producer_studio.icons.draw_icon(mut v, "sesch_$i", if is_act { .ChevronDown } else { .ChevronRight }, 11.0, p.muted)
+                            v.text("sesct_$i", short_n, v.style(ui.Style { color: .Some(if is_act { p.fg } else { p.body }), font: if is_act { producer_studio.theme.font_strong(12.5) } else { producer_studio.theme.font_body(12.5) } }))
+                            v.spacer("sescs_$i", .Fill, .Fixed { pt: 1.0 })
+                            if is_act {
+                                v.text("sescsg_$i", "Showing", v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(10.5) }))
                             }
                         }
-                        .Layers => {
-                            if has_sc {
-                                let sc = s.store.scenes[si]
-                                v.row("se_act_sc", ui.Box { w: .Fill, align: .Center, gap: 6.0, pad: ui.Insets.xy(8.0, 5.0), style: v.style(ui.Style { bg: .Some(p.field), radius: 7.0 }) }) { mut v =>
-                                    v.on_click(.SetLeftPaneTab { tab: .Scenes })
-                                    producer_studio.icons.draw_icon(mut v, "se_asic", .Play, 11.5, p.accent_text)
-                                    let sc_short = if sc.name.len() > 21 { "${sc.name[0..20]}…" } else { sc.name.clone() }
-                                    v.text("se_astx", sc_short, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(11.5) }))
-                                    v.spacer("se_assp", .Fill, .Fixed { pt: 1.0 })
-                                    producer_studio.icons.draw_icon(mut v, "se_asch", .ChevronDown, 10.5, p.faint)
-                                }
-                                v.row("se_qadd", ui.Box { w: .Fill, gap: 4.0, pad: ui.Insets { top: 4.0, right: 0.0, bottom: 6.0, left: 0.0 } }) { mut v =>
-                                    quick_add_chip("qa_cm", "+ Cam", "camera", p, mut v)
-                                    quick_add_chip("qa_tx", "+ Text", "text", p, mut v)
-                                    quick_add_chip("qa_sh", "+ Box", "shape", p, mut v)
-                                    quick_add_chip("qa_md", "+ Img", "media", p, mut v)
-                                }
-                                v.row("se_lyh", ui.Box { w: .Fill, align: .Center, pad: ui.Insets.xy(4.0, 2.0) }) { mut v =>
-                                    v.text("se_lyht", "Layers", v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_strong(11.0) }))
-                                    v.spacer("se_lyhsp", .Fill, .Fixed { pt: 1.0 })
-                                    v.text("se_lyhn", "${sc.sources.len()}", v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_num(10.5, false) }))
-                                }
-                                let n = sc.sources.len()
-                                for ri in 0..n {
-                                    let idx = n - 1 - ri
-                                    let src = sc.sources[idx]
-                                    if q.len() > 0 && !std.text.ascii_lower_str(src.name).contains(q) { continue }
-                                    let sel = idx == s.scene_source_idx
-                                    let row_st = v.style(ui.Style {
-                                        bg: .Some(if sel { p.selected } else { ui.Color.clear() })
-                                        hover_bg: .Some(if sel { p.selected } else { p.hover })
-                                        radius: 7.0
-                                        pad: ui.Insets.xy(7.0, 6.0)
-                                    })
-                                    let nm = if src.name.len() > 16 { "${src.name[0..15]}…" } else { src.name.clone() }
-                                    v.row("sely_$idx", ui.Box { w: .Fill, align: .Center, gap: 6.0, style: row_st }) { mut v =>
-                                        v.on_click(.SelectSceneSource { idx })
-                                        producer_studio.icons.draw_icon(mut v, "seli_$idx", src_kind_icon(src.kind), 13.0, if sel { p.accent_text } else if src.visible { p.muted } else { p.faint })
-                                        v.text("seln_$idx", nm, v.style(ui.Style { color: .Some(if !src.visible { p.faint } else if sel { p.fg } else { p.body }), font: if sel { producer_studio.theme.font_strong(11.8) } else { producer_studio.theme.font_body(11.8) } }))
-                                        v.spacer("sels_$idx", .Fill, .Fixed { pt: 1.0 })
-                                        if src.filter_enabled {
-                                            producer_studio.icons.draw_dot(mut v, "self_$idx", 4.5, p.accent)
-                                        }
-                                        producer_studio.theme.neutral_icon_btn(mut v, "seeye_$idx", if src.visible { .Eye } else { .EyeOff }, 19.0, 12.0, if src.visible { p.muted } else { p.faint }, .ToggleSourceVisible { idx }, ic_btn)
-                                    }
-                                }
-                            }
-                        }
-                        .Assets => {
-                            v.text("se_ash", "Insert into scene", v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_strong(11.0) }))
-                            for i in 0..s.store.library.len() {
-                                let it = s.store.library[i]
-                                if q.len() > 0 && !std.text.ascii_lower_str(it.name).contains(q) { continue }
-                                let nm = if it.name.len() > 21 { "${it.name[0..20]}…" } else { it.name.clone() }
-                                let row_st = v.style(ui.Style {
-                                    bg: .Some(ui.Color.clear())
+                        if is_act && has_sc {
+                            let n = sc.sources.len()
+                            for ri in 0..n {
+                                let idx = n - 1 - ri
+                                let src = sc.sources[idx]
+                                let sel = idx == s.scene_source_idx
+                                let lst = v.style(ui.Style {
+                                    bg: .Some(if sel { p.hover } else { ui.Color.clear() })
                                     hover_bg: .Some(p.hover)
                                     radius: 7.0
-                                    pad: ui.Insets.xy(7.0, 6.0)
+                                    pad: ui.Insets { top: 5.5, right: 6.0, bottom: 5.5, left: 22.0 }
                                 })
-                                v.row("seas_$i", ui.Box { w: .Fill, align: .Center, gap: 7.0, style: row_st }) { mut v =>
-                                    v.on_click(.AddSceneSource { kind: "media", name: it.name.clone() })
-                                    producer_studio.icons.draw_icon(mut v, "seasi_$i", if it.kind == "audio" { .AudioWave } else if it.kind == "3d" { .Cube } else { .Film }, 12.5, p.muted)
-                                    v.col("seasm_$i", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
-                                        v.text("seasn_$i", nm, v.style(ui.Style { color: .Some(p.body), font: producer_studio.theme.font_body(11.8) }))
-                                        v.text("seask_$i", it.kind, v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_body(10.0) }))
-                                    }
-                                    producer_studio.icons.draw_icon(mut v, "seasp_$i", .Plus, 11.5, p.muted)
+                                let nm = if src.name.len() > 19 { "${src.name[0..18]}…" } else { src.name.clone() }
+                                v.row("sely_$idx", ui.Box { w: .Fill, align: .Center, gap: 7.0, style: lst }) { mut v =>
+                                    v.on_click(.SelectSceneSource { idx })
+                                    producer_studio.icons.draw_icon(mut v, "seli_$idx", src_kind_icon(src.kind), 12.5, if !src.visible { p.faint } else if sel { p.accent_text } else { p.muted })
+                                    v.text("seln_$idx", nm, v.style(ui.Style { color: .Some(if !src.visible { p.faint } else if sel { p.fg } else { p.body }), font: if sel { producer_studio.theme.font_strong(12.0) } else { producer_studio.theme.font_body(12.0) } }))
+                                    v.spacer("sels_$idx", .Fill, .Fixed { pt: 1.0 })
+                                    producer_studio.theme.neutral_icon_btn(mut v, "seeye_$idx", if src.visible { .Eye } else { .EyeOff }, 20.0, 11.5, if src.visible { p.muted } else { p.faint }, .ToggleSourceVisible { idx }, ic_btn)
                                 }
+                            }
+                            v.row("se_add_row", ui.Box {
+                                w: .Fill
+                                align: .Center
+                                gap: 7.0
+                                style: v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(p.hover), radius: 7.0, pad: ui.Insets { top: 5.5, right: 6.0, bottom: 5.5, left: 22.0 } })
+                            }) { mut v =>
+                                v.on_click(.AddSceneSource { kind: "text", name: "Lower Third Title" })
+                                producer_studio.icons.draw_icon(mut v, "se_adi", .Plus, 12.0, p.muted)
+                                v.text("se_adt", "Add", v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.0) }))
                             }
                         }
                     }
@@ -228,7 +153,7 @@ pub fn draw_scene_left_rail(
 
 priv fn media_tex_for_source(s: producer_studio.state.AppState, kind: str, idx: u64) -> ui.ImageId {
     if kind == "camera" && idx == 0 {
-        if !s.tex.monitor.is_none() { s.tex.monitor } else { s.tex.stream }
+        if !s.tex.film.is_none() { s.tex.film } else { s.tex.stream }
     } else if kind == "camera" {
         s.tex.stream
     } else if kind == "display_capture" {
@@ -293,23 +218,11 @@ pub fn draw_scene_canvas(
     let tool_ic_st = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(p.hover), radius: 7.0 })
 
     v.col("se_stage", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 10.0, pad: ui.Insets.xy(16.0, 16.0), style: stage_bg }) { mut v =>
-        // Framer frame header bar directly above the 16:9 artboard with cinema matte switcher
-        v.row("se_fhdr", ui.Box { w: .Fixed { pt: cw }, align: .Center, gap: 6.0, style: frame_hdr_st }) { mut v =>
-            producer_studio.icons.draw_icon(mut v, "se_fhp", .Play, 11.5, p.accent_text)
-            v.text("se_fhn", sc_name, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.0) }))
-            v.text("se_fhr", "1920×1080 · ${s.scene_aspect}", v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_num(11.0, false) }))
+        // Quiet Rust-parity canvas captions above the 16:9 artboard matching 09-design-dark.png
+        v.row("se_fhdr", ui.Box { w: .Fixed { pt: cw }, align: .Center, gap: 8.0, pad: ui.Insets.xy(2.0, 0.0) }) { mut v =>
+            v.text("se_fhr", "1920 × 1080", v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_mono(11.0) }))
             v.spacer("se_fhsp", .Fill, .Fixed { pt: 1.0 })
-            if !narrow {
-                let aspects: [str; 4] = ["16:9", "2.39:1", "1.85:1", "9:16"]
-                for ai in 0..4u64 {
-                    let av = aspects[ai].clone()
-                    v.button_box("se_ar_$ai", av, .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.scene_aspect == av)), .SetSceneAspect { aspect: av.clone() })
-                }
-            }
-            v.row("se_fhadd", ui.Box { w: .Fixed { pt: 22.0 }, h: .Fixed { pt: 22.0 }, align: .Center, justify: .Center, style: tool_ic_st }) { mut v =>
-                v.on_click(.AddSceneSource { kind: "text", name: "Lower Third Title" })
-                producer_studio.icons.draw_icon(mut v, "se_fhai", .Plus, 12.5, p.muted)
-            }
+            v.text("se_fhn", if s.obs_live_active { "Live OBS" } else { "Test session" }, v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_body(11.5) }))
         }
 
         // Composited 16:9 Artboard (GPU images + DirectWrite text + Framer Blue selection box)
