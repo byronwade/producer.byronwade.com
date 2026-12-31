@@ -29,28 +29,28 @@
 }
 
 /* Hide legacy #workspace when viewing a primary hub or centered chat home */
-:root[data-harness-view=chat] #workspace,
-:root[data-harness-view=activity] #workspace,
-:root[data-harness-view=productions] #workspace,
-:root[data-harness-view=library] #workspace,
-:root[data-harness-view=team] #workspace,
-:root[data-harness-view=automations] #workspace,
-:root[data-harness-view=workspaces] #workspace,
-:root[data-harness-view=connections] #workspace,
-:root[data-harness-view=prompter] #workspace {
+:root:not(.settings-open)[data-harness-view=chat] #workspace,
+:root:not(.settings-open)[data-harness-view=activity] #workspace,
+:root:not(.settings-open)[data-harness-view=productions] #workspace,
+:root:not(.settings-open)[data-harness-view=library] #workspace,
+:root:not(.settings-open)[data-harness-view=team] #workspace,
+:root:not(.settings-open)[data-harness-view=automations] #workspace,
+:root:not(.settings-open)[data-harness-view=workspaces] #workspace,
+:root:not(.settings-open)[data-harness-view=connections] #workspace,
+:root:not(.settings-open)[data-harness-view=prompter] #workspace {
  visibility: hidden;
  pointer-events: none;
 }
 
 /* Studio home and conversation share a frame and a single draft. */
-:root:root:root.harness-chat-home:not(.cinema):not([data-window]) #app {
+:root:root:root.harness-chat-home:not(.cinema):not([data-window]):not(.settings-open) #app {
  grid-template: 44px 0px minmax(0, 1fr) 25px / var(--side, 240px) 0px minmax(0, 1fr) !important;
  background: var(--canvas);
 }
 :root.harness-chat-home #docbar {
  display: none !important;
 }
-:root:root:root.harness-chat-home:not(.cinema):not([data-window]) #app > #aiPanel {
+:root:root:root.harness-chat-home:not(.cinema):not([data-window]):not(.settings-open) #app > #aiPanel {
  display: flex !important;
  grid-area: 2 / 3 / 4 / 4 !important;
  width: auto !important;
@@ -1084,7 +1084,7 @@
  }
 }
 @media (max-width: 660px) {
- :root:root:root.harness-chat-home:not(.cinema):not([data-window]) #app {
+ :root:root:root.harness-chat-home:not(.cinema):not([data-window]):not(.settings-open) #app {
   --side: 0px;
   --bottom-nav: calc(56px + env(safe-area-inset-bottom));
   grid-template: 44px 0px minmax(0, 1fr) 25px var(--bottom-nav) / 0px 0px minmax(0, 1fr) !important;

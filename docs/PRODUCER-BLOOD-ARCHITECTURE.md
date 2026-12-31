@@ -73,33 +73,31 @@ flowchart LR
 ## Measured Verification Baselines
 
 Hardware: `NVIDIA GeForce RTX 3080` (`10,240 MiB` VRAM), Windows, Python `3.12.10`, Node `v22.21.1`.
-Key commits on branch `t3/merge-cleanup-rebuild-producer`: `138764e` (merged unmerged tooling/`blood/`/`scene_speed.rs`), `ab65dd5` (Thorbis sync + `producer-core` + FFmpeg/Blender bridges), `94f1ac7` (Launcher/Live/Studio/Edit + Palette + 89-tool MCP + 4 program-root packages), `d1870b8` (initial Thorbis UI + 6-suite acceptance), plus this Rust-UI parity rebuild.
+Key commits on branch `t3/merge-cleanup-rebuild-producer`: `138764e` (merged unmerged tooling/`blood/`/`scene_speed.rs`), `ab65dd5` (Thorbis sync + `producer-core` + FFmpeg/Blender bridges), `94f1ac7` (Launcher/Live/Studio/Edit + Palette + 89-tool MCP + 4 program-root packages), `d1870b8` (initial Thorbis UI + 6-suite acceptance), `0d957cd` (1:1 Rust-UI structural parity rebuild), plus this polish + Rust `studio-ui/` Settings-from-Home fix commit.
 
-- `blood/producer-blood.exe`: `4,115,968` bytes
-- `blood/producer-live.exe`: `4,107,264` bytes
-- `blood/producer-studio.exe`: `4,109,312` bytes
-- `blood/producer-edit.exe`: `4,118,528` bytes
+- `blood/producer-blood.exe`: `4,148,736` bytes
+- `blood/producer-live.exe`: `4,148,224` bytes
+- `blood/producer-studio.exe`: `4,145,152` bytes
+- `blood/producer-edit.exe`: `4,140,032` bytes
 - `blood/producer-mcp-blood.exe`: `2,046,976` bytes
-- `target/release/producer.exe`: `39,137,280` bytes (clean, zero personal paths)
+- `target/release/producer.exe`: `39,137,280` bytes (clean, zero personal paths; embeds `studio-ui/harness.css` + `studio-ui/sidebar.js` Settings-from-Home fix)
 - `target/release/producer-mcp.exe`: `6,469,120` bytes (clean, zero personal paths)
 - `blood check --all-errors`: `ok: check` (exit 0)
 - `blood test --show-output`: `47/47` passed
 - `blood/design/verify_thorbis_sync.py`: `PASS` (`exact_match`, `240pt` sidebar + floating `14px` sheet + `Ctrl+K` focus ring + zero nav blue washes)
 - `blood/verify_parity.py`: `8/8` match
 - `blood/verify_blood_slice.py`: `121/121` stdio E2E checks
-- `blood/verify_acceptance.py`: `6/6` suites passed, 15 headless D3D12 PNGs visually inspected side-by-side against Rust `studio-ui/` across Home (Dark/Obsidian/Light/`390px`), Hubs, Live, Canvas, Studio, Edit, Column-2 Split Chat + Scopes, Settings (Look/Tooling), and `Ctrl+K` Palette (see [blood/MIGRATION.md](../blood/MIGRATION.md) for per-suite byte counts and durations)
+- `blood/verify_acceptance.py`: `6/6` suites passed, 15 headless D3D12 PNGs visually inspected side-by-side against Rust `studio-ui/` across Home (Dark/Obsidian/Light/`390px`), Hubs (including 12-template Productions shelf), Live, Canvas (edge-to-edge dot grid + full-size dusk horizon), Studio, Edit, Column-2 Split Chat + Scopes, Settings (`Look` 4-card previews + circular swatches + contrast + Monitor thumbnails / `Tooling`), and `Ctrl+K` Palette (see [blood/MIGRATION.md](../blood/MIGRATION.md) for per-suite byte counts and durations)
 - `cargo check --workspace --tests --examples`: `PASS` (`17.83s`)
 - `cargo test --locked -p producer-mcp`: `25` passed, `0` failed, `1` ignored (`12` unit + `1` golden + `12` rpc)
 - `cargo test --locked -p studio-app --lib -- tooling security`: `16` passed, `0` failed
 - `python -B -E -m unittest discover -s research -v`: `25/25` OK
 - `python -B -I -m unittest discover -s research/release -v`: `10/10` OK
-- `python -B scripts/verify_tooling_ui.py` (against release `producer.exe`): timed out (`20s`) waiting for `.tm-panel` to become visible after clicking `#toolingMarker` in `--serve-ui` browser read-only preview (open item in merged `studio-ui/` harness).
+- `python -B scripts/verify_tooling_ui.py` (against release `producer.exe`): **PASS** (`{"passed": true, "screens": 15}`, browser read-only `--serve-ui` + native WebView2 window)
 - Known Windows CRLF note: `node research/verify-evidence.mjs` reports `1422 !== 1404` on `research/protocol.json` strictly due to `core.autocrlf=true` expanding 18 LF bytes to CRLF on checkout (`18` CRLF pairs, `0` LF-only); the committed research record file was not altered.
 
 ## Open Gaps Before Any Product Promotion
 
 1. Live OBS capture/mixing/encoding inside Blood (currently read-only probe + `"session_mode": "mock"` tools).
 2. Interactive visible-window IME/pointer/UIA/accessibility soak testing (current UI verification is headless D3D12 + `ui.Scene`).
-3. Substring-based `looks_like_secret` false positive on benign identifiers like `"dusk_fill"` (`"sk_"`).
-4. Merged `studio-ui/` browser read-only preview timeout in `scripts/verify_tooling_ui.py` (`.tm-panel` stayed hidden after clicking `#toolingMarker`).
-5. Rust-hosted tooling/model manager parity and explicit engineering/release approval before promoting any Blood component out of **Experimental**.
+3. Rust-hosted tooling/model manager parity and explicit engineering/release approval before promoting any Blood component out of **Experimental**.

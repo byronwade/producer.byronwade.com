@@ -833,9 +833,20 @@ test "rust_ui_parity_navigation_hubs_and_split_chat" {
         assert s.split_chat && s.teleprompter_open
         let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
 
-        // Settings -> BackFromSettings returns to Scopes
+        // Settings -> Look controls (Match Windows, Stronger contrast, Guides, Scenery, Reset) -> BackFromSettings
         producer_studio.state.update_state(mut s, .SetMode { mode: .Settings })
         assert s.room == .Settings && s.prev_room == .Scopes
+        producer_studio.state.update_state(mut s, .SetSettingsTab { tab: .Look })
+        producer_studio.state.update_state(mut s, .SetThemeAuto)
+        assert s.theme_auto
+        producer_studio.state.update_state(mut s, .ToggleHighContrast)
+        assert s.high_contrast
+        producer_studio.state.update_state(mut s, .SetMonitorGuides { guides: "both" })
+        producer_studio.state.update_state(mut s, .SetEmptyMonitor { scenery: "night" })
+        assert s.monitor_guides == "both" && s.empty_monitor == "night"
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+        producer_studio.state.update_state(mut s, .ResetLookSettings)
+        assert !s.theme_auto && !s.high_contrast && s.monitor_guides == "off" && s.empty_monitor == "dusk"
         let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
         producer_studio.state.update_state(mut s, .BackFromSettings)
         assert s.room == .Scopes

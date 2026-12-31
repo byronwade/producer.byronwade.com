@@ -219,6 +219,21 @@ pub fn draw_framer_projects_grid(
     }
 }
 
+priv fn template_icon(tid: str) -> producer_studio.icons.IconKind {
+    if tid == "movie" { .Film }
+    else if tid == "animated_film" { .Brush }
+    else if tid == "livestream" { .Broadcast }
+    else if tid == "youtube_video" { .Play }
+    else if tid == "documentary" { .Video }
+    else if tid == "podcast" { .Mic }
+    else if tid == "music_video" { .AudioWave }
+    else if tid == "commercial" { .Sparkle }
+    else if tid == "educational_video" { .Doc }
+    else if tid == "short_form" { .Monitor }
+    else if tid == "virtual_production" { .Cube }
+    else { .Plus }
+}
+
 pub fn draw_productions(
     s: producer_studio.state.AppState,
     p: producer_studio.theme.Palette,
@@ -281,6 +296,49 @@ pub fn draw_productions(
                         }
                     }
                 }
+            }
+
+            // Compact 12-template shelf for 1-click .producer project creation
+            producer_studio.theme.divider_h(mut v, "pr_tpl_div", p)
+            v.col("pr_tpl_hdr", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
+                v.text("pr_tpl_h", "Start from a template", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(18.0) }))
+                v.text("pr_tpl_s", "12 built-in .producer workflows ready to open locally.", quiet)
+            }
+            let tpls = producer_core.project.all_templates()
+            let cols: u64 = if narrow { 2u64 } else { 4u64 }
+            let ti: u64 = 0
+            while ti < tpls.len() {
+                v.row("pr_tr_$ti", ui.Box { w: .Fill, gap: 12.0 }) { mut v =>
+                    for c in 0..cols {
+                        let idx = ti + c
+                        if idx < tpls.len() {
+                            let tid = tpls[idx].clone()
+                            let tlbl = producer_core.project.template_label(tid)
+                            let tapp = producer_core.project.default_app_for_template(tid)
+                            let tapp_lbl = if tapp == "live" { "Live" } else if tapp == "studio" { "Studio" } else if tapp == "edit" { "Edit" } else { "Launcher" }
+                            let card_st = v.style(ui.Style {
+                                bg: .Some(p.panel_raised)
+                                hover_bg: .Some(p.hover)
+                                border: .Some(p.border)
+                                border_w: 1.0
+                                radius: 10.0
+                                pad: ui.Insets.xy(14.0, 11.0)
+                            })
+                            v.col("ptc_$idx", ui.Box { w: .Fill, gap: 8.0, style: card_st }) { mut v =>
+                                v.on_click(.CreateProjectFromTemplate { template: tid.clone(), name: tlbl.clone() })
+                                v.row("ptch_$idx", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
+                                    producer_studio.icons.draw_icon(mut v, "ptci_$idx", template_icon(tid), 15.0, p.accent_text)
+                                    v.spacer("ptcs_$idx", .Fill, .Fixed { pt: 1.0 })
+                                    producer_studio.theme.badge_pill_filled(mut v, "ptcb_$idx", tapp_lbl, p.muted, p.neutral_pill_bg)
+                                }
+                                v.text("ptcl_$idx", tlbl, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.5) }))
+                            }
+                        } else {
+                            v.spacer("ptcp_$idx", .Fill, .Fixed { pt: 1.0 })
+                        }
+                    }
+                }
+                ti += cols
             }
         }
     }
@@ -700,65 +758,215 @@ pub fn draw_activity(s: producer_studio.state.AppState, p: producer_studio.theme
     }
 }
 
-priv fn theme_preview_card(
-    key: str,
-    label: str,
-    sub: str,
-    tk: producer_studio.theme.ThemeKind,
-    rail_hex: u32,
-    sheet_hex: u32,
-    active: bool,
-    p: producer_studio.theme.Palette,
-    mut v: ui.View<producer_studio.state.Msg>
-) {
-    let card_st = v.style(ui.Style {
-        bg: .Some(if active { p.accent_soft } else { p.field })
-        border: .Some(if active { p.accent_border } else { p.rim })
-        border_w: 1.2
-        radius: 10.0
-        pad: ui.Insets.all(10.0)
-    })
-    let rail_st = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(rail_hex, 1.0)), radius: 6.0, pad: ui.Insets.all(5.0) })
-    let sh_st = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(sheet_hex, 1.0)), radius: 4.0 })
-    v.col(key, ui.Box { w: .Fill, gap: 8.0, style: card_st }) { mut v =>
-        v.on_click(.SetThemeKind { kind: tk })
-        v.row("${key}_sw", ui.Box { w: .Fill, h: .Fixed { pt: 52.0 }, gap: 5.0, style: rail_st }) { mut v =>
-            v.rect("${key}_r", ui.Box { w: .Fixed { pt: 22.0 }, h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.from_rgb(rail_hex, 1.0)) }) })
-            v.rect("${key}_s", ui.Box { w: .Fill, h: .Fill, style: sh_st })
-        }
-        v.row("${key}_m", ui.Box { w: .Fill, align: .Center }) { mut v =>
-            v.col("${key}_tx", ui.Box { gap: 1.0 }) { mut v =>
-                v.text("${key}_l", label, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.5) }))
-                v.text("${key}_sb", sub, v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(10.5) }))
-            }
-            v.spacer("${key}_sp", .Fill, .Fixed { pt: 1.0 })
-            if active {
-                producer_studio.icons.draw_icon(mut v, "${key}_ck", .Check, 13.0, p.accent_text)
-            }
-        }
+priv fn cv_box(mut c: ui.canvas.Ctx, x: f32, y: f32, w: f32, h: f32, ink: ui.Color) {
+    let p0 = ui.canvas.Pt { x, y }
+    let p1 = ui.canvas.Pt { x: x + w, y }
+    let p2 = ui.canvas.Pt { x: x + w, y: y + h }
+    let p3 = ui.canvas.Pt { x, y: y + h }
+    c.tri_solid(p0, p1, p2, ink, 0u32)
+    c.tri_solid(p0, p2, p3, ink, 0u32)
+}
+
+priv fn cv_disc(mut c: ui.canvas.Ctx, cx: f32, cy: f32, r: f32, ink: ui.Color) {
+    let segs: u64 = 12
+    let ctr = ui.canvas.Pt { x: cx, y: cy }
+    for i in 0..segs {
+        let a0 = (i.to_f32() / segs.to_f32()) * 6.2831853
+        let a1 = ((i + 1).to_f32() / segs.to_f32()) * 6.2831853
+        let p0 = ui.canvas.Pt { x: cx + std.f32.cos(a0) * r, y: cy + std.f32.sin(a0) * r }
+        let p1 = ui.canvas.Pt { x: cx + std.f32.cos(a1) * r, y: cy + std.f32.sin(a1) * r }
+        c.tri_solid(ctr, p0, p1, ink, 0u32)
     }
 }
 
-priv fn accent_swatch_btn(
+priv fn draw_mini_horizon(mut c: ui.canvas.Ctx, x: f32, y: f32, w: f32, h: f32, kind: str) {
+    if kind == "black" {
+        cv_box(mut c, x, y, w, h, ui.Color.from_rgb(0x050507u32, 1.0))
+        return
+    }
+    if kind == "night" {
+        cv_box(mut c, x, y, w, h * 0.36, ui.Color.from_rgb(0x04060Cu32, 1.0))
+        cv_box(mut c, x, y + h * 0.36, w, h * 0.34, ui.Color.from_rgb(0x14203Au32, 1.0))
+        cv_box(mut c, x, y + h * 0.70, w, h * 0.30, ui.Color.from_rgb(0x2C4161u32, 1.0))
+        cv_disc(mut c, x + w * 0.66, y + h * 0.42, h * 0.085, ui.Color.from_rgb(0xE6EEF8u32, 1.0))
+        c.tri_solid(ui.canvas.Pt { x, y: y + h * 0.70 }, ui.canvas.Pt { x: x + w * 0.36, y: y + h * 0.56 }, ui.canvas.Pt { x: x + w, y: y + h }, ui.Color.from_rgb(0x1F2D49u32, 1.0), 0u32)
+        c.tri_solid(ui.canvas.Pt { x, y: y + h * 0.76 }, ui.canvas.Pt { x: x + w * 0.74, y: y + h * 0.64 }, ui.canvas.Pt { x: x + w, y: y + h * 0.80 }, ui.Color.from_rgb(0x131C30u32, 1.0), 0u32)
+        cv_box(mut c, x, y + h * 0.84, w, h * 0.16, ui.Color.from_rgb(0x080C15u32, 1.0))
+        return
+    }
+    // Dusk sunset horizon matching settings-page.js skies.dusk
+    cv_box(mut c, x, y, w, h * 0.22, ui.Color.from_rgb(0x1A2033u32, 1.0))
+    cv_box(mut c, x, y + h * 0.22, w, h * 0.18, ui.Color.from_rgb(0x4B4560u32, 1.0))
+    cv_box(mut c, x, y + h * 0.40, w, h * 0.18, ui.Color.from_rgb(0xA96F78u32, 1.0))
+    cv_box(mut c, x, y + h * 0.58, w, h * 0.42, ui.Color.from_rgb(0xF6AA75u32, 1.0))
+    cv_disc(mut c, x + w * 0.66, y + h * 0.46, h * 0.095, ui.Color.from_rgb(0xFFF3CFu32, 1.0))
+    c.tri_solid(ui.canvas.Pt { x, y: y + h * 0.64 }, ui.canvas.Pt { x: x + w * 0.28, y: y + h * 0.50 }, ui.canvas.Pt { x: x + w * 0.68, y: y + h }, ui.Color.from_rgb(0x80566Au32, 1.0), 0u32)
+    c.tri_solid(ui.canvas.Pt { x: x + w * 0.34, y: y + h * 0.72 }, ui.canvas.Pt { x: x + w * 0.78, y: y + h * 0.55 }, ui.canvas.Pt { x: x + w, y: y + h * 0.72 }, ui.Color.from_rgb(0x80566Au32, 1.0), 0u32)
+    c.tri_solid(ui.canvas.Pt { x, y: y + h * 0.76 }, ui.canvas.Pt { x: x + w * 0.45, y: y + h * 0.64 }, ui.canvas.Pt { x: x + w, y: y + h * 0.80 }, ui.Color.from_rgb(0x43374Du32, 1.0), 0u32)
+    cv_box(mut c, x, y + h * 0.80, w, h * 0.20, ui.Color.from_rgb(0x171B28u32, 1.0))
+}
+
+priv fn draw_mini_studio(
+    mut c: ui.canvas.Ctx,
+    w: f32,
+    h: f32,
+    bg_hex: u32,
+    rail_hex: u32,
+    panel_hex: u32,
+    fg_hex: u32,
+    split_dark: bool
+) {
+    let bg = ui.Color.from_rgb(bg_hex, 1.0)
+    let rail = ui.Color.from_rgb(rail_hex, 1.0)
+    let panel = ui.Color.from_rgb(panel_hex, 1.0)
+    let fg = ui.Color.from_rgb(fg_hex, 1.0)
+    let dim = ui.Color.mix_srgb(rail, fg, 0.26)
+    let line = ui.Color.mix_srgb(rail, fg, 0.62)
+    let pick = ui.Color.mix_srgb(rail, fg, 0.14)
+    let ok = ui.Color.from_rgb(if bg_hex == 0xE4E4E1u32 { 0x4F9A78u32 } else { 0x8EC5ABu32 }, 1.0)
+    let rec = ui.Color.from_rgb(0xDA3633u32, 1.0)
+    let sx = w / 176.0
+    let sy = h / 108.0
+
+    cv_box(mut c, 0.0, 0.0, w, h, bg)
+    cv_box(mut c, 0.0, 0.0, 30.0 * sx, h, rail)
+    cv_box(mut c, 30.0 * sx, 0.0, 146.0 * sx, 11.0 * sy, rail)
+    cv_box(mut c, 30.5 * sx, 11.5 * sy, 33.5 * sx, 96.5 * sy, rail)
+
+    if split_dark {
+        // Diagonal light/dark split matching Match Windows card in 13-settings-look-dark.png
+        let d_bg = ui.Color.from_rgb(0x0F0F0Fu32, 1.0)
+        let d_rail = ui.Color.from_rgb(0x1B1B1Bu32, 1.0)
+        c.tri_solid(ui.canvas.Pt { x: w * 0.56, y: 0.0 }, ui.canvas.Pt { x: w, y: 0.0 }, ui.canvas.Pt { x: w, y: h }, d_bg, 0u32)
+        c.tri_solid(ui.canvas.Pt { x: w * 0.56, y: 0.0 }, ui.canvas.Pt { x: w, y: h }, ui.canvas.Pt { x: w * 0.36, y: h }, d_bg, 0u32)
+        cv_box(mut c, w * 0.52, 0.0, w * 0.48, 11.0 * sy, d_rail)
+    }
+
+    // Mini sidebar bars
+    cv_box(mut c, 5.0 * sx, 5.0 * sy, 13.0 * sx, 3.0 * sy, fg)
+    cv_box(mut c, 3.0 * sx, 14.0 * sy, 24.0 * sx, 7.0 * sy, pick)
+    cv_box(mut c, 6.0 * sx, 16.5 * sy, 15.0 * sx, 2.0 * sy, line)
+    cv_box(mut c, 6.0 * sx, 25.0 * sy, 17.0 * sx, 2.0 * sy, dim)
+    cv_box(mut c, 6.0 * sx, 32.0 * sy, 12.0 * sx, 2.0 * sy, dim)
+    cv_box(mut c, 6.0 * sx, 39.0 * sy, 15.0 * sx, 2.0 * sy, dim)
+    cv_disc(mut c, 8.0 * sx, 100.0 * sy, 3.0 * sy, dim)
+
+    // Mini left deck bars
+    cv_box(mut c, 35.0 * sx, 18.0 * sy, 20.0 * sx, 2.0 * sy, line)
+    cv_box(mut c, 35.0 * sx, 26.0 * sy, 24.0 * sx, 2.0 * sy, dim)
+    cv_box(mut c, 35.0 * sx, 34.0 * sy, 17.0 * sx, 2.0 * sy, dim)
+    cv_box(mut c, 35.0 * sx, 42.0 * sy, 22.0 * sx, 2.0 * sy, dim)
+
+    // Mini record dot & button
+    cv_disc(mut c, 150.0 * sx, 5.5 * sy, 1.9 * sy, rec)
+    cv_box(mut c, 155.0 * sx, 3.0 * sy, 15.0 * sx, 5.0 * sy, if split_dark { ui.Color.from_rgb(0x3A3A3Fu32, 1.0) } else { pick })
+
+    // Mini dusk horizon monitor
+    draw_mini_horizon(mut c, 70.0 * sx, 17.0 * sy, 100.0 * sx, 60.0 * sy, "dusk")
+
+    // Mini mixer strip below monitor
+    let mx_panel = if split_dark { ui.Color.from_rgb(0x202024u32, 1.0) } else { panel }
+    cv_box(mut c, 70.0 * sx, 83.0 * sy, 100.0 * sx, 19.0 * sy, mx_panel)
+    let lvls: [f32; 3] = [0.72, 0.50, 0.34]
+    for i in 0..3u64 {
+        let my = (87.5 + i.to_f32() * 4.5) * sy
+        cv_box(mut c, 75.0 * sx, my, 10.0 * sx, 1.8 * sy, dim)
+        cv_box(mut c, 89.0 * sx, my, 75.0 * sx, 1.8 * sy, pick)
+        cv_box(mut c, 89.0 * sx, my, 75.0 * lvls[i] * sx, 1.8 * sy, ok)
+    }
+}
+
+priv fn theme_preview_card(
     key: str,
     label: str,
+    bg_hex: u32,
+    rail_hex: u32,
+    panel_hex: u32,
+    fg_hex: u32,
+    split_dark: bool,
+    active: bool,
+    move msg: producer_studio.state.Msg,
+    p: producer_studio.theme.Palette,
+    mut v: ui.View<producer_studio.state.Msg>
+) {
+    let art_st = v.style(ui.Style {
+        border: .Some(if active { p.accent } else { p.rim })
+        border_w: if active { 2.0 } else { 1.0 }
+        radius: 10.0
+        clip_children: true
+    })
+    v.col(key, ui.Box { w: .Fill, gap: 7.0 }) { mut v =>
+        v.on_click(move msg)
+        v.row("${key}_fr", ui.Box { w: .Fixed { pt: 176.0 }, h: .Fixed { pt: 108.0 }, style: art_st }) { mut v =>
+            v.canvas_static("${key}_cv", ui.Size { w: 176.0, h: 108.0 }) { mut c =>
+                draw_mini_studio(mut c, 176.0, 108.0, bg_hex, rail_hex, panel_hex, fg_hex, split_dark)
+            }
+        }
+        v.text("${key}_l", label, v.style(ui.Style { color: .Some(if active { p.fg } else { p.muted }), font: producer_studio.theme.font_strong(12.5) }))
+    }
+}
+
+priv fn accent_swatch_dot(
+    key: str,
     ak: producer_studio.theme.AccentKind,
     hex: u32,
     active: bool,
     p: producer_studio.theme.Palette,
     mut v: ui.View<producer_studio.state.Msg>
 ) {
-    let st = v.style(ui.Style {
-        bg: .Some(if active { p.selected } else { p.field })
-        border: .Some(if active { p.accent_border } else { p.border })
-        border_w: 1.0
-        radius: 8.0
-        pad: ui.Insets.xy(11.0, 6.5)
+    let ring_st = v.style(ui.Style {
+        bg: .Some(ui.Color.clear())
+        border: .Some(if active { p.fg } else { ui.Color.clear() })
+        border_w: if active { 2.0 } else { 0.0 }
+        radius: 999.0
     })
-    v.row(key, ui.Box { w: .Hug, align: .Center, gap: 7.0, style: st }) { mut v =>
+    v.row(key, ui.Box { w: .Fixed { pt: 28.0 }, h: .Fixed { pt: 28.0 }, align: .Center, justify: .Center, style: ring_st }) { mut v =>
         v.on_click(.SetAccent { accent: ak })
-        producer_studio.icons.draw_dot(mut v, "${key}_d", 10.0, ui.Color.from_rgb(hex, 1.0))
-        v.text("${key}_t", label, v.style(ui.Style { color: .Some(p.fg), font: if active { producer_studio.theme.font_strong(12.0) } else { producer_studio.theme.font_body(12.0) } }))
+        producer_studio.icons.draw_dot(mut v, "${key}_d", 18.0, ui.Color.from_rgb(hex, 1.0))
+    }
+}
+
+priv fn monitor_thumb_card(
+    key: str,
+    label: str,
+    scenery: str,
+    guide_mode: str,
+    active: bool,
+    move msg: producer_studio.state.Msg,
+    p: producer_studio.theme.Palette,
+    mut v: ui.View<producer_studio.state.Msg>
+) {
+    let art_st = v.style(ui.Style {
+        border: .Some(if active { p.accent } else { p.rim })
+        border_w: if active { 2.0 } else { 1.0 }
+        radius: 7.0
+        clip_children: true
+    })
+    v.col(key, ui.Box { w: .Fixed { pt: 76.0 }, align: .Center, gap: 4.0 }) { mut v =>
+        v.on_click(move msg)
+        v.row("${key}_fr", ui.Box { w: .Fixed { pt: 76.0 }, h: .Fixed { pt: 44.0 }, style: art_st }) { mut v =>
+            v.canvas_static("${key}_cv", ui.Size { w: 76.0, h: 44.0 }) { mut c =>
+                draw_mini_horizon(mut c, 0.0, 0.0, 76.0, 44.0, scenery)
+                let gs = ui.canvas.StrokeStyle { width: 0.9, ink: ui.Color.from_rgb(0xFFFFFFu32, 0.80) }
+                if guide_mode == "thirds" || guide_mode == "both" {
+                    c.line(ui.canvas.Pt { x: 25.3, y: 0.0 }, ui.canvas.Pt { x: 25.3, y: 44.0 }, gs)
+                    c.line(ui.canvas.Pt { x: 50.6, y: 0.0 }, ui.canvas.Pt { x: 50.6, y: 44.0 }, gs)
+                    c.line(ui.canvas.Pt { x: 0.0, y: 14.6 }, ui.canvas.Pt { x: 76.0, y: 14.6 }, gs)
+                    c.line(ui.canvas.Pt { x: 0.0, y: 29.3 }, ui.canvas.Pt { x: 76.0, y: 29.3 }, gs)
+                }
+                if guide_mode == "safe" || guide_mode == "both" {
+                    c.line(ui.canvas.Pt { x: 4.0, y: 2.2 }, ui.canvas.Pt { x: 72.0, y: 2.2 }, gs)
+                    c.line(ui.canvas.Pt { x: 4.0, y: 41.8 }, ui.canvas.Pt { x: 72.0, y: 41.8 }, gs)
+                    c.line(ui.canvas.Pt { x: 4.0, y: 2.2 }, ui.canvas.Pt { x: 4.0, y: 41.8 }, gs)
+                    c.line(ui.canvas.Pt { x: 72.0, y: 2.2 }, ui.canvas.Pt { x: 72.0, y: 41.8 }, gs)
+                    c.line(ui.canvas.Pt { x: 8.0, y: 4.4 }, ui.canvas.Pt { x: 68.0, y: 4.4 }, gs)
+                    c.line(ui.canvas.Pt { x: 8.0, y: 39.6 }, ui.canvas.Pt { x: 68.0, y: 39.6 }, gs)
+                    c.line(ui.canvas.Pt { x: 8.0, y: 4.4 }, ui.canvas.Pt { x: 8.0, y: 39.6 }, gs)
+                    c.line(ui.canvas.Pt { x: 68.0, y: 4.4 }, ui.canvas.Pt { x: 68.0, y: 39.6 }, gs)
+                }
+            }
+        }
+        v.text("${key}_l", label, v.style(ui.Style { color: .Some(if active { p.fg } else { p.muted }), font: producer_studio.theme.font_center(11.0, active) }))
     }
 }
 
@@ -956,11 +1164,16 @@ pub fn draw_settings(
                         }
                     }
                     .Look | .Layout => {
-                        v.text("lk_h", "Look", h1)
-                        v.row("lkt_r", ui.Box { w: .Fill, gap: 14.0 }) { mut v =>
-                            theme_preview_card("th_dk", "Dark", "Neutral studio", .Dark, 0x0D0D0Fu32, 0x161619u32, s.theme_kind == .Dark, p, mut v)
-                            theme_preview_card("th_ob", "Black", "True OLED black", .Obsidian, 0x000000u32, 0x0B0B0Du32, s.theme_kind == .Obsidian, p, mut v)
-                            theme_preview_card("th_lt", "Light", "Warm cream & paper", .Light, 0xF6F4EFu32, 0xFDFCFAu32, s.theme_kind == .Light, p, mut v)
+                        v.row("lk_hdr", ui.Box { w: .Fill, align: .Center }) { mut v =>
+                            v.text("lk_h", "Look", h1)
+                            v.spacer("lk_hsp", .Fill, .Fixed { pt: 1.0 })
+                            v.button_box("lk_rst", "Reset", .Hug, .Hug, quiet_btn, .ResetLookSettings)
+                        }
+                        v.row("lkt_r", ui.Box { w: .Fill, gap: 16.0 }) { mut v =>
+                            theme_preview_card("th_dk", "Dark", 0x0F0F0Fu32, 0x1B1B1Bu32, 0x242424u32, 0xF7F4EEu32, false, !s.theme_auto && s.theme_kind == .Dark, .SetThemeKind { kind: .Dark }, p, mut v)
+                            theme_preview_card("th_ob", "Black", 0x000000u32, 0x0C0D0Fu32, 0x131518u32, 0xEEEFECu32, false, !s.theme_auto && s.theme_kind == .Obsidian, .SetThemeKind { kind: .Obsidian }, p, mut v)
+                            theme_preview_card("th_lt", "Light", 0xE4E4E1u32, 0xFAFAFAu32, 0xFFFFFFu32, 0x191918u32, false, !s.theme_auto && s.theme_kind == .Light, .SetThemeKind { kind: .Light }, p, mut v)
+                            theme_preview_card("th_au", "Match Windows", 0xE4E4E1u32, 0xFAFAFAu32, 0xFFFFFFu32, 0x191918u32, true, s.theme_auto, .SetThemeAuto, p, mut v)
                         }
                         v.col("lk_th", ui.Box { w: .Fill, gap: 14.0, style: card }) { mut v =>
                             v.row("lka_row", ui.Box { w: .Fill, align: .Center, gap: 12.0 }) { mut v =>
@@ -969,10 +1182,10 @@ pub fn draw_settings(
                                     v.text("lka_s", "Marks the thing you are working on.", quiet)
                                 }
                                 v.row("lka_r", ui.Box { w: .Hug, gap: 6.0, align: .Center }) { mut v =>
-                                    accent_swatch_btn("ac_cb", "Cobalt", .Cobalt, 0x5B7CFAu32, s.accent_kind == .Cobalt, p, mut v)
-                                    accent_swatch_btn("ac_am", "Amber", .Amber, 0xF59E0Bu32, s.accent_kind == .Amber, p, mut v)
-                                    accent_swatch_btn("ac_em", "Emerald", .Emerald, 0x34D399u32, s.accent_kind == .Emerald, p, mut v)
-                                    accent_swatch_btn("ac_rs", "Rose", .Rose, 0xFB7185u32, s.accent_kind == .Rose, p, mut v)
+                                    accent_swatch_dot("ac_cb", .Cobalt, 0x507CF0u32, s.accent_kind == .Cobalt, p, mut v)
+                                    accent_swatch_dot("ac_am", .Amber, 0xF59E0Bu32, s.accent_kind == .Amber, p, mut v)
+                                    accent_swatch_dot("ac_em", .Emerald, 0x34D399u32, s.accent_kind == .Emerald, p, mut v)
+                                    accent_swatch_dot("ac_rs", .Rose, 0xFB7185u32, s.accent_kind == .Rose, p, mut v)
                                 }
                             }
                             producer_studio.theme.divider_h(mut v, "lk_d2", p)
@@ -1002,13 +1215,47 @@ pub fn draw_settings(
                         }
                         v.text("lk_ea", "Easier to see", h2)
                         v.col("lk_ac", ui.Box { w: .Fill, gap: 12.0, style: card }) { mut v =>
-                            v.row("rm_r", ui.Box { w: .Fill, align: .Center }) { mut v =>
-                                v.col("rm_meta", ui.Box { gap: 2.0 }) { mut v =>
+                            v.row("hc_r", ui.Box { w: .Fill, align: .Center, gap: 12.0 }) { mut v =>
+                                v.col("hc_meta", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                                    v.text("hc_l", "Stronger contrast", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.5) }))
+                                    v.text("hc_s", "Brighter gray text and clearer lines.", quiet)
+                                }
+                                producer_studio.theme.toggle_pill(mut v, "sw_hc", s.high_contrast, .ToggleHighContrast, p)
+                            }
+                            producer_studio.theme.divider_h(mut v, "lk_d_ea", p)
+                            v.row("rm_r", ui.Box { w: .Fill, align: .Center, gap: 12.0 }) { mut v =>
+                                v.col("rm_meta", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
                                     v.text("rm_l", "Less motion", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.5) }))
                                     v.text("rm_s", "Panels and menus change without sliding.", quiet)
                                 }
-                                v.spacer("rm_sp", .Fill, .Fixed { pt: 1.0 })
                                 producer_studio.theme.toggle_pill(mut v, "sw_rm", s.store.prefs.reduced_motion, .ToggleReducedMotion, p)
+                            }
+                        }
+                        v.text("lk_mh", "Monitor", h2)
+                        v.col("lk_mon", ui.Box { w: .Fill, gap: 14.0, style: card }) { mut v =>
+                            v.row("lkg_row", ui.Box { w: .Fill, align: .Center, gap: 12.0 }) { mut v =>
+                                v.col("lkg_meta", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                                    v.text("lkg_l", "Guide lines", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.5) }))
+                                    v.text("lkg_s", "On your monitor only. Never in a recording or a stream.", quiet)
+                                }
+                                v.row("lkg_r", ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                                    monitor_thumb_card("gd_off", "Off", "dusk", "off", s.monitor_guides == "off", .SetMonitorGuides { guides: "off" }, p, mut v)
+                                    monitor_thumb_card("gd_3rd", "Thirds", "dusk", "thirds", s.monitor_guides == "thirds", .SetMonitorGuides { guides: "thirds" }, p, mut v)
+                                    monitor_thumb_card("gd_saf", "Safe areas", "dusk", "safe", s.monitor_guides == "safe", .SetMonitorGuides { guides: "safe" }, p, mut v)
+                                    monitor_thumb_card("gd_bth", "Both", "dusk", "both", s.monitor_guides == "both", .SetMonitorGuides { guides: "both" }, p, mut v)
+                                }
+                            }
+                            producer_studio.theme.divider_h(mut v, "lk_d_mon", p)
+                            v.row("lke_row", ui.Box { w: .Fill, align: .Center, gap: 12.0 }) { mut v =>
+                                v.col("lke_meta", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                                    v.text("lke_l", "Empty monitor", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.5) }))
+                                    v.text("lke_s", "What you see before a camera is on.", quiet)
+                                }
+                                v.row("lke_r", ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                                    monitor_thumb_card("sc_dsk", "Dusk", "dusk", "off", s.empty_monitor == "dusk", .SetEmptyMonitor { scenery: "dusk" }, p, mut v)
+                                    monitor_thumb_card("sc_ngt", "Moonlight", "night", "off", s.empty_monitor == "night", .SetEmptyMonitor { scenery: "night" }, p, mut v)
+                                    monitor_thumb_card("sc_blk", "Black", "black", "off", s.empty_monitor == "black", .SetEmptyMonitor { scenery: "black" }, p, mut v)
+                                }
                             }
                         }
                     }

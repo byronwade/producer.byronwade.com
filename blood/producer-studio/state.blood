@@ -182,10 +182,15 @@ pub enum Msg {
     ToggleShortcuts
     ToggleSplitChat
     SetThemeKind { kind: producer_studio.theme.ThemeKind }
+    SetThemeAuto
     SetAccent { accent: producer_studio.theme.AccentKind }
     SetDensity { density: producer_studio.theme.DensityKind }
     ToggleTheme
+    ToggleHighContrast
     ToggleReducedMotion
+    SetMonitorGuides { guides: str }
+    SetEmptyMonitor { scenery: str }
+    ResetLookSettings
     DismissToast
     ReloadDisk
     ReprobeHardware
@@ -650,6 +655,10 @@ pub struct AppState {
     pub scene_undo: Vec<Vec<obs_bridge.studio_store.SceneItem>>
     pub room: Room
     pub theme_kind: producer_studio.theme.ThemeKind
+    pub theme_auto: bool
+    pub high_contrast: bool
+    pub monitor_guides: str
+    pub empty_monitor: str
     pub accent_kind: producer_studio.theme.AccentKind
     pub density_kind: producer_studio.theme.DensityKind
     pub sidebar_open: bool
@@ -808,7 +817,18 @@ pub fn clone_workflows(wfs: [obs_bridge.store.Workflow]) -> Vec<obs_bridge.store
 }
 
 pub fn palette(s: AppState) -> producer_studio.theme.Palette {
-    producer_studio.theme.palette_full(s.theme_kind, s.accent_kind, s.density_kind)
+    let p = producer_studio.theme.palette_full(s.theme_kind, s.accent_kind, s.density_kind)
+    if !s.high_contrast {
+        p
+    } else {
+        producer_studio.theme.Palette {
+            muted: ui.Color.mix_srgb(p.muted, p.fg, 0.35)
+            faint: ui.Color.mix_srgb(p.faint, p.fg, 0.35)
+            border: ui.Color.mix_srgb(p.border, p.fg, 0.25)
+            rim: ui.Color.mix_srgb(p.rim, p.fg, 0.25)
+            ..p
+        }
+    }
 }
 
 pub fn set_toast(mut s: AppState, msg: str, is_err: bool) {
@@ -949,6 +969,10 @@ pub fn init_state(opts: LaunchOpts, live_probe: bool) -> AppState needs { obs_br
         scene_undo: []
         room: opts.room
         theme_kind: opts.theme
+        theme_auto: false
+        high_contrast: false
+        monitor_guides: "off"
+        empty_monitor: "dusk"
         accent_kind: opts.accent
         density_kind: producer_studio.theme.density_from_str(store.prefs.density)
         sidebar_open: true
@@ -1363,8 +1387,15 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
         .ToggleShortcuts => { s.shortcuts_open = !s.shortcuts_open }
         .ToggleSplitChat => { s.split_chat = !s.split_chat }
         .SetThemeKind { kind } => {
+            s.theme_auto = false
             s.theme_kind = kind
             s.store.prefs.theme = match kind { .Dark => "dark", .Obsidian => "obsidian", .Light => "light" }
+            persist_store(s)
+        }
+        .SetThemeAuto => {
+            s.theme_auto = true
+            s.theme_kind = .Dark
+            s.store.prefs.theme = "dark"
             persist_store(s)
         }
         .SetAccent { accent } => {
@@ -1378,13 +1409,38 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
             persist_store(s)
         }
         .ToggleTheme => {
+            s.theme_auto = false
             s.theme_kind = match s.theme_kind { .Dark => .Light, .Obsidian => .Dark, .Light => .Dark }
             s.store.prefs.theme = match s.theme_kind { .Dark => "dark", .Obsidian => "obsidian", .Light => "light" }
             persist_store(s)
         }
+        .ToggleHighContrast => {
+            s.high_contrast = !s.high_contrast
+        }
         .ToggleReducedMotion => {
             s.store.prefs.reduced_motion = !s.store.prefs.reduced_motion
             persist_store(s)
+        }
+        .SetMonitorGuides { guides } => {
+            s.monitor_guides = guides
+        }
+        .SetEmptyMonitor { scenery } => {
+            s.empty_monitor = scenery
+        }
+        .ResetLookSettings => {
+            s.theme_kind = .Dark
+            s.theme_auto = false
+            s.accent_kind = .Cobalt
+            s.density_kind = .Comfortable
+            s.high_contrast = false
+            s.store.prefs.theme = "dark"
+            s.store.prefs.accent = "blue"
+            s.store.prefs.density = "comfortable"
+            s.store.prefs.reduced_motion = false
+            s.monitor_guides = "off"
+            s.empty_monitor = "dusk"
+            persist_store(s)
+            set_toast(mut s, "Look settings reset to defaults.", false)
         }
         .DismissToast => { s.toast = ""; s.toast_is_err = false }
         .ReloadDisk => {
