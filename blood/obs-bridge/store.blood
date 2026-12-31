@@ -108,9 +108,32 @@ pub fn builtin_workflows() -> Vec<Workflow> {
     ]
 }
 
+priv fn is_ident_byte(b: u8) -> bool {
+    (b >= 97 && b <= 122) || (b >= 65 && b <= 90) || (b >= 48 && b <= 57) || b == 95
+}
+
+priv fn has_key_prefix(hay: str, prefix: str) -> bool {
+    let hlen = hay.len()
+    let plen = prefix.len()
+    if plen == 0 || hlen < plen { return false }
+    let i: u64 = 0
+    while i + plen <= hlen {
+        if hay[i..(i + plen)] == prefix {
+            if i == 0 || !is_ident_byte(hay.byte(i - 1)) {
+                return true
+            }
+        }
+        i += 1
+    }
+    false
+}
+
 pub fn looks_like_secret(text: str) -> bool {
     let low = std.text.ascii_lower_str(text)
-    if low.contains("sk-") || low.contains("sk_") || low.contains("pk_") || low.contains("ghp_") || low.contains("gho_") || low.contains("github_pat_") || low.contains("aiza") || low.contains("akia") || low.contains("hf_") || low.contains("glpat-") || low.contains("xai-") {
+    if has_key_prefix(low, "sk-") || has_key_prefix(low, "sk_") || has_key_prefix(low, "pk_")
+        || has_key_prefix(low, "ghp_") || has_key_prefix(low, "gho_") || has_key_prefix(low, "github_pat_")
+        || has_key_prefix(low, "aiza") || has_key_prefix(low, "akia") || has_key_prefix(low, "hf_")
+        || has_key_prefix(low, "glpat-") || has_key_prefix(low, "xai-") {
         return true
     }
     if low.contains("password:") || low.contains("password=") || low.contains("bearer ") || low.contains("api_key=") || low.contains("api_key:") || low.contains("secret=") || low.contains("secret:") || low.contains("token=") || low.contains("token:") {
@@ -582,5 +605,16 @@ test "store_persists_workflows_film_doc_lut_and_contact_sheet_hermetically" {
         let sheet = export_film_contact_sheet(dir, doc2)
         assert sheet.is_ok()
         if sheet is .Ok(sr) { assert sr.width > 160 && sr.bytes > 10000 }
+
+        assert looks_like_secret("sk_live_abc123")
+        assert looks_like_secret("hf_token123")
+        assert looks_like_secret("ghp_1234")
+        assert looks_like_secret("AIzaSy123456")
+        assert looks_like_secret("AKIAIOSFODNN7")
+        assert looks_like_secret("password=secret")
+        assert !looks_like_secret("dusk_fill")
+        assert !looks_like_secret("mask_alpha")
+        assert !looks_like_secret("desk_lamp")
+        assert !looks_like_secret("shelf_light")
     }
 }

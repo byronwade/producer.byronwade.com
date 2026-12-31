@@ -29,11 +29,11 @@ Built executables (`*.exe`) are ignored via [blood/.gitignore](.gitignore).
 
 | Binary | Entry Point | Exact Size (bytes) | Role |
 |---|---|---:|---|
-| `blood/producer-blood.exe` | `producer_app.main` | **4,148,736** (3.96 MiB) | Unified Home + Live + Studio + Edit + 7 Hubs desktop app (D3D12 + DirectWrite + DirectComposition) |
-| `blood/producer-live.exe` | `producer_live_app.main` | **4,148,224** (3.96 MiB) | Standalone Producer Live window (`--app live` default) |
-| `blood/producer-studio.exe` | `producer_studio_app.main` | **4,145,152** (3.95 MiB) | Standalone Producer Studio window (`--app studio` default) |
-| `blood/producer-edit.exe` | `producer_edit_app.main` | **4,140,032** (3.95 MiB) | Standalone Producer Edit window (`--app edit` default) |
-| `blood/producer-mcp-blood.exe` | `producer_mcp.main` | **2,046,976** (1.95 MiB) | Standalone **89-tool** MCP (`2026-07-28` / `2025-11-25`) stdio server |
+| `blood/producer-blood.exe` | `producer_app.main` | **4,175,872** (3.98 MiB) | Unified Home + Live + Studio + Edit + 7 Hubs desktop app (D3D12 + DirectWrite + DirectComposition) |
+| `blood/producer-live.exe` | `producer_live_app.main` | **4,173,312** (3.98 MiB) | Standalone Producer Live window (`--app live` default) |
+| `blood/producer-studio.exe` | `producer_studio_app.main` | **4,170,240** (3.98 MiB) | Standalone Producer Studio window (`--app studio` default) |
+| `blood/producer-edit.exe` | `producer_edit_app.main` | **4,165,120** (3.97 MiB) | Standalone Producer Edit window (`--app edit` default) |
+| `blood/producer-mcp-blood.exe` | `producer_mcp.main` | **2,047,488** (1.95 MiB) | Standalone **89-tool** MCP (`2026-07-28` / `2025-11-25`) stdio server |
 
 ## Completed Modules
 
@@ -68,9 +68,9 @@ Built executables (`*.exe`) are ignored via [blood/.gitignore](.gitignore).
   - **25pt Statusbar** with amber `• N tool update(s)` pill and `?` button; **5-tab mobile bottom nav** (`Home`, `Productions`, `Library`, `Workspaces`, `More`) at `390×844`.
 - **Rust-Matched Home, Rooms, Hubs & Settings:**
   - `views_home_chat.blood`: *"What are we making?"* centered composer, `All | Stream | Animate | Film | 3D Studio` mode tabs (4-up desktop cards, 4 horizontal split rows fitting on `390×844`, and 2-column focused studio spotlight on tab selection).
-  - `views_live_scopes.blood`: `250pt` numbered `Scenes` + `Sound` deck, full-bleed dusk Program Monitor, 4 quick-cue cards, transport strip, and collapsible 6-track Audio Mixer drawer.
+  - `views_live_scopes.blood`: `250pt` numbered `Scenes` + `Sound` deck, full-bleed dusk Program Monitor (now honoring `empty_monitor` and `monitor_guides`), 4 quick-cue cards, transport strip, and collapsible 6-track Audio Mixer drawer.
   - `views_scene_editor.blood`: `250pt` `Scenes` expandable layer tree, edge-to-edge dotted canvas grid, full-size centered `16:9` dusk horizon backdrop with `1920 × 1080` / `Test session` captions, optional `Guides` / `Empty monitor` rendering, quiet default load selection chrome, and refined bottom toolbar (`Select | Hand | Cam | Text | Shape | Guides | Fit | Undo | USD`).
-  - `views_creative.blood` + `views_workflows.blood`: `250pt` `Media` deck (`CrispVoice`, `Queue processing`, `Create | Direct | Pro` Experience Levels, `.producer` rev/stale summary) beside the Timeline/Motion/Lip-Sync editor; `250pt` `Stages` rail for 3D Studio workflows and `Scenes`/`Shots` rail for Film Desk.
+  - `views_creative.blood` + `views_workflows.blood`: `250pt` `Media` deck (`CrispVoice`, `Queue processing`, `Create | Direct | Pro` Experience Levels, `.producer` rev/stale summary) beside the upgraded **Producer Edit** workspace (16:9 Program Video Monitor honoring `empty_monitor`/`monitor_guides`, SMPTE timecode `00:00:SS:FF / 00:00:20:00`, editorial bar `−1s/±0.5s/+1s/Split/Ripple/Speed/+ Clip`, `.otio/.edl/.srt/Export MP4`, multitrack timeline with 32-bar A1 audio waveform rendering and red triangular playhead cap); `250pt` `Stages` rail for 3D Studio workflows and `Scenes`/`Shots` rail for Film Desk.
   - `views_hubs_settings.blood`: all 7 hubs (`Activity`, `Productions` with hero rows + 12-template `"Start from a template"` shelf, `Library`, `Team`, `Automations` with 4 illustrated AI workflow rows + Editing/Finishing tool rows, `Workspaces`, `Connections` 2-column Services/Studio patchbay), `< Back to work` Settings sidebar (`240pt`), `Look` page (4 miniature window preview cards including diagonal `Match Windows`, circular `Cobalt | Amber | Emerald | Rose` swatches, `Size`, `Experience level`, `Stronger contrast`, `Less motion`, `Monitor` `Guide lines` & `Empty monitor` thumbnails, and `Reset`), `Tooling & updates`, and `Connected apps (MCP)`.
 - `views_palette.blood`: `Ctrl+K` palette matching Thorbis `tw-d-cmd.png` / `tw-l-cmd.png` (translucent mix scrim — never blurred, `2px` electric-blue input focus ring, grouped rows, right-aligned mono shortcuts, instant zero-animation toggle).
 
@@ -83,14 +83,18 @@ Built executables (`*.exe`) are ignored via [blood/.gitignore](.gitignore).
 | `python -B blood/design/verify_thorbis_sync.py` | **PASS** (`source_status: "exact_match"`) |
 | `python -B blood/verify_parity.py` | **8/8 match** |
 | `python -B blood/verify_blood_slice.py` | **121/121** stdio E2E checks (89 tools, 10 `mcp_eval.xml` QAs, 16 core E2E checks) |
-| `python -B blood/verify_acceptance.py` | **6/6 suites passed**: cross-app graph & selective rerender (`queued: 1`, `skipped_clean: 1`), real Blender 5.2 fortress plate (`640×360`, `.blend` 122,654 B, `.usda` 299,003 B) + FFmpeg green-screen/LUT composite + multi-segment concat `.mp4` (108,272 B, `3.96s`), real viseme digital character (12 keys, `.blend` 114,266 B, `.mp4` 9,724 B, `1.0s`), 10-step AI plan/execute/undo (`limitations: 4`, `rev 1 → 3 → 1`, `nodes_delta: 7`), **15 headless D3D12 PNGs** including updated `canvas-dark-1440.png` (`2,926,485` B), `settings-look-dark-1440.png` (`483,098` B), and `productions-dark-1440.png` (`2,674,039` B) visually inspected side-by-side against Rust `studio-ui/`, reliability/corrupt JSON/missing asset/job lifecycle/OBS safety (`obs_initialized: false`) |
-| Rust `cargo check --workspace --tests --examples` | **PASS** (`17.83s`) |
+| `python -B blood/verify_acceptance.py` | **6/6 suites passed**: cross-app graph & selective rerender (`queued: 1`, `skipped_clean: 1`), real Blender 5.2 fortress plate (`640×360`, `.blend` 122,383 B, `.usda` 299,003 B) + FFmpeg green-screen/LUT composite + multi-segment concat `.mp4` (108,455 B, `3.96s`), real viseme digital character (12 keys, `.blend` 114,239 B, `.mp4` 9,724 B, `1.0s`), 10-step AI plan/execute/undo (`limitations: 4`, `rev 1 → 3 → 1`, `nodes_delta: 7`), **15 headless D3D12 PNGs** including updated `edit-dark-1440.png` (`1,602,461` B), `live-dark-1440.png` (`3,028,690` B), `canvas-dark-1440.png` (`2,926,485` B), `settings-look-dark-1440.png` (`483,098` B), and `productions-dark-1440.png` (`2,674,039` B) visually inspected side-by-side against Rust `studio-ui/`, reliability/corrupt JSON/missing asset/job lifecycle/OBS safety (`obs_initialized: false`) |
+| `python -B blood/verify_live_window.py` | **PASS**: `{"passed": true, "title": "Producer", "client_size": "1280x800", "exit_code": 0}` (visible Win32 top-level window, 1.5s soak, clean `WM_CLOSE` shutdown) |
+| Rust `cargo check --workspace --tests --examples` | **PASS** (`49.34s`) |
 | Rust `cargo test --locked -p producer-mcp` | **25 passed**, 0 failed, 1 ignored (`12` unit + `1` golden + `12` rpc) |
 | Rust `cargo test --locked -p studio-app --lib -- tooling security` | **16 passed**, 0 failed |
 | `python scripts/build_release.py` | **PASS**: Clean `target/release/producer.exe` (`39,137,280` B) and `target/release/producer-mcp.exe` (`6,469,120` B) with zero personal paths (embeds `studio-ui/` Settings-from-Home visibility fix) |
-| `python -B -E -m unittest discover -s research -v` | **25/25 OK** |
-| `python -B -I -m unittest discover -s research/release -v` | **10/10 OK** |
+| `python -B -E -m unittest discover -s research -v` | **25/25 OK** (`61.451s`) |
+| `python -B -I -m unittest discover -s research/release -v` | **10/10 OK** (`0.188s`) |
 | `python -B scripts/verify_tooling_ui.py` (release `producer.exe`) | **PASS** (`{"passed": true, "screens": 15}`, browser read-only `--serve-ui` + native WebView2 window) |
+| `python -B scripts/verify_review_ui.py` (release `producer.exe`) | **PASS** (`{"passed": true, "checks": 87}`) |
+| `python -B scripts/verify_harness_ui.py` (release `producer.exe`) | **PASS** (exit 0; all hub & scopes captures generated) |
+| `python -B scripts/verify_comfort_ui.py` (release `producer.exe`) | **PASS** (`{"passed": true, "checks": 67}`) |
 | `node research/verify-evidence.mjs` | Failed strictly due to Windows `core.autocrlf=true` expanding 18 LF bytes to CRLF on `research/protocol.json` (`1422` vs `1404`; record untouched) |
 
 ## Honest Remaining Gaps
@@ -98,7 +102,7 @@ Built executables (`*.exe`) are ignored via [blood/.gitignore](.gitignore).
 2. **External AI/3D installer & local generative inference:** ComfyUI, TRELLIS Studio/2, Hunyuan3D 2.1 downloads/installs remain in Rust (`crates/studio-app/src/tooling.rs`). `blood/` never runs paid cloud APIs or external installers.
 3. **Connected standalone media tools:** The 21 connected executables listed in `crates/CONNECTED.md` remain Rust binaries.
 4. **Windows CRLF check note:** `node research/verify-evidence.mjs` reports `1422 !== 1404` on `research/protocol.json` strictly from Windows `core.autocrlf=true` CRLF expansion; the committed research record file was not altered.
-5. **Interactive live-window soak:** Automated UI checks exercise headless `ui.Scene` stepping and D3D12 `--headless-render` PNGs; prolonged interactive pointer/IME/screen-reader testing on a visible live window is pending.
+5. **Prolonged interactive soak:** Visible-window launch/1.5s soak/`WM_CLOSE` shutdown is now automated via `blood/verify_live_window.py`, alongside headless `ui.Scene` and D3D12 `--headless-render` PNGs; prolonged interactive pointer/IME/screen-reader testing remains pending.
 6. **Pre-alpha compiler/crypto status:** Blood `v0.0.28` is pre-alpha; built-in crypto/TLS packages remain deliberately unused.
 
 ## Run & Verification Commands

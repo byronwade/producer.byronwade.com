@@ -520,9 +520,53 @@ pub fn draw_live(
                 justify: .Center
                 style: mat_st
             }) { mut v =>
-                if !mon_img.is_none() {
-                    let iw = std.num.min<f32>(mon_w, std.f32.round(mon_h * 1.777))
-                    v.image_styled("lm_img", ui.Size { w: iw, h: mon_h }, mon_img, v.style(ui.Style { radius: 0.0 }))
+                let iw = std.num.min<f32>(mon_w, std.f32.round(mon_h * 1.777))
+                v.stack("lm_stack", ui.Box { w: .Fixed { pt: iw }, h: .Fixed { pt: mon_h }, style: v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x050507u32, 1.0)), clip_children: true }) }) { mut v =>
+                    if s.obs_live_active && !s.tex.monitor.is_none() {
+                        v.image_styled("lm_img", ui.Size { w: iw, h: mon_h }, s.tex.monitor, v.style(ui.Style { radius: 0.0 }))
+                    } else if s.empty_monitor == "black" {
+                        v.rect("lm_blk", ui.Box { w: .Fixed { pt: iw }, h: .Fixed { pt: mon_h }, style: v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x050507u32, 1.0)) }) })
+                    } else if s.empty_monitor == "night" {
+                        v.canvas_static("lm_ngt", ui.Size { w: iw, h: mon_h }) { mut c =>
+                            let p0 = ui.canvas.Pt { x: 0.0, y: 0.0 }
+                            let p1 = ui.canvas.Pt { x: iw, y: 0.0 }
+                            let p2 = ui.canvas.Pt { x: iw, y: mon_h * 0.50 }
+                            let p3 = ui.canvas.Pt { x: 0.0, y: mon_h * 0.50 }
+                            let sky1 = ui.Color.from_rgb(0x04060Cu32, 1.0)
+                            c.tri_solid(p0, p1, p2, sky1, 0u32)
+                            c.tri_solid(p0, p2, p3, sky1, 0u32)
+                            let p4 = ui.canvas.Pt { x: iw, y: mon_h }
+                            let p5 = ui.canvas.Pt { x: 0.0, y: mon_h }
+                            let sky2 = ui.Color.from_rgb(0x14203Au32, 1.0)
+                            c.tri_solid(p3, p2, p4, sky2, 0u32)
+                            c.tri_solid(p3, p4, p5, sky2, 0u32)
+                            c.tri_solid(ui.canvas.Pt { x: 0.0, y: mon_h * 0.68 }, ui.canvas.Pt { x: iw * 0.45, y: mon_h * 0.56 }, ui.canvas.Pt { x: iw, y: mon_h }, ui.Color.from_rgb(0x1F2D49u32, 1.0), 0u32)
+                            c.tri_solid(ui.canvas.Pt { x: 0.0, y: mon_h * 0.78 }, ui.canvas.Pt { x: iw * 0.68, y: mon_h * 0.64 }, ui.canvas.Pt { x: iw, y: mon_h * 0.80 }, ui.Color.from_rgb(0x0E1628u32, 1.0), 0u32)
+                            let m0 = ui.canvas.Pt { x: 0.0, y: mon_h * 0.84 }
+                            let m1 = ui.canvas.Pt { x: iw, y: mon_h * 0.84 }
+                            let fg_h = ui.Color.from_rgb(0x080C15u32, 1.0)
+                            c.tri_solid(m0, m1, p4, fg_h, 0u32)
+                            c.tri_solid(m0, p4, p5, fg_h, 0u32)
+                        }
+                    } else if !mon_img.is_none() {
+                        v.image_styled("lm_img", ui.Size { w: iw, h: mon_h }, mon_img, v.style(ui.Style { radius: 0.0 }))
+                    }
+                    if s.monitor_guides != "off" {
+                        v.canvas_static("lm_guides", ui.Size { w: iw, h: mon_h }) { mut c =>
+                            if s.monitor_guides == "thirds" || s.monitor_guides == "both" {
+                                let gs = ui.canvas.StrokeStyle { width: 1.0, ink: ui.Color.from_rgb(0xFFFFFFu32, 0.45) }
+                                c.line(ui.canvas.Pt { x: iw / 3.0, y: 0.0 }, ui.canvas.Pt { x: iw / 3.0, y: mon_h }, gs)
+                                c.line(ui.canvas.Pt { x: iw * 2.0 / 3.0, y: 0.0 }, ui.canvas.Pt { x: iw * 2.0 / 3.0, y: mon_h }, gs)
+                                c.line(ui.canvas.Pt { x: 0.0, y: mon_h / 3.0 }, ui.canvas.Pt { x: iw, y: mon_h / 3.0 }, gs)
+                                c.line(ui.canvas.Pt { x: 0.0, y: mon_h * 2.0 / 3.0 }, ui.canvas.Pt { x: iw, y: mon_h * 2.0 / 3.0 }, gs)
+                            }
+                            if s.monitor_guides == "safe" || s.monitor_guides == "both" {
+                                let safe_ink = ui.Color.from_rgb(0xFFFFFFu32, 0.35)
+                                cv_stroke_rect(mut c, iw * 0.05, mon_h * 0.05, iw * 0.90, mon_h * 0.90, 0.9, safe_ink)
+                                cv_stroke_rect(mut c, iw * 0.10, mon_h * 0.10, iw * 0.80, mon_h * 0.80, 0.9, safe_ink)
+                            }
+                        }
+                    }
                 }
             }
 
