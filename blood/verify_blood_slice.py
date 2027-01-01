@@ -99,6 +99,8 @@ def main():
             assert init['result']['serverInfo']['version'] == '1.0.0', init
             assert 'completions' in init['result']['capabilities'], init
             assert 'logging' in init['result']['capabilities'], init
+            assert '89 AI-first' in init['result']['instructions'], init['result']['instructions']
+            assert 'session_mode: mock' in init['result']['instructions'], init['result']['instructions']
             checks += 1
 
             proc.stdin.write((json.dumps({'jsonrpc': '2.0', 'method': 'notifications/initialized'}) + '\n').encode('utf-8'))
@@ -124,8 +126,11 @@ def main():
             assert bad_log['error']['code'] == -32602, bad_log
             checks += 1
 
-            # Tool manifest: 72 tools, strict schemas, annotations, outputSchema on all 19 v1.0.0 tools
+            # Tool manifest: 89 tools, strict schemas, annotations, outputSchema on all 19 v1.0.0 tools
             tools = rpc(proc, 3, 'tools/list')['result']['tools']
+            tool_by_name = {t['name']: t for t in tools}
+            assert 'mock' in tool_by_name['obs_start_recording']['description'].lower(), tool_by_name['obs_start_recording']
+            assert 'mock' in tool_by_name['obs_stop_recording']['description'].lower(), tool_by_name['obs_stop_recording']
             names = {t['name'] for t in tools}
             new_v1_tools = {
                 'scene_list_layers', 'scene_add_layer', 'scene_update_layer', 'scene_delete_layer', 'scene_undo',

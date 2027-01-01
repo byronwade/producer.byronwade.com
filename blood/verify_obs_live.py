@@ -8,6 +8,7 @@ Runs `blood/producer-blood.exe --obs-live-smoke <temp>/live_smoke.mkv`:
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import socket
@@ -87,9 +88,11 @@ def mcp_rpc(proc: subprocess.Popen, seq: int, method: str, params: dict | None =
     return json.loads(line.decode("utf-8"))
 
 
-def run_mcp_live_test(state_dir: Path) -> dict:
-    if not MCP_EXE.is_file():
-        raise FileNotFoundError(f"Missing binary: {MCP_EXE}")
+def sha256_file(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def run_mcp_live_session(state_dir: Path, verify_manifest: bool = False) -> dict:
     env = os.environ.copy()
     env["PRODUCER_BLOOD_STATE_DIR"] = str(state_dir)
     proc = subprocess.Popen(
@@ -103,12 +106,27 @@ def run_mcp_live_test(state_dir: Path) -> dict:
     try:
         init = mcp_rpc(proc, 1, "initialize", {"protocolVersion": "2026-07-28"})
         assert init["result"]["serverInfo"]["name"] == "producer-mcp-blood", init
+        instr = init["result"]["instructions"]
+        assert "89 AI-first" in instr and "session_mode: live" in instr, instr
+
+        if verify_manifest:
+            listed = mcp_rpc(proc, 10, "tools/list", {})
+            tools = listed["result"]["tools"]
+            assert len(tools) == 89, len(tools)
+            by_name = {t["name"]: t for t in tools}
+            for nm in ("obs_list_scenes", "obs_create_scene", "obs_select_scene", "obs_get_status", "obs_start_recording", "obs_stop_recording"):
+                t = by_name[nm]
+                assert "mock" not in t["title"].lower() and "mock" not in t["description"].lower(), t
+                assert "live" in t["description"].lower(), t
+            assert "real media" in by_name["obs_start_recording"]["description"].lower(), by_name["obs_start_recording"]
 
         status_res = mcp_rpc(proc, 2, "tools/call", {"name": "obs_get_status", "arguments": {}})
         assert status_res["result"]["isError"] is False, status_res
         status = status_res["result"]["structuredContent"]
         assert status["session_mode"] == "live", status
         assert isinstance(status["devices"]["encoders"], list) and len(status["devices"]["encoders"]) >= 1, status
+        cfg_dir = status.get("obs_config_dir", "")
+        assert cfg_dir and "producer-blood-obs-" in cfg_dir, status
 
         sel_res = mcp_rpc(proc, 3, "tools/call", {"name": "obs_select_scene", "arguments": {"name": "Camera A"}})
         assert sel_res["result"]["isError"] is False, sel_res
@@ -130,6 +148,7 @@ def run_mcp_live_test(state_dir: Path) -> dict:
         proc.stdin.close()
         rc = proc.wait(timeout=10)
         assert rc == 0, f"producer-mcp-blood.exe --live-obs exited with {rc}"
+        assert not Path(cfg_dir).exists(), f"Per-process OBS config dir leaked: {cfg_dir}"
 
         mkv_path = Path(started["output_path"])
         assert mkv_path.is_file() and mkv_path.stat().st_size > 4096, mkv_path
@@ -137,6 +156,10 @@ def run_mcp_live_test(state_dir: Path) -> dict:
             "session_mode": "live",
             "encoder_used": started["encoder_used"],
             "devices": status["devices"],
+            "output_path": str(mkv_path),
+            "sha256": sha256_file(mkv_path),
+            "size": mkv_path.stat().st_size,
+            "obs_config_dir_cleaned": True,
             "ffprobe": ffprobe_media(mkv_path, 0.5),
         }
     finally:
@@ -149,6 +172,29 @@ def run_mcp_live_test(state_dir: Path) -> dict:
                 proc.wait(timeout=5)
 
 
+def run_mcp_live_test(state_dir: Path) -> dict:
+    if not MCP_EXE.is_file():
+        raise FileNotFoundError(f"Missing binary: {MCP_EXE}")
+    s1 = run_mcp_live_session(state_dir, verify_manifest=True)
+    take1 = Path(s1["output_path"])
+    s2 = run_mcp_live_session(state_dir, verify_manifest=False)
+    take2 = Path(s2["output_path"])
+    assert take1 != take2, f"Second MCP session reused recording path: {take1}"
+    assert sha256_file(take1) == s1["sha256"] and take1.stat().st_size == s1["size"], (
+        "First MCP recording was modified after restart!"
+    )
+    return {
+        "session_mode": "live",
+        "encoder_used": s1["encoder_used"],
+        "devices": s1["devices"],
+        "ffprobe": s1["ffprobe"],
+        "session2_ffprobe": s2["ffprobe"],
+        "manifest_verified": True,
+        "two_session_non_overwrite": True,
+        "temp_obs_config_dirs_cleaned": s1["obs_config_dir_cleaned"] and s2["obs_config_dir_cleaned"],
+    }
+
+
 def main() -> int:
     if not APP_EXE.is_file():
         raise FileNotFoundError(f"Missing binary: {APP_EXE}")
@@ -158,6 +204,20 @@ def main() -> int:
 
     with tempfile.TemporaryDirectory(prefix="producer-obs-live-") as raw_td:
         root = Path(raw_td)
+        # C1: Verify existing media files are never overwritten by --obs-live-smoke
+        sentinel_mkv = root / "existing_sentinel.mkv"
+        sentinel_bytes = b"PRODUCER_SENTINEL_DO_NOT_OVERWRITE_998877"
+        sentinel_mkv.write_bytes(sentinel_bytes)
+        ow_proc = subprocess.run(
+            [str(APP_EXE), "--obs-live-smoke", str(sentinel_mkv)],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        assert ow_proc.returncode != 0, f"Expected overwrite refusal, got rc=0: {ow_proc.stdout}"
+        assert sentinel_mkv.read_bytes() == sentinel_bytes, "Existing sentinel recording was modified!"
+
         out_mkv = root / "live_smoke.mkv"
         out_flv_a = root / "stream_loopback_a.flv"
         out_flv_b = root / "stream_loopback_b.flv"
@@ -234,6 +294,9 @@ def main() -> int:
                     sink.wait(timeout=5)
 
         assert report["frames_received"] >= 10, report
+        app_cfg_dir = report.get("obs_config_dir", "")
+        assert app_cfg_dir and "producer-blood-obs-" in app_cfg_dir, report
+        assert not Path(app_cfg_dir).exists(), f"Per-process OBS config dir leaked after app exit: {app_cfg_dir}"
         assert report["non_black_pixels"] > 10000, report
         assert report["measured_fps"] > 10.0, report
         assert isinstance(report.get("encoders"), list) and len(report["encoders"]) >= 1, report
@@ -288,6 +351,8 @@ def main() -> int:
         "stream_loopback_b_ffprobe": stream_ffprobe_b,
         "replay_ffprobe": replay_ffprobe,
         "canary_keys_leaked": False,
+        "overwrite_refused": True,
+        "temp_obs_config_dirs_cleaned": True,
         "rtmp_services_dir_absent": True,
         "win_capture_dir_absent": True,
         "mcp_live": mcp_result,

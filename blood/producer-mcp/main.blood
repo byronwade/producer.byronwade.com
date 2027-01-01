@@ -1,4 +1,4 @@
-// Stdio entry point for Blood producer_mcp (v1.0.0, 72 AI-first animation & film studio tools).
+// Stdio entry point for Blood producer_mcp (v1.0.0, 89 AI-first animation & film studio tools).
 namespace producer_mcp
 
 priv const MAX_LINE_BYTES: u64 = 1_048_576

@@ -1838,17 +1838,25 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
                     let rec_dir = std.path.join(s.state_dir, "recordings")
                     let _ = std.sys.Fs.make_dir_all(rec_dir) catch { _ => {} }
                     let ext = if s.rec_file == "mp4" || s.rec_file == "hybrid_mp4" { "mp4" } else if s.rec_file == "mov" { "mov" } else { "mkv" }
-                    let out_path = std.path.join(rec_dir, "take-${s.store.revision + 1}.$ext")
-                    let br = rec_bitrate_kbps_state(s.rec_height, s.rec_fps, s.rec_detail)
-                    match obs_bridge.media.obs_live_record_start(out_path, s.rec_encoder, br) {
-                        .Ok(used_enc) => {
-                            s.store.recording = true
-                            s.obs_record_paused = false
-                            s.store.revision += 1
-                            s.last_recording_path = out_path.clone()
-                            s.store.activity_log.push("Started live OBS recording ($used_enc) -> $out_path")
-                            persist_store(s)
-                            set_toast(mut s, "Live OBS recording ($used_enc) -> $out_path", false)
+                    match obs_bridge.media.allocate_recording_path(rec_dir, "take", s.store.revision.to_u64(), ext) {
+                        .Ok((_, out_path)) => {
+                            let br = rec_bitrate_kbps_state(s.rec_height, s.rec_fps, s.rec_detail)
+                            match obs_bridge.media.obs_live_record_start(out_path, s.rec_encoder, br) {
+                                .Ok(used_enc) => {
+                                    s.store.recording = true
+                                    s.obs_record_paused = false
+                                    s.store.revision += 1
+                                    s.last_recording_path = out_path.clone()
+                                    s.store.activity_log.push("Started live OBS recording ($used_enc) -> $out_path")
+                                    persist_store(s)
+                                    set_toast(mut s, "Live OBS recording ($used_enc) -> $out_path", false)
+                                }
+                                .Err(e) => {
+                                    s.store.recording = false
+                                    s.obs_record_paused = false
+                                    set_toast(mut s, e, true)
+                                }
+                            }
                         }
                         .Err(e) => {
                             s.store.recording = false
@@ -1867,8 +1875,8 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
                             set_toast(mut s, "Live OBS recording saved: ${s.last_recording_path}", false)
                         }
                         .Err(e) => {
-                            s.store.recording = false
-                            s.obs_record_paused = false
+                            s.store.recording = obs_bridge.media.obs_live_is_recording()
+                            if !s.store.recording { s.obs_record_paused = false }
                             set_toast(mut s, e, true)
                         }
                     }
@@ -1883,19 +1891,28 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
         .ToggleLive => {
             if s.obs_live_active {
                 if s.store.streaming {
-                    let _ = obs_bridge.media.obs_live_stream_stop_all()
-                    s.store.streaming = false
-                    s.stream_total_bytes = 0
-                    s.stream_dropped_frames = 0
-                    s.stream_encoder_used = ""
+                    let all_stopped = obs_bridge.media.obs_live_stream_stop_all()
+                    let any_active = false
                     for si in 0..4u64 {
-                        s.stream_slot_active[si] = false
-                        s.stream_slot_bytes[si] = 0
-                        s.stream_slot_dropped[si] = 0
+                        let st = obs_bridge.media.obs_live_stream_stats_slot(si.to_i32())
+                        s.stream_slot_active[si] = st.active
+                        s.stream_slot_bytes[si] = st.total_bytes
+                        s.stream_slot_dropped[si] = st.dropped_frames.to_u64()
+                        if st.active { any_active = true }
+                    }
+                    s.store.streaming = any_active
+                    if !any_active {
+                        s.stream_total_bytes = 0
+                        s.stream_dropped_frames = 0
+                        s.stream_encoder_used = ""
                     }
                     s.store.revision += 1
                     persist_store(s)
-                    set_toast(mut s, "Stopped all live stream destinations.", false)
+                    if all_stopped && !any_active {
+                        set_toast(mut s, "Stopped all live stream destinations.", false)
+                    } else {
+                        set_toast(mut s, "One or more stream destinations did not finalize; retry Stop live.", true)
+                    }
                 } else {
                     sync_active_slot_from_fields(mut s)
                     let started_count: u32 = 0
@@ -2938,7 +2955,7 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
                         set_toast(mut s, "Stopped Instant Replay Buffer.", false)
                     }
                     .Err(e) => {
-                        s.obs_replay_active = false
+                        s.obs_replay_active = obs_bridge.media.obs_live_replay_is_active()
                         set_toast(mut s, e, true)
                     }
                 }
@@ -2951,7 +2968,7 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
                         set_toast(mut s, "Instant Replay Buffer running ($used_enc, ${s.rec_replay_secs}s).", false)
                     }
                     .Err(e) => {
-                        s.obs_replay_active = false
+                        s.obs_replay_active = obs_bridge.media.obs_live_replay_is_active()
                         set_toast(mut s, e, true)
                     }
                 }

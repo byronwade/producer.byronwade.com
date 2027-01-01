@@ -126,7 +126,7 @@ priv fn catalog_index() -> Vec<(str, str, str)> {
         ("obs_create_scene", "obs", "Create mock Studio scene"),
         ("obs_select_scene", "obs", "Select active mock scene"),
         ("obs_get_status", "obs", "Studio status & versions"),
-        ("obs_start_recording", "obs", "Start mock recording"),
+        ("obs_start_recording", "obs", "Start recording (mock or live OBS)"),
         ("obs_stop_recording", "obs", "Stop mock recording"),
         ("obs_set_transition", "obs", "Set Cut/Fade/Stinger transition"),
         ("obs_set_audio_tracks", "obs", "Update mixer dB/mute/sync"),

@@ -1555,7 +1555,46 @@ int32_t producer_obs_live_start(
     return 1;
 }
 
-static bool stop_recording_impl(uint8_t *err_buf, size_t err_cap, uint32_t *out_err_len) {
+int32_t producer_obs_stop_should_release(
+    int32_t still_active,
+    int32_t has_signals,
+    int32_t stop_received,
+    int32_t force_teardown
+) {
+    if (force_teardown != 0) return 1;
+    if (still_active != 0) return 0;
+    if (has_signals != 0 && stop_received == 0) return 0;
+    return 1;
+}
+
+int32_t producer_obs_live_config_dir(
+    uint8_t *buf,
+    size_t cap,
+    uint32_t *out_len
+) {
+    ensure_lock();
+    if (out_len) *out_len = 0;
+    EnterCriticalSection(&g_lock);
+    if (g_obs_config_dir_w[0] == L'\0') {
+        LeaveCriticalSection(&g_lock);
+        return 0;
+    }
+    char utf8[4096];
+    int n = WideCharToMultiByte(CP_UTF8, 0, g_obs_config_dir_w, -1, utf8, (int)sizeof(utf8), NULL, NULL);
+    LeaveCriticalSection(&g_lock);
+    if (n <= 1) return 0;
+    size_t len = (size_t)(n - 1);
+    if (buf && cap > 0) {
+        size_t copy_len = len < cap ? len : cap;
+        memcpy(buf, utf8, copy_len);
+        if (out_len) *out_len = (uint32_t)copy_len;
+    } else if (out_len) {
+        *out_len = (uint32_t)len;
+    }
+    return 1;
+}
+
+static bool stop_recording_impl(bool force_teardown, uint8_t *err_buf, size_t err_cap, uint32_t *out_err_len) {
     ensure_lock();
     if (out_err_len) *out_err_len = 0;
 
@@ -1604,6 +1643,15 @@ static bool stop_recording_impl(uint8_t *err_buf, size_t err_cap, uint32_t *out_
         Sleep(5);
     }
 
+    int32_t still_active = (fn_active && fn_active(output)) ? 1 : 0;
+    int32_t has_sig = (signals && fn_sig_disc) ? 1 : 0;
+    int32_t stop_rx = InterlockedCompareExchange(&g_rec_stop_received, 0, 0) != 0 ? 1 : 0;
+    if (!producer_obs_stop_should_release(still_active, has_sig, stop_rx, force_teardown ? 1 : 0)) {
+        write_err(err_buf, err_cap, out_err_len,
+            "Recording stop timed out before OBS confirmed finalization; recording remains active for retry.");
+        return false;
+    }
+
     LONG stop_code = InterlockedCompareExchange(&g_rec_stop_code, 0, 0);
     char err_copy[512];
     err_copy[0] = '\0';
@@ -1641,7 +1689,7 @@ static bool stop_recording_impl(uint8_t *err_buf, size_t err_cap, uint32_t *out_
     return true;
 }
 
-static bool stop_stream_slot_impl(int32_t slot_idx, uint8_t *err_buf, size_t err_cap, uint32_t *out_err_len) {
+static bool stop_stream_slot_impl(int32_t slot_idx, bool force_teardown, uint8_t *err_buf, size_t err_cap, uint32_t *out_err_len) {
     ensure_lock();
     if (out_err_len) *out_err_len = 0;
     if (slot_idx < 0 || slot_idx >= MAX_STREAM_SLOTS) {
@@ -1688,6 +1736,15 @@ static bool stop_stream_slot_impl(int32_t slot_idx, uint8_t *err_buf, size_t err
         Sleep(5);
     }
 
+    int32_t still_active = (fn_active && fn_active(output)) ? 1 : 0;
+    int32_t has_sig = (signals && fn_sig_disc) ? 1 : 0;
+    int32_t stop_rx = InterlockedCompareExchange(&slot->stop_received, 0, 0) != 0 ? 1 : 0;
+    if (!producer_obs_stop_should_release(still_active, has_sig, stop_rx, force_teardown ? 1 : 0)) {
+        write_err(err_buf, err_cap, out_err_len,
+            "Stream stop timed out before OBS confirmed finalization; slot remains active for retry.");
+        return false;
+    }
+
     if (signals && fn_sig_disc) {
         fn_sig_disc(signals, "stop", stream_stopped_cb, slot);
     }
@@ -1710,15 +1767,18 @@ static bool stop_stream_slot_impl(int32_t slot_idx, uint8_t *err_buf, size_t err
 }
 
 int32_t producer_obs_stream_stop_all(void) {
-    uint8_t dummy[64];
+    uint8_t dummy[128];
     uint32_t dummy_len = 0;
+    bool all_ok = true;
     for (int32_t i = 0; i < MAX_STREAM_SLOTS; i++) {
-        stop_stream_slot_impl(i, dummy, sizeof(dummy), &dummy_len);
+        if (!stop_stream_slot_impl(i, false, dummy, sizeof(dummy), &dummy_len)) {
+            all_ok = false;
+        }
     }
-    return 1;
+    return all_ok ? 1 : 0;
 }
 
-static bool stop_replay_impl(uint8_t *err_buf, size_t err_cap, uint32_t *out_err_len) {
+static bool stop_replay_impl(bool force_teardown, uint8_t *err_buf, size_t err_cap, uint32_t *out_err_len) {
     ensure_lock();
     if (out_err_len) *out_err_len = 0;
 
@@ -1752,6 +1812,13 @@ static bool stop_replay_impl(uint8_t *err_buf, size_t err_cap, uint32_t *out_err
         }
     }
 
+    int32_t still_active = (fn_active && fn_active(output)) ? 1 : 0;
+    if (!producer_obs_stop_should_release(still_active, 0, 1, force_teardown ? 1 : 0)) {
+        write_err(err_buf, err_cap, out_err_len,
+            "Replay buffer stop timed out before OBS confirmed finalization; replay buffer remains active for retry.");
+        return false;
+    }
+
     if (fn_out_rel) fn_out_rel(output);
     if (fn_wait) fn_wait();
     if (venc && fn_enc_rel) fn_enc_rel(venc);
@@ -1772,9 +1839,11 @@ int32_t producer_obs_live_stop(void) {
     ensure_lock();
     uint8_t dummy[64];
     uint32_t dummy_len = 0;
-    stop_recording_impl(dummy, sizeof(dummy), &dummy_len);
-    producer_obs_stream_stop_all();
-    stop_replay_impl(dummy, sizeof(dummy), &dummy_len);
+    stop_recording_impl(true, dummy, sizeof(dummy), &dummy_len);
+    for (int32_t i = 0; i < MAX_STREAM_SLOTS; i++) {
+        stop_stream_slot_impl(i, true, dummy, sizeof(dummy), &dummy_len);
+    }
+    stop_replay_impl(true, dummy, sizeof(dummy), &dummy_len);
 
     EnterCriticalSection(&g_lock);
     if (!g_active && !g_obs_mod) {
@@ -1880,15 +1949,25 @@ int32_t producer_obs_record_start(
         write_err(err_buf, err_cap, out_err_len, "A live OBS recording is already active.");
         return 0;
     }
+    char out_path[2049];
+    memcpy(out_path, path_ptr, path_len);
+    out_path[path_len] = '\0';
+    wchar_t out_path_w[2049];
+    if (MultiByteToWideChar(CP_UTF8, 0, out_path, -1, out_path_w, 2049) > 0) {
+        DWORD attrs = GetFileAttributesW(out_path_w);
+        if (attrs != INVALID_FILE_ATTRIBUTES) {
+            LeaveCriticalSection(&g_lock);
+            write_err(err_buf, err_cap, out_err_len,
+                "Recording destination already exists; refusing to overwrite existing media.");
+            return 0;
+        }
+    }
     if (!ensure_mux_helper_beside_exe()) {
         LeaveCriticalSection(&g_lock);
         write_err(err_buf, err_cap, out_err_len, "obs-ffmpeg-mux.exe helper is unavailable.");
         return 0;
     }
 
-    char out_path[2049];
-    memcpy(out_path, path_ptr, path_len);
-    out_path[path_len] = '\0';
     char esc_path[4200];
     json_escape_path(out_path, esc_path, sizeof(esc_path));
 
@@ -1900,7 +1979,7 @@ int32_t producer_obs_record_start(
     }
 
     char out_json[4400];
-    snprintf(out_json, sizeof(out_json), "{\"path\":\"%s\",\"allow_overwrite\":true}", esc_path);
+    snprintf(out_json, sizeof(out_json), "{\"path\":\"%s\",\"allow_overwrite\":false}", esc_path);
 
     uint32_t kbps = bitrate_kbps >= 500 ? bitrate_kbps : 6000;
     char venc_json[256];
@@ -2045,7 +2124,7 @@ int32_t producer_obs_record_stop(
     size_t err_cap,
     uint32_t *out_err_len
 ) {
-    return stop_recording_impl(err_buf, err_cap, out_err_len) ? 1 : 0;
+    return stop_recording_impl(false, err_buf, err_cap, out_err_len) ? 1 : 0;
 }
 
 int32_t producer_obs_record_is_active(void) {
@@ -2328,7 +2407,7 @@ int32_t producer_obs_stream_stop_slot(
     size_t err_cap,
     uint32_t *out_err_len
 ) {
-    return stop_stream_slot_impl(slot_idx, err_buf, err_cap, out_err_len) ? 1 : 0;
+    return stop_stream_slot_impl(slot_idx, false, err_buf, err_cap, out_err_len) ? 1 : 0;
 }
 
 int32_t producer_obs_stream_stop(
@@ -2336,7 +2415,7 @@ int32_t producer_obs_stream_stop(
     size_t err_cap,
     uint32_t *out_err_len
 ) {
-    return stop_stream_slot_impl(0, err_buf, err_cap, out_err_len) ? 1 : 0;
+    return stop_stream_slot_impl(0, false, err_buf, err_cap, out_err_len) ? 1 : 0;
 }
 
 int32_t producer_obs_stream_stats_slot(
@@ -2596,7 +2675,7 @@ int32_t producer_obs_replay_stop(
     size_t err_cap,
     uint32_t *out_err_len
 ) {
-    return stop_replay_impl(err_buf, err_cap, out_err_len) ? 1 : 0;
+    return stop_replay_impl(false, err_buf, err_cap, out_err_len) ? 1 : 0;
 }
 
 int32_t producer_obs_replay_is_active(void) {

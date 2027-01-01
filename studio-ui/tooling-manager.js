@@ -12,6 +12,7 @@ window.toolingManager=(()=>{
   installed:'Up to date',
   outdated:'Update available',
   missing:'Not installed',
+  incomplete:'Needs repair',
   bundled:'Bundled',
   installing:'Installing…',
   updating:'Updating…',
@@ -20,6 +21,7 @@ window.toolingManager=(()=>{
   producer_managed:'Producer managed',
   system:'System install',
   external_env:'External folder',
+  incomplete:'Interrupted install',
   bundled:'Inside Blender',
   none:'Not found',
  };
@@ -173,10 +175,11 @@ window.toolingManager=(()=>{
  }
 
  function confirmInstall(t,opts={}){
+  const action=opts.action||'install';
   const needsLic=!!t.requires_license_ack;
   const needsHw=!t.platform_compatible||!t.hardware_compatible;
   if(!needsLic&&!needsHw){
-   return startAction('install',{tool_id:t.id,...opts});
+   return startAction(action,{tool_id:t.id});
   }
   const box=el('div','simple-form tm-modal');
   const warnings=el('div','tm-modal-warnings');
@@ -196,12 +199,13 @@ window.toolingManager=(()=>{
    );
    warnings.append(block);
   }
-  const cancel=button('Cancel','Cancel installation',closeModal);
-  const go=button('Install anyway','Confirm and install '+t.name,guarded(async()=>{
+  const verb=action==='repair'?'Repair':'Install';
+  const cancel=button('Cancel','Cancel '+verb.toLowerCase(),closeModal);
+  const go=button(verb+' anyway','Confirm and '+verb.toLowerCase()+' '+t.name,guarded(async()=>{
    if(go.disabled)return;
    go.disabled=true;
    closeModal();
-   await startAction('install',{
+   await startAction(action,{
     tool_id:t.id,
     acknowledge_license:needsLic,
     allow_incompatible_hardware:needsHw,
@@ -211,7 +215,32 @@ window.toolingManager=(()=>{
   const row=el('div','tm-actions-row');
   row.append(cancel,go);
   box.append(warnings,row);
-  modal('Install '+t.name+'?',box,{width:460});
+  modal(verb+' '+t.name+'?',box,{width:460});
+  cancel.focus();
+ }
+
+ function confirmExternalUpdate(t){
+  const envLabel=t.external_env_var||'external folder';
+  const box=el('div','simple-form tm-modal');
+  const warnings=el('div','tm-modal-warnings');
+  const block=el('div','tm-warn-block');
+  block.append(
+   el('strong','','Update externally managed repository?'),
+   el('p','',t.name+' points to an external folder configured by '+envLabel+'. Continuing will run git pull --ff-only inside that repository (bulk Update all excludes it).')
+  );
+  warnings.append(block);
+  const cancel=button('Cancel','Cancel external update',closeModal);
+  const go=button('Update external','Confirm external update for '+t.name,guarded(async()=>{
+   if(go.disabled)return;
+   go.disabled=true;
+   closeModal();
+   await startAction('update',{tool_id:t.id,allow_external_update:true});
+  }));
+  go.className='commit';
+  const row=el('div','tm-actions-row');
+  row.append(cancel,go);
+  box.append(warnings,row);
+  modal('Update '+t.name+'?',box,{width:460});
   cancel.focus();
  }
 
@@ -345,6 +374,18 @@ window.toolingManager=(()=>{
    upd.disabled=!native||running;
    if(!native)upd.title=noNativeTitle;
    wrap.append(upd);
+  }else if(t.source_kind==='external_env'&&t.update_available&&t.can_update_external){
+   const ext=button('Update external…','Review and update external '+t.name,()=>confirmExternalUpdate(t));
+   ext.className='set-button';
+   ext.disabled=!native||running;
+   if(!native)ext.title=noNativeTitle;
+   wrap.append(ext);
+  }else if(t.needs_repair||t.status==='incomplete'){
+   const rep=button('Repair','Repair interrupted '+t.name+' install',()=>confirmInstall(t,{action:'repair'}));
+   rep.className='set-button set-main';
+   rep.disabled=!native||running;
+   if(!native)rep.title=noNativeTitle;
+   wrap.append(rep);
   }else if(!t.installed&&t.can_install){
    const inst=button('Install','Install '+t.name,()=>confirmInstall(t));
    inst.className='set-button'+(t.required?' set-main':'');
@@ -414,7 +455,7 @@ window.toolingManager=(()=>{
     :'Scanning this computer without changing your setup.')
   );
   const acts=el('div','tm-actions-row');
-  const checkBtn=button('Check for updates','Check for tool updates',guarded(async()=>{
+  const checkBtn=button('Check for updates','Check WinGet, GitHub, and npm for newer tool versions',guarded(async()=>{
    checkBtn.disabled=true;checkBtn.textContent='Checking…';
    try{await load({force:true});}
    finally{if(checkBtn.isConnected){checkBtn.disabled=!native||running;checkBtn.textContent='Check for updates';}}
@@ -508,7 +549,7 @@ window.toolingManager=(()=>{
  async function install(){
   ensureMarker();
   await listenEvents();
-  await load({checkUpdates:true});
+  await load({checkUpdates:false});
  }
 
  return {

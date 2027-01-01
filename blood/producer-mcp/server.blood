@@ -1,7 +1,8 @@
 // AI-native JSON-RPC 2.0 MCP server (2025-11-25) for Producer Blood.
 // Shares `obs_bridge.store` persistence with `producer_studio`, probes the real OBS 33.0.3
 // runtime & host GPU/tools (read-only), and exposes all 12 `bloodshot_core` engines.
-// OBS scene/recording session tools operate on clearly labeled mock in-memory state.
+// OBS scene/recording session tools operate on clearly labeled mock state by default,
+// or opt-in live OBS 33.0.3 when launched with `--live-obs`.
 namespace producer_mcp.server
 
 pub const PROTOCOL_VERSION: str = "2025-11-25"
@@ -113,17 +114,29 @@ priv fn extract_id_raw(c: std.json.Cursor) -> str {
     std.text.from_utf8_slice(raw) catch { _ => "null" }
 }
 
-priv fn tools_list_json() -> str {
+priv fn build_tool_defs(live_obs: bool) -> Vec<str> {
+    let mode_tag = if live_obs { "live" } else { "mock" }
+    let list_title = if live_obs { "List Live Studio Scenes" } else { "List Mock Scenes" }
+    let list_desc = if live_obs { "List Studio scenes and which scene is active on the live OBS 33.0.3 session (session_mode: live)." } else { "List mock Studio scenes and which scene is active (session_mode: mock)." }
+    let create_title = if live_obs { "Create Live Studio Scene" } else { "Create Mock Scene" }
+    let create_desc = if live_obs { "Create a new Studio scene by name on the live OBS 33.0.3 session (session_mode: live)." } else { "Create a new mock Studio scene by name (session_mode: mock)." }
+    let select_title = if live_obs { "Select Live Studio Scene" } else { "Select Mock Scene" }
+    let select_desc = if live_obs { "Switch the active live OBS 33.0.3 Studio scene with a real transition (session_mode: live)." } else { "Switch the active mock Studio scene (session_mode: mock)." }
+    let status_desc = if live_obs { "Return live OBS 33.0.3 session telemetry, device inventory, active recording path, temp config dir, shared state_dir, workflow count, and film document version (session_mode: live)." } else { "Return mock session state, shared state_dir, workflow count, and film document version (session_mode: mock)." }
+    let rec_start_title = if live_obs { "Start Live OBS Recording" } else { "Start Mock Recording" }
+    let rec_start_desc = if live_obs { "Start a real OBS 33.0.3 H.264/AAC MKV recording to a new non-overwriting file under <state_dir>/recordings/ (session_mode: live; creates real media on disk)." } else { "Start mock recording session flag (does not touch live obs64.exe; session_mode: mock)." }
+    let rec_stop_title = if live_obs { "Stop Live OBS Recording" } else { "Stop Mock Recording" }
+    let rec_stop_desc = if live_obs { "Stop and finalize the active live OBS 33.0.3 MKV recording on disk; retains active state if finalization times out so stop can be retried (session_mode: live)." } else { "Stop mock recording session flag (does not touch live obs64.exe; session_mode: mock)." }
     let tools: Vec<str> = [
         // === OBS & Hardware (8) ===
         "{\"name\":\"obs_probe_runtime\",\"title\":\"Probe OBS 33 Runtime\",\"description\":\"Read-only LoadLibraryExW probe of the installed obs.dll runtime checking version, initialized state, and 24 core symbols without starting OBS.\",\"annotations\":{\"readOnlyHint\":true,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{\"dll_path\":{\"type\":\"string\"}}}}",
         "{\"name\":\"studio_hardware_report\",\"title\":\"Studio Hardware Report\",\"description\":\"Probe host NVIDIA GPU VRAM, WSL2, OBS 33 runtime, Blender, FFmpeg, Python, and Cinematic 3D Studio tool readiness (zero paid APIs, read-only).\",\"annotations\":{\"readOnlyHint\":true,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{}}}",
-        "{\"name\":\"obs_list_scenes\",\"title\":\"List Mock Scenes\",\"description\":\"List mock Studio scenes and which scene is active (session_mode: mock).\",\"annotations\":{\"readOnlyHint\":true,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{}}}",
-        "{\"name\":\"obs_create_scene\",\"title\":\"Create Mock Scene\",\"description\":\"Create a new mock Studio scene by name (session_mode: mock).\",\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false,\"idempotentHint\":false,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"name\"],\"properties\":{\"name\":{\"type\":\"string\",\"minLength\":1}}}}",
-        "{\"name\":\"obs_select_scene\",\"title\":\"Select Mock Scene\",\"description\":\"Switch the active mock Studio scene (session_mode: mock).\",\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"name\"],\"properties\":{\"name\":{\"type\":\"string\",\"minLength\":1}}}}",
-        "{\"name\":\"obs_get_status\",\"title\":\"Get Studio Status\",\"description\":\"Return mock session state, shared state_dir, workflow count, and film document version.\",\"annotations\":{\"readOnlyHint\":true,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{}}}",
-        "{\"name\":\"obs_start_recording\",\"title\":\"Start Mock Recording\",\"description\":\"Start mock recording session flag (does not touch live obs64.exe).\",\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{}}}",
-        "{\"name\":\"obs_stop_recording\",\"title\":\"Stop Mock Recording\",\"description\":\"Stop mock recording session flag (does not touch live obs64.exe).\",\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{}}}",
+        "{\"name\":\"obs_list_scenes\",\"title\":${json_esc(list_title)},\"description\":${json_esc(list_desc)},\"annotations\":{\"readOnlyHint\":true,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{}}}",
+        "{\"name\":\"obs_create_scene\",\"title\":${json_esc(create_title)},\"description\":${json_esc(create_desc)},\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false,\"idempotentHint\":false,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"name\"],\"properties\":{\"name\":{\"type\":\"string\",\"minLength\":1}}}}",
+        "{\"name\":\"obs_select_scene\",\"title\":${json_esc(select_title)},\"description\":${json_esc(select_desc)},\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"name\"],\"properties\":{\"name\":{\"type\":\"string\",\"minLength\":1}}}}",
+        "{\"name\":\"obs_get_status\",\"title\":\"Get Studio Status ($mode_tag)\",\"description\":${json_esc(status_desc)},\"annotations\":{\"readOnlyHint\":true,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{}}}",
+        "{\"name\":\"obs_start_recording\",\"title\":${json_esc(rec_start_title)},\"description\":${json_esc(rec_start_desc)},\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{}}}",
+        "{\"name\":\"obs_stop_recording\",\"title\":${json_esc(rec_stop_title)},\"description\":${json_esc(rec_stop_desc)},\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{}}}",
         // === AI Workflows (6) ===
         "{\"name\":\"workflow_list\",\"title\":\"List AI Workflows\",\"description\":\"List Producer built-in and edited AI workflows shared with the desktop app.\",\"annotations\":{\"readOnlyHint\":true,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{}}}",
         "{\"name\":\"workflow_get\",\"title\":\"Get AI Workflow\",\"description\":\"Fetch one workflow and all editable stages by workflow_id.\",\"annotations\":{\"readOnlyHint\":true,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"workflow_id\"],\"properties\":{\"workflow_id\":{\"type\":\"string\"}}}}",
@@ -156,6 +169,11 @@ priv fn tools_list_json() -> str {
     for d in producer_mcp.tools_core.core_tool_defs() {
         tools.push(d.clone())
     }
+    move tools
+}
+
+priv fn tools_list_json(live_obs: bool) -> str {
+    let tools = build_tool_defs(live_obs)
     "{\"tools\":[${std.text.join(tools, ",")}]}"
 }
 
@@ -275,7 +293,8 @@ priv fn call_tool(mut s: Server, name: str, args: std.json.Cursor) -> str needs 
                 let ls = obs_bridge.media.obs_live_stats()
                 let afps10 = std.f64.round(ls.active_fps * 10.0).to_i64()
                 let cpu10 = std.f64.round(ls.cpu_percent * 10.0).to_i64()
-                tool_ok("{\"backend\":\"blood-hybrid\",\"session_mode\":\"live\",\"state_dir\":${json_esc(s.state_dir)},\"active_scene\":${json_esc(s.active_scene)},\"scene_count\":${s.scenes.len()},\"recording\":${if s.recording { "true" } else { "false" }},\"workflow_count\":${s.workflows.len()},\"film_version\":${s.film_doc.version},\"frames_received\":$frames,\"active_fps\":${afps10 / 10}.${afps10 % 10},\"lagged_frames\":${ls.lagged_frames},\"cpu_percent\":${cpu10 / 10}.${cpu10 % 10},\"whip_registered\":${if ls.whip_registered { "true" } else { "false" }},\"registered_transitions\":${ls.registered_transitions},\"registered_filters\":${ls.registered_filters},\"registered_outputs\":${ls.registered_outputs},\"last_recording_path\":${json_esc(s.last_recording_path)},\"encoder_used\":${json_esc(s.last_encoder_used)},\"devices\":{\"camera_count\":${devs.cameras.len()},\"mic_count\":${devs.microphones.len()},\"output_count\":${devs.outputs.len()},\"display_count\":${devs.displays.len()},\"window_count\":${devs.windows.len()},\"encoders\":${std.json.encode(devs.encoders)}}}")
+                let cfg_dir = obs_bridge.media.obs_live_config_dir()
+                tool_ok("{\"backend\":\"blood-hybrid\",\"session_mode\":\"live\",\"state_dir\":${json_esc(s.state_dir)},\"obs_config_dir\":${json_esc(cfg_dir)},\"active_scene\":${json_esc(s.active_scene)},\"scene_count\":${s.scenes.len()},\"recording\":${if s.recording { "true" } else { "false" }},\"workflow_count\":${s.workflows.len()},\"film_version\":${s.film_doc.version},\"frames_received\":$frames,\"active_fps\":${afps10 / 10}.${afps10 % 10},\"lagged_frames\":${ls.lagged_frames},\"cpu_percent\":${cpu10 / 10}.${cpu10 % 10},\"whip_registered\":${if ls.whip_registered { "true" } else { "false" }},\"registered_transitions\":${ls.registered_transitions},\"registered_filters\":${ls.registered_filters},\"registered_outputs\":${ls.registered_outputs},\"last_recording_path\":${json_esc(s.last_recording_path)},\"encoder_used\":${json_esc(s.last_encoder_used)},\"devices\":{\"camera_count\":${devs.cameras.len()},\"mic_count\":${devs.microphones.len()},\"output_count\":${devs.outputs.len()},\"display_count\":${devs.displays.len()},\"window_count\":${devs.windows.len()},\"encoders\":${std.json.encode(devs.encoders)}}}")
             } else {
                 tool_ok("{\"backend\":\"blood-hybrid\",\"session_mode\":\"mock\",\"state_dir\":${json_esc(s.state_dir)},\"active_scene\":${json_esc(s.active_scene)},\"scene_count\":${s.scenes.len()},\"recording\":${if s.recording { "true" } else { "false" }},\"workflow_count\":${s.workflows.len()},\"film_version\":${s.film_doc.version}}")
             }
@@ -284,15 +303,20 @@ priv fn call_tool(mut s: Server, name: str, args: std.json.Cursor) -> str needs 
             if s.live_obs {
                 let rec_dir = std.path.join(s.state_dir, "recordings")
                 let _ = std.sys.Fs.make_dir_all(rec_dir) catch { _ => {} }
-                let next_seq = s.rec_seq + 1
-                let out_path = std.path.join(rec_dir, "mcp-take-$next_seq.mkv")
-                match obs_bridge.media.obs_live_record_start(out_path, "auto", 6000) {
-                    .Ok(used_enc) => {
-                        s.rec_seq = next_seq
-                        s.recording = true
-                        s.last_recording_path = out_path.clone()
-                        s.last_encoder_used = used_enc.clone()
-                        tool_ok("{\"session_mode\":\"live\",\"recording\":true,\"encoder_used\":${json_esc(used_enc)},\"output_path\":${json_esc(out_path)}}")
+                match obs_bridge.media.allocate_recording_path(rec_dir, "mcp-take", s.rec_seq, "mkv") {
+                    .Ok((next_seq, out_path)) => {
+                        match obs_bridge.media.obs_live_record_start(out_path, "auto", 6000) {
+                            .Ok(used_enc) => {
+                                s.rec_seq = next_seq
+                                s.recording = true
+                                s.last_recording_path = out_path.clone()
+                                s.last_encoder_used = used_enc.clone()
+                                tool_ok("{\"session_mode\":\"live\",\"recording\":true,\"encoder_used\":${json_esc(used_enc)},\"output_path\":${json_esc(out_path)}}")
+                            }
+                            .Err(e) => {
+                                tool_err(e)
+                            }
+                        }
                     }
                     .Err(e) => {
                         tool_err(e)
@@ -311,7 +335,7 @@ priv fn call_tool(mut s: Server, name: str, args: std.json.Cursor) -> str needs 
                         tool_ok("{\"session_mode\":\"live\",\"recording\":false,\"output_path\":${json_esc(s.last_recording_path)}}")
                     }
                     .Err(e) => {
-                        s.recording = false
+                        s.recording = obs_bridge.media.obs_live_is_recording()
                         tool_err(e)
                     }
                 }
@@ -662,7 +686,9 @@ priv fn handle_single_object(mut s: Server, trimmed: str) -> Option<str> needs {
             s.initialized = true
             let req_v = (params_c.opt_str("protocolVersion") catch { _ => .None }) ?? PROTOCOL_VERSION
             let chosen = if req_v == "2026-07-28" || req_v == "2025-11-25" || req_v == "2025-06-18" || req_v == "2025-03-26" || req_v == "2024-11-05" { req_v } else { PROTOCOL_VERSION }
-            .Some(rpc_ok(id_raw, "{\"protocolVersion\":\"$chosen\",\"capabilities\":{\"tools\":{\"listChanged\":false},\"resources\":{\"subscribe\":false,\"listChanged\":false},\"prompts\":{\"listChanged\":false},\"completions\":{},\"logging\":{}},\"serverInfo\":{\"name\":\"$SERVER_NAME\",\"version\":\"$SERVER_VERSION\"},\"instructions\":\"72 AI-first Producer Blood Studio v1.0.0 tools: Scene Editor compositing, ShotGrid/Kitsu shot board & dailies, analytic F-curve/spring sampling, 12-viseme lip-sync, OpenTimelineIO .otio / CMX 3600 .edl / OpenUSD .usda / SRT interchange, 6-gate delivery QC certificate, studio_search_tools, studio_batch_execute, and studio_health_audit. Privacy gates workflowsShared and filmShared default OFF.\"}"))
+            let tool_count = build_tool_defs(s.live_obs).len()
+            let mode_str = if s.live_obs { "live" } else { "mock" }
+            .Some(rpc_ok(id_raw, "{\"protocolVersion\":\"$chosen\",\"capabilities\":{\"tools\":{\"listChanged\":false},\"resources\":{\"subscribe\":false,\"listChanged\":false},\"prompts\":{\"listChanged\":false},\"completions\":{},\"logging\":{}},\"serverInfo\":{\"name\":\"$SERVER_NAME\",\"version\":\"$SERVER_VERSION\"},\"instructions\":\"$tool_count AI-first Producer Blood Studio v1.0.0 tools (OBS session_mode: $mode_str): Scene Editor compositing, ShotGrid/Kitsu shot board & dailies, analytic F-curve/spring sampling, 12-viseme lip-sync, OpenTimelineIO .otio / CMX 3600 .edl / OpenUSD .usda / SRT interchange, 6-gate delivery QC certificate, studio_search_tools, studio_batch_execute, and studio_health_audit. Privacy gates workflowsShared and filmShared default OFF.\"}"))
         }
         "ping" => .Some(rpc_ok(id_raw, "{}"))
         "logging/setLevel" => {
@@ -681,7 +707,7 @@ priv fn handle_single_object(mut s: Server, trimmed: str) -> Option<str> needs {
             let vals = completion_values(s, aname, aval)
             .Some(rpc_ok(id_raw, "{\"completion\":{\"values\":${std.json.encode(vals)},\"total\":${vals.len()},\"hasMore\":false}}"))
         }
-        "tools/list" => .Some(rpc_ok(id_raw, tools_list_json()))
+        "tools/list" => .Some(rpc_ok(id_raw, tools_list_json(s.live_obs)))
         "tools/call" => {
             let name_opt = params_c.opt_str("name") catch { _ => .None }
             let .Some(name) = name_opt else {

@@ -2,12 +2,47 @@
 import json
 import math
 import os
+import re
 import subprocess
 import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 EXE = ROOT / 'producer-mcp-blood.exe'
+RUST_TOOLING = ROOT.parent / 'crates' / 'studio-app' / 'src' / 'tooling.rs'
+BLOOD_TOOLING = ROOT / 'obs-bridge' / 'tooling.blood'
+
+
+def parse_rust_catalog(text: str) -> dict[str, dict[str, object]]:
+    m = re.search(r'pub const TOOL_CATALOG: &\[ToolSpec\] = &\[(.*?)\n\];', text, re.S)
+    assert m, 'Could not locate TOOL_CATALOG in tooling.rs'
+    entries = {}
+    for block in re.findall(r'ToolSpec\s*\{(.*?)\n    \},', m.group(1), re.S):
+        tid = re.search(r'\bid:\s*"([^"]+)"', block)
+        cat = re.search(r'\bcategory:\s*"([^"]+)"', block)
+        req = re.search(r'\brequired:\s*(true|false)', block)
+        com = re.search(r'\bcommercial_status:\s*"([^"]+)"', block)
+        assert tid and cat and req and com, block
+        entries[tid.group(1)] = {
+            'category': cat.group(1),
+            'required': req.group(1) == 'true',
+            'commercial_status': com.group(1),
+        }
+    return entries
+
+
+def parse_blood_catalog(text: str) -> dict[str, dict[str, object]]:
+    entries = {}
+    for m in re.finditer(
+        r'ToolSpec\s*\{\s*id:\s*"([^"]+)".*?category:\s*"([^"]+)".*?required:\s*(true|false).*?commercial_status:\s*"([^"]+)"',
+        text,
+    ):
+        entries[m.group(1)] = {
+            'category': m.group(2),
+            'required': m.group(3) == 'true',
+            'commercial_status': m.group(4),
+        }
+    return entries
 
 
 def rpc(proc, seq, method, params=None):
@@ -98,6 +133,13 @@ def main():
             hdr_end = raw_ppm.index(b'255\n') + 4
             assert len(raw_ppm) - hdr_end == sh['width'] * sh['height'] * 3
             results['sheet_ppm'] = 'match'
+
+            # 9. Cross-language 16-tool catalog parity (Rust tooling.rs vs Blood obs-bridge/tooling.blood)
+            rust_cat = parse_rust_catalog(RUST_TOOLING.read_text(encoding='utf-8'))
+            blood_cat = parse_blood_catalog(BLOOD_TOOLING.read_text(encoding='utf-8'))
+            assert len(rust_cat) == 16, f'Expected 16 Rust catalog tools, got {len(rust_cat)}'
+            assert rust_cat == blood_cat, f'Catalog mismatch!\nRust-only: {set(rust_cat)-set(blood_cat)}\nBlood-only: {set(blood_cat)-set(rust_cat)}\nRust: {rust_cat}\nBlood: {blood_cat}'
+            results['tooling_catalog_parity'] = 'match'
 
             proc.stdin.close()
             assert proc.wait(timeout=5) == 0
