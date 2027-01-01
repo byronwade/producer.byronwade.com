@@ -93,7 +93,7 @@ pub fn draw_shot_pipeline(
     // Shot production table
     v.col("sp_tbl", ui.Box { w: .Fill, style: group_st }) { mut v =>
         if !narrow {
-            v.row("sp_hdr", ui.Box { w: .Fill, align: .Center, gap: 10.0, pad: ui.Insets.xy(14.0, 9.0), style: v.style(ui.Style { bg: .Some(p.field) }) }) { mut v =>
+            v.row("sp_hdr", ui.Box { w: .Fill, align: .Center, gap: 10.0, pad: ui.Insets.xy(14.0, 9.0), style: v.style(ui.Style { bg: .Some(producer_studio.theme.seg_track_bg(p)) }) }) { mut v =>
                 v.row("sph0", ui.Box { w: .Fixed { pt: 64.0 } }) { mut v => v.text("spht0", "Frame", faint) }
                 v.row("sph1", ui.Box { w: .Fixed { pt: 196.0 } }) { mut v => v.text("spht1", "Shot & Camera", faint) }
                 v.row("sph2", ui.Box { w: .Fill }) { mut v => v.text("spht2", "Departments (LAY · ANI · LGT · CMP · GRD)", faint) }
@@ -119,7 +119,7 @@ pub fn draw_shot_pipeline(
                     if !img.is_none() {
                         v.image_styled("spth_$i", ui.Size { w: 64.0, h: 36.0 }, img, v.style(ui.Style { radius: 5.0, border: .Some(p.border), border_w: 1.0 }))
                     } else {
-                        v.rect("spthp_$i", ui.Box { w: .Fixed { pt: 64.0 }, h: .Fixed { pt: 36.0 }, style: v.style(ui.Style { bg: .Some(p.field), radius: 5.0 }) })
+                        v.rect("spthp_$i", ui.Box { w: .Fixed { pt: 64.0 }, h: .Fixed { pt: 36.0 }, style: v.style(ui.Style { bg: .Some(producer_studio.theme.input_well_bg(p)), radius: 5.0 }) })
                     }
                 }
                 v.col("spm_$i", ui.Box { w: if narrow { .Fill } else { .Fixed { pt: 196.0 } }, gap: 2.0 }) { mut v =>
@@ -315,7 +315,7 @@ pub fn draw_motion_graph(
         .Ok(r) => r
         .Err(_) => obs_bridge.pipeline.FCurveReport { curve: s.fcurve_name.clone(), kind: "error", frames: 0, peak_velocity: 0.0, max_overshoot: 0.0, samples: [] }
     }
-    let gw = std.num.clamp<f32>(vw - 96.0, 260.0, 820.0)
+    let gw = std.num.clamp<f32>(vw - 92.0, 260.0, 1240.0)
     let gh: f32 = 240.0
 
     // Curve metrics strip
@@ -328,16 +328,16 @@ pub fn draw_motion_graph(
 
     // Curve picker pills (two clean rows of 5 so nothing overflows)
     v.col("mg_pick", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
-        v.row("mg_pr1", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+        v.row("mg_pr1", ui.Box { w: .Hug, gap: 2.0, style: v.style(producer_studio.theme.seg_track_style(p)) }) { mut v =>
             for i in 0..5u64 {
                 let cv = curves[i].clone()
-                v.button_box("mgc_$i", cv, .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.fcurve_name == cv)), .SelectFCurve { curve: cv.clone() })
+                v.button_box("mgc_$i", cv, .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.fcurve_name == cv)), .SelectFCurve { curve: cv.clone() })
             }
         }
-        v.row("mg_pr2", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+        v.row("mg_pr2", ui.Box { w: .Hug, gap: 2.0, style: v.style(producer_studio.theme.seg_track_style(p)) }) { mut v =>
             for i in 5..10u64 {
                 let cv = curves[i].clone()
-                v.button_box("mgc_$i", cv, .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.fcurve_name == cv)), .SelectFCurve { curve: cv.clone() })
+                v.button_box("mgc_$i", cv, .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.fcurve_name == cv)), .SelectFCurve { curve: cv.clone() })
             }
         }
     }
@@ -356,7 +356,7 @@ pub fn draw_motion_graph(
                 v.text("mg_lt2", "Velocity", quiet)
             }
         }
-        let bg_st = v.style(ui.Style { bg: .Some(p.field), border: .Some(p.border), border_w: 1.0, radius: 10.0 })
+        let bg_st = v.style(ui.Style { bg: .Some(producer_studio.theme.seg_track_bg(p)), border: .Some(p.border), border_w: 1.0, radius: 10.0 })
         v.canvas_static_styled("mg_cv", ui.Size { w: gw, h: gh }, bg_st) { mut c =>
             let pad_x: f32 = 24.0
             let plot_w = gw - pad_x * 2.0
@@ -404,16 +404,18 @@ pub fn draw_motion_graph(
     }
 }
 
-priv fn viseme_color(vv: bloodshot_core.viseme.Viseme) -> ui.Color {
+priv fn viseme_color(vv: bloodshot_core.viseme.Viseme, p: producer_studio.theme.Palette) -> ui.Color {
+    let base = if p.light { p.sheet } else { p.panel_raised }
+    let amt: f32 = if p.light { 0.48 } else { 0.58 }
     match vv {
-        .Rest => ui.Color.from_rgb(0x2D313Cu32, 1.0)
-        .Mm => ui.Color.from_rgb(0xEF4444u32, 1.0)
-        .Fv | .Th => ui.Color.from_rgb(0xF59E0Bu32, 1.0)
-        .Dd | .Ch => ui.Color.from_rgb(0x3B82F6u32, 1.0)
-        .Ee | .Eh => ui.Color.from_rgb(0x10B981u32, 1.0)
-        .Ah => ui.Color.from_rgb(0x0099FFu32, 1.0)
-        .Oh | .Ooh => ui.Color.from_rgb(0xA855F7u32, 1.0)
-        .Aside => ui.Color.from_rgb(0xEC4899u32, 1.0)
+        .Rest => if p.light { p.border } else { p.rim }
+        .Mm => ui.Color.mix_srgb(base, p.danger, amt)
+        .Fv | .Th => ui.Color.mix_srgb(base, p.warn, amt)
+        .Dd | .Ch => ui.Color.mix_srgb(base, ui.Color.from_rgb(0x3B82F6u32, 1.0), amt)
+        .Ee | .Eh => ui.Color.mix_srgb(base, p.ok, amt)
+        .Ah => ui.Color.mix_srgb(base, p.accent, amt)
+        .Oh | .Ooh => ui.Color.mix_srgb(base, ui.Color.from_rgb(0xA855F7u32, 1.0), amt)
+        .Aside => ui.Color.mix_srgb(base, ui.Color.from_rgb(0xEC4899u32, 1.0), amt)
     }
 }
 
@@ -438,7 +440,7 @@ pub fn draw_lipsync_dopesheet(
     let track = bloodshot_core.viseme.build_track(words.view_of(), dur_s, fps, bloodshot_core.viseme.Options.default())
     let total_frames = (dur_s * fps.to_f32()).to_u32()
     let fkeys = bloodshot_core.viseme.to_studio_face_keys(track.clone(), fps, total_frames, 32)
-    let dw = std.num.clamp<f32>(vw - 96.0, 260.0, 820.0)
+    let dw = std.num.clamp<f32>(vw - 92.0, 260.0, 1240.0)
     let dh: f32 = 176.0
 
     v.row("ls_kpis", ui.Box { w: .Fill, gap: 10.0 }) { mut v =>
@@ -451,7 +453,7 @@ pub fn draw_lipsync_dopesheet(
     v.col("ls_deck", ui.Box { w: .Fill, gap: 10.0, style: card }) { mut v =>
         v.text("ls_dlg", "Dialogue: \"$line\"", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.0) }))
         v.text("ls_sub", "Preston-Blair / Aardman 12-viseme lip-sync dope sheet (top: phoneme lane · middle: jaw open · bottom: blink lane)", quiet)
-        let bg_st = v.style(ui.Style { bg: .Some(p.field), border: .Some(p.border), border_w: 1.0, radius: 10.0 })
+        let bg_st = v.style(ui.Style { bg: .Some(producer_studio.theme.seg_track_bg(p)), border: .Some(p.border), border_w: 1.0, radius: 10.0 })
         v.canvas_static_styled("ls_cv", ui.Size { w: dw, h: dh }, bg_st) { mut c =>
             let n = track.cues.len()
             if n > 0 {
@@ -469,7 +471,7 @@ pub fn draw_lipsync_dopesheet(
                         if track.cues[bi].blink { has_blink = true }
                     }
                     let x = k.to_f32() * cw
-                    cv_fill_rect(mut c, x + 0.5, 16.0, std.num.max<f32>(2.0, cw - 1.0), 54.0, viseme_color(cue.viseme))
+                    cv_fill_rect(mut c, x + 0.5, 16.0, std.num.max<f32>(2.0, cw - 1.0), 54.0, viseme_color(cue.viseme, p))
                     let open_v: f32 = match cue.viseme {
                         .Ah => 0.85
                         .Oh => 0.68

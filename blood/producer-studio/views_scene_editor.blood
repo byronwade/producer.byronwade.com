@@ -51,106 +51,6 @@ priv fn cv_handle(mut c: ui.canvas.Ctx, cx: f32, cy: f32, border_ink: ui.Color) 
     cv_stroke_rect(mut c, cx - r, cy - r, r * 2.0, r * 2.0, 1.35, border_ink)
 }
 
-priv fn quick_add_chip(
-    key: str,
-    label: str,
-    kind: str,
-    p: producer_studio.theme.Palette,
-    mut v: ui.View<producer_studio.state.Msg>
-) {
-    let st = v.style(ui.Style {
-        bg: .Some(p.field)
-        hover_bg: .Some(p.hover)
-        border: .Some(p.border)
-        border_w: 1.0
-        radius: 6.5
-        pad: ui.Insets.xy(7.0, 4.0)
-    })
-    v.row(key, ui.Box { w: .Fill, align: .Center, justify: .Center, style: st }) { mut v =>
-        v.on_click(.AddSceneSource { kind: kind.clone(), name: "" })
-        v.text("${key}_t", label, v.style(ui.Style { color: .Some(p.body), font: producer_studio.theme.font_strong(10.5) }))
-    }
-}
-
-pub fn draw_scene_left_rail(
-    s: producer_studio.state.AppState,
-    p: producer_studio.theme.Palette,
-    mut v: ui.View<producer_studio.state.Msg>
-) {
-    let rail_st = v.style(ui.Style { bg: .Some(p.sheet) })
-    let ic_btn = v.style(producer_studio.theme.circle_icon_btn_style(p))
-    let si = producer_studio.state.active_scene_index(s)
-    let has_sc = s.store.scenes.len() > 0
-
-    // Rust-parity 250pt Scenes tree inside the floating sheet matching 09-design-dark.png
-    v.row("se_rail_outer", ui.Box { w: .Fixed { pt: 250.0 }, h: .Fill }) { mut v =>
-        v.col("se_rail", ui.Box { w: .Fill, h: .Fill, style: rail_st }) { mut v =>
-            v.row("se_rh", ui.Box { w: .Fill, h: .Fixed { pt: 42.0 }, align: .Center, gap: 4.0, pad: ui.Insets.xy(14.0, 0.0) }) { mut v =>
-                v.text("se_rht", "Scenes", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.0) }))
-                v.spacer("se_rhsp", .Fill, .Fixed { pt: 1.0 })
-                producer_studio.theme.neutral_icon_btn(mut v, "se_scadd", .Plus, 24.0, 13.0, p.muted, .AddObsScene, ic_btn)
-            }
-            v.scroll("se_lscroll", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-                v.col("se_lbody", ui.Box { w: .Fill, pad: ui.Insets { top: 2.0, right: 10.0, bottom: 14.0, left: 10.0 }, gap: 2.0 }) { mut v =>
-                    for i in 0..s.store.scenes.len() {
-                        let sc = s.store.scenes[i]
-                        let is_act = i == si
-                        let row_st = v.style(ui.Style {
-                            bg: .Some(if is_act { p.selected } else { ui.Color.clear() })
-                            hover_bg: .Some(if is_act { p.selected } else { p.hover })
-                            radius: 8.0
-                            pad: ui.Insets.xy(8.0, 7.0)
-                        })
-                        let short_n = if sc.name.len() > 21 { "${sc.name[0..20]}…" } else { sc.name.clone() }
-                        v.row("sesc_$i", ui.Box { w: .Fill, align: .Center, gap: 6.0, style: row_st }) { mut v =>
-                            v.on_click(.SelectObsScene { idx: i })
-                            producer_studio.icons.draw_icon(mut v, "sesch_$i", if is_act { .ChevronDown } else { .ChevronRight }, 11.0, p.muted)
-                            v.text("sesct_$i", short_n, v.style(ui.Style { color: .Some(if is_act { p.fg } else { p.body }), font: if is_act { producer_studio.theme.font_strong(12.5) } else { producer_studio.theme.font_body(12.5) } }))
-                            v.spacer("sescs_$i", .Fill, .Fixed { pt: 1.0 })
-                            if is_act {
-                                v.text("sescsg_$i", "Showing", v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(10.5) }))
-                            }
-                        }
-                        if is_act && has_sc {
-                            let n = sc.sources.len()
-                            for ri in 0..n {
-                                let idx = n - 1 - ri
-                                let src = sc.sources[idx]
-                                let sel = idx == s.scene_source_idx
-                                let lst = v.style(ui.Style {
-                                    bg: .Some(if sel { p.hover } else { ui.Color.clear() })
-                                    hover_bg: .Some(p.hover)
-                                    radius: 7.0
-                                    pad: ui.Insets { top: 5.5, right: 6.0, bottom: 5.5, left: 22.0 }
-                                })
-                                let nm = if src.name.len() > 19 { "${src.name[0..18]}…" } else { src.name.clone() }
-                                v.row("sely_$idx", ui.Box { w: .Fill, align: .Center, gap: 7.0, style: lst }) { mut v =>
-                                    v.on_click(.SelectSceneSource { idx })
-                                    producer_studio.icons.draw_icon(mut v, "seli_$idx", src_kind_icon(src.kind), 12.5, if !src.visible { p.faint } else if sel { p.accent_text } else { p.muted })
-                                    v.text("seln_$idx", nm, v.style(ui.Style { color: .Some(if !src.visible { p.faint } else if sel { p.fg } else { p.body }), font: if sel { producer_studio.theme.font_strong(12.0) } else { producer_studio.theme.font_body(12.0) } }))
-                                    v.spacer("sels_$idx", .Fill, .Fixed { pt: 1.0 })
-                                    producer_studio.theme.neutral_icon_btn(mut v, "seeye_$idx", if src.visible { .Eye } else { .EyeOff }, 20.0, 11.5, if src.visible { p.muted } else { p.faint }, .ToggleSourceVisible { idx }, ic_btn)
-                                }
-                            }
-                            v.row("se_add_row", ui.Box {
-                                w: .Fill
-                                align: .Center
-                                gap: 7.0
-                                style: v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(p.hover), radius: 7.0, pad: ui.Insets { top: 5.5, right: 6.0, bottom: 5.5, left: 22.0 } })
-                            }) { mut v =>
-                                v.on_click(.AddSceneSource { kind: "text", name: "Lower Third Title" })
-                                producer_studio.icons.draw_icon(mut v, "se_adi", .Plus, 12.0, p.muted)
-                                v.text("se_adt", "Add", v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.0) }))
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        producer_studio.theme.divider_v(mut v, "se_rdiv", p)
-    }
-}
-
 priv fn media_tex_for_source(s: producer_studio.state.AppState, kind: str, idx: u64) -> ui.ImageId {
     if kind == "camera" && idx == 0 {
         if !s.tex.film.is_none() { s.tex.film } else { s.tex.stream }
@@ -167,29 +67,6 @@ priv fn media_tex_for_source(s: producer_studio.state.AppState, kind: str, idx: 
     }
 }
 
-priv fn draw_dot_grid_band(
-    key: str,
-    bw: f32,
-    bh: f32,
-    dot_ink: ui.Color,
-    mut v: ui.View<producer_studio.state.Msg>
-) {
-    v.canvas_static(key, ui.Size { w: bw, h: bh }) { mut c =>
-        let cols: u64 = 28
-        let rows: u64 = 5
-        let dx = bw / cols.to_f32()
-        let dy = bh / rows.to_f32()
-        let st = ui.canvas.StrokeStyle { width: 1.8, ink: dot_ink }
-        for r in 0..rows {
-            let py = (r.to_f32() + 0.5) * dy
-            for col in 0..cols {
-                let px = (col.to_f32() + 0.5) * dx
-                c.line(ui.canvas.Pt { x: px - 0.9, y: py }, ui.canvas.Pt { x: px + 0.9, y: py }, st)
-            }
-        }
-    }
-}
-
 pub fn draw_scene_canvas(
     s: producer_studio.state.AppState,
     p: producer_studio.theme.Palette,
@@ -197,8 +74,7 @@ pub fn draw_scene_canvas(
     mut v: ui.View<producer_studio.state.Msg>
 ) {
     let narrow = producer_studio.theme.is_narrow(vw)
-    // Caller (main.blood) already passes `work_w` (sheet_w minus left Scenes rail & right inspector).
-    let stage_w = std.num.max<f32>(320.0, vw)
+    // Caller (main.blood) already passes `work_w` (sheet_w minus optional right inspector).
     let avail_w = std.num.max<f32>(320.0, vw - (if narrow { 32.0 } else { 96.0 }))
     let zoom_f = s.canvas_zoom.to_f32() / 100.0
     let base_w = std.num.min<f32>(avail_w, 820.0)

@@ -7,268 +7,12 @@ priv fn settings_item_matches(q_low: str, label: str, words: str) -> bool {
     std.text.ascii_lower_str(label).contains(q_low) || std.text.ascii_lower_str(words).contains(q_low)
 }
 
-priv fn settings_nav_item(
-    key: str,
-    icon: producer_studio.icons.IconKind,
-    label: str,
-    words: str,
-    tab: producer_studio.state.SettingsTab,
-    s: producer_studio.state.AppState,
-    p: producer_studio.theme.Palette,
-    mut v: ui.View<producer_studio.state.Msg>
-) {
-    let q_low = std.text.ascii_lower_str(s.settings_search_field.value.trim())
-    if !settings_item_matches(q_low, label, words) {
-        return
-    }
-    let active = s.settings_tab == tab
-    let st = v.style(producer_studio.theme.settings_nav_item_style(p, active))
-    let ink = if active { p.accent_text } else { p.muted }
-    v.row(key, ui.Box { w: .Fill, h: .Fixed { pt: 33.0 }, align: .Center, gap: 10.0, style: st }) { mut v =>
-        v.on_click(.SetSettingsTab { tab })
-        producer_studio.icons.draw_icon(mut v, "${key}_ic", icon, 15.0, ink)
-        v.text("${key}_tx", label, v.style(ui.Style { color: .Some(if active { p.fg } else { p.body }), font: if active { producer_studio.theme.font_strong(13.0) } else { producer_studio.theme.font_body(13.0) } }))
-    }
-}
-
-pub fn draw_settings_sidebar(
-    s: producer_studio.state.AppState,
-    p: producer_studio.theme.Palette,
-    mut v: ui.View<producer_studio.state.Msg>
-) {
-    let side_st = v.style(ui.Style {
-        bg: .Some(p.canvas)
-        pad: ui.Insets { top: 8.0, right: 10.0, bottom: 12.0, left: 10.0 }
-    })
-    let grp_st = v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_body(11.5) })
-    let srch_st = v.style(ui.Style {
-        bg: .Some(p.field)
-        border: .Some(p.rim)
-        border_w: 1.0
-        radius: 9.0
-        pad: ui.Insets.xy(10.0, 2.0)
-    })
-    let q = s.settings_search_field.value.trim()
-    let q_low = std.text.ascii_lower_str(q)
-
-    let w_look = "appearance theme dark light black obsidian accent color contrast motion guides dusk moonlight"
-    let w_layout = "workspace panels arrange sidebar chat mixer teleprompter cinema experience"
-    let w_shortcuts = "keyboard keys hotkeys ctrl esc"
-    let w_rec = "video quality bitrate kbps resolution 1080p 4k 720p fps mkv mp4 mov replay nvenc encoder"
-    let w_stream = "live youtube twitch kick facebook x rtmp destinations stream key countdown soundboard"
-    let w_dev = "cameras microphones phone inputs obs hardware gpu reconnect"
-    let w_acct = "offline local studio profile sign in login codex plan"
-    let w_chat = "assistant ai messages enter send size steps tools"
-    let w_apps = "mcp codex agents external control permission proposals"
-    let w_tool = "install update tools blender ffmpeg python git node wsl comfyui trellis kiln rigify cycles"
-    let w_files = "storage library folders recordings state project export lut usd"
-    let w_priv = "safety secrets telemetry local sharing workflows film screenplay"
-    let w_about = "version gpu obs licenses open source credits"
-
-    let has_app = settings_item_matches(q_low, "Look", w_look)
-        || settings_item_matches(q_low, "Layout", w_layout)
-        || settings_item_matches(q_low, "Shortcuts", w_shortcuts)
-    let has_studio = settings_item_matches(q_low, "Recording", w_rec)
-        || settings_item_matches(q_low, "Streaming", w_stream)
-        || settings_item_matches(q_low, "Devices", w_dev)
-    let has_ai = settings_item_matches(q_low, "Account", w_acct)
-        || settings_item_matches(q_low, "Chat", w_chat)
-        || settings_item_matches(q_low, "Connected apps", w_apps)
-    let has_pc = settings_item_matches(q_low, "Tooling & updates", w_tool)
-        || settings_item_matches(q_low, "Files", w_files)
-        || settings_item_matches(q_low, "Privacy", w_priv)
-        || settings_item_matches(q_low, "About", w_about)
-
-    v.col("set_nav", ui.Box { w: .Fixed { pt: 240.0 }, h: .Fill, gap: 2.0, style: side_st }) { mut v =>
-        v.row("st_back", ui.Box {
-            w: .Fill
-            h: .Fixed { pt: 36.0 }
-            align: .Center
-            gap: 8.0
-            style: v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(p.hover), radius: 8.0, pad: ui.Insets.xy(10.0, 4.0) })
-        }) { mut v =>
-            v.on_click(.BackFromSettings)
-            producer_studio.icons.draw_icon(mut v, "stb_ic", .ChevronLeft, 13.5, p.muted)
-            v.text("stb_tx", "Back to work", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.0) }))
-        }
-
-        v.spacer("ss_top", .Fixed { pt: 1.0 }, .Fixed { pt: 4.0 })
-        v.row("st_srch", ui.Box { w: .Fill, align: .Center, gap: 7.0, style: srch_st }) { mut v =>
-            producer_studio.icons.draw_icon(mut v, "st_sic", .Search, 13.5, p.muted)
-            producer_studio.theme.borderless_text_field(
-                mut v,
-                "st_sin",
-                "Search settings",
-                s.settings_search_field,
-                28.0,
-                12.5,
-                p,
-                |move change| .SettingsSearchChange { change }
-            )
-        }
-
-        if has_app {
-            v.spacer("ss0", .Fixed { pt: 1.0 }, .Fixed { pt: 10.0 })
-            v.col("sg_app_b", ui.Box { pad: ui.Insets.xy(10.0, 2.0) }) { mut v => v.text("sg_app", "App", grp_st) }
-            settings_nav_item("sn_lk", .Palette, "Look", w_look, .Look, s, p, mut v)
-            settings_nav_item("sn_ly", .Layout, "Layout", w_layout, .Layout, s, p, mut v)
-            settings_nav_item("sn_sh", .Keyboard, "Shortcuts", w_shortcuts, .Shortcuts, s, p, mut v)
-        }
-
-        if has_studio {
-            v.spacer("ss_st", .Fixed { pt: 1.0 }, .Fixed { pt: 8.0 })
-            v.col("sg_st_b", ui.Box { pad: ui.Insets.xy(10.0, 2.0) }) { mut v => v.text("sg_st", "Studio", grp_st) }
-            settings_nav_item("sn_rc", .Radio, "Recording", w_rec, .Recording, s, p, mut v)
-            settings_nav_item("sn_sr", .Broadcast, "Streaming", w_stream, .Streaming, s, p, mut v)
-            settings_nav_item("sn_dv", .Video, "Devices", w_dev, .Devices, s, p, mut v)
-        }
-
-        if has_ai {
-            v.spacer("ss1", .Fixed { pt: 1.0 }, .Fixed { pt: 8.0 })
-            v.col("sg_ai_b", ui.Box { pad: ui.Insets.xy(10.0, 2.0) }) { mut v => v.text("sg_ai", "AI", grp_st) }
-            settings_nav_item("sn_ac", .User, "Account", w_acct, .Account, s, p, mut v)
-            settings_nav_item("sn_ch", .ChatBubble, "Chat", w_chat, .Chat, s, p, mut v)
-            settings_nav_item("sn_ca", .Link, "Connected apps", w_apps, .ConnectedApps, s, p, mut v)
-        }
-
-        if has_pc {
-            v.spacer("ss2", .Fixed { pt: 1.0 }, .Fixed { pt: 8.0 })
-            v.col("sg_pc_b", ui.Box { pad: ui.Insets.xy(10.0, 2.0) }) { mut v => v.text("sg_pc", "This PC", grp_st) }
-            settings_nav_item("sn_tl", .Download, "Tooling & updates", w_tool, .Tooling, s, p, mut v)
-            settings_nav_item("sn_fl", .Folder, "Files", w_files, .Files, s, p, mut v)
-            settings_nav_item("sn_pr", .Shield, "Privacy", w_priv, .Privacy, s, p, mut v)
-            settings_nav_item("sn_ab", .Info, "About", w_about, .About, s, p, mut v)
-        }
-
-        if q_low.len() > 0 && !has_app && !has_studio && !has_ai && !has_pc {
-            v.spacer("ss_emp_sp", .Fixed { pt: 1.0 }, .Fixed { pt: 16.0 })
-            v.col("ss_emp", ui.Box { w: .Fill, gap: 8.0, pad: ui.Insets.xy(10.0, 4.0) }) { mut v =>
-                v.text("ss_emp_t", "Nothing matches \"${q}\"", v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.5) }))
-                v.button_box("ss_emp_clr", "Clear search", .Hug, .Hug, v.style(producer_studio.theme.subtle_btn_style(p)), .ClearSettingsSearch)
-            }
-        }
-    }
-}
-
 priv fn lib_kind_icon(kind: str) -> producer_studio.icons.IconKind {
     if kind == "audio" { .AudioWave }
     else if kind == "3d" { .Cube }
     else if kind == "luts" { .Palette }
     else if kind == "renders" { .Brush }
     else { .Film }
-}
-
-pub fn draw_framer_projects_rail(
-    s: producer_studio.state.AppState,
-    p: producer_studio.theme.Palette,
-    mut v: ui.View<producer_studio.state.Msg>
-) {
-    let side_st = v.style(ui.Style {
-        bg: .Some(p.canvas)
-        pad: ui.Insets { top: 12.0, right: 10.0, bottom: 12.0, left: 10.0 }
-    })
-    let grp_st = v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_strong(11.0) })
-    v.col("fpr_rail", ui.Box { w: .Fixed { pt: 232.0 }, h: .Fill, gap: 3.0, style: side_st }) { mut v =>
-        v.col("fpr_h", ui.Box { pad: ui.Insets.xy(10.0, 4.0) }) { mut v => v.text("fpr_ht", "Projects", grp_st) }
-        v.row("fpr_all", ui.Box { w: .Fill, h: .Fixed { pt: 33.0 }, align: .Center, gap: 9.0, style: v.style(producer_studio.theme.nav_item_style(p, true)) }) { mut v =>
-            producer_studio.icons.draw_icon(mut v, "fpra_ic", .Grid, 14.0, p.accent_text)
-            v.text("fpra_tx", "All (${s.store.productions.len()})", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.5) }))
-        }
-        v.row("fpr_new", ui.Box { w: .Fill, h: .Fixed { pt: 33.0 }, align: .Center, gap: 9.0, style: v.style(producer_studio.theme.nav_item_style(p, false)) }) { mut v =>
-            v.on_click(.CreateProduction { kind: "film" })
-            producer_studio.icons.draw_icon(mut v, "fprn_ic", .Plus, 14.0, p.muted)
-            v.text("fprn_tx", "New project", v.style(ui.Style { color: .Some(p.body), font: producer_studio.theme.font_body(12.5) }))
-        }
-        v.spacer("fpr_g", .Fixed { pt: 1.0 }, .Fixed { pt: 12.0 })
-        v.col("fpr_vh", ui.Box { pad: ui.Insets.xy(10.0, 4.0) }) { mut v => v.text("fpr_vht", "Open active views", grp_st) }
-        v.row("fpr_v1", ui.Box { w: .Fill, h: .Fixed { pt: 31.0 }, align: .Center, gap: 8.0, style: v.style(producer_studio.theme.nav_item_style(p, false)) }) { mut v =>
-            v.on_click(.SetProjectTab { tab: .SceneEditor })
-            producer_studio.icons.draw_icon(mut v, "fv1_ic", .Layers, 13.5, p.muted)
-            v.text("fv1_tx", "Scene Editor", v.style(ui.Style { color: .Some(p.body), font: producer_studio.theme.font_body(12.0) }))
-        }
-        v.row("fpr_v2", ui.Box { w: .Fill, h: .Fixed { pt: 31.0 }, align: .Center, gap: 8.0, style: v.style(producer_studio.theme.nav_item_style(p, false)) }) { mut v =>
-            v.on_click(.SetProjectTab { tab: .Editor })
-            producer_studio.icons.draw_icon(mut v, "fv2_ic", .Timeline, 13.5, p.muted)
-            v.text("fv2_tx", "Editor", v.style(ui.Style { color: .Some(p.body), font: producer_studio.theme.font_body(12.0) }))
-        }
-        v.row("fpr_v3", ui.Box { w: .Fill, h: .Fixed { pt: 31.0 }, align: .Center, gap: 8.0, style: v.style(producer_studio.theme.nav_item_style(p, false)) }) { mut v =>
-            v.on_click(.SetProjectTab { tab: .Film })
-            producer_studio.icons.draw_icon(mut v, "fv3_ic", .Film, 13.5, p.muted)
-            v.text("fv3_tx", "Film", v.style(ui.Style { color: .Some(p.body), font: producer_studio.theme.font_body(12.0) }))
-        }
-        v.row("fpr_v4", ui.Box { w: .Fill, h: .Fixed { pt: 31.0 }, align: .Center, gap: 8.0, style: v.style(producer_studio.theme.nav_item_style(p, false)) }) { mut v =>
-            v.on_click(.SetProjectTab { tab: .Studio3D })
-            producer_studio.icons.draw_icon(mut v, "fv4_ic", .Cube, 13.5, p.muted)
-            v.text("fv4_tx", "3D Studio", v.style(ui.Style { color: .Some(p.body), font: producer_studio.theme.font_body(12.0) }))
-        }
-    }
-}
-
-pub fn draw_framer_projects_grid(
-    s: producer_studio.state.AppState,
-    p: producer_studio.theme.Palette,
-    vw: f32,
-    mut v: ui.View<producer_studio.state.Msg>
-) {
-    let narrow = producer_studio.theme.is_narrow(vw)
-    let h1 = v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(24.0) })
-    let quiet = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.0) })
-    let blue_btn = v.style(producer_studio.theme.commit_btn_style(p))
-    let subtle = v.style(producer_studio.theme.subtle_btn_style(p))
-    let avail = if narrow { vw - 36.0 } else { vw - 64.0 }
-    let card_w = if narrow { avail } else { std.num.clamp<f32>((avail - 20.0) * 0.5, 280.0, 480.0) }
-    let img_h = std.f32.round(card_w * 0.5625)
-
-    v.scroll("fpg_sc", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-        v.col("fpg_wrap", ui.Box { w: .Fill, pad: ui.Insets.xy(if narrow { 18.0 } else { 32.0 }, 24.0), gap: 22.0 }) { mut v =>
-            v.row("fpg_top", ui.Box { w: .Fill, align: .Center, gap: 10.0 }) { mut v =>
-                v.text("fpg_h", "All", h1)
-                v.spacer("fpg_sp", .Fill, .Fixed { pt: 1.0 })
-                v.button_box("fpg_nf", "+ New Film", .Hug, .Hug, subtle, .CreateProduction { kind: "film" })
-                v.button_box("fpg_np", "+ New Project", .Hug, .Hug, blue_btn, .CreateProduction { kind: "3d" })
-            }
-            let n = s.store.productions.len()
-            let i: u64 = 0
-            while i < n {
-                v.row("fpg_r_$i", ui.Box { w: .Fill, gap: 20.0 }) { mut v =>
-                    for off in 0..2u64 {
-                        let idx = i + off
-                        if (narrow && off > 0) || idx >= n { continue }
-                        let pr = s.store.productions[idx]
-                        let is_act = pr.id == s.store.active_production_id
-                        let img = producer_studio.textures.hero_id(s.tex, pr.artwork)
-                        let card_st = v.style(ui.Style {
-                            bg: .Some(p.panel_raised)
-                            hover_bg: .Some(p.hover)
-                            border: .Some(if is_act { p.rim_strong } else { p.border })
-                            border_w: 1.0
-                            radius: 12.0
-                            clip_children: true
-                        })
-                        v.col("fpc_$idx", ui.Box { w: .Fixed { pt: card_w }, style: card_st }) { mut v =>
-                            v.on_click(.OpenProject { idx })
-                            if !img.is_none() {
-                                v.image_styled("fpi_$idx", ui.Size { w: card_w, h: img_h }, img, v.style(ui.Style { radius: 0.0 }))
-                            } else {
-                                v.rect("fpp_$idx", ui.Box { w: .Fixed { pt: card_w }, h: .Fixed { pt: img_h }, style: v.style(ui.Style { bg: .Some(p.field) }) })
-                            }
-                            v.row("fpm_$idx", ui.Box { w: .Fill, align: .Center, gap: 8.0, pad: ui.Insets.xy(14.0, 11.0) }) { mut v =>
-                                v.col("fpmt_$idx", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
-                                    v.text("fpn_$idx", pr.name, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.5) }))
-                                    v.text("fps_$idx", pr.subtitle, quiet)
-                                }
-                                producer_studio.theme.badge_pill_filled(mut v, "fpb_$idx", pr.kind, if is_act { p.accent_text } else { p.muted }, if is_act { p.accent_soft } else { p.neutral_pill_bg })
-                            }
-                        }
-                    }
-                    if !narrow && i + 1 >= n {
-                        v.spacer("fpg_pad_$i", .Fill, .Fixed { pt: 1.0 })
-                    }
-                }
-                i += if narrow { 1u64 } else { 2u64 }
-            }
-        }
-    }
 }
 
 priv fn template_icon(tid: str) -> producer_studio.icons.IconKind {
@@ -468,8 +212,8 @@ pub fn draw_library(
     p: producer_studio.theme.Palette,
     mut v: ui.View<producer_studio.state.Msg>
 ) {
-    let h1 = v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(28.0) })
-    let quiet = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.5) })
+    let h1 = v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(20.0) })
+    let quiet = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.0) })
     let mono = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_mono(11.0) })
     let pri = v.style(producer_studio.theme.commit_btn_style(p))
     let subtle = v.style(producer_studio.theme.subtle_btn_style(p))
@@ -479,10 +223,10 @@ pub fn draw_library(
         producer_studio.theme.subtle_btn_style(p)
     })
     let srch_st = v.style(ui.Style {
-        bg: .Some(p.field)
-        border: .Some(p.rim)
+        bg: .Some(producer_studio.theme.input_well_bg(p))
+        border: .Some(p.border)
         border_w: 1.0
-        radius: 10.0
+        radius: 8.0
         pad: ui.Insets.xy(12.0, 2.0)
     })
     let thumb_st = v.style(ui.Style {
@@ -550,7 +294,7 @@ pub fn draw_library(
                         v.image_styled("lb_z_im", ui.Size { w: 420.0, h: 236.0 }, s.tex.archive, v.style(ui.Style { radius: 12.0, border: .Some(p.border), border_w: 1.0 }))
                     }
                     v.col("lb_z_m", ui.Box { w: .Fill, gap: 10.0 }) { mut v =>
-                        v.text("lb_z_h", "Bring your media into view", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(28.0) }))
+                        v.text("lb_z_h", "Bring your media into view", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(20.0) }))
                         v.text("lb_z_s", "Scan your library to find recordings, renders and graphics. Originals stay where they are.", quiet)
                         v.spacer("lb_z_g", .Fixed { pt: 1.0 }, .Fixed { pt: 4.0 })
                         v.button_box("lb_z_b", "Browse files", .Hug, .Hug, subtle, .ImportMediaDialog)
@@ -632,9 +376,9 @@ pub fn draw_workspaces(
     p: producer_studio.theme.Palette,
     mut v: ui.View<producer_studio.state.Msg>
 ) {
-    let h1 = v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(28.0) })
-    let h2 = v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(20.0) })
-    let quiet = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.5) })
+    let h1 = v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(20.0) })
+    let h2 = v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(16.0) })
+    let quiet = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.0) })
     let pri = v.style(producer_studio.theme.commit_btn_style(p))
     let subtle = v.style(producer_studio.theme.subtle_btn_style(p))
     let accent_pill = v.style(ui.Style { bg: .Some(p.accent_soft), radius: 8.0, pad: ui.Insets.xy(11.0, 5.5), color: .Some(p.accent_text), font: producer_studio.theme.font_center(12.0, true) })
@@ -655,7 +399,7 @@ pub fn draw_workspaces(
                         v.image_styled("ws_z_im", ui.Size { w: 420.0, h: 236.0 }, s.tex.desk, v.style(ui.Style { radius: 12.0, border: .Some(p.border), border_w: 1.0 }))
                     }
                     v.col("ws_z_m", ui.Box { w: .Fill, gap: 10.0 }) { mut v =>
-                        v.text("ws_z_h", "Give each project its own brief", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(28.0) }))
+                        v.text("ws_z_h", "Give each project its own brief", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(20.0) }))
                         v.text("ws_z_s", "Keep a house style for a series or a separate brief for a client. Only notes you approve go into chat.", quiet)
                         v.spacer("ws_z_g", .Fixed { pt: 1.0 }, .Fixed { pt: 4.0 })
                         v.button_box("ws_z_b", "+ New workspace", .Hug, .Hug, pri, .CreateWorkspace)
@@ -727,8 +471,8 @@ pub fn draw_team(
     mut v: ui.View<producer_studio.state.Msg>
 ) {
     let narrow = producer_studio.theme.is_narrow(vw)
-    let h1 = v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(28.0) })
-    let quiet = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.5) })
+    let h1 = v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(20.0) })
+    let quiet = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.0) })
     let pri = v.style(producer_studio.theme.commit_btn_style(p))
     let img_w: f32 = if narrow { vw - 40.0 } else { 440.0 }
     let img_h = std.f32.round(img_w * 0.5625)
@@ -748,7 +492,7 @@ pub fn draw_team(
                     if !team_img.is_none() {
                         v.image_styled("tm_img", ui.Size { w: img_w, h: img_h }, team_img, v.style(ui.Style { radius: 12.0, border: .Some(p.border), border_w: 1.0 }))
                     }
-                    v.text("tmi_h", "One production, different roles", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(24.0) }))
+                    v.text("tmi_h", "One production, different roles", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(18.0) }))
                     v.text("tmi_p", "The host chooses what each guest can change when they join.", quiet)
                 }
                 if !narrow {
@@ -793,7 +537,7 @@ priv fn auto_wf_row(
     let quiet_btn = v.style(producer_studio.theme.quiet_btn_style(p))
     v.row(key, ui.Box { w: .Fill, align: .Center, gap: 16.0, pad: ui.Insets.xy(0.0, 10.0) }) { mut v =>
         if !img_id.is_none() {
-            v.image_styled("${key}_im", ui.Size { w: 120.0, h: 68.0 }, img_id, v.style(ui.Style { radius: 8.0, border: .Some(p.rim), border_w: 1.0 }))
+            v.image_styled("${key}_im", ui.Size { w: 120.0, h: 68.0 }, img_id, v.style(ui.Style { radius: 8.0, border: .Some(p.border), border_w: 1.0 }))
         }
         v.col("${key}_tx", ui.Box { w: .Fill, gap: 2.5 }) { mut v =>
             v.text("${key}_t", title, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(14.5) }))
@@ -842,8 +586,8 @@ pub fn draw_automations(
     mut v: ui.View<producer_studio.state.Msg>
 ) {
     let narrow = producer_studio.theme.is_narrow(vw)
-    let h1 = v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(28.0) })
-    let quiet = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.5) })
+    let h1 = v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(20.0) })
+    let quiet = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.0) })
     let pri = v.style(producer_studio.theme.commit_btn_style(p))
     let subtle = v.style(producer_studio.theme.subtle_btn_style(p))
     v.scroll("au_sc", ui.Box { w: .Fill, h: .Fill }) { mut v =>
@@ -881,6 +625,7 @@ pub fn draw_automations(
                     "${en_c}/${wf.stages.len()} stages · v${wf.version}"
                 }
                 let warn_meta = if wf.id.starts_with("cinematic-3d-studio") { "3 license checks" } else { "" }
+                if i > 0 { producer_studio.theme.divider_h(mut v, "awdiv_$i", p) }
                 auto_wf_row("aw_$i", i, wf.name, wf.tagline, meta, warn_meta, img, p, mut v)
             }
             v.row("au_btns", ui.Box { gap: 8.0 }) { mut v =>
@@ -912,7 +657,7 @@ priv fn conn_service_row(
     mut v: ui.View<producer_studio.state.Msg>
 ) {
     let st = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(p.hover), radius: 10.0, pad: ui.Insets.xy(10.0, 12.0) })
-    let icb = v.style(ui.Style { bg: .Some(p.field), border: .Some(p.rim), border_w: 1.0, radius: 10.0 })
+    let icb = v.style(ui.Style { bg: .Some(producer_studio.theme.input_well_bg(p)), border: .Some(p.border), border_w: 1.0, radius: 9.0 })
     v.row(key, ui.Box { w: .Fill, align: .Center, gap: 14.0, style: st }) { mut v =>
         v.on_click(move msg)
         v.row("${key}_b", ui.Box { w: .Fixed { pt: 40.0 }, h: .Fixed { pt: 40.0 }, align: .Center, justify: .Center, style: icb }) { mut v =>
@@ -933,8 +678,8 @@ pub fn draw_connections(
     mut v: ui.View<producer_studio.state.Msg>
 ) {
     let narrow = producer_studio.theme.is_narrow(vw)
-    let h1 = v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(28.0) })
-    let quiet = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.5) })
+    let h1 = v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(20.0) })
+    let quiet = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.0) })
     let grp_st = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_strong(12.5) })
     v.scroll("cn_sc", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         v.col("cn_wrap", ui.Box { w: .Fill, pad: ui.Insets.xy(if narrow { 18.0 } else { 40.0 }, 30.0), gap: 24.0 }) { mut v =>
@@ -984,11 +729,10 @@ pub fn draw_connections(
 }
 
 pub fn draw_activity(s: producer_studio.state.AppState, p: producer_studio.theme.Palette, mut v: ui.View<producer_studio.state.Msg>) {
-    let h1 = v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(28.0) })
-    let quiet = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.5) })
+    let h1 = v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(20.0) })
+    let quiet = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.0) })
     let subtle = v.style(producer_studio.theme.subtle_btn_style(p))
-    let group_st = v.style(producer_studio.theme.group_card_style(p))
-    let thumb_st = v.style(ui.Style { bg: .Some(p.field), radius: 8.0 })
+    let thumb_st = v.style(ui.Style { bg: .Some(producer_studio.theme.input_well_bg(p)), border: .Some(p.border), border_w: 1.0, radius: 8.0 })
     v.scroll("ac_sc", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         v.col("ac_wrap", ui.Box { w: .Fill, pad: ui.Insets.xy(32.0, 26.0), gap: 16.0 }) { mut v =>
             v.row("ac_top", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
@@ -999,16 +743,17 @@ pub fn draw_activity(s: producer_studio.state.AppState, p: producer_studio.theme
                 v.button_box("ac_bk", "Back to chat", .Hug, .Hug, subtle, .GoRoom { room: .Home })
                 v.button_box("ac_rf", "Refresh", .Hug, .Hug, subtle, .ReloadDisk)
             }
-            v.row("ac_chips", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
+            v.row("ac_chips", ui.Box { w: .Hug, gap: 2.0, style: v.style(producer_studio.theme.seg_track_style(p)) }) { mut v =>
                 let flts: [str; 6] = ["all", "artifact", "workspace", "memory", "production", "system"]
                 let lbls: [str; 6] = ["All", "Edits", "Workspaces", "Memory", "Productions", "System"]
                 for i in 0..6u64 {
                     let f = flts[i].clone()
-                    v.button_box("af_$i", lbls[i], .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.activity_filter == f)), .SetActivityFilter { filter: f })
+                    v.button_box("af_$i", lbls[i], .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.activity_filter == f)), .SetActivityFilter { filter: f })
                 }
             }
             v.text("ac_day", "Today", v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_strong(12.5) }))
-            v.col("ac_list", ui.Box { w: .Fill, style: group_st }) { mut v =>
+            producer_studio.theme.divider_h(mut v, "ac_d0", p)
+            v.col("ac_list", ui.Box { w: .Fill, gap: 0.0 }) { mut v =>
                 let shown: u64 = 0
                 for i in 0..s.store.activity_log.len() {
                     let entry = s.store.activity_log[i]
@@ -1016,7 +761,7 @@ pub fn draw_activity(s: producer_studio.state.AppState, p: producer_studio.theme
                     if s.activity_filter != "all" && s.activity_filter != cat { continue }
                     if shown > 0 { producer_studio.theme.divider_h(mut v, "aldiv_$i", p) }
                     shown += 1
-                    v.row("alr_$i", ui.Box { w: .Fill, align: .Center, gap: 12.0, pad: ui.Insets.xy(16.0, 12.0) }) { mut v =>
+                    v.row("alr_$i", ui.Box { w: .Fill, align: .Center, gap: 12.0, pad: ui.Insets.xy(4.0, 12.0) }) { mut v =>
                         v.text("altm_$i", "Now", v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_mono(11.0) }))
                         v.row("al_th_$i", ui.Box { w: .Fixed { pt: 30.0 }, h: .Fixed { pt: 30.0 }, align: .Center, justify: .Center, style: thumb_st }) { mut v =>
                             producer_studio.icons.draw_icon(mut v, "ali_$i", .Activity, 14.0, p.muted)

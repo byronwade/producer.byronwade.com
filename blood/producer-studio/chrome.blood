@@ -3,15 +3,7 @@
 //   Record, Broadcast, Studio tools grid, and Cards toggle right)
 // - Layer-1 mode dropdown & Studio tools popover overlays
 // - 5-tab mobile bottom nav (Home, Productions, Library, Workspaces, More)
-// - 25pt Statusbar helper with amber tool-updates pill and ? shortcuts button
 namespace producer_studio.chrome
-
-priv fn is_hub_or_settings(s: producer_studio.state.AppState) -> bool {
-    match s.room {
-        .Home | .Activity | .Productions | .Library | .Team | .Automations | .Workspaces | .Connections | .Settings => true
-        _ => false
-    }
-}
 
 priv fn active_doc_label(s: producer_studio.state.AppState) -> str {
     let si = producer_studio.state.active_scene_index(s)
@@ -25,27 +17,6 @@ priv fn active_doc_label(s: producer_studio.state.AppState) -> str {
         .Scopes => "Video scopes"
         .Art => "Opening Card"
         _ => "Scenes"
-    }
-}
-
-priv fn title_open_tab(
-    key: str,
-    icon: producer_studio.icons.IconKind,
-    label: str,
-    target: producer_studio.state.Room,
-    p: producer_studio.theme.Palette,
-    mut v: ui.View<producer_studio.state.Msg>
-) {
-    let st = v.style(ui.Style {
-        bg: .Some(ui.Color.clear())
-        hover_bg: .Some(p.hover)
-        radius: 7.0
-        pad: ui.Insets.xy(8.0, 4.5)
-    })
-    v.row(key, ui.Box { w: .Hug, h: .Fixed { pt: 28.0 }, align: .Center, gap: 6.0, style: st }) { mut v =>
-        v.on_click(.GoRoom { room: target })
-        producer_studio.icons.draw_icon(mut v, "${key}_ic", icon, 13.0, p.faint)
-        v.text("${key}_t", label, v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.0) }))
     }
 }
 
@@ -321,52 +292,6 @@ pub fn draw_narrow_nav(
         bottom_nav_tab("mn_lb", .Library, "Library", s.room == .Library, .GoRoom { room: .Library }, p, mut v)
         bottom_nav_tab("mn_ws", .Workspaces, "Workspaces", s.room == .Workspaces, .GoRoom { room: .Workspaces }, p, mut v)
         bottom_nav_tab("mn_mr", .MoreDots, "More", false, .TogglePalette, p, mut v)
-    }
-}
-
-pub fn draw_statusbar(
-    s: producer_studio.state.AppState,
-    p: producer_studio.theme.Palette,
-    narrow: bool,
-    mut v: ui.View<producer_studio.state.Msg>
-) {
-    let bar_st = v.style(ui.Style {
-        bg: .Some(p.canvas)
-        pad: ui.Insets.xy(10.0, 0.0)
-    })
-    let mono_st = v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_num(11.0, false) })
-    let upd_pill_st = v.style(ui.Style {
-        bg: .Some(p.warn_bg)
-        hover_bg: .Some(p.warn_bg)
-        radius: 999.0
-        pad: ui.Insets.xy(8.0, 1.5)
-    })
-
-    v.row("statusbar", ui.Box { w: .Fill, h: .Fixed { pt: 25.0 }, align: .Center, gap: 10.0, style: bar_st }) { mut v =>
-        producer_studio.icons.draw_dot(mut v, "sb_dot", 5.5, if s.obs_live_active { p.ok } else { p.ok })
-        v.text("sb_mode", if narrow { "Studio test backend" } else { s.obs_live_status }, mono_st)
-        v.spacer("sb_fill", .Fill, .Fixed { pt: 1.0 })
-        if !narrow {
-            if s.obs_live_active && s.obs_live_frame_seq > 0 {
-                let fps_10 = std.f64.round(s.obs_live_fps * 10.0).to_i64()
-                let p99_10 = std.f64.round(s.obs_live_p99_ms * 10.0).to_i64()
-                let fps_s = "${fps_10 / 10}.${fps_10 % 10}"
-                let p99_s = "${p99_10 / 10}.${p99_10 % 10}"
-                v.text("sb_fps", "FPS $fps_s  ·  p99 $p99_s ms  ·  OBS live", mono_st)
-            } else {
-                v.text("sb_fps", "FPS 30.0  ·  CPU 0.0%", mono_st)
-            }
-        }
-        let upd = s.tooling.updates_available
-        if upd > 0 && !narrow {
-            let upd_lbl = if upd == 1 { "1 tool update" } else { "$upd tool updates" }
-            v.row("sb_upd", ui.Box { w: .Hug, align: .Center, gap: 5.0, style: upd_pill_st }) { mut v =>
-                v.on_click(.RunQuickAction { action: "open_tooling" })
-                producer_studio.icons.draw_dot(mut v, "sbu_d", 5.0, p.warn)
-                v.text("sbu_t", upd_lbl, v.style(ui.Style { color: .Some(p.warn), font: producer_studio.theme.font_strong(11.0) }))
-            }
-        }
-        v.button_box("sb_q", "?", .Hug, .Hug, v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(p.hover), color: .Some(p.muted), radius: 999.0, pad: ui.Insets.xy(6.0, 1.0), font: producer_studio.theme.font_center(11.0, false) }), .ToggleShortcuts)
     }
 }
 
