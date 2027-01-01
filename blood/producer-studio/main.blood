@@ -316,10 +316,8 @@ priv fn draw_docbar(
                     v.button_box("dc_ins", "Inspector", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.right_panel_open)), .ToggleRightPanel)
                 }
                 .Timeline => {
-                    v.button_box("de_tl", "Timeline", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.editor_view == .Timeline)), .SetEditorView { view: .Timeline })
-                    v.button_box("de_mg", "Motion Graph", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.editor_view == .MotionGraph)), .SetEditorView { view: .MotionGraph })
-                    v.button_box("de_ls", "Lip-Sync", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.editor_view == .LipSync)), .SetEditorView { view: .LipSync })
                     v.button_box("de_cl", "+ Clip", .Hug, .Hug, quiet_btn, .AddTimelineClip)
+                    v.button_box("de_sp", "Split clip", .Hug, .Hug, quiet_btn, .SplitClipAtPlayhead)
                     v.button_box("de_sc", "Scopes", .Hug, .Hug, quiet_btn, .GoRoom { room: .Scopes })
                     if s.project_summary.stale_count > 0 {
                         v.button_box("de_rr", "Rerender stale", .Hug, .Hug, subtle_btn, .RunSelectiveRerender)
@@ -993,6 +991,41 @@ test "rust_ui_parity_navigation_hubs_and_split_chat" {
             assert picked == 0
             let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
         }
+
+        // Workspaces creation, workflow-index routing & full secondary-view render sweep
+        let ws_before = s.store.workspaces.len()
+        producer_studio.state.update_state(mut s, .GoRoom { room: .Workspaces })
+        producer_studio.state.update_state(mut s, .CreateWorkspace)
+        assert s.store.workspaces.len() == ws_before + 1
+        assert s.ws_idx == s.store.workspaces.len() - 1
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+
+        let wf_before = s.workflows.len()
+        if wf_before >= 3 {
+            producer_studio.state.update_state(mut s, .OpenWorkflow { idx: 1 })
+            assert s.room == .Workflows && s.wf_idx == 1
+            let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+            producer_studio.state.update_state(mut s, .DuplicateWorkflowIdx { idx: 1 })
+            assert s.workflows.len() == wf_before + 1
+            let wf2_name = s.workflows[2].name.clone()
+            producer_studio.state.update_state(mut s, .AttachWorkflowIdx { idx: 2 })
+            assert s.attached_context == wf2_name
+        }
+
+        producer_studio.state.update_state(mut s, .GoRoom { room: .Art })
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+        producer_studio.state.update_state(mut s, .GoRoom { room: .Film })
+        producer_studio.state.update_state(mut s, .SetFilmView { view: .Storyboard })
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+        producer_studio.state.update_state(mut s, .SetFilmView { view: .ShotPipeline })
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+        producer_studio.state.update_state(mut s, .SetFilmView { view: .Dailies })
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+        producer_studio.state.update_state(mut s, .GoRoom { room: .Timeline })
+        producer_studio.state.update_state(mut s, .SetEditorView { view: .MotionGraph })
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+        producer_studio.state.update_state(mut s, .SetEditorView { view: .LipSync })
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
 
         // Global sidebar & mic mute toggles
         let sb_was = s.sidebar_open

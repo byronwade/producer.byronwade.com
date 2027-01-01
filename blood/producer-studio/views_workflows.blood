@@ -122,7 +122,9 @@ pub fn draw_workflows(
         }) { mut v =>
             // Top bar: dropdown workflow selector + v1 • Local only  ...  Use in chat | Duplicate | Undo | ...
             v.row("wf_top", ui.Box { w: .Fill, align: .Center, gap: 10.0 }) { mut v =>
-                v.row("wf_sel", ui.Box { w: .Hug, align: .Center, gap: 8.0, style: v.style(ui.Style { bg: .Some(p.panel_raised), border: .Some(p.rim), border_w: 1.0, radius: 9.0, pad: ui.Insets.xy(12.0, 6.0) }) }) { mut v =>
+                let next_wf_idx = (s.wf_idx + 1) % s.workflows.len()
+                v.row("wf_sel", ui.Box { w: .Hug, align: .Center, gap: 8.0, style: v.style(ui.Style { bg: .Some(p.panel_raised), hover_bg: .Some(p.hover), border: .Some(p.rim), border_w: 1.0, radius: 9.0, pad: ui.Insets.xy(12.0, 6.0) }) }) { mut v =>
+                    v.on_click(.SelectWorkflow { idx: next_wf_idx })
                     v.text("wf_title", wf.name, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(15.0) }))
                     producer_studio.icons.draw_icon(mut v, "wf_ch", .ChevronDown, 12.5, p.muted)
                 }

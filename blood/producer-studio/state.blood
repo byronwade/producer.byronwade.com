@@ -294,12 +294,15 @@ pub enum Msg {
     ToggleStageApproval
     ToggleStageCheckpoints
     DuplicateWorkflow
+    DuplicateWorkflowIdx { idx: u64 }
+    OpenWorkflow { idx: u64 }
     SaveWorkflow
     UndoWorkflow
     StepRubricScore { idx: u64, delta: f32 }
     MarkRubricPass
     RunBlenderTestRender
     AttachWorkflowToChat
+    AttachWorkflowIdx { idx: u64 }
 
     // Productions, Library, Workspaces
     SelectProduction { idx: u64 }
@@ -317,6 +320,7 @@ pub enum Msg {
     FindDuplicates
     ImportMediaDialog
     SelectWorkspace { idx: u64 }
+    CreateWorkspace
     WsInstrChange { change: ui.FieldChange }
     SaveWsInstr
     MemNoteChange { change: ui.FieldChange }
@@ -2070,6 +2074,18 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
         }
         .ToggleStageApproval => { s.stage_req_approval = !s.stage_req_approval }
         .ToggleStageCheckpoints => { s.stage_checkpoints = !s.stage_checkpoints }
+        .OpenWorkflow { idx } => {
+            if idx < s.workflows.len() {
+                s.wf_idx = idx
+                s.stage_idx = 0
+                sync_stage_field(mut s)
+                s.room = .Workflows
+                s.mode = .Projects
+                s.projects_grid_open = false
+                s.project_tab = .Studio3D
+                s.active_app = .Studio
+            }
+        }
         .DuplicateWorkflow => {
             if s.workflows.len() == 0 { return }
             let dup = s.workflows[s.wf_idx].clone()
@@ -2080,6 +2096,22 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
             s.wf_idx = s.workflows.len() - 1
             let _ = obs_bridge.store.save_workflows(s.state_dir, clone_workflows(s.workflows))
             set_toast(mut s, "Duplicated to \"$name_copy\".", false)
+        }
+        .DuplicateWorkflowIdx { idx } => {
+            if idx < s.workflows.len() {
+                s.wf_idx = idx
+                s.stage_idx = 0
+                sync_stage_field(mut s)
+                update_state(mut s, .DuplicateWorkflow)
+            }
+        }
+        .AttachWorkflowIdx { idx } => {
+            if idx < s.workflows.len() {
+                s.wf_idx = idx
+                s.stage_idx = 0
+                sync_stage_field(mut s)
+                update_state(mut s, .AttachWorkflowToChat)
+            }
         }
         .SaveWorkflow => {
             if s.workflows.len() == 0 { return }
@@ -2221,6 +2253,23 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
                 sync_ws_field(mut s)
                 persist_store(s)
             }
+        }
+        .CreateWorkspace => {
+            let n = s.store.workspaces.len() + 1
+            let wid = "ws$n"
+            let wname = "Workspace $n"
+            s.store.workspaces.push(obs_bridge.studio_store.Workspace {
+                id: wid.clone()
+                name: wname.clone()
+                instructions: "Keep local-only workflows and approved studio notes."
+                memories: []
+            })
+            s.ws_idx = s.store.workspaces.len() - 1
+            s.store.active_workspace_id = wid
+            sync_ws_field(mut s)
+            s.store.activity_log.push("Created workspace \"$wname\".")
+            persist_store(s)
+            set_toast(mut s, "Created workspace \"$wname\".", false)
         }
         .WsInstrChange { change } => { let _ = s.ws_instr_field.apply_change(change) }
         .SaveWsInstr => {
