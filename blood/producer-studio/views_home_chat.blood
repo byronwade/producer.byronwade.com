@@ -50,6 +50,30 @@ priv fn report_link(
     }
 }
 
+priv fn home_quick_chip(
+    key: str,
+    icon: producer_studio.icons.IconKind,
+    label: str,
+    target: producer_studio.state.Room,
+    p: producer_studio.theme.Palette,
+    mut v: ui.View<producer_studio.state.Msg>
+) {
+    let st = v.style(ui.Style {
+        bg: .Some(p.panel_raised)
+        hover_bg: .Some(p.hover)
+        pressed_bg: .Some(p.selected)
+        border: .Some(p.border)
+        border_w: 1.0
+        radius: 999.0
+        pad: ui.Insets.xy(11.0, 0.0)
+    })
+    v.row(key, ui.Box { w: .Hug, h: .Fixed { pt: 28.0 }, align: .Center, gap: 6.0, style: st }) { mut v =>
+        v.on_click(.GoRoom { room: target })
+        producer_studio.icons.draw_icon(mut v, "${key}_i", icon, 12.5, p.muted)
+        v.text("${key}_t", label, v.style(ui.Style { color: .Some(p.body), font: producer_studio.theme.font_strong(12.0) }))
+    }
+}
+
 pub fn draw_home(
     s: producer_studio.state.AppState,
     p: producer_studio.theme.Palette,
@@ -57,7 +81,7 @@ pub fn draw_home(
     mut v: ui.View<producer_studio.state.Msg>
 ) {
     let narrow = producer_studio.theme.is_narrow(vw)
-    let feed_w = if narrow { std.num.max<f32>(300.0, vw - 24.0) } else { std.num.clamp<f32>(vw - 48.0, 480.0, 660.0) }
+    let feed_w = if narrow { std.num.max<f32>(300.0, vw - 24.0) } else { std.num.clamp<f32>(vw - 48.0, 500.0, 700.0) }
     let prod_name = if s.project_summary.name.len() > 0 { s.project_summary.name.clone() }
         else if s.store.productions.len() > 0 { s.store.productions[0].name.clone() }
         else { "Untitled production" }
@@ -77,7 +101,7 @@ pub fn draw_home(
         bg: .Some(p.field)
         border: .Some(if p.light { p.rim } else { p.border })
         border_w: 1.0
-        radius: 13.0
+        radius: 14.0
         pad: ui.Insets { top: 8.0, right: 10.0, bottom: 8.0, left: 10.0 }
     })
     let quiet_icon_st = v.style(producer_studio.theme.circle_icon_btn_style(p))
@@ -119,16 +143,33 @@ pub fn draw_home(
             }) { mut v =>
                 producer_studio.icons.draw_logo_mark(mut v, "home_logo", 24.0)
             }
-            v.row("home_ctx_row", ui.Box { w: .Hug, align: .Center, gap: 6.0 }) { mut v =>
-                v.row("home_ctx_pill", ui.Box { w: .Hug, align: .Center, gap: 7.0, style: ctx_pill_st }) { mut v =>
-                    v.on_click(.GoRoom { room: .Productions })
-                    producer_studio.icons.draw_logo_mark(mut v, "hcp_lm", 14.0)
-                    v.text("hcp_b", "Producer", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.0) }))
-                    v.text("hcp_p", prod_name, v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.0) }))
-                    producer_studio.icons.draw_icon(mut v, "hcp_ch", .ChevronDown, 10.5, p.faint)
+            if narrow {
+                v.row("home_ctx_row", ui.Box { w: .Fill, align: .Center, gap: 6.0, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
+                    producer_studio.theme.neutral_icon_btn(mut v, "hc_cv", .Brush, 28.0, 13.5, p.muted, .GoRoom { room: .SceneCanvas }, quiet_icon_st)
+                    v.spacer("hc_ml", .Fill, .Fixed { pt: 1.0 })
+                    v.row("home_ctx_pill", ui.Box { w: .Hug, align: .Center, gap: 7.0, style: ctx_pill_st }) { mut v =>
+                        v.on_click(.GoRoom { room: .Productions })
+                        producer_studio.icons.draw_logo_mark(mut v, "hcp_lm", 14.0)
+                        v.text("hcp_b", "Producer", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.0) }))
+                        v.text("hcp_p", prod_name, v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.0) }))
+                        producer_studio.icons.draw_icon(mut v, "hcp_ch", .ChevronDown, 10.5, p.faint)
+                    }
+                    v.spacer("hc_mr", .Fill, .Fixed { pt: 1.0 })
+                    producer_studio.theme.neutral_icon_btn(mut v, "hc_lv", .Broadcast, 28.0, 13.5, if s.obs_live_active { p.ok } else { p.muted }, .GoRoom { room: .Live }, quiet_icon_st)
                 }
-                producer_studio.theme.neutral_icon_btn(mut v, "hc_cv", .Brush, 28.0, 13.5, p.muted, .GoRoom { room: .SceneCanvas }, quiet_icon_st)
-                producer_studio.theme.neutral_icon_btn(mut v, "hc_lv", .Broadcast, 28.0, 13.5, if s.obs_live_active { p.ok } else { p.muted }, .GoRoom { room: .Live }, quiet_icon_st)
+            } else {
+                v.row("home_ctx_row", ui.Box { w: .Hug, align: .Center, gap: 6.0 }) { mut v =>
+                    v.spacer("hc_bal", .Fixed { pt: 62.0 }, .Fixed { pt: 1.0 })
+                    v.row("home_ctx_pill", ui.Box { w: .Hug, align: .Center, gap: 7.0, style: ctx_pill_st }) { mut v =>
+                        v.on_click(.GoRoom { room: .Productions })
+                        producer_studio.icons.draw_logo_mark(mut v, "hcp_lm", 14.0)
+                        v.text("hcp_b", "Producer", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.0) }))
+                        v.text("hcp_p", prod_name, v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.0) }))
+                        producer_studio.icons.draw_icon(mut v, "hcp_ch", .ChevronDown, 10.5, p.faint)
+                    }
+                    producer_studio.theme.neutral_icon_btn(mut v, "hc_cv", .Brush, 28.0, 13.5, p.muted, .GoRoom { room: .SceneCanvas }, quiet_icon_st)
+                    producer_studio.theme.neutral_icon_btn(mut v, "hc_lv", .Broadcast, 28.0, 13.5, if s.obs_live_active { p.ok } else { p.muted }, .GoRoom { room: .Live }, quiet_icon_st)
+                }
             }
         }
 
@@ -139,10 +180,11 @@ pub fn draw_home(
                 v.row("home_feed_row", ui.Box { w: .Fixed { pt: feed_w }, gap: if narrow { 0.0 } else { 18.0 } }) { mut v =>
                     if !narrow {
                         let tick_col = ui.Color.mix_srgb(p.sheet, p.border, 0.72)
-                        v.canvas_static("home_ticks", ui.Size { w: 12.0, h: 340.0 }) { mut c =>
+                        let tick_h: f32 = if has_msgs { 228.0 } else { 288.0 }
+                        v.canvas_static("home_ticks", ui.Size { w: 12.0, h: tick_h }) { mut c =>
                             let tick_st = ui.canvas.StrokeStyle { width: 1.0, ink: tick_col }
                             let ty: f32 = 8.0
-                            while ty < 332.0 {
+                            while ty < tick_h - 8.0 {
                                 let w_t: f32 = if (ty.to_i32() % 40) == 8 { 7.0 } else { 4.0 }
                                 c.line(ui.canvas.Pt { x: 0.0, y: ty }, ui.canvas.Pt { x: w_t, y: ty }, tick_st)
                                 ty += 8.0
@@ -225,9 +267,17 @@ pub fn draw_home(
         // Floating bottom composer dock + whisper-quiet micro-footer matching reference screenshot
         v.row("home_comp_outer", ui.Box { w: .Fill, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
             v.spacer("hcl", .Fill, .Fixed { pt: 1.0 })
-            v.col("home_comp_col", ui.Box { w: .Fixed { pt: feed_w }, gap: 6.0 }) { mut v =>
+            v.col("home_comp_col", ui.Box { w: .Fixed { pt: feed_w }, gap: 8.0 }) { mut v =>
+                v.row("home_quick_row", ui.Box { w: .Fill, align: .Center, justify: if narrow { .Center } else { .Start }, gap: 8.0 }) { mut v =>
+                    home_quick_chip("hq_lv", .Broadcast, "Live Studio", .Live, p, mut v)
+                    home_quick_chip("hq_cv", .Layers, "Scene canvas", .SceneCanvas, p, mut v)
+                    if !narrow {
+                        home_quick_chip("hq_tl", .Timeline, "Edit timeline", .Timeline, p, mut v)
+                        home_quick_chip("hq_fm", .Film, "Shot pipeline", .Film, p, mut v)
+                    }
+                }
                 v.row("composer", ui.Box { w: .Fill, align: .Center, gap: 8.0, style: comp_st }) { mut v =>
-                    producer_studio.theme.neutral_icon_btn(mut v, "comp_plus", .Plus, 28.0, 15.0, p.muted, .ToggleStudioToolsMenu, quiet_icon_st)
+                    producer_studio.theme.neutral_icon_btn(mut v, "comp_plus", .Plus, 30.0, 15.0, p.muted, .ToggleStudioToolsMenu, quiet_icon_st)
                     v.col("comp_in_w", ui.Box { w: .Fill }) { mut v =>
                         producer_studio.theme.borderless_text_field(
                             mut v,
@@ -249,7 +299,7 @@ pub fn draw_home(
                         }
                     }
                     producer_studio.theme.neutral_icon_btn(mut v, "comp_mic", if s.mic_muted { .MicOff } else { .Mic }, 28.0, 14.0, if s.mic_muted { p.danger } else { p.muted }, .ToggleMicMute, quiet_icon_st)
-                    producer_studio.theme.neutral_icon_btn(mut v, "comp_send", .ArrowUp, 28.0, 14.0, if has_text { p.cta_fg } else { p.muted }, .RunCommand, send_st)
+                    producer_studio.theme.neutral_icon_btn(mut v, "comp_send", .ArrowUp, 30.0, 14.0, if has_text { p.cta_fg } else { p.muted }, .RunCommand, send_st)
                 }
 
                 // Quiet micro-footer strip underneath composer
@@ -359,6 +409,7 @@ pub fn draw_split_chat_rail(
             producer_studio.theme.neutral_icon_btn(mut v, "cr_more", .MoreDots, 26.0, 14.0, p.muted, .ToggleStudioToolsMenu, quiet_icon_st)
             producer_studio.theme.neutral_icon_btn(mut v, "cr_x", .Close, 26.0, 13.0, p.muted, .ToggleSplitChat, quiet_icon_st)
         }
+        producer_studio.theme.divider_h(mut v, "cr_hdv", p)
 
         if has_msgs {
             v.scroll("cr_scroll", ui.Box { w: .Fill, h: .Fill }) { mut v =>

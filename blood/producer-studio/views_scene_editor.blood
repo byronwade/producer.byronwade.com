@@ -75,9 +75,11 @@ pub fn draw_scene_canvas(
 ) {
     let narrow = producer_studio.theme.is_narrow(vw)
     // Caller (main.blood) already passes `work_w` (sheet_w minus optional right inspector).
-    let avail_w = std.num.max<f32>(320.0, vw - (if narrow { 32.0 } else { 96.0 }))
+    let avail_w = std.num.max<f32>(320.0, vw - (if narrow { 28.0 } else { 72.0 }))
+    let stage_h = std.num.max<f32>(320.0, v.vp().h - 104.0)
+    let max_w_h = std.f32.round((stage_h - 118.0) * 16.0 / 9.0)
     let zoom_f = s.canvas_zoom.to_f32() / 100.0
-    let base_w = std.num.min<f32>(avail_w, 820.0)
+    let base_w = std.num.min<f32>(std.num.min<f32>(avail_w, max_w_h), 1080.0)
     let cw = std.num.clamp<f32>(std.f32.round(base_w * std.num.min<f32>(zoom_f, 1.12)), 300.0, avail_w)
     let ch = std.f32.round(cw * 0.5625) // exact 16:9
     let sx = cw / 1920.0
@@ -109,14 +111,14 @@ pub fn draw_scene_canvas(
         bg: .Some(p.panel_raised)
         border: .Some(p.border)
         border_w: 1.0
-        radius: 7.0
+        radius: 8.0
         pad: ui.Insets.xy(10.0, 0.0)
     })
     let board_st = v.style(ui.Style {
         bg: .Some(board_bg_col)
         border: .Some(p.rim)
         border_w: 1.0
-        radius: 6.0
+        radius: 8.0
         clip_children: true
         shadow_blur: if p.light { 20.0 } else { 28.0 }
         shadow_dy: 8.0
@@ -126,7 +128,7 @@ pub fn draw_scene_canvas(
         bg: .Some(p.panel_raised)
         border: .Some(p.border)
         border_w: 1.0
-        radius: 11.0
+        radius: 12.0
         pad: ui.Insets.xy(6.0, 4.0)
         shadow_blur: 18.0
         shadow_dy: 6.0
@@ -135,9 +137,9 @@ pub fn draw_scene_canvas(
     let tool_ic_st = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(p.hover), radius: 7.0 })
 
     v.stack("se_stage_wrap", ui.Box { w: .Fill, h: .Fill, style: stage_bg }) { mut v =>
-        v.col("se_stage", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 8.0, pad: ui.Insets.xy(16.0, 14.0) }) { mut v =>
-            // Single Framer-style attached 28px Frame Header Bar (matching 1fd04a0a & 275489ba)
-            v.row("se_fhdr", ui.Box { w: .Fixed { pt: cw }, h: .Fixed { pt: 28.0 }, align: .Center, gap: 6.0, style: fhdr_st }) { mut v =>
+        v.col("se_stage", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 10.0, pad: ui.Insets.xy(16.0, 12.0) }) { mut v =>
+            // Single Framer-style attached 32px Frame Header Bar
+            v.row("se_fhdr", ui.Box { w: .Fixed { pt: cw }, h: .Fixed { pt: 32.0 }, align: .Center, gap: 6.0, style: fhdr_st }) { mut v =>
                 producer_studio.icons.draw_icon(mut v, "se_fh_ic", .Play, 11.0, p.accent_text)
                 if has_sc {
                     let sc_cur = s.store.scenes[si]
@@ -151,14 +153,17 @@ pub fn draw_scene_canvas(
                         let l_st = v.style(ui.Style {
                             bg: .Some(if l_act { p.selected } else { ui.Color.clear() })
                             hover_bg: .Some(if l_act { p.selected } else { p.hover })
-                            color: .Some(if l_act { p.fg } else { p.muted })
+                            pressed_bg: .Some(p.selected)
                             radius: 6.5
-                            pad: ui.Insets.xy(7.0, 3.0)
-                            font: producer_studio.theme.font_center(11.5, l_act)
+                            pad: ui.Insets.xy(8.0, 0.0)
                         })
-                        v.button_box("selb_$li", if lsrc.visible { "● $l_short" } else { "○ $l_short" }, .Hug, .Hug, l_st, .ToggleSourceVisible { idx: li })
+                        v.row("selb_$li", ui.Box { w: .Hug, h: .Fixed { pt: 24.0 }, align: .Center, gap: 5.5, style: l_st }) { mut v =>
+                            v.on_click(.ToggleSourceVisible { idx: li })
+                            producer_studio.icons.draw_dot(mut v, "selbd_$li", 5.5, if lsrc.visible { p.ok } else { p.faint })
+                            v.text("selbt_$li", l_short, v.style(ui.Style { color: .Some(if l_act { p.fg } else { p.muted }), font: producer_studio.theme.font_center(11.5, l_act) }))
+                        }
                     }
-                    producer_studio.theme.neutral_icon_btn(mut v, "selb_add", .Plus, 22.0, 12.5, p.muted, .AddSceneSource { kind: "text", name: "Lower Third Title" }, tool_ic_st)
+                    producer_studio.theme.neutral_icon_btn(mut v, "selb_add", .Plus, 24.0, 12.5, p.muted, .AddSceneSource { kind: "text", name: "Lower Third Title" }, tool_ic_st)
                 } else {
                     v.text("se_fhr", "1920 × 1080", v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_mono(10.5) }))
                     v.spacer("se_fhsp", .Fill, .Fixed { pt: 1.0 })
@@ -220,7 +225,7 @@ pub fn draw_scene_canvas(
                             let tx_y = std.num.clamp<f32>(ry, 0.0, ch - 36.0)
                             let tw = std.num.min<f32>(std.num.max<f32>(rw, if narrow { 150.0 } else { 120.0 }), cw - tx_x)
                             let th = std.num.min<f32>(std.num.max<f32>(rh, if narrow { 36.0 } else { 44.0 }), ch - tx_y)
-                            let vp_s = std.num.clamp<f32>(cw / 820.0, 0.45, 1.0)
+                            let vp_s = std.num.clamp<f32>(cw / 820.0, 0.45, 1.15)
                             v.col("se_tx_p_$i", ui.Box {
                                 w: .Fixed { pt: cw }
                                 h: .Fixed { pt: ch }
@@ -310,8 +315,8 @@ pub fn draw_scene_canvas(
                 }
             }
 
-            // Ultra-compact Framer floating bottom canvas dock (matching 1fd04a0a)
-            v.row("se_pill", ui.Box { w: .Hug, h: .Fixed { pt: 36.0 }, align: .Center, gap: 2.0, style: pill_st }) { mut v =>
+            // Ultra-compact Framer floating bottom canvas dock
+            v.row("se_pill", ui.Box { w: .Hug, h: .Fixed { pt: 38.0 }, align: .Center, gap: 2.0, style: pill_st }) { mut v =>
                 let sel_st = v.style(ui.Style { bg: .Some(if s.canvas_tool == .Select { p.selected } else { ui.Color.clear() }), hover_bg: .Some(p.hover), radius: 7.0 })
                 let hand_st = v.style(ui.Style { bg: .Some(if s.canvas_tool == .Hand { p.selected } else { ui.Color.clear() }), hover_bg: .Some(p.hover), radius: 7.0 })
                 let g_act = s.monitor_guides != "off"

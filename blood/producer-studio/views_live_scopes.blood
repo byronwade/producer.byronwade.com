@@ -247,16 +247,10 @@ pub fn draw_scopes(
     let faint = v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_num(10.5, false) })
     let mono = v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_num(11.5, true) })
     let subtle = v.style(producer_studio.theme.subtle_btn_style(p))
-    let active_accent_tab = v.style(ui.Style {
-        bg: .Some(p.accent_soft)
-        color: .Some(p.accent_text)
-        radius: 7.0
-        pad: ui.Insets.xy(10.0, 5.0)
-        font: producer_studio.theme.font_center(12.0, true)
-    })
+    let seg_st = v.style(producer_studio.theme.seg_track_style(p))
     let avail_w = if narrow { vw - 24.0 } else { vw - 20.0 }
     let sw = if s.scope_layout == .One || narrow { std.num.max<f32>(240.0, avail_w - 28.0) } else { std.num.max<f32>(180.0, (avail_w - 40.0) * 0.5) }
-    let sh: f32 = if narrow { 196.0 } else { 216.0 }
+    let sh: f32 = if narrow { 196.0 } else { 248.0 }
     let stocks = bloodshot_core.cinema.film_stocks()
 
     v.col("sc_root", ui.Box { w: .Fill, h: .Fill }) { mut v =>
@@ -274,9 +268,11 @@ pub fn draw_scopes(
             }
         }
         v.row("sc_ctrl", ui.Box { w: .Fill, align: .Center, gap: 6.0, pad: ui.Insets { top: 0.0, right: 16.0, bottom: 10.0, left: 16.0 } }) { mut v =>
-            v.button_box("sl_1", "One", .Hug, .Hug, if s.scope_layout == .One { active_accent_tab } else { v.style(producer_studio.theme.quiet_tab_style(p, false)) }, .SetScopeLayout { layout: .One })
-            v.button_box("sl_2", "Two", .Hug, .Hug, if s.scope_layout == .Two { active_accent_tab } else { v.style(producer_studio.theme.quiet_tab_style(p, false)) }, .SetScopeLayout { layout: .Two })
-            v.button_box("sl_4", "Four", .Hug, .Hug, if s.scope_layout == .Four { active_accent_tab } else { v.style(producer_studio.theme.quiet_tab_style(p, false)) }, .SetScopeLayout { layout: .Four })
+            v.row("sl_seg", ui.Box { w: .Hug, align: .Center, gap: 2.0, pad: ui.Insets.all(2.0), style: seg_st }) { mut v =>
+                v.button_box("sl_1", "One", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.scope_layout == .One)), .SetScopeLayout { layout: .One })
+                v.button_box("sl_2", "Two", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.scope_layout == .Two)), .SetScopeLayout { layout: .Two })
+                v.button_box("sl_4", "Four", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.scope_layout == .Four)), .SetScopeLayout { layout: .Four })
+            }
             v.button_box("sl_rg", if s.scope_full_range { "Full range (0–255)  ⌄" } else { "Legal (16–235)  ⌄" }, .Hug, .Hug, subtle, .ToggleScopeFullRange)
             if !narrow {
                 v.spacer("tr_g", .Fixed { pt: 6.0 }, .Fixed { pt: 1.0 })
@@ -370,8 +366,10 @@ pub fn draw_scopes(
 
                 producer_studio.theme.divider_h(mut v, "sc_dqa", p)
                 v.row("sc_qa_bar", ui.Box { w: .Fill, align: .Center, gap: 6.0, pad: ui.Insets.xy(16.0, 10.0) }) { mut v =>
-                    for i in 0..std.num.min<u64>(stocks.len(), 5) {
-                        v.button_box("stk_$i", stocks[i].id, .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, i == s.stock_idx)), .SelectStock { idx: i })
+                    v.row("sc_stk_seg", ui.Box { w: .Hug, align: .Center, gap: 2.0, pad: ui.Insets.all(2.0), style: seg_st }) { mut v =>
+                        for i in 0..std.num.min<u64>(stocks.len(), 5) {
+                            v.button_box("stk_$i", stocks[i].label, .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, i == s.stock_idx)), .SelectStock { idx: i })
+                        }
                     }
                     v.spacer("qa_sp", .Fill, .Fixed { pt: 1.0 })
                     v.button_box("btn_aq", "Audio QA", .Hug, .Hug, subtle, .RunAudioQa)
@@ -515,14 +513,16 @@ pub fn draw_live(
     let quiet_btn = v.style(producer_studio.theme.quiet_btn_style(p))
     let mat_st = v.style(ui.Style {
         bg: .Some(if p.light { p.art_bg } else { p.canvas })
-        border: .Some(p.border)
-        border_w: 1.0
+        border: .Some(ui.Color.clear())
+        border_w: 0.0
         radius: 0.0
         clip_children: true
     })
     let seg_st = v.style(producer_studio.theme.seg_track_style(p))
-    let mon_w = std.num.clamp<f32>(vw - (if narrow { 32.0 } else { 52.0 }), 280.0, 1100.0)
-    let mon_h = std.num.clamp<f32>(std.f32.round(mon_w * 0.48), 210.0, if s.live_mixer_open { 330.0 } else { 490.0 })
+    let vh = v.vp().h
+    let max_mon_h = std.num.clamp<f32>(vh - (if s.live_mixer_open { 420.0 } else { 258.0 }), 220.0, if s.live_mixer_open { 350.0 } else { 552.0 })
+    let mon_w = if narrow { std.num.max<f32>(280.0, vw - 24.0) } else { std.num.min<f32>(vw - 48.0, std.f32.round(max_mon_h * 16.0 / 9.0)) }
+    let mon_h = std.f32.round(mon_w * 0.5625)
     // Show serene dusk mountain horizon matching 08-live-dark.png in synthetic mode
     let mon_img = if s.obs_live_active && !s.tex.monitor.is_none() { s.tex.monitor }
         else if !s.tex.film.is_none() { s.tex.film }
@@ -530,26 +530,29 @@ pub fn draw_live(
 
     v.scroll("lv_sc", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         v.col("lv_wrap", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
-            // Compact horizontal scene-pill bar inside Framer segmented track + Studio Mode toggle
+            // Compact horizontal scene-pill bar aligned to Program Monitor edges + Studio Mode toggle
             let act_si = producer_studio.state.active_scene_index(s)
             let act_scene_name = if act_si < s.store.scenes.len() { s.store.scenes[act_si].name.clone() } else { "Program" }
-            v.row("lv_top_bar", ui.Box { w: .Fill, h: .Fixed { pt: 40.0 }, align: .Center, gap: 8.0, pad: ui.Insets.xy(16.0, 0.0) }) { mut v =>
-                v.row("lv_sc_seg", ui.Box { w: .Hug, align: .Center, gap: 2.0, pad: ui.Insets.all(2.0), style: seg_st }) { mut v =>
-                    for i in 0..s.store.scenes.len() {
-                        let sc = s.store.scenes[i]
-                        let is_sel = if s.obs_studio_mode { i == s.preview_scene_idx } else { i == act_si }
-                        v.button_box("lvtp_$i", sc.name, .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, is_sel)), .SelectObsScene { idx: i })
+            v.row("lv_top_bar", ui.Box { w: .Fill, h: .Fixed { pt: 42.0 }, align: .Center, justify: .Center, pad: ui.Insets.xy(if narrow { 12.0 } else { 16.0 }, 0.0) }) { mut v =>
+                v.row("lv_top_in", ui.Box { w: if narrow { .Fill } else { .Fixed { pt: mon_w } }, align: .Center, gap: 8.0 }) { mut v =>
+                    v.row("lv_sc_seg", ui.Box { w: .Hug, align: .Center, gap: 2.0, pad: ui.Insets.all(2.0), style: seg_st }) { mut v =>
+                        for i in 0..s.store.scenes.len() {
+                            let sc = s.store.scenes[i]
+                            let is_sel = if s.obs_studio_mode { i == s.preview_scene_idx } else { i == act_si }
+                            v.button_box("lvtp_$i", sc.name, .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, is_sel)), .SelectObsScene { idx: i })
+                        }
                     }
+                    v.button_box("lvtp_add", "+ Scene", .Hug, .Hug, quiet_btn, .AddObsScene)
+                    v.spacer("lvtp_sp", .Fill, .Fixed { pt: 1.0 })
+                    if s.obs_live_active && !narrow {
+                        let fps10 = std.f64.round(s.live_stats.active_fps * 10.0).to_i64()
+                        let cpu10 = std.f64.round(s.live_stats.cpu_percent * 10.0).to_i64()
+                        v.text("lv_tel", "${fps10 / 10}.${fps10 % 10} fps · ${s.live_stats.lagged_frames} lagged · CPU ${cpu10 / 10}.${cpu10 % 10}%", mono)
+                    }
+                    v.button_box("lv_sm", "Studio mode", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.obs_studio_mode)), .ToggleStudioMode)
                 }
-                v.button_box("lvtp_add", "+ Scene", .Hug, .Hug, quiet_btn, .AddObsScene)
-                v.spacer("lvtp_sp", .Fill, .Fixed { pt: 1.0 })
-                if s.obs_live_active && !narrow {
-                    let fps10 = std.f64.round(s.live_stats.active_fps * 10.0).to_i64()
-                    let cpu10 = std.f64.round(s.live_stats.cpu_percent * 10.0).to_i64()
-                    v.text("lv_tel", "${fps10 / 10}.${fps10 % 10} fps · ${s.live_stats.lagged_frames} lagged · CPU ${cpu10 / 10}.${cpu10 % 10}%", mono)
-                }
-                v.button_box("lv_sm", "Studio mode", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.obs_studio_mode)), .ToggleStudioMode)
             }
+            producer_studio.theme.divider_h(mut v, "lv_top_dv", p)
             // Full-bleed dark Program Monitor (or dual Preview/Program in Studio Mode)
             if s.obs_studio_mode && !narrow {
                 let dual_w = std.num.clamp<f32>((vw - 170.0) * 0.5, 220.0, 560.0)
@@ -591,7 +594,7 @@ pub fn draw_live(
             } else {
             v.col("lv_stage", ui.Box {
                 w: .Fill
-                h: .Fixed { pt: mon_h + 52.0 }
+                h: .Fixed { pt: mon_h + 54.0 }
                 align: .Center
                 justify: .Center
                 pad: ui.Insets.xy(16.0, 10.0)
@@ -655,8 +658,10 @@ pub fn draw_live(
             }
             }
 
-            // Cue strip with compact keycap badges matching Framer quick action cards
-            v.col("lv_dock", ui.Box { w: .Fill, gap: 10.0, pad: ui.Insets.xy(16.0, 12.0) }) { mut v =>
+            producer_studio.theme.divider_h(mut v, "lv_bot_dv", p)
+            // Cue strip aligned pixel-for-pixel to the Program Monitor edges
+            v.col("lv_dock", ui.Box { w: .Fill, align: .Center, pad: ui.Insets.xy(if narrow { 12.0 } else { 16.0 }, 12.0) }) { mut v =>
+                v.col("lv_dock_in", ui.Box { w: if narrow { .Fill } else { .Fixed { pt: mon_w } }, gap: 10.0 }) { mut v =>
                 if narrow {
                     v.col("lv_cues_n", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
                         live_cue_card("lc1", .Activity, "Starting soon", "^⇧1", s.active_live_cue == "Starting soon", p, mut v)
@@ -694,7 +699,7 @@ pub fn draw_live(
                         v.button_box("lv_rpau", if s.obs_record_paused { "Resume rec" } else { "Pause rec" }, .Hug, .Hug, subtle, .ToggleRecordPause)
                     }
                     v.button_box("lv_vcam", if s.obs_vcam_active { "Stop cam" } else { "Virtual cam" }, .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.obs_vcam_active)), .ToggleVirtualCam)
-                    v.button_box("lv_obs", if s.obs_live_active { "Stop Live OBS" } else { "Connect OBS" }, .Hug, .Hug, quiet_btn, .TryStartLiveObs)
+                    v.button_box("lv_obs", if s.obs_live_active { "Stop Live OBS" } else { "Connect OBS" }, .Hug, .Hug, subtle, .TryStartLiveObs)
                     if s.obs_replay_active {
                         v.button_box("lv_rsav", "Save replay", .Hug, .Hug, subtle, .SaveInstantReplay)
                         v.button_box("lv_rstp", "Stop replay", .Hug, .Hug, quiet_btn, .ToggleReplayBuffer)
@@ -753,6 +758,7 @@ pub fn draw_live(
                             }
                         }
                     }
+                }
                 }
             }
         }

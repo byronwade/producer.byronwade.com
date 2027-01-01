@@ -61,7 +61,7 @@ pub fn draw_palette_overlay(
         bg: .Some(card_bg)
         border: .Some(p.border)
         border_w: 1.0
-        radius: 12.0
+        radius: 14.0
         pad: ui.Insets.all(10.0)
         shadow_blur: 36.0
         shadow_dy: 16.0
@@ -125,7 +125,7 @@ pub fn draw_palette_overlay(
                 }
             }
             producer_studio.theme.divider_h(mut v, "pal_fdv", p)
-            v.row("pal_foot", ui.Box { w: .Fill, h: .Fixed { pt: 28.0 }, align: .Center, gap: 14.0, pad: ui.Insets.xy(4.0, 0.0) }) { mut v =>
+            v.row("pal_foot", ui.Box { w: .Fill, h: .Fixed { pt: 28.0 }, align: .Center, gap: 14.0, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
                 v.row("pf_nav", ui.Box { w: .Hug, align: .Center, gap: 5.0 }) { mut v =>
                     producer_studio.theme.keycap_pill(mut v, "pf_k1", "↑↓", p)
                     v.text("pf_t1", "Navigate", foot_st)

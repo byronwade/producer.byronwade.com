@@ -32,6 +32,7 @@ priv fn menu_item_row(
     let st = v.style(ui.Style {
         bg: .Some(if active { p.selected } else { ui.Color.clear() })
         hover_bg: .Some(if active { p.selected } else { p.hover })
+        pressed_bg: .Some(p.selected)
         radius: 7.0
         pad: ui.Insets.xy(9.0, 5.5)
     })
@@ -59,7 +60,7 @@ pub fn draw_framer_topbar(
     // Minimal 44pt transparent top bar matching the floating-canvas reference layout.
     let bar_st = v.style(ui.Style {
         bg: .Some(ui.Color.clear())
-        pad: ui.Insets.xy(if narrow { 10.0 } else { 14.0 }, 0.0)
+        pad: ui.Insets.xy(if narrow { 10.0 } else { 12.0 }, 0.0)
     })
     let cap_st = v.style(ui.Style {
         bg: .Some(p.sheet)
@@ -71,6 +72,7 @@ pub fn draw_framer_topbar(
     let trig_st = v.style(ui.Style {
         bg: .Some(if s.mode_menu_open { p.selected } else { ui.Color.clear() })
         hover_bg: .Some(p.hover)
+        pressed_bg: .Some(p.selected)
         border: .Some(ui.Color.clear())
         border_w: 0.0
         radius: 8.0
@@ -81,6 +83,7 @@ pub fn draw_framer_topbar(
     let cards_st = v.style(ui.Style {
         bg: .Some(if cards_on { p.selected } else { ui.Color.clear() })
         hover_bg: .Some(p.hover)
+        pressed_bg: .Some(p.selected)
         radius: 8.0
     })
     let rec_pill_st = v.style(ui.Style {
@@ -263,6 +266,7 @@ priv fn bottom_nav_tab(
     let st = v.style(ui.Style {
         bg: .Some(if active { p.selected } else { ui.Color.clear() })
         hover_bg: .Some(p.hover)
+        pressed_bg: .Some(p.selected)
         radius: 10.0
         pad: ui.Insets.xy(4.0, 5.0)
     })

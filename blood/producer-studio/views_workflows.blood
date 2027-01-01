@@ -75,8 +75,8 @@ pub fn draw_workflows(
             if !narrow { v.spacer("wf_cl", .Fill, .Fixed { pt: 1.0 }) }
             v.col("wf_wrap", ui.Box {
                 w: if narrow { .Fill } else { .Fixed { pt: std.num.clamp<f32>(vw - 48.0, 680.0, 900.0) } }
-                pad: ui.Insets { top: 18.0, right: if narrow { 16.0 } else { 20.0 }, bottom: 32.0, left: if narrow { 16.0 } else { 20.0 } }
-                gap: 14.0
+                pad: ui.Insets { top: 14.0, right: if narrow { 16.0 } else { 20.0 }, bottom: 24.0, left: if narrow { 16.0 } else { 20.0 } }
+                gap: 12.0
             }) { mut v =>
                 // Top bar: dropdown workflow selector + v1 • Local only  ...  Use in chat | Duplicate | Undo
                 v.row("wf_top", ui.Box { w: .Fill, align: .Center, gap: 10.0 }) { mut v =>
@@ -180,12 +180,12 @@ pub fn draw_workflows(
                                 v.text("wet_v", st_item.role, quiet)
                             }
 
-                            // 2-column Acceptance criteria & Deliverables inset wells
+                            // 2-column Acceptance criteria & Deliverables inset wells (equal height)
                             let col_gap: f32 = 16.0
                             v.row("we_2col", ui.Box { w: .Fill, gap: col_gap }) { mut v =>
                                 v.col("we_ac", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
                                     v.text("wac_h", "Acceptance criteria", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.5) }))
-                                    v.col("wac_b", ui.Box { w: .Fill, gap: 4.0, style: inset }) { mut v =>
+                                    v.col("wac_b", ui.Box { w: .Fill, h: .Fixed { pt: 92.0 }, gap: 5.0, style: inset }) { mut v =>
                                         v.text("wac_1", "Consistent proportions across front, side, and back views", body_st)
                                         v.text("wac_2", "Neutral A/T-pose ready for 3D reconstruction", body_st)
                                         v.text("wac_3", "Model/checkpoint license checked for commercial use", body_st)
@@ -195,7 +195,7 @@ pub fn draw_workflows(
                                 if !narrow {
                                     v.col("we_dl", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
                                         v.text("wdl_h", "Deliverables", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.5) }))
-                                        v.col("wdl_b", ui.Box { w: .Fill, gap: 4.0, style: inset }) { mut v =>
+                                        v.col("wdl_b", ui.Box { w: .Fill, h: .Fixed { pt: 92.0 }, gap: 5.0, style: inset }) { mut v =>
                                             v.text("wdl_1", "concept_front.png", mono)
                                             v.text("wdl_2", "concept_side.png", mono)
                                             v.text("wdl_3", "concept_back.png", mono)
@@ -301,28 +301,30 @@ pub fn draw_workflows(
                     }
                 }
                 .Quality => {
-                    // Pixel-exact rubric-1440.png editorial layout (warm cream/parchment in Light mode!)
+                    // Flush-aligned Before/After render review & single-header rubric table
                     let (ready, avg, unrev) = obs_bridge.studio_store.rubric_ready_and_score(s.store.rubric.view_of())
-                    v.col("wq_wrap", ui.Box { w: .Fill, max_w: 880.0, gap: 16.0 }) { mut v =>
-                        v.col("wq_head", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
-                            v.text("wq_h", "Review renders", h2)
-                            v.text("wq_s", if ready { "All criteria reviewed · weighted ${std.f32.round(avg * 10.0) / 10.0}/10" } else { "Choose a production run to compare frames and score a stage. ($unrev unreviewed)" }, quiet)
-                            v.spacer("wq_hs", .Fixed { pt: 1.0 }, .Fixed { pt: 4.0 })
+                    let col_w = std.num.clamp<f32>(vw - 48.0, 680.0, 900.0) - 40.0
+                    let pw = if narrow { vw - 36.0 } else { std.f32.floor((col_w - 16.0) * 0.5) }
+                    let ph = std.f32.round(pw * 0.5625)
+                    v.col("wq_wrap", ui.Box { w: .Fill, gap: 11.0 }) { mut v =>
+                        v.row("wq_head", ui.Box { w: .Fill, align: .Center, gap: 10.0 }) { mut v =>
+                            v.col("wq_ht", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
+                                v.text("wq_h", "Review renders", h2)
+                                v.text("wq_s", if ready { "All criteria reviewed · weighted ${std.f32.round(avg * 10.0) / 10.0}/10" } else { "Choose a production run to compare frames and score a stage. ($unrev unreviewed)" }, quiet)
+                            }
                             v.button_box("wq_open", "Open runs", .Hug, .Hug, subtle, .SetWfTab { tab: .Runs })
                         }
 
-                        let pw = if narrow { vw - 48.0 } else { std.num.clamp<f32>((vw - 88.0) * 0.46, 200.0, 380.0) }
-                        let ph = std.f32.round(pw * 0.56)
-                        v.row("wq_imgs", ui.Box { gap: 14.0 }) { mut v =>
-                            v.col("wq_b", ui.Box { gap: 5.0 }) { mut v =>
-                                v.text("wqb_l", "BEFORE · AgX neutral (-0.65 EV)", faint)
+                        v.row("wq_imgs", ui.Box { w: .Fill, gap: 16.0 }) { mut v =>
+                            v.col("wq_b", ui.Box { w: .Fixed { pt: pw }, gap: 5.0 }) { mut v =>
+                                v.text("wqb_l", "Before · AgX neutral (−0.65 EV)", faint)
                                 if !s.tex.before_img.is_none() {
                                     v.image_styled("wqb_img", ui.Size { w: pw, h: ph }, s.tex.before_img, v.style(ui.Style { radius: 10.0, border: .Some(p.border), border_w: 1.0 }))
                                 }
                             }
                             if !narrow {
-                                v.col("wq_a", ui.Box { gap: 5.0 }) { mut v =>
-                                    v.text("wqa_l", "AFTER · Kodak 2383 Warm (+0.45 EV)", faint)
+                                v.col("wq_a", ui.Box { w: .Fixed { pt: pw }, gap: 5.0 }) { mut v =>
+                                    v.text("wqa_l", "After · Kodak 2383 Warm (+0.45 EV)", faint)
                                     if !s.tex.after_img.is_none() {
                                         v.image_styled("wqa_img", ui.Size { w: pw, h: ph }, s.tex.after_img, v.style(ui.Style { radius: 10.0, border: .Some(p.border), border_w: 1.0 }))
                                     }
@@ -336,36 +338,31 @@ pub fn draw_workflows(
                             v.button_box("wq_pass", "Save rubric", .Hug, .Hug, pri, .MarkRubricPass)
                         }
 
-                        // Exact warm parchment 3-column wells from rubric-1440.png
-                        for i in 0..s.store.rubric.len() {
-                            let d = s.store.rubric[i]
-                            let sc_lbl = if d.score < 0.0 { "Unreviewed" } else { "${d.score}/10" }
-                            let sc_col = if d.score < 0.0 { p.warn } else if d.score >= d.min_pass { p.ok } else { p.danger }
-                            let sc_bg = if d.score < 0.0 { p.warn_bg } else if d.score >= d.min_pass { p.ok_bg } else { p.danger_bg }
-                            v.row("rd_$i", ui.Box { w: .Fill, align: .End, gap: 10.0 }) { mut v =>
-                                v.col("rd_dc_$i", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
-                                    v.text("rd_dl_$i", "Dimension", faint)
-                                    v.row("rd_dw_$i", ui.Box { w: .Fill, align: .Center, style: inset }) { mut v =>
+                        v.col("wq_tbl", ui.Box { w: .Fill, style: group_st }) { mut v =>
+                            v.row("rd_hdr", ui.Box { w: .Fill, align: .Center, gap: 12.0, pad: ui.Insets.xy(16.0, 9.0), style: v.style(ui.Style { bg: .Some(producer_studio.theme.seg_track_bg(p)) }) }) { mut v =>
+                                v.row("rdh_d", ui.Box { w: .Fill }) { mut v => v.text("rdh_dt", "Dimension", faint) }
+                                v.row("rdh_w", ui.Box { w: .Fixed { pt: 68.0 } }) { mut v => v.text("rdh_wt", "Weight", faint) }
+                                v.row("rdh_m", ui.Box { w: .Fixed { pt: 68.0 } }) { mut v => v.text("rdh_mt", "Min pass", faint) }
+                                v.row("rdh_s", ui.Box { w: .Fixed { pt: 76.0 }, justify: .End }) { mut v => v.text("rdh_st", "Score", faint) }
+                            }
+                            for i in 0..s.store.rubric.len() {
+                                producer_studio.theme.divider_h(mut v, "rdd_$i", p)
+                                let d = s.store.rubric[i]
+                                let sc_lbl = if d.score < 0.0 { "Unreviewed" } else { "${d.score}/10" }
+                                let sc_col = if d.score < 0.0 { p.warn } else if d.score >= d.min_pass { p.ok } else { p.danger }
+                                let sc_bg = if d.score < 0.0 { p.warn_bg } else if d.score >= d.min_pass { p.ok_bg } else { p.danger_bg }
+                                v.row("rd_$i", ui.Box { w: .Fill, align: .Center, gap: 12.0, pad: ui.Insets.xy(16.0, 8.0) }) { mut v =>
+                                    v.row("rd_dw_$i", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
                                         v.text("rdn_$i", d.label, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_body(13.0) }))
                                         v.spacer("rd_dsp_$i", .Fill, .Fixed { pt: 1.0 })
                                         producer_studio.theme.badge_pill_filled(mut v, "rds_$i", sc_lbl, sc_col, sc_bg)
                                     }
-                                }
-                                v.col("rd_wc_$i", ui.Box { w: .Fixed { pt: 76.0 }, gap: 4.0 }) { mut v =>
-                                    v.text("rd_wl_$i", "Weight", faint)
-                                    v.row("rd_ww_$i", ui.Box { w: .Fill, style: inset }) { mut v =>
-                                        v.text("rdw_$i", "${d.weight}", mono)
+                                    v.row("rd_ww_$i", ui.Box { w: .Fixed { pt: 68.0 } }) { mut v => v.text("rdw_$i", "${d.weight}", mono) }
+                                    v.row("rd_mw_$i", ui.Box { w: .Fixed { pt: 68.0 } }) { mut v => v.text("rdm_$i", "${d.min_pass}", mono) }
+                                    v.row("rdb_$i", ui.Box { w: .Fixed { pt: 76.0 }, align: .Center, justify: .End, gap: 4.0 }) { mut v =>
+                                        v.button_box("rdm1_$i", "−", .Hug, .Hug, subtle, .StepRubricScore { idx: i, delta: -0.5 })
+                                        v.button_box("rdp1_$i", "+", .Hug, .Hug, subtle, .StepRubricScore { idx: i, delta: 0.5 })
                                     }
-                                }
-                                v.col("rd_mc_$i", ui.Box { w: .Fixed { pt: 76.0 }, gap: 4.0 }) { mut v =>
-                                    v.text("rd_ml_$i", "Min pass", faint)
-                                    v.row("rd_mw_$i", ui.Box { w: .Fill, style: inset }) { mut v =>
-                                        v.text("rdm_$i", "${d.min_pass}", mono)
-                                    }
-                                }
-                                v.row("rdb_$i", ui.Box { w: .Hug, align: .Center, gap: 4.0, pad: ui.Insets { top: 0.0, right: 0.0, bottom: 4.0, left: 0.0 } }) { mut v =>
-                                    v.button_box("rdm1_$i", "−", .Hug, .Hug, subtle, .StepRubricScore { idx: i, delta: -0.5 })
-                                    v.button_box("rdp1_$i", "+", .Hug, .Hug, subtle, .StepRubricScore { idx: i, delta: 0.5 })
                                 }
                             }
                         }

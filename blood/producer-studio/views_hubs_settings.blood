@@ -44,14 +44,17 @@ pub fn draw_productions(
     let subtle = v.style(producer_studio.theme.subtle_btn_style(p))
     let seg_st = v.style(producer_studio.theme.seg_track_style(p))
     let p_cols: u64 = if narrow { 1u64 } else if vw >= 960.0 { 3u64 } else { 2u64 }
+    let wrap_w = if narrow { vw } else { std.num.clamp<f32>(vw, 480.0, 1160.0) }
     let pad_x: f32 = if narrow { 16.0 } else { 28.0 }
     let gap_x: f32 = 16.0
-    let avail = std.num.max<f32>(260.0, vw - pad_x * 2.0)
+    let avail = std.num.max<f32>(260.0, wrap_w - pad_x * 2.0)
     let card_w = std.num.max<f32>(180.0, (avail - gap_x * (p_cols - 1).to_f32()) / p_cols.to_f32())
     let img_h = std.f32.round(card_w * 0.5625)
 
     v.scroll("pr_sc", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-        v.col("pr_wrap", ui.Box { w: .Fill, pad: ui.Insets.xy(pad_x, 22.0), gap: 22.0 }) { mut v =>
+        v.row("pr_ctr", ui.Box { w: .Fill }) { mut v =>
+        if !narrow { v.spacer("pr_cl", .Fill, .Fixed { pt: 1.0 }) }
+        v.col("pr_wrap", ui.Box { w: if narrow { .Fill } else { .Fixed { pt: wrap_w } }, pad: ui.Insets.xy(pad_x, 22.0), gap: 22.0 }) { mut v =>
             // Framer Dark Dashboard header (91c6f16b): quiet title + count left, filter pills + single primary CTA right
             v.row("pr_top", ui.Box { w: .Fill, align: .Center, gap: 10.0 }) { mut v =>
                 v.text("pr_h", "Productions", h1)
@@ -138,6 +141,31 @@ pub fn draw_productions(
                                             }
                                         }
                                     }
+                                } else if col == (n % p_cols) && gi + p_cols >= n {
+                                    let ghost_st = v.style(ui.Style {
+                                        bg: .Some(producer_studio.theme.input_well_bg(p))
+                                        hover_bg: .Some(p.hover)
+                                        pressed_bg: .Some(p.selected)
+                                        border: .Some(p.border)
+                                        border_w: 1.0
+                                        radius: 10.0
+                                    })
+                                    let plus_bg = v.style(ui.Style {
+                                        bg: .Some(p.panel_raised)
+                                        border: .Some(p.rim)
+                                        border_w: 1.0
+                                        radius: 999.0
+                                    })
+                                    v.col("pr_ghost_$idx", ui.Box { w: .Fill, gap: 0.0 }) { mut v =>
+                                        v.col("pr_gbox_$idx", ui.Box { w: .Fixed { pt: card_w }, h: .Fixed { pt: img_h }, align: .Center, justify: .Center, gap: 8.0, style: ghost_st }) { mut v =>
+                                            v.on_click(.CreateProduction { kind: "film" })
+                                            v.row("pr_gic_$idx", ui.Box { w: .Fixed { pt: 36.0 }, h: .Fixed { pt: 36.0 }, align: .Center, justify: .Center, style: plus_bg }) { mut v =>
+                                                producer_studio.icons.draw_icon(mut v, "pr_gp_$idx", .Plus, 16.0, p.muted)
+                                            }
+                                            v.text("pr_gt_$idx", "New production", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.0) }))
+                                            v.text("pr_gs_$idx", "Film, live show, or 3D studio", faint)
+                                        }
+                                    }
                                 } else {
                                     v.spacer("pr_pad_$idx", .Fill, .Fixed { pt: 1.0 })
                                 }
@@ -189,6 +217,8 @@ pub fn draw_productions(
                 ti += cols
             }
         }
+        if !narrow { v.spacer("pr_cr", .Fill, .Fixed { pt: 1.0 }) }
+        }
     }
 }
 
@@ -218,7 +248,7 @@ pub fn draw_library(
     let pri = v.style(producer_studio.theme.commit_btn_style(p))
     let subtle = v.style(producer_studio.theme.subtle_btn_style(p))
     let dup_st = v.style(if s.lib_dupes_only {
-        ui.Style { bg: .Some(p.selected), hover_bg: .Some(p.selected), border: .Some(p.rim_strong), border_w: 1.0, radius: 9.0, pad: ui.Insets.xy(12.0, 6.5), color: .Some(p.fg), font: producer_studio.theme.font_center(12.0, true) }
+        ui.Style { bg: .Some(p.selected), hover_bg: .Some(p.selected), pressed_bg: .Some(p.selected), border: .Some(p.rim_strong), border_w: 1.0, radius: 9.0, pad: ui.Insets.xy(12.0, 6.0), color: .Some(p.fg), font: producer_studio.theme.font_center(12.5, true) }
     } else {
         producer_studio.theme.subtle_btn_style(p)
     })
@@ -241,7 +271,8 @@ pub fn draw_library(
     let q_low = std.text.ascii_lower_str(q)
 
     v.scroll("lb_sc", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-        v.col("lb_wrap", ui.Box { w: .Fill, pad: ui.Insets.xy(32.0, 26.0), gap: 16.0 }) { mut v =>
+        v.row("lb_ctr", ui.Box { w: .Fill, justify: .Center }) { mut v =>
+        v.col("lb_wrap", ui.Box { w: .Fill, max_w: 1120.0, pad: ui.Insets.xy(28.0, 24.0), gap: 16.0 }) { mut v =>
             v.row("lb_top", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
                 v.col("lb_hl", ui.Box { gap: 3.0 }) { mut v =>
                     v.text("lb_h", "Library", h1)
@@ -332,6 +363,7 @@ pub fn draw_library(
                                 v.text("lid_$i", "${it.kind} · ${format_bytes_human(it.bytes)}${if it.duplicate_of.len() > 0 { " · dup of ${it.duplicate_of}" } else { "" }}", quiet)
                             }
                             v.text("lip_$i", it.provenance, quiet)
+                            producer_studio.icons.draw_icon(mut v, "lich_$i", .ChevronRight, 11.5, p.faint)
                         }
                         producer_studio.theme.divider_h(mut v, "lidiv_$i", p)
                     }
@@ -368,6 +400,7 @@ pub fn draw_library(
             }
             }
         }
+        }
     }
 }
 
@@ -384,7 +417,8 @@ pub fn draw_workspaces(
     let accent_pill = v.style(ui.Style { bg: .Some(p.accent_soft), radius: 8.0, pad: ui.Insets.xy(11.0, 5.5), color: .Some(p.accent_text), font: producer_studio.theme.font_center(12.0, true) })
 
     v.scroll("ws_sc", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-        v.col("ws_wrap", ui.Box { w: .Fill, pad: ui.Insets.xy(32.0, 26.0), gap: 22.0 }) { mut v =>
+        v.row("ws_ctr", ui.Box { w: .Fill, justify: .Center }) { mut v =>
+        v.col("ws_wrap", ui.Box { w: .Fill, max_w: 1080.0, pad: ui.Insets.xy(28.0, 24.0), gap: 20.0 }) { mut v =>
             v.row("ws_hdr", ui.Box { w: .Fill, align: .Center }) { mut v =>
                 v.col("ws_ht", ui.Box { gap: 3.0 }) { mut v =>
                     v.text("ws_h", "Workspaces", h1)
@@ -421,16 +455,22 @@ pub fn draw_workspaces(
                             })
                             v.col("wsi_$i", ui.Box { w: .Fill, gap: 3.0, style: card_st }) { mut v =>
                                 v.on_click(.SelectWorkspace { idx: i })
-                                v.text("wsin_$i", w_it.name, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.5) }))
+                                v.row("wsinr_$i", ui.Box { w: .Fill, align: .Center, gap: 7.0 }) { mut v =>
+                                    if act {
+                                        producer_studio.icons.draw_dot(mut v, "wsid_$i", 5.5, p.accent)
+                                    }
+                                    v.text("wsin_$i", w_it.name, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.5) }))
+                                }
                                 v.text("wsim_$i", "${w_it.memories.len()} memory note(s) · local", quiet)
                             }
                         }
                     }
                     producer_studio.theme.divider_v(mut v, "ws_dv", p)
                     v.col("ws_ed", ui.Box { w: .Fill, gap: 14.0 }) { mut v =>
-                        v.text("wse_t", ws.name, h2)
-                        v.row("ws_act_b", ui.Box { w: .Hug, style: v.style(ui.Style { bg: .Some(p.accent_soft), border: .Some(p.accent_border), border_w: 1.0, radius: 8.0, pad: ui.Insets.xy(11.0, 5.0) }) }) { mut v =>
-                            v.text("ws_act_t", "Active workspace", v.style(ui.Style { color: .Some(p.accent_text), font: producer_studio.theme.font_strong(12.0) }))
+                        v.row("wse_hdr", ui.Box { w: .Fill, align: .Center, gap: 10.0 }) { mut v =>
+                            v.text("wse_t", ws.name, h2)
+                            v.spacer("wse_hsp", .Fill, .Fixed { pt: 1.0 })
+                            producer_studio.theme.status_word(mut v, "ws_act_st", "Active workspace", p.accent, p.muted)
                         }
                         v.text("wsi_l", "Persistent instructions", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.0) }))
                         producer_studio.theme.inset_text_field(mut v, "ws_in", "Persistent workspace instructions", s.ws_instr_field, 64.0, p, |move change| .WsInstrChange { change })
@@ -454,12 +494,13 @@ pub fn draw_workspaces(
                             }
                         }
                         v.row("wm_add", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
-                            producer_studio.theme.inset_text_field(mut v, "wm_in", "Write a note for review...", s.mem_note_field, 32.0, p, |move change| .MemNoteChange { change })
+                            producer_studio.theme.inset_text_field(mut v, "wm_in", "Write a note for review...", s.mem_note_field, 28.0, p, |move change| .MemNoteChange { change })
                             v.button_box("wm_go", "Add memory", .Hug, .Hug, subtle, .AddMemNote)
                         }
                     }
                 }
             }
+        }
         }
     }
 }
@@ -471,13 +512,17 @@ pub fn draw_team(
     mut v: ui.View<producer_studio.state.Msg>
 ) {
     let narrow = producer_studio.theme.is_narrow(vw)
+    let wrap_w = if narrow { vw } else { std.num.clamp<f32>(vw, 480.0, 1060.0) }
     let h1 = v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(20.0) })
     let quiet = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.0) })
     let pri = v.style(producer_studio.theme.commit_btn_style(p))
+    let subtle = v.style(producer_studio.theme.subtle_btn_style(p))
     let img_w: f32 = if narrow { vw - 40.0 } else { 440.0 }
     let img_h = std.f32.round(img_w * 0.5625)
     v.scroll("tm_sc", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-        v.col("tm_wrap", ui.Box { w: .Fill, pad: ui.Insets.xy(if narrow { 18.0 } else { 40.0 }, 30.0), gap: 28.0 }) { mut v =>
+        v.row("tm_ctr", ui.Box { w: .Fill }) { mut v =>
+        if !narrow { v.spacer("tm_cl", .Fill, .Fixed { pt: 1.0 }) }
+        v.col("tm_wrap", ui.Box { w: if narrow { .Fill } else { .Fixed { pt: wrap_w } }, pad: ui.Insets.xy(if narrow { 18.0 } else { 28.0 }, 26.0), gap: 24.0 }) { mut v =>
             v.row("tm_top", ui.Box { w: .Fill, align: .Center, gap: 12.0 }) { mut v =>
                 v.col("tm_hl", ui.Box { gap: 3.0 }) { mut v =>
                     v.text("tm_h", "Team", h1)
@@ -486,7 +531,7 @@ pub fn draw_team(
                 v.spacer("tm_sp", .Fill, .Fixed { pt: 1.0 })
                 v.button_box("tm_btn", "Start or join session", .Hug, .Hug, pri, .GoRoom { room: .Connections })
             }
-            v.row("tm_body", ui.Box { w: .Fill, align: .Center, gap: 40.0 }) { mut v =>
+            v.row("tm_body", ui.Box { w: .Fill, align: .Start, gap: 36.0 }) { mut v =>
                 v.col("tm_intro", ui.Box { w: .Fixed { pt: img_w }, gap: 12.0 }) { mut v =>
                     let team_img = if !s.tex.crew.is_none() { s.tex.crew } else { s.tex.stream }
                     if !team_img.is_none() {
@@ -518,6 +563,16 @@ pub fn draw_team(
                     }
                 }
             }
+            // Local session readiness strip utilizing lower viewport cleanly
+            v.row("tm_ready", ui.Box { w: .Fill, align: .Center, gap: 16.0, pad: ui.Insets.xy(16.0, 14.0), style: v.style(producer_studio.theme.group_card_style(p)) }) { mut v =>
+                v.col("tm_rd_m", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
+                    producer_studio.theme.status_word(mut v, "tm_rd_st", "Local session · Offline", p.muted, p.fg)
+                    v.text("tm_rd_d", "Host: Local Studio  ·  0 guests connected  ·  All scene changes stay on this PC until you start a session.", quiet)
+                }
+                v.button_box("tm_rd_b", "Configure access", .Hug, .Hug, subtle, .GoRoom { room: .Connections })
+            }
+        }
+        if !narrow { v.spacer("tm_cr", .Fill, .Fixed { pt: 1.0 }) }
         }
     }
 }
@@ -535,7 +590,7 @@ priv fn auto_wf_row(
 ) {
     let subtle = v.style(producer_studio.theme.subtle_btn_style(p))
     let quiet_btn = v.style(producer_studio.theme.quiet_btn_style(p))
-    v.row(key, ui.Box { w: .Fill, align: .Center, gap: 16.0, pad: ui.Insets.xy(0.0, 10.0) }) { mut v =>
+    v.row(key, ui.Box { w: .Fill, align: .Center, gap: 16.0, pad: ui.Insets.xy(0.0, 8.0) }) { mut v =>
         if !img_id.is_none() {
             v.image_styled("${key}_im", ui.Size { w: 120.0, h: 68.0 }, img_id, v.style(ui.Style { radius: 8.0, border: .Some(p.border), border_w: 1.0 }))
         }
@@ -586,12 +641,15 @@ pub fn draw_automations(
     mut v: ui.View<producer_studio.state.Msg>
 ) {
     let narrow = producer_studio.theme.is_narrow(vw)
+    let wrap_w = if narrow { vw } else { std.num.clamp<f32>(vw, 480.0, 1100.0) }
     let h1 = v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(20.0) })
     let quiet = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.0) })
     let pri = v.style(producer_studio.theme.commit_btn_style(p))
     let subtle = v.style(producer_studio.theme.subtle_btn_style(p))
     v.scroll("au_sc", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-        v.col("au_wrap", ui.Box { w: .Fill, pad: ui.Insets.xy(if narrow { 18.0 } else { 40.0 }, 28.0), gap: 18.0 }) { mut v =>
+        v.row("au_ctr", ui.Box { w: .Fill }) { mut v =>
+        if !narrow { v.spacer("au_cl", .Fill, .Fixed { pt: 1.0 }) }
+        v.col("au_wrap", ui.Box { w: if narrow { .Fill } else { .Fixed { pt: wrap_w } }, pad: ui.Insets.xy(if narrow { 18.0 } else { 28.0 }, 24.0), gap: 14.0 }) { mut v =>
             v.row("au_top", ui.Box { w: .Fill, align: .Center }) { mut v =>
                 v.col("au_hl", ui.Box { gap: 3.0 }) { mut v =>
                     v.text("au_h", "Automations", h1)
@@ -603,7 +661,7 @@ pub fn draw_automations(
             v.row("au_sub_h", ui.Box { w: .Fill, align: .Center }) { mut v =>
                 v.text("au_wfh", "AI workflows", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(16.0) }))
                 v.spacer("au_wsp", .Fill, .Fixed { pt: 1.0 })
-                v.text("au_loc", "Local only", v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.0) }))
+                producer_studio.theme.status_word(mut v, "au_loc", "Local only", p.ok, p.muted)
             }
             for i in 0..s.workflows.len() {
                 let wf = s.workflows[i]
@@ -644,6 +702,8 @@ pub fn draw_automations(
             auto_tool_row("at_7", .Film, "Check file", "Look for black frames, silence and frozen video.", "Open timeline", .Timeline, p, mut v)
             auto_tool_row("at_8", .Download, "Make versions", "Prepare vertical, square, audio and master copies.", "Open timeline", .Timeline, p, mut v)
         }
+        if !narrow { v.spacer("au_cr", .Fill, .Fixed { pt: 1.0 }) }
+        }
     }
 }
 
@@ -652,20 +712,24 @@ priv fn conn_service_row(
     icon: producer_studio.icons.IconKind,
     title: str,
     desc: str,
+    meta: str,
     move msg: producer_studio.state.Msg,
     p: producer_studio.theme.Palette,
     mut v: ui.View<producer_studio.state.Msg>
 ) {
-    let st = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(p.hover), radius: 10.0, pad: ui.Insets.xy(10.0, 12.0) })
+    let st = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(p.hover), pressed_bg: .Some(p.selected), pad: ui.Insets.xy(14.0, 13.0) })
     let icb = v.style(ui.Style { bg: .Some(producer_studio.theme.input_well_bg(p)), border: .Some(p.border), border_w: 1.0, radius: 9.0 })
     v.row(key, ui.Box { w: .Fill, align: .Center, gap: 14.0, style: st }) { mut v =>
         v.on_click(move msg)
-        v.row("${key}_b", ui.Box { w: .Fixed { pt: 40.0 }, h: .Fixed { pt: 40.0 }, align: .Center, justify: .Center, style: icb }) { mut v =>
-            producer_studio.icons.draw_icon(mut v, "${key}_i", icon, 17.5, p.body)
+        v.row("${key}_b", ui.Box { w: .Fixed { pt: 38.0 }, h: .Fixed { pt: 38.0 }, align: .Center, justify: .Center, style: icb }) { mut v =>
+            producer_studio.icons.draw_icon(mut v, "${key}_i", icon, 17.0, p.body)
         }
         v.col("${key}_tx", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
             v.text("${key}_t", title, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.5) }))
             v.text("${key}_d", desc, v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.0) }))
+        }
+        if meta.len() > 0 {
+            v.text("${key}_m", meta, v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_mono(11.0) }))
         }
         producer_studio.icons.draw_icon(mut v, "${key}_ar", .ArrowRight, 13.5, p.faint)
     }
@@ -678,39 +742,60 @@ pub fn draw_connections(
     mut v: ui.View<producer_studio.state.Msg>
 ) {
     let narrow = producer_studio.theme.is_narrow(vw)
+    let wrap_w = if narrow { vw } else { std.num.clamp<f32>(vw, 480.0, 1060.0) }
     let h1 = v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(20.0) })
     let quiet = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.0) })
     let grp_st = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_strong(12.5) })
+    let group_st = v.style(producer_studio.theme.group_card_style(p))
+    let obs_meta = "OBS ${s.hw.obs.version_string}"
     v.scroll("cn_sc", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-        v.col("cn_wrap", ui.Box { w: .Fill, pad: ui.Insets.xy(if narrow { 18.0 } else { 40.0 }, 30.0), gap: 24.0 }) { mut v =>
+        v.row("cn_ctr", ui.Box { w: .Fill }) { mut v =>
+        if !narrow { v.spacer("cn_cl", .Fill, .Fixed { pt: 1.0 }) }
+        v.col("cn_wrap", ui.Box { w: if narrow { .Fill } else { .Fixed { pt: wrap_w } }, pad: ui.Insets.xy(if narrow { 18.0 } else { 28.0 }, 26.0), gap: 22.0 }) { mut v =>
             v.col("cn_hl", ui.Box { gap: 3.0 }) { mut v =>
                 v.text("cn_h", "Connections", h1)
                 v.text("cn_s", "Choose a source, service or device to configure.", quiet)
             }
             if narrow {
-                v.col("cn_cols_n", ui.Box { w: .Fill, gap: 18.0 }) { mut v =>
+                v.col("cn_cols_n", ui.Box { w: .Fill, gap: 16.0 }) { mut v =>
                     v.text("cn_s1", "Services", grp_st)
-                    conn_service_row("cs_ai", .ChatBubble, "AI providers & models", "Choose an account or a local model.", .OpenSettingsTab { tab: .Account }, p, mut v)
-                    conn_service_row("cs_mcp", .Link, "Connected apps", "Pair an MCP client and review edit permissions.", .OpenSettingsTab { tab: .ConnectedApps }, p, mut v)
-                    conn_service_row("cs_str", .Broadcast, "Streaming channels", "Set up destinations for your live output.", .OpenSettingsTab { tab: .Streaming }, p, mut v)
+                    v.col("cn_g1_n", ui.Box { w: .Fill, style: group_st }) { mut v =>
+                        conn_service_row("cs_ai", .ChatBubble, "AI providers & models", "Choose an account or a local model.", "Local AI", .OpenSettingsTab { tab: .Account }, p, mut v)
+                        producer_studio.theme.divider_h(mut v, "cnd_n1", p)
+                        conn_service_row("cs_mcp", .Link, "Connected apps", "Pair an MCP client and review edit permissions.", "89 tools", .OpenSettingsTab { tab: .ConnectedApps }, p, mut v)
+                        producer_studio.theme.divider_h(mut v, "cnd_n2", p)
+                        conn_service_row("cs_str", .Broadcast, "Streaming channels", "Set up destinations for your live output.", "4 slots", .OpenSettingsTab { tab: .Streaming }, p, mut v)
+                    }
                     v.text("cn_s2", "Studio", grp_st)
-                    conn_service_row("cs_cam", .Video, "Cameras & microphones", "Select capture devices and route audio.", .OpenSettingsTab { tab: .Devices }, p, mut v)
-                    conn_service_row("cs_lt", .Sparkle, "Studio lighting", "Plan lighting or configure a local device.", .GoRoom { room: .SceneCanvas }, p, mut v)
-                    conn_service_row("cs_eng", .Folder, "Processing engine", "Choose the folder for external media tools.", .OpenSettingsTab { tab: .Files }, p, mut v)
+                    v.col("cn_g2_n", ui.Box { w: .Fill, style: group_st }) { mut v =>
+                        conn_service_row("cs_cam", .Video, "Cameras & microphones", "Select capture devices and route audio.", obs_meta, .OpenSettingsTab { tab: .Devices }, p, mut v)
+                        producer_studio.theme.divider_h(mut v, "cnd_n3", p)
+                        conn_service_row("cs_lt", .Sparkle, "Studio lighting", "Plan lighting or configure a local device.", "Canvas", .GoRoom { room: .SceneCanvas }, p, mut v)
+                        producer_studio.theme.divider_h(mut v, "cnd_n4", p)
+                        conn_service_row("cs_eng", .Folder, "Processing engine", "Choose the folder for external media tools.", "21 tools", .OpenSettingsTab { tab: .Files }, p, mut v)
+                    }
                 }
             } else {
-                v.row("cn_cols", ui.Box { w: .Fill, align: .Start, gap: 40.0 }) { mut v =>
+                v.row("cn_cols", ui.Box { w: .Fill, align: .Start, gap: 24.0 }) { mut v =>
                     v.col("cn_c1", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
                         v.text("cn_s1", "Services", grp_st)
-                        conn_service_row("cs_ai", .ChatBubble, "AI providers & models", "Choose an account or a local model.", .OpenSettingsTab { tab: .Account }, p, mut v)
-                        conn_service_row("cs_mcp", .Link, "Connected apps", "Pair an MCP client and review edit permissions.", .OpenSettingsTab { tab: .ConnectedApps }, p, mut v)
-                        conn_service_row("cs_str", .Broadcast, "Streaming channels", "Set up destinations for your live output.", .OpenSettingsTab { tab: .Streaming }, p, mut v)
+                        v.col("cn_g1", ui.Box { w: .Fill, style: group_st }) { mut v =>
+                            conn_service_row("cs_ai", .ChatBubble, "AI providers & models", "Choose an account or a local model.", "Local AI · $0", .OpenSettingsTab { tab: .Account }, p, mut v)
+                            producer_studio.theme.divider_h(mut v, "cnd_1", p)
+                            conn_service_row("cs_mcp", .Link, "Connected apps", "Pair an MCP client and review edit permissions.", "89 MCP tools", .OpenSettingsTab { tab: .ConnectedApps }, p, mut v)
+                            producer_studio.theme.divider_h(mut v, "cnd_2", p)
+                            conn_service_row("cs_str", .Broadcast, "Streaming channels", "Set up destinations for your live output.", "4 slots", .OpenSettingsTab { tab: .Streaming }, p, mut v)
+                        }
                     }
                     v.col("cn_c2", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
                         v.text("cn_s2", "Studio", grp_st)
-                        conn_service_row("cs_cam", .Video, "Cameras & microphones", "Select capture devices and route audio.", .OpenSettingsTab { tab: .Devices }, p, mut v)
-                        conn_service_row("cs_lt", .Sparkle, "Studio lighting", "Plan lighting or configure a local device.", .GoRoom { room: .SceneCanvas }, p, mut v)
-                        conn_service_row("cs_eng", .Folder, "Processing engine", "Choose the folder for external media tools.", .OpenSettingsTab { tab: .Files }, p, mut v)
+                        v.col("cn_g2", ui.Box { w: .Fill, style: group_st }) { mut v =>
+                            conn_service_row("cs_cam", .Video, "Cameras & microphones", "Select capture devices and route audio.", obs_meta, .OpenSettingsTab { tab: .Devices }, p, mut v)
+                            producer_studio.theme.divider_h(mut v, "cnd_3", p)
+                            conn_service_row("cs_lt", .Sparkle, "Studio lighting", "Plan lighting or configure a local device.", "Scene canvas", .GoRoom { room: .SceneCanvas }, p, mut v)
+                            producer_studio.theme.divider_h(mut v, "cnd_4", p)
+                            conn_service_row("cs_eng", .Folder, "Processing engine", "Choose the folder for external media tools.", "21 tools", .OpenSettingsTab { tab: .Files }, p, mut v)
+                        }
                     }
                 }
             }
@@ -725,7 +810,17 @@ pub fn draw_connections(
                 v.text("cn_mp_list", "media-tools · media-deliver · media-transcript · media-captions · media-textedit · media-color · media-voice · media-sync · media-steady · media-reframe · media-speakers · media-proxy · media-thumbs · media-interchange · media-music · media-library · media-check · media-assemble · media-notes · media-master · bloodshot-qa", v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_mono(11.0) }))
             }
         }
+        if !narrow { v.spacer("cn_cr", .Fill, .Fixed { pt: 1.0 }) }
+        }
     }
+}
+
+priv fn activity_cat_label(cat: str) -> str {
+    if cat == "artifact" { "Edit" }
+    else if cat == "workspace" { "Workspace" }
+    else if cat == "memory" { "Memory" }
+    else if cat == "production" { "Production" }
+    else { "System" }
 }
 
 pub fn draw_activity(s: producer_studio.state.AppState, p: producer_studio.theme.Palette, mut v: ui.View<producer_studio.state.Msg>) {
@@ -734,7 +829,8 @@ pub fn draw_activity(s: producer_studio.state.AppState, p: producer_studio.theme
     let subtle = v.style(producer_studio.theme.subtle_btn_style(p))
     let thumb_st = v.style(ui.Style { bg: .Some(producer_studio.theme.input_well_bg(p)), border: .Some(p.border), border_w: 1.0, radius: 8.0 })
     v.scroll("ac_sc", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-        v.col("ac_wrap", ui.Box { w: .Fill, pad: ui.Insets.xy(32.0, 26.0), gap: 16.0 }) { mut v =>
+        v.row("ac_ctr", ui.Box { w: .Fill, justify: .Center }) { mut v =>
+        v.col("ac_wrap", ui.Box { w: .Fill, max_w: 1080.0, pad: ui.Insets.xy(28.0, 24.0), gap: 16.0 }) { mut v =>
             v.row("ac_top", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
                 v.col("ac_hd", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
                     v.text("ac_h", "Activity", h1)
@@ -743,7 +839,7 @@ pub fn draw_activity(s: producer_studio.state.AppState, p: producer_studio.theme
                 v.button_box("ac_bk", "Back to chat", .Hug, .Hug, subtle, .GoRoom { room: .Home })
                 v.button_box("ac_rf", "Refresh", .Hug, .Hug, subtle, .ReloadDisk)
             }
-            v.row("ac_chips", ui.Box { w: .Hug, gap: 2.0, style: v.style(producer_studio.theme.seg_track_style(p)) }) { mut v =>
+            v.row("ac_chips", ui.Box { w: .Hug, gap: 2.0, pad: ui.Insets.all(2.0), style: v.style(producer_studio.theme.seg_track_style(p)) }) { mut v =>
                 let flts: [str; 6] = ["all", "artifact", "workspace", "memory", "production", "system"]
                 let lbls: [str; 6] = ["All", "Edits", "Workspaces", "Memory", "Productions", "System"]
                 for i in 0..6u64 {
@@ -762,13 +858,15 @@ pub fn draw_activity(s: producer_studio.state.AppState, p: producer_studio.theme
                     if shown > 0 { producer_studio.theme.divider_h(mut v, "aldiv_$i", p) }
                     shown += 1
                     v.row("alr_$i", ui.Box { w: .Fill, align: .Center, gap: 12.0, pad: ui.Insets.xy(4.0, 12.0) }) { mut v =>
-                        v.text("altm_$i", "Now", v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_mono(11.0) }))
+                        v.row("altm_w_$i", ui.Box { w: .Fixed { pt: 42.0 } }) { mut v =>
+                            v.text("altm_$i", "Now", v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_mono(11.0) }))
+                        }
                         v.row("al_th_$i", ui.Box { w: .Fixed { pt: 30.0 }, h: .Fixed { pt: 30.0 }, align: .Center, justify: .Center, style: thumb_st }) { mut v =>
                             producer_studio.icons.draw_icon(mut v, "ali_$i", .Activity, 14.0, p.muted)
                         }
                         v.col("alm_$i", ui.Box { w: .Fill, gap: 1.5 }) { mut v =>
                             v.text("al_$i", entry, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_body(13.0) }))
-                            v.text("alc_$i", cat, v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_body(11.5) }))
+                            v.text("alc_$i", activity_cat_label(cat), v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_body(11.5) }))
                         }
                     }
                 }
@@ -780,6 +878,7 @@ pub fn draw_activity(s: producer_studio.state.AppState, p: producer_studio.theme
                     }
                 }
             }
+        }
         }
     }
 }
@@ -916,21 +1015,23 @@ priv fn theme_preview_card(
     fg_hex: u32,
     split_dark: bool,
     active: bool,
+    cw: f32,
     move msg: producer_studio.state.Msg,
     p: producer_studio.theme.Palette,
     mut v: ui.View<producer_studio.state.Msg>
 ) {
+    let ch = std.f32.round(cw * 108.0 / 176.0)
     let art_st = v.style(ui.Style {
         border: .Some(if active { p.accent } else { p.rim })
         border_w: if active { 2.0 } else { 1.0 }
         radius: 10.0
         clip_children: true
     })
-    v.col(key, ui.Box { w: .Fill, gap: 7.0 }) { mut v =>
+    v.col(key, ui.Box { w: .Fixed { pt: cw }, gap: 6.0 }) { mut v =>
         v.on_click(move msg)
-        v.row("${key}_fr", ui.Box { w: .Fixed { pt: 176.0 }, h: .Fixed { pt: 108.0 }, style: art_st }) { mut v =>
-            v.canvas_static("${key}_cv", ui.Size { w: 176.0, h: 108.0 }) { mut c =>
-                draw_mini_studio(mut c, 176.0, 108.0, bg_hex, rail_hex, panel_hex, fg_hex, split_dark)
+        v.row("${key}_fr", ui.Box { w: .Fixed { pt: cw }, h: .Fixed { pt: ch }, style: art_st }) { mut v =>
+            v.canvas_static("${key}_cv", ui.Size { w: cw, h: ch }) { mut c =>
+                draw_mini_studio(mut c, cw, ch, bg_hex, rail_hex, panel_hex, fg_hex, split_dark)
             }
         }
         v.text("${key}_l", label, v.style(ui.Style { color: .Some(if active { p.fg } else { p.muted }), font: producer_studio.theme.font_strong(12.5) }))
@@ -1285,9 +1386,9 @@ pub fn draw_settings(
         v.row("set_ctr", ui.Box { w: .Fill }) { mut v =>
             if !narrow { v.spacer("sc_l", .Fill, .Fixed { pt: 1.0 }) }
             v.col("set_wrap", ui.Box {
-                w: if narrow { .Fill } else { .Fixed { pt: 760.0 } }
-                pad: ui.Insets.xy(if narrow { 16.0 } else { 24.0 }, 18.0)
-                gap: 16.0
+                w: if narrow { .Fill } else { .Fixed { pt: 780.0 } }
+                pad: ui.Insets.xy(if narrow { 16.0 } else { 24.0 }, 12.0)
+                gap: 10.0
             }) { mut v =>
                 let sq = s.settings_search_field.value.trim()
                 let sq_low = std.text.ascii_lower_str(sq)
@@ -1391,7 +1492,7 @@ pub fn draw_settings(
                             v.row("tls_b", ui.Box { gap: 8.0 }) { mut v =>
                                 v.button_box("tl_chk", "Check for updates", .Hug, .Hug, quiet_btn, .RefreshTooling)
                                 v.button_box("tl_ua", "Update all ($upd_n)", .Hug, .Hug, pri, .ToolUpdateAll)
-                                v.button_box("tl_im", "Install missing (${s.tooling.missing_count})", .Hug, .Hug, v.style(ui.Style { bg: .Some(p.selected), hover_bg: .Some(p.hover), color: .Some(p.fg), radius: 9.0, pad: ui.Insets.xy(13.0, 7.0), font: producer_studio.theme.font_center(12.0, true) }), .ToolInstallMissing)
+                                v.button_box("tl_im", "Install missing (${s.tooling.missing_count})", .Hug, .Hug, subtle, .ToolInstallMissing)
                             }
                         }
                         draw_tool_group("tg_core", "Core Producer setup", "Blender, FFmpeg, Python, Git, Node.js, and WSL2 power rendering, encoding, and isolated AI workflows.", "core", s, p, mut v)
@@ -1477,13 +1578,14 @@ pub fn draw_settings(
                             v.spacer("lk_hsp", .Fill, .Fixed { pt: 1.0 })
                             v.button_box("lk_rst", "Reset", .Hug, .Hug, quiet_btn, .ResetLookSettings)
                         }
-                        v.row("lkt_r", ui.Box { w: .Fill, gap: 16.0 }) { mut v =>
-                            theme_preview_card("th_dk", "Dark", 0x0F0F0Fu32, 0x1B1B1Bu32, 0x242424u32, 0xF7F4EEu32, false, !s.theme_auto && s.theme_kind == .Dark, .SetThemeKind { kind: .Dark }, p, mut v)
-                            theme_preview_card("th_ob", "Black", 0x000000u32, 0x0C0D0Fu32, 0x131518u32, 0xEEEFECu32, false, !s.theme_auto && s.theme_kind == .Obsidian, .SetThemeKind { kind: .Obsidian }, p, mut v)
-                            theme_preview_card("th_lt", "Light", 0xE4E4E1u32, 0xFAFAFAu32, 0xFFFFFFu32, 0x191918u32, false, !s.theme_auto && s.theme_kind == .Light, .SetThemeKind { kind: .Light }, p, mut v)
-                            theme_preview_card("th_au", "Match Windows", 0xE4E4E1u32, 0xFAFAFAu32, 0xFFFFFFu32, 0x191918u32, true, s.theme_auto, .SetThemeAuto, p, mut v)
+                        let tp_w: f32 = if narrow { 156.0 } else { 174.0 }
+                        v.row("lkt_r", ui.Box { w: .Fill, gap: 12.0 }) { mut v =>
+                            theme_preview_card("th_dk", "Dark", 0x0F0F0Fu32, 0x1B1B1Bu32, 0x242424u32, 0xF7F4EEu32, false, !s.theme_auto && s.theme_kind == .Dark, tp_w, .SetThemeKind { kind: .Dark }, p, mut v)
+                            theme_preview_card("th_ob", "Black", 0x000000u32, 0x0C0D0Fu32, 0x131518u32, 0xEEEFECu32, false, !s.theme_auto && s.theme_kind == .Obsidian, tp_w, .SetThemeKind { kind: .Obsidian }, p, mut v)
+                            theme_preview_card("th_lt", "Light", 0xE4E4E1u32, 0xFAFAFAu32, 0xFFFFFFu32, 0x191918u32, false, !s.theme_auto && s.theme_kind == .Light, tp_w, .SetThemeKind { kind: .Light }, p, mut v)
+                            theme_preview_card("th_au", "Match Windows", 0xE4E4E1u32, 0xFAFAFAu32, 0xFFFFFFu32, 0x191918u32, true, s.theme_auto, tp_w, .SetThemeAuto, p, mut v)
                         }
-                        v.col("lk_th", ui.Box { w: .Fill, gap: 14.0, style: card }) { mut v =>
+                        v.col("lk_th", ui.Box { w: .Fill, gap: 11.0, style: card }) { mut v =>
                             v.row("lka_row", ui.Box { w: .Fill, align: .Center, gap: 12.0 }) { mut v =>
                                 v.col("lka_meta", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
                                     v.text("lka_l", "Highlight color", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.5) }))
@@ -1509,8 +1611,10 @@ pub fn draw_settings(
                                 }
                             }
                         }
-                        v.text("lk_ea", "Easier to see", h2)
-                        v.col("lk_ac", ui.Box { w: .Fill, gap: 12.0, style: card }) { mut v =>
+                        v.row("lk_ea_w", ui.Box { w: .Fill, pad: ui.Insets { top: 6.0, right: 0.0, bottom: 0.0, left: 0.0 } }) { mut v =>
+                            v.text("lk_ea", "Easier to see", h2)
+                        }
+                        v.col("lk_ac", ui.Box { w: .Fill, gap: 9.0, style: card }) { mut v =>
                             v.row("hc_r", ui.Box { w: .Fill, align: .Center, gap: 12.0 }) { mut v =>
                                 v.col("hc_meta", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
                                     v.text("hc_l", "Stronger contrast", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.5) }))
@@ -1527,8 +1631,10 @@ pub fn draw_settings(
                                 producer_studio.theme.toggle_pill(mut v, "sw_rm", s.store.prefs.reduced_motion, .ToggleReducedMotion, p)
                             }
                         }
-                        v.text("lk_mh", "Monitor", h2)
-                        v.col("lk_mon", ui.Box { w: .Fill, gap: 14.0, style: card }) { mut v =>
+                        v.row("lk_mh_w", ui.Box { w: .Fill, pad: ui.Insets { top: 6.0, right: 0.0, bottom: 0.0, left: 0.0 } }) { mut v =>
+                            v.text("lk_mh", "Monitor", h2)
+                        }
+                        v.col("lk_mon", ui.Box { w: .Fill, gap: 10.0, style: card }) { mut v =>
                             v.row("lkg_row", ui.Box { w: .Fill, align: .Center, gap: 12.0 }) { mut v =>
                                 v.col("lkg_meta", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
                                     v.text("lkg_l", "Guide lines", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.5) }))
