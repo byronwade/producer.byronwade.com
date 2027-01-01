@@ -126,6 +126,62 @@ typedef bool (*obs_volmeter_attach_source_fn)(void *volmeter, void *source);
 typedef void (*obs_volmeter_detach_source_fn)(void *volmeter);
 typedef void (*obs_volmeter_add_callback_fn)(void *volmeter, obs_volmeter_updated_fn cb, void *param);
 typedef void (*obs_volmeter_remove_callback_fn)(void *volmeter, obs_volmeter_updated_fn cb, void *param);
+typedef struct calldata_abi {
+    uint8_t *stack;
+    size_t size;
+    size_t capacity;
+    bool fixed;
+} calldata_abi_t;
+
+struct obs_service_resolution_abi {
+    int cx;
+    int cy;
+};
+
+struct obs_service_info_abi {
+    const char *id;
+    const char *(*get_name)(void *type_data);
+    void *(*create)(void *settings, void *service);
+    void (*destroy)(void *data);
+    void (*activate)(void *data, void *settings);
+    void (*deactivate)(void *data);
+    void (*update)(void *data, void *settings);
+    void (*get_defaults)(void *settings);
+    void *(*get_properties)(void *data);
+    bool (*initialize)(void *data, void *output);
+    const char *(*get_url)(void *data);
+    const char *(*get_key)(void *data);
+    const char *(*get_username)(void *data);
+    const char *(*get_password)(void *data);
+    bool (*deprecated_1)(void);
+    void (*apply_encoder_settings)(void *data, void *video_encoder_settings, void *audio_encoder_settings);
+    void *type_data;
+    void (*free_type_data)(void *type_data);
+    const char *(*get_output_type)(void *data);
+    void (*get_supported_resolutions)(void *data, struct obs_service_resolution_abi **resolutions, size_t *count);
+    void (*get_max_fps)(void *data, int *fps);
+    void (*get_max_bitrate)(void *data, int *video_bitrate, int *audio_bitrate);
+    const char **(*get_supported_video_codecs)(void *data);
+    const char *(*get_protocol)(void *data);
+    const char **(*get_supported_audio_codecs)(void *data);
+    const char *(*get_connect_info)(void *data, uint32_t type);
+    bool (*can_try_to_connect)(void *data);
+};
+
+_Static_assert(sizeof(struct obs_service_info_abi) == 216, "obs_service_info ABI mismatch");
+
+typedef void (*obs_register_service_s_fn)(const struct obs_service_info_abi *info, size_t size);
+typedef bool (*obs_enum_service_types_fn)(size_t idx, const char **id);
+typedef void *(*obs_service_create_fn)(const char *id, const char *name, void *settings, void *hotkey_data);
+typedef void (*obs_service_release_fn)(void *service);
+typedef void (*obs_output_set_service_fn)(void *output, void *service);
+typedef uint64_t (*obs_output_get_total_bytes_fn)(const void *output);
+typedef uint32_t (*obs_output_get_total_frames_fn)(const void *output);
+typedef int (*obs_output_get_frames_dropped_fn)(const void *output);
+typedef float (*obs_output_get_congestion_fn)(const void *output);
+typedef void *(*obs_output_get_proc_handler_fn)(const void *output);
+typedef bool (*proc_handler_call_fn)(void *handler, const char *name, calldata_abi_t *params);
+
 typedef void (*obs_log_handler_fn)(int log_level, const char *msg, va_list args, void *param);
 typedef void (*base_get_log_handler_fn)(obs_log_handler_fn *handler, void **param);
 typedef void (*base_set_log_handler_fn)(obs_log_handler_fn handler, void *param);
@@ -216,9 +272,76 @@ static obs_volmeter_add_callback_fn g_fn_volmeter_add_cb = NULL;
 static obs_volmeter_remove_callback_fn g_fn_volmeter_remove_cb = NULL;
 static base_get_log_handler_fn g_fn_get_log_handler = NULL;
 static base_set_log_handler_fn g_fn_set_log_handler = NULL;
+static obs_register_service_s_fn g_fn_reg_service = NULL;
+static obs_enum_service_types_fn g_fn_enum_service_types = NULL;
+static obs_service_create_fn g_fn_service_create = NULL;
+static obs_service_release_fn g_fn_service_release = NULL;
+static obs_output_set_service_fn g_fn_output_set_service = NULL;
+static obs_output_get_total_bytes_fn g_fn_output_total_bytes = NULL;
+static obs_output_get_total_frames_fn g_fn_output_total_frames = NULL;
+static obs_output_get_frames_dropped_fn g_fn_output_frames_dropped = NULL;
+static obs_output_get_congestion_fn g_fn_output_congestion = NULL;
+static obs_output_get_proc_handler_fn g_fn_output_proc_handler = NULL;
+static proc_handler_call_fn g_fn_proc_call = NULL;
 static obs_log_handler_fn g_prev_log_handler = NULL;
 static void *g_prev_log_param = NULL;
 static bool g_log_handler_installed = false;
+
+struct producer_rtmp_svc {
+    char url[1024];
+    char key[512];
+};
+
+static char g_next_rtmp_url[1024];
+static char g_next_rtmp_key[512];
+static bool g_rtmp_svc_registered = false;
+
+static const char *rtmp_svc_name(void *type_data) {
+    (void)type_data;
+    return "Producer Custom RTMP";
+}
+
+static const char *rtmp_svc_protocol(void *data) {
+    (void)data;
+    return "RTMP";
+}
+
+static void *rtmp_svc_create(void *settings, void *service) {
+    (void)settings;
+    (void)service;
+    struct producer_rtmp_svc *s = (struct producer_rtmp_svc *)calloc(1, sizeof(*s));
+    if (!s) return NULL;
+    strncpy(s->url, g_next_rtmp_url, sizeof(s->url) - 1);
+    strncpy(s->key, g_next_rtmp_key, sizeof(s->key) - 1);
+    return s;
+}
+
+static void rtmp_svc_destroy(void *data) {
+    if (!data) return;
+    SecureZeroMemory(data, sizeof(struct producer_rtmp_svc));
+    free(data);
+}
+
+static const char *rtmp_svc_connect_info(void *data, uint32_t type) {
+    const struct producer_rtmp_svc *s = (const struct producer_rtmp_svc *)data;
+    if (!s) return NULL;
+    if (type == 0) return s->url;
+    if (type == 2) return s->key;
+    return NULL;
+}
+
+static const char *rtmp_svc_url(void *data) {
+    return rtmp_svc_connect_info(data, 0);
+}
+
+static const char *rtmp_svc_key(void *data) {
+    return rtmp_svc_connect_info(data, 2);
+}
+
+static bool rtmp_svc_can_connect(void *data) {
+    (void)data;
+    return true;
+}
 
 static void obs_quiet_log_cb(int log_level, const char *msg, va_list args, void *param) {
     (void)log_level;
@@ -241,6 +364,20 @@ static void *g_rec_signals = NULL;
 static bool g_recording = false;
 static volatile LONG g_rec_stop_received = 0;
 static volatile LONG g_rec_stop_code = 0;
+
+static void *g_stream_out = NULL;
+static void *g_stream_svc = NULL;
+static void *g_stream_venc = NULL;
+static void *g_stream_aenc = NULL;
+static void *g_stream_signals = NULL;
+static bool g_streaming = false;
+static volatile LONG g_stream_stop_received = 0;
+static volatile LONG g_stream_stop_code = 0;
+
+static void *g_replay_out = NULL;
+static void *g_replay_venc = NULL;
+static void *g_replay_aenc = NULL;
+static bool g_replay_active = false;
 
 static uint8_t g_frame_rgba[LIVE_BYTES];
 static bool g_has_frame = false;
@@ -369,6 +506,41 @@ static void rec_stopped_cb(void *data, void *cd) {
     InterlockedExchange(&g_rec_stop_received, 1);
 }
 
+static void stream_stopped_cb(void *data, void *cd) {
+    (void)data;
+    int64_t code = 0;
+    if (g_fn_calldata_get_data && cd) {
+        g_fn_calldata_get_data(cd, "code", &code, sizeof(code));
+    }
+    InterlockedExchange(&g_stream_stop_code, (LONG)code);
+    InterlockedExchange(&g_stream_stop_received, 1);
+}
+
+static void redact_secret_inplace(char *buf, const char *secret) {
+    if (!buf || !secret || secret[0] == '\0') return;
+    size_t slen = strlen(secret);
+    static const char kMask[] = "[REDACTED]";
+    size_t mlen = sizeof(kMask) - 1;
+    char tmp[1024];
+    size_t i = 0;
+    size_t j = 0;
+    size_t blen = strlen(buf);
+    while (i < blen && j + 1 < sizeof(tmp)) {
+        if (i + slen <= blen && strncmp(buf + i, secret, slen) == 0) {
+            size_t cp = mlen;
+            if (j + cp >= sizeof(tmp)) cp = sizeof(tmp) - 1 - j;
+            memcpy(tmp + j, kMask, cp);
+            j += cp;
+            i += slen;
+        } else {
+            tmp[j++] = buf[i++];
+        }
+    }
+    tmp[j] = '\0';
+    strncpy(buf, tmp, 511);
+    buf[511] = '\0';
+}
+
 static void delete_file_with_retry(const wchar_t *path_w) {
     if (!path_w || path_w[0] == L'\0') return;
     for (int attempt = 0; attempt < 10; attempt++) {
@@ -388,6 +560,12 @@ static void cleanup_mux_helper(void) {
     }
     g_copied_mux_helper = false;
     g_copied_mux_path_w[0] = L'\0';
+}
+
+static void cleanup_mux_helper_if_idle(void) {
+    if (!g_recording && !g_replay_active) {
+        cleanup_mux_helper();
+    }
 }
 
 static void stage_probe_helpers(void) {
@@ -523,6 +701,13 @@ static void clear_obs_fns(void) {
     g_fn_volmeter_attach = NULL; g_fn_volmeter_detach = NULL;
     g_fn_volmeter_add_cb = NULL; g_fn_volmeter_remove_cb = NULL;
     g_fn_get_log_handler = NULL; g_fn_set_log_handler = NULL;
+    g_fn_reg_service = NULL; g_fn_enum_service_types = NULL;
+    g_fn_service_create = NULL; g_fn_service_release = NULL;
+    g_fn_output_set_service = NULL; g_fn_output_total_bytes = NULL;
+    g_fn_output_total_frames = NULL; g_fn_output_frames_dropped = NULL;
+    g_fn_output_congestion = NULL; g_fn_output_proc_handler = NULL;
+    g_fn_proc_call = NULL;
+    g_rtmp_svc_registered = false;
 }
 
 static void teardown_locked(bool call_shutdown) {
@@ -648,6 +833,17 @@ static bool load_obs_symbols(HMODULE mod) {
     g_fn_volmeter_remove_cb = (obs_volmeter_remove_callback_fn)GetProcAddress(mod, "obs_volmeter_remove_callback");
     g_fn_get_log_handler = (base_get_log_handler_fn)GetProcAddress(mod, "base_get_log_handler");
     g_fn_set_log_handler = (base_set_log_handler_fn)GetProcAddress(mod, "base_set_log_handler");
+    g_fn_reg_service = (obs_register_service_s_fn)GetProcAddress(mod, "obs_register_service_s");
+    g_fn_enum_service_types = (obs_enum_service_types_fn)GetProcAddress(mod, "obs_enum_service_types");
+    g_fn_service_create = (obs_service_create_fn)GetProcAddress(mod, "obs_service_create");
+    g_fn_service_release = (obs_service_release_fn)GetProcAddress(mod, "obs_service_release");
+    g_fn_output_set_service = (obs_output_set_service_fn)GetProcAddress(mod, "obs_output_set_service");
+    g_fn_output_total_bytes = (obs_output_get_total_bytes_fn)GetProcAddress(mod, "obs_output_get_total_bytes");
+    g_fn_output_total_frames = (obs_output_get_total_frames_fn)GetProcAddress(mod, "obs_output_get_total_frames");
+    g_fn_output_frames_dropped = (obs_output_get_frames_dropped_fn)GetProcAddress(mod, "obs_output_get_frames_dropped");
+    g_fn_output_congestion = (obs_output_get_congestion_fn)GetProcAddress(mod, "obs_output_get_congestion");
+    g_fn_output_proc_handler = (obs_output_get_proc_handler_fn)GetProcAddress(mod, "obs_output_get_proc_handler");
+    g_fn_proc_call = (proc_handler_call_fn)GetProcAddress(mod, "proc_handler_call");
 
     return g_fn_startup && g_fn_shutdown && g_fn_init && g_fn_add_data_path
         && g_fn_reset_video && g_fn_reset_audio && g_fn_get_video && g_fn_get_audio
@@ -715,6 +911,32 @@ static void load_safe_core_modules(const char *obs_root_utf8) {
         }
     }
     if (g_fn_post_load_modules) g_fn_post_load_modules();
+}
+
+static void register_offline_rtmp_service_locked(void) {
+    if (g_rtmp_svc_registered || !g_fn_reg_service) return;
+    if (g_fn_enum_service_types) {
+        const char *id = NULL;
+        for (size_t i = 0; g_fn_enum_service_types(i, &id); i++) {
+            if (id && strcmp(id, "producer_rtmp_custom") == 0) {
+                g_rtmp_svc_registered = true;
+                return;
+            }
+        }
+    }
+    struct obs_service_info_abi info;
+    memset(&info, 0, sizeof(info));
+    info.id = "producer_rtmp_custom";
+    info.get_name = rtmp_svc_name;
+    info.create = rtmp_svc_create;
+    info.destroy = rtmp_svc_destroy;
+    info.get_url = rtmp_svc_url;
+    info.get_key = rtmp_svc_key;
+    info.get_protocol = rtmp_svc_protocol;
+    info.get_connect_info = rtmp_svc_connect_info;
+    info.can_try_to_connect = rtmp_svc_can_connect;
+    g_fn_reg_service(&info, sizeof(info));
+    g_rtmp_svc_registered = true;
 }
 
 // Returns 1 if live OBS D3D11 + 48kHz audio session started safely, 0 on refusal/failure.
@@ -880,6 +1102,7 @@ int32_t producer_obs_live_start(
     stage_probe_helpers();
     load_safe_core_modules(obs_root_utf8);
     cleanup_probe_helpers();
+    register_offline_rtmp_service_locked();
 
     g_scene = g_fn_scene_create("Producer Live");
     if (!g_scene) {
@@ -1002,7 +1225,7 @@ static bool stop_recording_impl(uint8_t *err_buf, size_t err_cap, uint32_t *out_
     g_aenc = NULL;
     g_rec_signals = NULL;
     g_recording = false;
-    cleanup_mux_helper();
+    cleanup_mux_helper_if_idle();
     LeaveCriticalSection(&g_lock);
 
     if (stop_code != 0) {
@@ -1012,11 +1235,126 @@ static bool stop_recording_impl(uint8_t *err_buf, size_t err_cap, uint32_t *out_
     return true;
 }
 
+static bool stop_stream_impl(uint8_t *err_buf, size_t err_cap, uint32_t *out_err_len) {
+    ensure_lock();
+    if (out_err_len) *out_err_len = 0;
+
+    EnterCriticalSection(&g_lock);
+    if (!g_streaming || !g_stream_out) {
+        LeaveCriticalSection(&g_lock);
+        return true;
+    }
+    void *output = g_stream_out;
+    void *svc = g_stream_svc;
+    void *venc = g_stream_venc;
+    void *aenc = g_stream_aenc;
+    void *signals = g_stream_signals;
+    obs_output_stop_fn fn_stop = g_fn_output_stop;
+    obs_output_force_stop_fn fn_force = g_fn_output_force_stop;
+    obs_output_active_fn fn_active = g_fn_output_active;
+    obs_output_release_fn fn_out_rel = g_fn_output_release;
+    obs_service_release_fn fn_svc_rel = g_fn_service_release;
+    obs_encoder_release_fn fn_enc_rel = g_fn_enc_release;
+    signal_handler_disconnect_fn fn_sig_disc = g_fn_sig_disconnect;
+    obs_wait_for_destroy_queue_fn fn_wait = g_fn_wait_destroy;
+    LeaveCriticalSection(&g_lock);
+
+    if (fn_stop) fn_stop(output);
+
+    ULONGLONG deadline = GetTickCount64() + 4000u;
+    while (fn_active && fn_active(output) && GetTickCount64() < deadline) {
+        Sleep(10);
+    }
+    if (fn_active && fn_active(output)) {
+        if (fn_force) fn_force(output);
+        ULONGLONG grace = GetTickCount64() + 2000u;
+        while (fn_active(output) && GetTickCount64() < grace) {
+            Sleep(10);
+        }
+    }
+    ULONGLONG sig_deadline = GetTickCount64() + 500u;
+    while (InterlockedCompareExchange(&g_stream_stop_received, 0, 0) == 0 && GetTickCount64() < sig_deadline) {
+        Sleep(5);
+    }
+
+    if (signals && fn_sig_disc) {
+        fn_sig_disc(signals, "stop", stream_stopped_cb, NULL);
+    }
+    if (fn_out_rel) fn_out_rel(output);
+    if (fn_wait) fn_wait();
+    if (svc && fn_svc_rel) fn_svc_rel(svc);
+    if (venc && fn_enc_rel) fn_enc_rel(venc);
+    if (aenc && fn_enc_rel) fn_enc_rel(aenc);
+    if (fn_wait) fn_wait();
+
+    EnterCriticalSection(&g_lock);
+    g_stream_out = NULL;
+    g_stream_svc = NULL;
+    g_stream_venc = NULL;
+    g_stream_aenc = NULL;
+    g_stream_signals = NULL;
+    g_streaming = false;
+    LeaveCriticalSection(&g_lock);
+    return true;
+}
+
+static bool stop_replay_impl(uint8_t *err_buf, size_t err_cap, uint32_t *out_err_len) {
+    ensure_lock();
+    if (out_err_len) *out_err_len = 0;
+
+    EnterCriticalSection(&g_lock);
+    if (!g_replay_active || !g_replay_out) {
+        LeaveCriticalSection(&g_lock);
+        return true;
+    }
+    void *output = g_replay_out;
+    void *venc = g_replay_venc;
+    void *aenc = g_replay_aenc;
+    obs_output_stop_fn fn_stop = g_fn_output_stop;
+    obs_output_force_stop_fn fn_force = g_fn_output_force_stop;
+    obs_output_active_fn fn_active = g_fn_output_active;
+    obs_output_release_fn fn_out_rel = g_fn_output_release;
+    obs_encoder_release_fn fn_enc_rel = g_fn_enc_release;
+    obs_wait_for_destroy_queue_fn fn_wait = g_fn_wait_destroy;
+    LeaveCriticalSection(&g_lock);
+
+    if (fn_stop) fn_stop(output);
+
+    ULONGLONG deadline = GetTickCount64() + 6000u;
+    while (fn_active && fn_active(output) && GetTickCount64() < deadline) {
+        Sleep(10);
+    }
+    if (fn_active && fn_active(output)) {
+        if (fn_force) fn_force(output);
+        ULONGLONG grace = GetTickCount64() + 2000u;
+        while (fn_active(output) && GetTickCount64() < grace) {
+            Sleep(10);
+        }
+    }
+
+    if (fn_out_rel) fn_out_rel(output);
+    if (fn_wait) fn_wait();
+    if (venc && fn_enc_rel) fn_enc_rel(venc);
+    if (aenc && fn_enc_rel) fn_enc_rel(aenc);
+    if (fn_wait) fn_wait();
+
+    EnterCriticalSection(&g_lock);
+    g_replay_out = NULL;
+    g_replay_venc = NULL;
+    g_replay_aenc = NULL;
+    g_replay_active = false;
+    cleanup_mux_helper_if_idle();
+    LeaveCriticalSection(&g_lock);
+    return true;
+}
+
 int32_t producer_obs_live_stop(void) {
     ensure_lock();
     uint8_t dummy[64];
     uint32_t dummy_len = 0;
     stop_recording_impl(dummy, sizeof(dummy), &dummy_len);
+    stop_stream_impl(dummy, sizeof(dummy), &dummy_len);
+    stop_replay_impl(dummy, sizeof(dummy), &dummy_len);
 
     EnterCriticalSection(&g_lock);
     if (!g_active && !g_obs_mod) {
@@ -1296,6 +1634,496 @@ int32_t producer_obs_record_is_active(void) {
     int32_t rec = g_recording ? 1 : 0;
     LeaveCriticalSection(&g_lock);
     return rec;
+}
+
+static size_t fill_encoder_candidates(const char *req_enc, const char *candidates[6]) {
+    size_t n_cand = 0;
+    if (!req_enc || req_enc[0] == '\0' || strcmp(req_enc, "auto") == 0) {
+        candidates[n_cand++] = "h264_texture_amf";
+        candidates[n_cand++] = "amd_amf_h264";
+        candidates[n_cand++] = "jim_nvenc";
+        candidates[n_cand++] = "obs_nvenc_h264_tex";
+        candidates[n_cand++] = "obs_nvenc_h264";
+        candidates[n_cand++] = "obs_x264";
+    } else if (strcmp(req_enc, "jim_nvenc") == 0) {
+        candidates[n_cand++] = "jim_nvenc";
+        candidates[n_cand++] = "obs_nvenc_h264_tex";
+        candidates[n_cand++] = "obs_nvenc_h264";
+        candidates[n_cand++] = "h264_texture_amf";
+        candidates[n_cand++] = "amd_amf_h264";
+        candidates[n_cand++] = "obs_x264";
+    } else if (strcmp(req_enc, "amd_amf_h264") == 0) {
+        candidates[n_cand++] = "h264_texture_amf";
+        candidates[n_cand++] = "amd_amf_h264";
+        candidates[n_cand++] = "obs_x264";
+    } else {
+        candidates[n_cand++] = req_enc;
+        candidates[n_cand++] = "obs_x264";
+    }
+    return n_cand;
+}
+
+int32_t producer_obs_stream_start(
+    const uint8_t *url_ptr,
+    size_t url_len,
+    const uint8_t *key_ptr,
+    size_t key_len,
+    const uint8_t *enc_ptr,
+    size_t enc_len,
+    uint32_t bitrate_kbps,
+    uint8_t *used_enc_buf,
+    size_t used_enc_cap,
+    uint32_t *out_used_enc_len,
+    uint8_t *err_buf,
+    size_t err_cap,
+    uint32_t *out_err_len
+) {
+    ensure_lock();
+    if (out_err_len) *out_err_len = 0;
+    if (out_used_enc_len) *out_used_enc_len = 0;
+
+    if (!url_ptr || url_len < 8 || url_len >= 1024) {
+        write_err(err_buf, err_cap, out_err_len, "Invalid RTMP server URL.");
+        return 0;
+    }
+    if (!key_ptr || key_len == 0 || key_len >= 512) {
+        write_err(err_buf, err_cap, out_err_len, "Enter a stream key before starting a live stream.");
+        return 0;
+    }
+
+    char url_buf[1024];
+    char key_buf[512];
+    memcpy(url_buf, url_ptr, url_len);
+    url_buf[url_len] = '\0';
+    memcpy(key_buf, key_ptr, key_len);
+    key_buf[key_len] = '\0';
+
+    if (strncmp(url_buf, "rtmp://", 7) != 0 && strncmp(url_buf, "rtmps://", 8) != 0) {
+        SecureZeroMemory(key_buf, sizeof(key_buf));
+        write_err(err_buf, err_cap, out_err_len, "Server URL must begin with rtmp:// or rtmps://.");
+        return 0;
+    }
+
+    char req_enc[64];
+    req_enc[0] = '\0';
+    if (enc_ptr && enc_len > 0 && enc_len < sizeof(req_enc)) {
+        memcpy(req_enc, enc_ptr, enc_len);
+        req_enc[enc_len] = '\0';
+    }
+
+    EnterCriticalSection(&g_lock);
+    if (!g_active) {
+        LeaveCriticalSection(&g_lock);
+        SecureZeroMemory(key_buf, sizeof(key_buf));
+        write_err(err_buf, err_cap, out_err_len, "Start live OBS session before streaming.");
+        return 0;
+    }
+    if (g_streaming) {
+        LeaveCriticalSection(&g_lock);
+        SecureZeroMemory(key_buf, sizeof(key_buf));
+        write_err(err_buf, err_cap, out_err_len, "A live RTMP stream is already active.");
+        return 0;
+    }
+    if (!g_fn_service_create || !g_fn_service_release || !g_fn_output_set_service || !g_fn_reg_service) {
+        LeaveCriticalSection(&g_lock);
+        SecureZeroMemory(key_buf, sizeof(key_buf));
+        write_err(err_buf, err_cap, out_err_len, "OBS service streaming symbols are unavailable.");
+        return 0;
+    }
+    if (!encoder_type_exists("ffmpeg_aac")) {
+        LeaveCriticalSection(&g_lock);
+        SecureZeroMemory(key_buf, sizeof(key_buf));
+        write_err(err_buf, err_cap, out_err_len, "ffmpeg_aac audio encoder is not registered.");
+        return 0;
+    }
+
+    register_offline_rtmp_service_locked();
+
+    strncpy(g_next_rtmp_url, url_buf, sizeof(g_next_rtmp_url) - 1);
+    g_next_rtmp_url[sizeof(g_next_rtmp_url) - 1] = '\0';
+    strncpy(g_next_rtmp_key, key_buf, sizeof(g_next_rtmp_key) - 1);
+    g_next_rtmp_key[sizeof(g_next_rtmp_key) - 1] = '\0';
+
+    void *svc = g_fn_service_create("producer_rtmp_custom", "Producer RTMP Service", NULL, NULL);
+    SecureZeroMemory(g_next_rtmp_url, sizeof(g_next_rtmp_url));
+    SecureZeroMemory(g_next_rtmp_key, sizeof(g_next_rtmp_key));
+    if (!svc) {
+        LeaveCriticalSection(&g_lock);
+        SecureZeroMemory(key_buf, sizeof(key_buf));
+        write_err(err_buf, err_cap, out_err_len, "Failed to create offline custom RTMP service.");
+        return 0;
+    }
+
+    uint32_t kbps = bitrate_kbps >= 500 ? bitrate_kbps : 4500;
+    char venc_json[256];
+    snprintf(venc_json, sizeof(venc_json),
+        "{\"rate_control\":\"CBR\",\"bitrate\":%u,\"keyint_sec\":2}", kbps);
+
+    const char *candidates[6];
+    size_t n_cand = fill_encoder_candidates(req_enc, candidates);
+
+    char last_msg[512];
+    snprintf(last_msg, sizeof(last_msg), "No H.264 encoder available for RTMP output (AMF/NVENC/x264).");
+    void *output = NULL;
+    void *venc = NULL;
+    void *aenc = NULL;
+    void *signals = NULL;
+    const char *chosen_enc = "";
+    bool started = false;
+
+    for (size_t i = 0; i < n_cand; i++) {
+        if (!encoder_type_exists(candidates[i])) continue;
+
+        output = g_fn_output_create("rtmp_output", "Producer Live Stream", NULL, NULL);
+        if (!output) {
+            snprintf(last_msg, sizeof(last_msg), "rtmp_output unavailable (obs-outputs module missing).");
+            break;
+        }
+        g_fn_output_set_service(output, svc);
+
+        void *venc_cfg = g_fn_data_from_json(venc_json);
+        venc = g_fn_venc_create(candidates[i], "Producer Stream Video", venc_cfg, NULL);
+        if (venc_cfg) g_fn_data_release(venc_cfg);
+        if (!venc) {
+            g_fn_output_release(output);
+            g_fn_wait_destroy();
+            output = NULL;
+            snprintf(last_msg, sizeof(last_msg), "Stream encoder %s failed to create.", candidates[i]);
+            continue;
+        }
+
+        void *aenc_cfg = g_fn_data_from_json("{\"bitrate\":160}");
+        aenc = g_fn_aenc_create("ffmpeg_aac", "Producer Stream Audio", aenc_cfg, 0, NULL);
+        if (aenc_cfg) g_fn_data_release(aenc_cfg);
+        if (!aenc) {
+            g_fn_enc_release(venc);
+            g_fn_output_release(output);
+            g_fn_wait_destroy();
+            output = NULL; venc = NULL;
+            snprintf(last_msg, sizeof(last_msg), "ffmpeg_aac stream audio encoder unavailable.");
+            continue;
+        }
+
+        g_fn_enc_set_video(venc, g_fn_get_video());
+        g_fn_enc_set_audio(aenc, g_fn_get_audio());
+        g_fn_output_set_venc(output, venc);
+        g_fn_output_set_aenc(output, aenc, 0);
+
+        InterlockedExchange(&g_stream_stop_received, 0);
+        InterlockedExchange(&g_stream_stop_code, 0);
+        signals = g_fn_output_signals ? g_fn_output_signals(output) : NULL;
+        if (signals && g_fn_sig_connect) {
+            g_fn_sig_connect(signals, "stop", stream_stopped_cb, NULL);
+        }
+
+        if (g_fn_output_start(output)) {
+            chosen_enc = candidates[i];
+            started = true;
+            break;
+        }
+
+        const char *le = g_fn_output_last_error ? g_fn_output_last_error(output) : NULL;
+        snprintf(last_msg, sizeof(last_msg), "rtmp_output start(%s) failed: %s",
+            candidates[i], (le && le[0]) ? le : "unknown error");
+        redact_secret_inplace(last_msg, key_buf);
+        if (signals && g_fn_sig_disconnect) {
+            g_fn_sig_disconnect(signals, "stop", stream_stopped_cb, NULL);
+        }
+        g_fn_output_release(output);
+        g_fn_wait_destroy();
+        g_fn_enc_release(venc);
+        g_fn_enc_release(aenc);
+        g_fn_wait_destroy();
+        output = NULL; venc = NULL; aenc = NULL; signals = NULL;
+    }
+
+    if (!started) {
+        g_fn_service_release(svc);
+        g_fn_wait_destroy();
+        LeaveCriticalSection(&g_lock);
+        redact_secret_inplace(last_msg, key_buf);
+        SecureZeroMemory(key_buf, sizeof(key_buf));
+        write_err(err_buf, err_cap, out_err_len, last_msg);
+        return 0;
+    }
+
+    g_stream_out = output;
+    g_stream_svc = svc;
+    g_stream_venc = venc;
+    g_stream_aenc = aenc;
+    g_stream_signals = signals;
+    g_streaming = true;
+    if (used_enc_buf && used_enc_cap > 0 && out_used_enc_len) {
+        size_t n = strlen(chosen_enc);
+        if (n > used_enc_cap) n = used_enc_cap;
+        memcpy(used_enc_buf, chosen_enc, n);
+        *out_used_enc_len = (uint32_t)n;
+    }
+    LeaveCriticalSection(&g_lock);
+    SecureZeroMemory(key_buf, sizeof(key_buf));
+    return 1;
+}
+
+int32_t producer_obs_stream_stop(
+    uint8_t *err_buf,
+    size_t err_cap,
+    uint32_t *out_err_len
+) {
+    return stop_stream_impl(err_buf, err_cap, out_err_len) ? 1 : 0;
+}
+
+int32_t producer_obs_stream_stats(
+    int32_t *out_active,
+    uint64_t *out_bytes,
+    uint32_t *out_frames,
+    int32_t *out_dropped,
+    float *out_congestion,
+    int32_t *out_stop_code
+) {
+    ensure_lock();
+    EnterCriticalSection(&g_lock);
+    int32_t active = 0;
+    uint64_t bytes = 0;
+    uint32_t frames = 0;
+    int32_t dropped = 0;
+    float cong = 0.0f;
+    if (g_streaming && g_stream_out) {
+        active = (g_fn_output_active && g_fn_output_active(g_stream_out)) ? 1 : 0;
+        if (g_fn_output_total_bytes) bytes = g_fn_output_total_bytes(g_stream_out);
+        if (g_fn_output_total_frames) frames = g_fn_output_total_frames(g_stream_out);
+        if (g_fn_output_frames_dropped) dropped = (int32_t)g_fn_output_frames_dropped(g_stream_out);
+        if (g_fn_output_congestion) cong = g_fn_output_congestion(g_stream_out);
+    }
+    int32_t stop_code = (int32_t)InterlockedCompareExchange(&g_stream_stop_code, 0, 0);
+    LeaveCriticalSection(&g_lock);
+    if (out_active) *out_active = active;
+    if (out_bytes) *out_bytes = bytes;
+    if (out_frames) *out_frames = frames;
+    if (out_dropped) *out_dropped = dropped;
+    if (out_congestion) *out_congestion = cong;
+    if (out_stop_code) *out_stop_code = stop_code;
+    return 1;
+}
+
+int32_t producer_obs_replay_start(
+    const uint8_t *dir_ptr,
+    size_t dir_len,
+    uint32_t max_secs,
+    uint32_t max_mb,
+    const uint8_t *enc_ptr,
+    size_t enc_len,
+    uint32_t bitrate_kbps,
+    uint8_t *used_enc_buf,
+    size_t used_enc_cap,
+    uint32_t *out_used_enc_len,
+    uint8_t *err_buf,
+    size_t err_cap,
+    uint32_t *out_err_len
+) {
+    ensure_lock();
+    if (out_err_len) *out_err_len = 0;
+    if (out_used_enc_len) *out_used_enc_len = 0;
+
+    if (!dir_ptr || dir_len == 0 || dir_len > 2048) {
+        write_err(err_buf, err_cap, out_err_len, "Invalid replay output directory.");
+        return 0;
+    }
+
+    char dir_utf8[2049];
+    memcpy(dir_utf8, dir_ptr, dir_len);
+    dir_utf8[dir_len] = '\0';
+    char esc_dir[4200];
+    json_escape_path(dir_utf8, esc_dir, sizeof(esc_dir));
+
+    char req_enc[64];
+    req_enc[0] = '\0';
+    if (enc_ptr && enc_len > 0 && enc_len < sizeof(req_enc)) {
+        memcpy(req_enc, enc_ptr, enc_len);
+        req_enc[enc_len] = '\0';
+    }
+
+    EnterCriticalSection(&g_lock);
+    if (!g_active) {
+        LeaveCriticalSection(&g_lock);
+        write_err(err_buf, err_cap, out_err_len, "Start live OBS session before starting replay buffer.");
+        return 0;
+    }
+    if (g_replay_active) {
+        LeaveCriticalSection(&g_lock);
+        write_err(err_buf, err_cap, out_err_len, "Instant replay buffer is already active.");
+        return 0;
+    }
+    if (!ensure_mux_helper_beside_exe()) {
+        LeaveCriticalSection(&g_lock);
+        write_err(err_buf, err_cap, out_err_len, "obs-ffmpeg-mux.exe helper is unavailable.");
+        return 0;
+    }
+    if (!encoder_type_exists("ffmpeg_aac")) {
+        cleanup_mux_helper_if_idle();
+        LeaveCriticalSection(&g_lock);
+        write_err(err_buf, err_cap, out_err_len, "ffmpeg_aac audio encoder is not registered.");
+        return 0;
+    }
+
+    uint32_t secs = max_secs >= 5 ? max_secs : 20;
+    uint32_t mb = max_mb >= 64 ? max_mb : 256;
+    char out_json[4600];
+    snprintf(out_json, sizeof(out_json),
+        "{\"directory\":\"%s\",\"format\":\"Replay %%CCYY-%%MM-%%DD %%hh-%%mm-%%ss\",\"extension\":\"mkv\",\"max_time_sec\":%u,\"max_size_mb\":%u,\"allow_spaces\":true}",
+        esc_dir, secs, mb);
+
+    uint32_t kbps = bitrate_kbps >= 500 ? bitrate_kbps : 8000;
+    char venc_json[256];
+    snprintf(venc_json, sizeof(venc_json),
+        "{\"rate_control\":\"CBR\",\"bitrate\":%u,\"keyint_sec\":1}", kbps);
+
+    const char *candidates[6];
+    size_t n_cand = fill_encoder_candidates(req_enc, candidates);
+
+    char last_msg[512];
+    snprintf(last_msg, sizeof(last_msg), "No H.264 encoder available for replay_buffer.");
+    void *output = NULL;
+    void *venc = NULL;
+    void *aenc = NULL;
+    const char *chosen_enc = "";
+    bool started = false;
+
+    for (size_t i = 0; i < n_cand; i++) {
+        if (!encoder_type_exists(candidates[i])) continue;
+
+        void *out_cfg = g_fn_data_from_json(out_json);
+        if (!out_cfg) {
+            snprintf(last_msg, sizeof(last_msg), "Failed to construct replay_buffer settings.");
+            continue;
+        }
+        output = g_fn_output_create("replay_buffer", "Producer Replay Buffer", out_cfg, NULL);
+        g_fn_data_release(out_cfg);
+        if (!output) {
+            snprintf(last_msg, sizeof(last_msg), "replay_buffer output unavailable.");
+            break;
+        }
+
+        void *venc_cfg = g_fn_data_from_json(venc_json);
+        venc = g_fn_venc_create(candidates[i], "Producer Replay Video", venc_cfg, NULL);
+        if (venc_cfg) g_fn_data_release(venc_cfg);
+        if (!venc) {
+            g_fn_output_release(output);
+            g_fn_wait_destroy();
+            output = NULL;
+            snprintf(last_msg, sizeof(last_msg), "Replay encoder %s failed to create.", candidates[i]);
+            continue;
+        }
+
+        void *aenc_cfg = g_fn_data_from_json("{\"bitrate\":192}");
+        aenc = g_fn_aenc_create("ffmpeg_aac", "Producer Replay Audio", aenc_cfg, 0, NULL);
+        if (aenc_cfg) g_fn_data_release(aenc_cfg);
+        if (!aenc) {
+            g_fn_enc_release(venc);
+            g_fn_output_release(output);
+            g_fn_wait_destroy();
+            output = NULL; venc = NULL;
+            snprintf(last_msg, sizeof(last_msg), "ffmpeg_aac audio encoder unavailable.");
+            continue;
+        }
+
+        g_fn_enc_set_video(venc, g_fn_get_video());
+        g_fn_enc_set_audio(aenc, g_fn_get_audio());
+        g_fn_output_set_venc(output, venc);
+        g_fn_output_set_aenc(output, aenc, 0);
+
+        if (g_fn_output_start(output)) {
+            chosen_enc = candidates[i];
+            started = true;
+            break;
+        }
+
+        const char *le = g_fn_output_last_error ? g_fn_output_last_error(output) : NULL;
+        snprintf(last_msg, sizeof(last_msg), "replay_buffer start(%s) failed: %s",
+            candidates[i], (le && le[0]) ? le : "unknown error");
+        g_fn_output_release(output);
+        g_fn_wait_destroy();
+        g_fn_enc_release(venc);
+        g_fn_enc_release(aenc);
+        g_fn_wait_destroy();
+        output = NULL; venc = NULL; aenc = NULL;
+    }
+
+    if (!started) {
+        cleanup_mux_helper_if_idle();
+        LeaveCriticalSection(&g_lock);
+        write_err(err_buf, err_cap, out_err_len, last_msg);
+        return 0;
+    }
+
+    g_replay_out = output;
+    g_replay_venc = venc;
+    g_replay_aenc = aenc;
+    g_replay_active = true;
+    if (used_enc_buf && used_enc_cap > 0 && out_used_enc_len) {
+        size_t n = strlen(chosen_enc);
+        if (n > used_enc_cap) n = used_enc_cap;
+        memcpy(used_enc_buf, chosen_enc, n);
+        *out_used_enc_len = (uint32_t)n;
+    }
+    LeaveCriticalSection(&g_lock);
+    return 1;
+}
+
+int32_t producer_obs_replay_save(
+    uint8_t *err_buf,
+    size_t err_cap,
+    uint32_t *out_err_len
+) {
+    ensure_lock();
+    if (out_err_len) *out_err_len = 0;
+
+    EnterCriticalSection(&g_lock);
+    if (!g_replay_active || !g_replay_out) {
+        LeaveCriticalSection(&g_lock);
+        write_err(err_buf, err_cap, out_err_len, "Replay buffer is not active.");
+        return 0;
+    }
+    if (!g_fn_output_proc_handler || !g_fn_proc_call) {
+        LeaveCriticalSection(&g_lock);
+        write_err(err_buf, err_cap, out_err_len, "OBS proc_handler symbols are unavailable.");
+        return 0;
+    }
+    void *ph = g_fn_output_proc_handler(g_replay_out);
+    if (!ph) {
+        LeaveCriticalSection(&g_lock);
+        write_err(err_buf, err_cap, out_err_len, "replay_buffer proc_handler unavailable.");
+        return 0;
+    }
+    uint8_t stack[64];
+    memset(stack, 0, sizeof(stack));
+    calldata_abi_t cd;
+    cd.stack = stack;
+    cd.size = sizeof(size_t);
+    cd.capacity = sizeof(stack);
+    cd.fixed = true;
+    bool ok = g_fn_proc_call(ph, "save", &cd);
+    LeaveCriticalSection(&g_lock);
+    if (!ok) {
+        write_err(err_buf, err_cap, out_err_len, "replay_buffer save call returned false.");
+        return 0;
+    }
+    return 1;
+}
+
+int32_t producer_obs_replay_stop(
+    uint8_t *err_buf,
+    size_t err_cap,
+    uint32_t *out_err_len
+) {
+    return stop_replay_impl(err_buf, err_cap, out_err_len) ? 1 : 0;
+}
+
+int32_t producer_obs_replay_is_active(void) {
+    ensure_lock();
+    EnterCriticalSection(&g_lock);
+    int32_t active = g_replay_active ? 1 : 0;
+    LeaveCriticalSection(&g_lock);
+    return active;
 }
 
 int32_t producer_obs_live_copy_frame(

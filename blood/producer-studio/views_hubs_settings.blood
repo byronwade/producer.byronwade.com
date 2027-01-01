@@ -1442,11 +1442,8 @@ priv fn rec_file_note(file: str) -> str {
 }
 
 priv fn stream_service_url(service: str) -> str {
-    if service == "YouTube" { "rtmps://a.rtmps.youtube.com:443/live2" }
-    else if service == "Twitch" { "rtmps://ingest.global-contribute.live-video.net:443/app" }
-    else if service == "Kick" { "rtmps://fa723fc1b171.global-contribute.live-video.net:443/app" }
-    else if service == "Facebook" { "rtmps://rtmp-api.facebook.com:443/rtmp/" }
-    else { "Custom rtmp:// or rtmps:// address" }
+    let u = producer_studio.state.stream_service_url_default(service)
+    if u.len() > 0 { u } else { "Custom rtmp:// or rtmps:// address" }
 }
 
 priv fn stream_service_help(service: str) -> str {
@@ -1867,7 +1864,7 @@ pub fn draw_settings(
                             producer_studio.theme.divider_h(mut v, "sk_nd4", p)
                             shortcut_row("sk_edi", "Edit timeline", "Open monitor and multitrack timeline.", "Ctrl+4", p, mut v)
                             producer_studio.theme.divider_h(mut v, "sk_nd5", p)
-                            shortcut_row("sk_sb", "Show or hide sidebar", "Collapse between 240pt and 56pt rail.", "Ctrl+\\", p, mut v)
+                            shortcut_row("sk_sb", "Show or hide studio cards", "Toggle floating production and crew cards on Home.", "Ctrl+\\", p, mut v)
                             producer_studio.theme.divider_h(mut v, "sk_nd6", p)
                             shortcut_row("sk_esc", "Close or go back", "Dismiss overlays, exit cinema, or leave Settings.", "Esc", p, mut v)
                         }
@@ -2009,6 +2006,32 @@ pub fn draw_settings(
                                 }
                                 v.text("sr_url", stream_service_url(s.stream_service), mono)
                                 v.text("sr_hlp", stream_service_help(s.stream_service), quiet)
+                            }
+                            v.col("sr_ep", ui.Box { w: .Fill, gap: 10.0, style: inset }) { mut v =>
+                                v.row("sr_eph", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
+                                    v.text("sr_ept", "Live RTMP endpoint", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.5) }))
+                                    v.spacer("sr_epsp", .Fill, .Fixed { pt: 1.0 })
+                                    producer_studio.theme.badge_pill_filled(mut v, "sr_epb", "In memory only · never saved to disk", p.muted, p.neutral_pill_bg)
+                                    let has_key = s.stream_key_field.value.trim().len() > 0
+                                    producer_studio.theme.badge_pill_filled(mut v, "sr_kstat", if has_key { "Key set" } else { "Empty" }, if has_key { p.ok } else { p.muted }, if has_key { p.ok_bg } else { p.neutral_pill_bg })
+                                }
+                                v.col("sr_u_wrap", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
+                                    v.text("sr_ul", "Server URL", lbl)
+                                    producer_studio.theme.inset_text_field(mut v, "sr_uin", "rtmp://127.0.0.1:1935/live", s.stream_url_field, 30.0, p, |move change| .StreamUrlChange { change })
+                                }
+                                v.col("sr_k_wrap", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
+                                    v.text("sr_kl", "Stream key", lbl)
+                                    producer_studio.theme.inset_text_field(mut v, "sr_kin", "Paste key for this session only", s.stream_key_field, 30.0, p, |move change| .StreamKeyChange { change })
+                                }
+                                v.row("sr_act_r", ui.Box { w: .Fill, align: .Center, gap: 10.0 }) { mut v =>
+                                    v.button_box("sr_go", if s.store.streaming { "Stop stream" } else { "Start stream" }, .Hug, .Hug, if s.store.streaming { subtle } else { pri }, .ToggleLive)
+                                    if s.obs_live_active && s.store.streaming {
+                                        let kb = s.stream_total_bytes / 1024u64
+                                        v.text("sr_stats", "$kb KB sent · ${s.stream_dropped_frames} dropped", mono)
+                                    } else if !s.obs_live_active {
+                                        v.text("sr_hint", "Connect Live OBS in Devices to send real RTMP output.", quiet)
+                                    }
+                                }
                             }
                         }
                         v.text("sr_cd_h", "Countdown", h2)

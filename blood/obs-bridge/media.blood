@@ -68,6 +68,48 @@ pub extern service NativeWin {
         mut out_err_len: u32
     ) -> i32 = "producer_obs_record_stop"
     fn obs_record_is_active() -> i32 = "producer_obs_record_is_active"
+    fn obs_stream_start(
+        url: [u8],
+        key: [u8],
+        enc: [u8],
+        bitrate_kbps: u32,
+        mut used_enc_buf: [u8],
+        mut out_used_enc_len: u32,
+        mut err_buf: [u8],
+        mut out_err_len: u32
+    ) -> i32 = "producer_obs_stream_start"
+    fn obs_stream_stop(
+        mut err_buf: [u8],
+        mut out_err_len: u32
+    ) -> i32 = "producer_obs_stream_stop"
+    fn obs_stream_stats(
+        mut out_active: i32,
+        mut out_bytes: u64,
+        mut out_frames: u32,
+        mut out_dropped: i32,
+        mut out_congestion: f32,
+        mut out_stop_code: i32
+    ) -> i32 = "producer_obs_stream_stats"
+    fn obs_replay_start(
+        dir: [u8],
+        max_secs: u32,
+        max_mb: u32,
+        enc: [u8],
+        bitrate_kbps: u32,
+        mut used_enc_buf: [u8],
+        mut out_used_enc_len: u32,
+        mut err_buf: [u8],
+        mut out_err_len: u32
+    ) -> i32 = "producer_obs_replay_start"
+    fn obs_replay_save(
+        mut err_buf: [u8],
+        mut out_err_len: u32
+    ) -> i32 = "producer_obs_replay_save"
+    fn obs_replay_stop(
+        mut err_buf: [u8],
+        mut out_err_len: u32
+    ) -> i32 = "producer_obs_replay_stop"
+    fn obs_replay_is_active() -> i32 = "producer_obs_replay_is_active"
     fn sleep_ms(ms: u32) = "producer_sleep_ms"
     fn obs_meter_step(
         sample_db: f32,
@@ -109,6 +151,16 @@ pub struct LiveDevicesReport {
     pub microphones: Vec<LiveDevice>
     pub outputs: Vec<LiveDevice>
     pub encoders: Vec<str>
+}
+
+@derive(std.Json)
+pub struct LiveStreamStats {
+    pub active: bool
+    pub total_bytes: u64
+    pub total_frames: u32
+    pub dropped_frames: u32
+    pub congestion: f32
+    pub stop_code: i32
 }
 
 pub fn empty_live_devices() -> LiveDevicesReport {
@@ -311,6 +363,114 @@ pub fn obs_live_record_stop() -> Result<(), str> needs { NativeWin } {
 
 pub fn obs_live_is_recording() -> bool needs { NativeWin } {
     NativeWin.obs_record_is_active() != 0
+}
+
+pub fn obs_live_stream_start(server_url: str, stream_key: str, encoder_id: str, bitrate_kbps: u32) -> Result<str, str> needs { NativeWin } {
+    let ub = std.bytes.of_str(server_url)
+    let kb = std.bytes.of_str(stream_key)
+    let eb = std.bytes.of_str(encoder_id)
+    let used_buf = Vec.filled<u8>(64, 0)
+    let used_len: u32 = 0
+    let err_buf = Vec.filled<u8>(512, 0)
+    let err_len: u32 = 0
+    let rc = NativeWin.obs_stream_start(
+        ub.view_of(),
+        kb.view_of(),
+        eb.view_of(),
+        bitrate_kbps,
+        mut used_buf.items.slice_mut(0, 64),
+        mut used_len,
+        mut err_buf.items.slice_mut(0, 512),
+        mut err_len
+    )
+    if rc == 1 {
+        let un = std.num.min<u64>(used_len.to_u64(), 64)
+        let enc_str = std.text.from_utf8_slice(used_buf.slice(0, un).view_of()) catch { _ => encoder_id.clone() }
+        return .Ok(enc_str)
+    }
+    let en = std.num.min<u64>(err_len.to_u64(), 512)
+    let msg = std.text.from_utf8_slice(err_buf.slice(0, en).view_of()) catch { _ => "OBS stream failed to start." }
+    .Err(if msg.len() > 0 { msg } else { "OBS stream failed to start." })
+}
+
+pub fn obs_live_stream_stop() -> Result<(), str> needs { NativeWin } {
+    let err_buf = Vec.filled<u8>(512, 0)
+    let err_len: u32 = 0
+    let rc = NativeWin.obs_stream_stop(mut err_buf.items.slice_mut(0, 512), mut err_len)
+    if rc == 1 { return .Ok(()) }
+    let en = std.num.min<u64>(err_len.to_u64(), 512)
+    let msg = std.text.from_utf8_slice(err_buf.slice(0, en).view_of()) catch { _ => "OBS stream stop failed." }
+    .Err(if msg.len() > 0 { msg } else { "OBS stream stop failed." })
+}
+
+pub fn obs_live_stream_stats() -> LiveStreamStats needs { NativeWin } {
+    let active: i32 = 0
+    let bytes: u64 = 0
+    let frames: u32 = 0
+    let dropped: i32 = 0
+    let cong: f32 = 0.0
+    let code: i32 = 0
+    let _ = NativeWin.obs_stream_stats(mut active, mut bytes, mut frames, mut dropped, mut cong, mut code)
+    LiveStreamStats {
+        active: active != 0
+        total_bytes: bytes
+        total_frames: frames
+        dropped_frames: if dropped > 0 { dropped.to_u32() } else { 0u32 }
+        congestion: cong
+        stop_code: code
+    }
+}
+
+pub fn obs_live_replay_start(dir: str, max_secs: u32, max_mb: u32, encoder_id: str, bitrate_kbps: u32) -> Result<str, str> needs { NativeWin } {
+    let db = std.bytes.of_str(dir)
+    let eb = std.bytes.of_str(encoder_id)
+    let used_buf = Vec.filled<u8>(64, 0)
+    let used_len: u32 = 0
+    let err_buf = Vec.filled<u8>(512, 0)
+    let err_len: u32 = 0
+    let rc = NativeWin.obs_replay_start(
+        db.view_of(),
+        max_secs,
+        max_mb,
+        eb.view_of(),
+        bitrate_kbps,
+        mut used_buf.items.slice_mut(0, 64),
+        mut used_len,
+        mut err_buf.items.slice_mut(0, 512),
+        mut err_len
+    )
+    if rc == 1 {
+        let un = std.num.min<u64>(used_len.to_u64(), 64)
+        let enc_str = std.text.from_utf8_slice(used_buf.slice(0, un).view_of()) catch { _ => encoder_id.clone() }
+        return .Ok(enc_str)
+    }
+    let en = std.num.min<u64>(err_len.to_u64(), 512)
+    let msg = std.text.from_utf8_slice(err_buf.slice(0, en).view_of()) catch { _ => "Replay buffer failed to start." }
+    .Err(if msg.len() > 0 { msg } else { "Replay buffer failed to start." })
+}
+
+pub fn obs_live_replay_save() -> Result<(), str> needs { NativeWin } {
+    let err_buf = Vec.filled<u8>(512, 0)
+    let err_len: u32 = 0
+    let rc = NativeWin.obs_replay_save(mut err_buf.items.slice_mut(0, 512), mut err_len)
+    if rc == 1 { return .Ok(()) }
+    let en = std.num.min<u64>(err_len.to_u64(), 512)
+    let msg = std.text.from_utf8_slice(err_buf.slice(0, en).view_of()) catch { _ => "Replay save failed." }
+    .Err(if msg.len() > 0 { msg } else { "Replay save failed." })
+}
+
+pub fn obs_live_replay_stop() -> Result<(), str> needs { NativeWin } {
+    let err_buf = Vec.filled<u8>(512, 0)
+    let err_len: u32 = 0
+    let rc = NativeWin.obs_replay_stop(mut err_buf.items.slice_mut(0, 512), mut err_len)
+    if rc == 1 { return .Ok(()) }
+    let en = std.num.min<u64>(err_len.to_u64(), 512)
+    let msg = std.text.from_utf8_slice(err_buf.slice(0, en).view_of()) catch { _ => "Replay stop failed." }
+    .Err(if msg.len() > 0 { msg } else { "Replay stop failed." })
+}
+
+pub fn obs_live_replay_is_active() -> bool needs { NativeWin } {
+    NativeWin.obs_replay_is_active() != 0
 }
 
 pub fn sleep_ms(ms: u32) needs { NativeWin } {

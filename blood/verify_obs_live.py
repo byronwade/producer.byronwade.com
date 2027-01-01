@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import socket
 import subprocess
 import sys
 import tempfile
@@ -35,9 +36,9 @@ def obs64_running() -> bool:
         return False
 
 
-def ffprobe_mkv(mkv_path: Path) -> dict:
+def ffprobe_media(media_path: Path, min_duration_s: float = 0.5) -> dict:
     probe = subprocess.run(
-        ["ffprobe", "-v", "error", "-print_format", "json", "-show_format", "-show_streams", str(mkv_path)],
+        ["ffprobe", "-v", "error", "-print_format", "json", "-show_format", "-show_streams", str(media_path)],
         capture_output=True,
         text=True,
         timeout=20,
@@ -48,8 +49,8 @@ def ffprobe_mkv(mkv_path: Path) -> dict:
     streams = meta.get("streams", [])
     v_streams = [s for s in streams if s.get("codec_type") == "video"]
     a_streams = [s for s in streams if s.get("codec_type") == "audio"]
-    assert v_streams, f"No video stream in {mkv_path}: {meta}"
-    assert a_streams, f"No audio stream in {mkv_path}: {meta}"
+    assert v_streams, f"No video stream in {media_path}: {meta}"
+    assert a_streams, f"No audio stream in {media_path}: {meta}"
     v0 = v_streams[0]
     a0 = a_streams[0]
     duration_s = float(meta.get("format", {}).get("duration", 0.0))
@@ -57,15 +58,21 @@ def ffprobe_mkv(mkv_path: Path) -> dict:
     assert int(v0.get("width", 0)) == 1280 and int(v0.get("height", 0)) == 720, v0
     assert a0.get("codec_name") == "aac", a0
     assert str(a0.get("sample_rate")) == "48000", a0
-    assert duration_s >= 0.5, duration_s
+    assert duration_s >= min_duration_s, (media_path, duration_s, min_duration_s)
     return {
-        "mkv_bytes": meta["format"].get("size"),
+        "bytes": meta["format"].get("size"),
         "duration_s": round(duration_s, 3),
         "video_codec": v0.get("codec_name"),
         "resolution": f"{v0.get('width')}x{v0.get('height')}",
         "audio_codec": a0.get("codec_name"),
         "sample_rate": a0.get("sample_rate"),
     }
+
+
+def free_loopback_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
 
 
 def mcp_rpc(proc: subprocess.Popen, seq: int, method: str, params: dict | None = None) -> dict:
@@ -130,7 +137,7 @@ def run_mcp_live_test(state_dir: Path) -> dict:
             "session_mode": "live",
             "encoder_used": started["encoder_used"],
             "devices": status["devices"],
-            "ffprobe": ffprobe_mkv(mkv_path),
+            "ffprobe": ffprobe_media(mkv_path, 0.5),
         }
     finally:
         if proc.poll() is None:
@@ -152,22 +159,55 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="producer-obs-live-") as raw_td:
         root = Path(raw_td)
         out_mkv = root / "live_smoke.mkv"
-        proc = subprocess.run(
-            [str(APP_EXE), "--obs-live-smoke", str(out_mkv)],
-            capture_output=True,
+        out_flv = root / "stream_loopback.flv"
+        port = free_loopback_port()
+        canary_key = "PRODUCER_SECRET_CANARY_KEY_987654"
+        rtmp_url = f"rtmp://127.0.0.1:{port}/live"
+        sink_cmd = [
+            "ffmpeg", "-y", "-v", "error",
+            "-listen", "1", "-timeout", "20",
+            "-f", "flv", "-i", f"{rtmp_url}/{canary_key}",
+            "-c", "copy", str(out_flv),
+        ]
+        sink = subprocess.Popen(
+            sink_cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             text=True,
-            timeout=45,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
-        stdout_lines = [ln.strip() for ln in proc.stdout.splitlines() if ln.strip().startswith("{")]
-        if not stdout_lines:
-            raise RuntimeError(
-                f"Expected JSON from --obs-live-smoke (rc={proc.returncode}): "
-                f"stdout={proc.stdout!r} stderr={proc.stderr!r}"
+        try:
+            time.sleep(0.35)
+            proc = subprocess.run(
+                [
+                    str(APP_EXE),
+                    "--obs-live-smoke", str(out_mkv),
+                    "--rtmp-url", rtmp_url,
+                    "--rtmp-key", canary_key,
+                ],
+                capture_output=True,
+                text=True,
+                timeout=60,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
-        report = json.loads(stdout_lines[-1])
-        if proc.returncode != 0 or not report.get("passed"):
-            raise RuntimeError(f"OBS live smoke failed (rc={proc.returncode}): {report}")
+            assert canary_key not in proc.stdout and canary_key not in proc.stderr, "Canary stream key leaked in process output!"
+            stdout_lines = [ln.strip() for ln in proc.stdout.splitlines() if ln.strip().startswith("{")]
+            if not stdout_lines:
+                raise RuntimeError(
+                    f"Expected JSON from --obs-live-smoke (rc={proc.returncode}): "
+                    f"stdout={proc.stdout!r} stderr={proc.stderr!r}"
+                )
+            report = json.loads(stdout_lines[-1])
+            if proc.returncode != 0 or not report.get("passed"):
+                raise RuntimeError(f"OBS live smoke failed (rc={proc.returncode}): {report}")
+
+            sink_out, sink_err = sink.communicate(timeout=15)
+            if sink.returncode != 0:
+                raise RuntimeError(f"FFmpeg RTMP loopback sink failed (rc={sink.returncode}): {sink_out!r} {sink_err!r}")
+        finally:
+            if sink.poll() is None:
+                sink.kill()
+                sink.wait(timeout=5)
 
         assert report["frames_received"] >= 10, report
         assert report["non_black_pixels"] > 10000, report
@@ -175,10 +215,23 @@ def main() -> int:
         assert isinstance(report.get("encoders"), list) and len(report["encoders"]) >= 1, report
         assert report.get("mic_count", -1) >= 0 and report.get("camera_count", -1) >= 0 and report.get("output_count", -1) >= 0, report
         assert out_mkv.is_file() and out_mkv.stat().st_size > 4096, (out_mkv, out_mkv.exists())
-        app_ffprobe = ffprobe_mkv(out_mkv)
+        app_ffprobe = ffprobe_media(out_mkv, 0.5)
+
+        assert report.get("stream_passed") is True, report
+        assert int(report.get("stream_bytes", 0)) > 10000, report
+        assert out_flv.is_file() and out_flv.stat().st_size > 4096, (out_flv, out_flv.exists())
+        stream_ffprobe = ffprobe_media(out_flv, 0.5)
+
+        assert report.get("replay_passed") is True, report
+        replay_dir = Path(report["replay_dir"])
+        replay_files = sorted(replay_dir.glob("Replay *.mkv"))
+        assert replay_files, f"No saved replay MKV in {replay_dir}"
+        replay_ffprobe = ffprobe_media(replay_files[-1], 0.4)
 
         mcp_result = run_mcp_live_test(root / "mcp_state")
 
+    assert not (HERE.parent / "rtmp-services").exists(), "Unexpected rtmp-services dir created in repo root!"
+    assert not (HERE / "rtmp-services").exists(), "Unexpected rtmp-services dir created in blood/!"
     exes = sorted(p.name for p in HERE.glob("*.exe"))
     assert exes == ["producer-blood.exe", "producer-mcp-blood.exe"], f"Unexpected exe files in blood/: {exes}"
 
@@ -187,6 +240,10 @@ def main() -> int:
         "skipped": False,
         "smoke": report,
         "ffprobe": app_ffprobe,
+        "stream_loopback_ffprobe": stream_ffprobe,
+        "replay_ffprobe": replay_ffprobe,
+        "canary_key_leaked": False,
+        "rtmp_services_dir_absent": True,
         "mcp_live": mcp_result,
         "blood_exes": exes,
     }, indent=2))

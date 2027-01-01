@@ -265,6 +265,7 @@ priv fn report_header_row(
     who: str,
     task: str,
     time_lbl: str,
+    narrow: bool,
     target: producer_studio.state.Room,
     p: producer_studio.theme.Palette,
     mut v: ui.View<producer_studio.state.Msg>
@@ -275,11 +276,12 @@ priv fn report_header_row(
         radius: 8.0
         pad: ui.Insets.xy(4.0, 3.0)
     })
-    v.row(key, ui.Box { w: .Fill, align: .Center, gap: 8.0, style: row_st }) { mut v =>
+    let fpt: f32 = if narrow { 12.0 } else { 13.0 }
+    v.row(key, ui.Box { w: .Fill, align: .Center, gap: if narrow { 6.0 } else { 8.0 }, style: row_st }) { mut v =>
         v.on_click(.GoRoom { room: target })
         producer_studio.icons.draw_icon(mut v, "${key}_ic", icon, 13.0, icon_ink)
-        v.text("${key}_w", who, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.0) }))
-        v.text("${key}_t", task, v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(13.0) }))
+        v.text("${key}_w", who, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(fpt) }))
+        v.text("${key}_t", task, v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(fpt) }))
         v.spacer("${key}_sp", .Fill, .Fixed { pt: 1.0 })
         producer_studio.icons.draw_dot(mut v, "${key}_d", 5.5, p.ok)
         v.text("${key}_tm", time_lbl, v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_num(11.0, false) }))
@@ -412,7 +414,7 @@ pub fn draw_home(
                                     v.col("hm_a_$i", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
                                         for j in 0..m.cards.len() {
                                             let tc = m.cards[j]
-                                            report_header_row("hm_rh_${i}_$j", .Check, p.ok, "Producer reported back", tc.title, "Done", .Live, p, mut v)
+                                            report_header_row("hm_rh_${i}_$j", .Check, p.ok, if narrow { "Producer" } else { "Producer reported back" }, tc.title, "Done", narrow, .Live, p, mut v)
                                             if tc.undoable {
                                                 v.row("hm_un_${i}_$j", ui.Box { w: .Hug, align: .Center, gap: 5.0, style: micro_btn_st }) { mut v =>
                                                     v.on_click(.UndoLastCard)
@@ -428,7 +430,7 @@ pub fn draw_home(
                         } else {
                             // Report block 1: Director / Live Studio
                             v.col("rep_1", ui.Box { w: .Fill, gap: 7.0 }) { mut v =>
-                                report_header_row("r1_h", .Broadcast, if s.obs_live_active { p.ok } else { p.muted }, "Director reported back", "Live Studio · $active_scene", if s.obs_live_active { "Live" } else { "Ready" }, .Live, p, mut v)
+                                report_header_row("r1_h", .Broadcast, if s.obs_live_active { p.ok } else { p.muted }, if narrow { "Director" } else { "Director reported back" }, "Live Studio · $active_scene", if s.obs_live_active { "Live" } else { "Ready" }, narrow, .Live, p, mut v)
                                 v.text("r1_p", if s.obs_live_active {
                                     "OBS ${s.hw.obs.version_string} is streaming live frames on D3D11 with 48 kHz audio (${s.live_devices.microphones.len()} mics, ${s.live_devices.cameras.len()} cameras discovered)."
                                 } else {
@@ -442,7 +444,7 @@ pub fn draw_home(
 
                             // Report block 2: Cinematographer / Scene Canvas & Film Desk
                             v.col("rep_2", ui.Box { w: .Fill, gap: 7.0 }) { mut v =>
-                                report_header_row("r2_h", .Layers, p.pumpkin, "Cinematographer reported back", "${s.film_doc.title} · ${s.store.scenes.len()} scenes", "Ready", .SceneCanvas, p, mut v)
+                                report_header_row("r2_h", .Layers, p.pumpkin, if narrow { "Cinematographer" } else { "Cinematographer reported back" }, "${s.film_doc.title} · ${s.store.scenes.len()} scenes", "Ready", narrow, .SceneCanvas, p, mut v)
                                 v.text("r2_p", "Dusk and Moonlight horizons, camera framing guides, and 16:9 cinema matte are loaded. Every script change stays synced across Storyboard, Shot Pipeline, and Dailies.", body_st)
                                 v.row("r2_ls", ui.Box { w: .Hug, gap: 14.0 }) { mut v =>
                                     report_link("r2_lk1", "Scene canvas", .SceneCanvas, p, mut v)
@@ -453,7 +455,7 @@ pub fn draw_home(
 
                             // Report block 3: Editor / Timeline & 3D Studio
                             v.col("rep_3", ui.Box { w: .Fill, gap: 7.0 }) { mut v =>
-                                report_header_row("r3_h", .Cube, p.forest, "Editor reported back", "Timeline & 3D Studio · ${s.workflows.len()} workflows", "Ready", .Timeline, p, mut v)
+                                report_header_row("r3_h", .Cube, p.forest, if narrow { "Editor" } else { "Editor reported back" }, "Timeline & 3D Studio · ${s.workflows.len()} workflows", "Ready", narrow, .Timeline, p, mut v)
                                 v.text("r3_p", "Delivered 21 connected media tools, frame-accurate OTIO/EDL/SRT export, 8-stage Blender 5.2 virtual sets, and 89 local MCP tools with zero paid API calls.", body_st)
                                 v.row("r3_ls", ui.Box { w: .Hug, gap: 14.0 }) { mut v =>
                                     report_link("r3_lk1", "Edit timeline", .Timeline, p, mut v)

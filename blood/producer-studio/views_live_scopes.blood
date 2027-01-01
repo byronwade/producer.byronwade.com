@@ -685,8 +685,17 @@ pub fn draw_live(
                     }
                     v.button_box("lv_tr", "${s.store.transition_name}  ⌄", .Hug, .Hug, subtle, .CycleTransition)
                     v.spacer("lv_tsp", .Fill, .Fixed { pt: 1.0 })
+                    if s.obs_live_active && s.store.streaming {
+                        let kb = s.stream_total_bytes / 1024u64
+                        producer_studio.theme.badge_pill_filled(mut v, "lv_st_kb", "Live · $kb KB", p.ok, p.ok_bg)
+                    }
                     v.button_box("lv_obs", if s.obs_live_active { "Stop Live OBS" } else { "Connect OBS" }, .Hug, .Hug, quiet_btn, .TryStartLiveObs)
-                    v.button_box("lv_rep", "Instant replay", .Hug, .Hug, quiet_btn, .TriggerSoundPad { pad: "Instant replay" })
+                    if s.obs_replay_active {
+                        v.button_box("lv_rsav", "Save replay", .Hug, .Hug, subtle, .SaveInstantReplay)
+                        v.button_box("lv_rstp", "Stop replay", .Hug, .Hug, quiet_btn, .ToggleReplayBuffer)
+                    } else {
+                        v.button_box("lv_rep", "Instant replay", .Hug, .Hug, quiet_btn, .ToggleReplayBuffer)
+                    }
                     v.button_box("lv_mx", "Mixer", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.live_mixer_open)), .ToggleLiveMixer)
                 }
 

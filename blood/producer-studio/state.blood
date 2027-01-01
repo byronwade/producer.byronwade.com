@@ -342,6 +342,10 @@ pub enum Msg {
     SetRecEncoder { encoder: str }
     ResetRecordingSettings
     SetStreamService { service: str }
+    StreamUrlChange { change: ui.FieldChange }
+    StreamKeyChange { change: ui.FieldChange }
+    ToggleReplayBuffer
+    SaveInstantReplay
     SetCountdown { which: str, secs: u32 }
     ToggleSoundboardEnabled
     ToggleReconnectCamera
@@ -440,7 +444,17 @@ pub fn LaunchOpts.default() -> LaunchOpts {
         state_dir: .None
         mock_tooling: false
         obs_live_smoke_out: ""
+        obs_live_rtmp_url: ""
+        obs_live_rtmp_key: ""
     }
+}
+
+pub fn stream_service_url_default(service: str) -> str {
+    if service == "YouTube" { "rtmps://a.rtmps.youtube.com:443/live2" }
+    else if service == "Twitch" { "rtmps://ingest.global-contribute.live-video.net:443/app" }
+    else if service == "Kick" { "rtmps://fa723fc1b171.global-contribute.live-video.net:443/app" }
+    else if service == "Facebook" { "rtmps://rtmp-api.facebook.com:443/rtmp/" }
+    else { "" }
 }
 
 pub struct LaunchOpts {
@@ -472,6 +486,8 @@ pub struct LaunchOpts {
     pub state_dir: Option<str>
     pub mock_tooling: bool
     pub obs_live_smoke_out: str
+    pub obs_live_rtmp_url: str
+    pub obs_live_rtmp_key: str
 }
 
 pub fn parse_launch_opts() -> LaunchOpts needs { std.sys.Env } {
@@ -504,6 +520,8 @@ pub fn parse_launch_opts() -> LaunchOpts needs { std.sys.Env } {
     let state_dir: Option<str> = .None
     let mock_tooling = false
     let obs_live_smoke_out = ""
+    let obs_live_rtmp_url = ""
+    let obs_live_rtmp_key = ""
 
     let i: u64 = 0
     while i < args.len() {
@@ -665,12 +683,20 @@ pub fn parse_launch_opts() -> LaunchOpts needs { std.sys.Env } {
             obs_live_smoke_out = args[i + 1].clone()
             i += 2; continue
         }
+        if a == "--rtmp-url" && i + 1 < args.len() {
+            obs_live_rtmp_url = args[i + 1].clone()
+            i += 2; continue
+        }
+        if a == "--rtmp-key" && i + 1 < args.len() {
+            obs_live_rtmp_key = args[i + 1].clone()
+            i += 2; continue
+        }
         i += 1
     }
     if std.sys.Env.var("PRODUCER_BLOOD_MOCK_TOOLING") is .Some(v) {
         if v == "1" { mock_tooling = true }
     }
-    LaunchOpts { active_app, app_explicit, experience_level, project_dir, palette_open, mode, project_tab, live_tab, projects_grid, left_tab, right_tab, right_open, menu_open, room, theme, accent, film_view, editor_view, scene_aspect, run_qc, wf_tab, settings_tab, split_chat, width, height, state_dir, mock_tooling, obs_live_smoke_out }
+    LaunchOpts { active_app, app_explicit, experience_level, project_dir, palette_open, mode, project_tab, live_tab, projects_grid, left_tab, right_tab, right_open, menu_open, room, theme, accent, film_view, editor_view, scene_aspect, run_qc, wf_tab, settings_tab, split_chat, width, height, state_dir, mock_tooling, obs_live_smoke_out, obs_live_rtmp_url, obs_live_rtmp_key }
 }
 
 pub struct AppState {
@@ -753,6 +779,12 @@ pub struct AppState {
     pub obs_live_mic_db: f32
     pub obs_live_mic_held_db: f32
     pub obs_live_mic_clipped: bool
+    pub stream_url_field: ui.TextField
+    pub stream_key_field: ui.TextField
+    pub obs_replay_active: bool
+    pub stream_total_bytes: u64
+    pub stream_dropped_frames: u32
+    pub stream_encoder_used: str
     pub sound_pad_msg: str
 
     // Video Scopes & Lab
@@ -1103,6 +1135,12 @@ pub fn init_state(opts: LaunchOpts, live_probe: bool) -> AppState needs { obs_br
         obs_live_mic_db: -60.0
         obs_live_mic_held_db: -60.0
         obs_live_mic_clipped: false
+        stream_url_field: ui.TextField {}
+        stream_key_field: ui.TextField {}
+        obs_replay_active: false
+        stream_total_bytes: 0
+        stream_dropped_frames: 0
+        stream_encoder_used: ""
         sound_pad_msg: ""
         scope_layout: .Four
         scope_pattern: .RgbBars75
@@ -1176,6 +1214,7 @@ pub fn init_state(opts: LaunchOpts, live_probe: bool) -> AppState needs { obs_br
     sync_scene_fields(mut s)
     sync_stage_field(mut s)
     sync_ws_field(mut s)
+    s.stream_url_field.set(stream_service_url_default(s.stream_service))
     if opts.run_qc {
         update_state(mut s, .RunDeliveryQc)
         s.toast = ""
@@ -1652,10 +1691,49 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
             }
         }
         .ToggleLive => {
-            s.store.streaming = !s.store.streaming
-            s.store.revision += 1
-            persist_store(s)
-            set_toast(mut s, if s.store.streaming { "Go Live active (local safe simulation)." } else { "Stream ended." }, false)
+            if s.obs_live_active {
+                if s.store.streaming {
+                    let _ = obs_bridge.media.obs_live_stream_stop()
+                    s.store.streaming = false
+                    s.stream_total_bytes = 0
+                    s.stream_dropped_frames = 0
+                    s.stream_encoder_used = ""
+                    s.store.revision += 1
+                    persist_store(s)
+                    set_toast(mut s, "Live RTMP stream ended.", false)
+                } else {
+                    let typed_url = s.stream_url_field.value.trim().clone()
+                    let url = if typed_url.len() > 0 { typed_url } else { stream_service_url_default(s.stream_service) }
+                    let key = s.stream_key_field.value.trim().clone()
+                    if url.len() == 0 {
+                        set_toast(mut s, "Enter an rtmp:// or rtmps:// server URL first.", true)
+                    } else if key.len() == 0 {
+                        set_toast(mut s, "Enter a stream key in Settings -> Streaming (kept in memory only).", true)
+                    } else {
+                        match obs_bridge.media.obs_live_stream_start(url, key, s.rec_encoder, 4500) {
+                            .Ok(used_enc) => {
+                                s.store.streaming = true
+                                s.stream_encoder_used = used_enc.clone()
+                                s.stream_total_bytes = 0
+                                s.stream_dropped_frames = 0
+                                s.store.revision += 1
+                                s.store.activity_log.push("Started live RTMP stream ($used_enc) to ${s.stream_service}")
+                                persist_store(s)
+                                set_toast(mut s, "Live RTMP stream active ($used_enc).", false)
+                            }
+                            .Err(e) => {
+                                s.store.streaming = false
+                                set_toast(mut s, e, true)
+                            }
+                        }
+                    }
+                }
+            } else {
+                s.store.streaming = !s.store.streaming
+                s.store.revision += 1
+                persist_store(s)
+                set_toast(mut s, if s.store.streaming { "Go Live active (local safe simulation)." } else { "Stream ended." }, false)
+            }
         }
         .ToggleMicMute => {
             s.mic_muted = !s.mic_muted
@@ -1669,6 +1747,11 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
                 s.obs_live_active = false
                 s.obs_live_frame_seq = 0
                 s.store.recording = false
+                s.store.streaming = false
+                s.obs_replay_active = false
+                s.stream_total_bytes = 0
+                s.stream_dropped_frames = 0
+                s.stream_encoder_used = ""
                 s.live_devices = obs_bridge.media.empty_live_devices()
                 s.selected_mic_idx = 0
                 s.selected_cam_idx = 0
@@ -2452,7 +2535,59 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
             s.rec_encoder = "jim_nvenc"
             set_toast(mut s, "Recording settings reset to defaults.", false)
         }
-        .SetStreamService { service } => { s.stream_service = service }
+        .SetStreamService { service } => {
+            let prev_def = stream_service_url_default(s.stream_service)
+            let cur_val = s.stream_url_field.value.trim().clone()
+            s.stream_service = service.clone()
+            if cur_val.len() == 0 || cur_val == prev_def {
+                s.stream_url_field.set(stream_service_url_default(service))
+            }
+        }
+        .StreamUrlChange { change } => { let _ = s.stream_url_field.apply_change(change) }
+        .StreamKeyChange { change } => { let _ = s.stream_key_field.apply_change(change) }
+        .ToggleReplayBuffer => {
+            if !s.obs_live_active {
+                set_toast(mut s, "Connect Live OBS first to start Instant Replay Buffer.", false)
+            } else if s.obs_replay_active {
+                match obs_bridge.media.obs_live_replay_stop() {
+                    .Ok(()) => {
+                        s.obs_replay_active = false
+                        set_toast(mut s, "Stopped Instant Replay Buffer.", false)
+                    }
+                    .Err(e) => {
+                        s.obs_replay_active = false
+                        set_toast(mut s, e, true)
+                    }
+                }
+            } else {
+                let rep_dir = std.path.join(s.state_dir, "replays")
+                let _ = std.sys.Fs.make_dir_all(rep_dir) catch { _ => {} }
+                match obs_bridge.media.obs_live_replay_start(rep_dir, s.rec_replay_secs, 512, s.rec_encoder, 8000) {
+                    .Ok(used_enc) => {
+                        s.obs_replay_active = true
+                        set_toast(mut s, "Instant Replay Buffer running ($used_enc, ${s.rec_replay_secs}s).", false)
+                    }
+                    .Err(e) => {
+                        s.obs_replay_active = false
+                        set_toast(mut s, e, true)
+                    }
+                }
+            }
+        }
+        .SaveInstantReplay => {
+            if !s.obs_replay_active {
+                set_toast(mut s, "Start Instant Replay Buffer first.", false)
+            } else {
+                match obs_bridge.media.obs_live_replay_save() {
+                    .Ok(()) => {
+                        set_toast(mut s, "Saving instant replay clip to replays/.", false)
+                    }
+                    .Err(e) => {
+                        set_toast(mut s, e, true)
+                    }
+                }
+            }
+        }
         .SetCountdown { which, secs } => {
             if which == "live" { s.countdown_live = secs }
             else if which == "record" { s.countdown_record = secs }

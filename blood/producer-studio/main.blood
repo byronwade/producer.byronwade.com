@@ -526,6 +526,14 @@ priv fn sync_textures(mut s: producer_studio.state.AppState, mut r: ui.app.Runne
             s.obs_live_mic_held_db = hd
             s.obs_live_mic_clipped = cl
         }
+        if s.store.streaming {
+            let st = obs_bridge.media.obs_live_stream_stats()
+            s.stream_total_bytes = st.total_bytes
+            s.stream_dropped_frames = st.dropped_frames
+            if !st.active {
+                s.store.streaming = false
+            }
+        }
     }
     let live_seq = if s.obs_live_active { obs_bridge.media.obs_live_frame_seq() } else { 0u64 }
     let need_live = s.obs_live_active && live_seq > 0 && live_seq != s.obs_live_frame_seq
@@ -569,7 +577,16 @@ priv fn println_out(line: str) needs { std.sys.Stdio } {
     let _ = std.sys.Stdio.write_out("$line\n") catch { _ => {} }
 }
 
-priv fn run_obs_live_smoke(out_path: str) -> u8 needs { obs_bridge.obs.ObsWin, obs_bridge.media.NativeWin, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+priv fn parent_dir_of(path: str) -> str {
+    let last: u64 = 0
+    for i in 0..path.len() {
+        let b = path.byte(i)
+        if b == 92u8 || b == 47u8 { last = i }
+    }
+    if last > 0 { path[0..last].clone() } else { "." }
+}
+
+priv fn run_obs_live_smoke(out_path: str, rtmp_url: str, rtmp_key: str) -> u8 needs { obs_bridge.obs.ObsWin, obs_bridge.media.NativeWin, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
     let dll_path = obs_bridge.obs.discover_obs_dll_path()
     match obs_bridge.media.obs_live_start(dll_path) {
         .Err(msg) => {
@@ -639,19 +656,67 @@ priv fn run_obs_live_smoke(out_path: str) -> u8 needs { obs_bridge.obs.ObsWin, o
         }
     }
 
+    // Real Instant Replay Buffer test
+    let replay_dir = std.path.join(parent_dir_of(out_path), "replays")
+    let _ = std.sys.Fs.make_dir_all(replay_dir) catch { _ => {} }
+    let replay_passed = false
+    let replay_encoder = ""
+    let replay_err = ""
+    match obs_bridge.media.obs_live_replay_start(replay_dir, 15, 256, "auto", 6000) {
+        .Ok(re) => {
+            replay_encoder = re
+            obs_bridge.media.sleep_ms(1200)
+            match obs_bridge.media.obs_live_replay_save() {
+                .Ok(()) => {
+                    obs_bridge.media.sleep_ms(800)
+                    replay_passed = true
+                }
+                .Err(msg) => { replay_err = msg }
+            }
+            let _ = obs_bridge.media.obs_live_replay_stop()
+        }
+        .Err(msg) => { replay_err = msg }
+    }
+
+    // Optional offline RTMP loopback stream test (never prints or logs rtmp_key)
+    let stream_tested = rtmp_url.len() > 0 && rtmp_key.len() > 0
+    let stream_passed = false
+    let stream_encoder = ""
+    let stream_bytes: u64 = 0
+    let stream_frames: u32 = 0
+    let stream_dropped: u32 = 0
+    let stream_err = ""
+    if stream_tested {
+        match obs_bridge.media.obs_live_stream_start(rtmp_url, rtmp_key, "auto", 3500) {
+            .Ok(se) => {
+                stream_encoder = se
+                obs_bridge.media.sleep_ms(700)
+                let _ = obs_bridge.media.obs_live_set_color(0xFF4A2E20u32)
+                obs_bridge.media.sleep_ms(700)
+                let st = obs_bridge.media.obs_live_stream_stats()
+                stream_bytes = st.total_bytes
+                stream_frames = st.total_frames
+                stream_dropped = st.dropped_frames
+                stream_passed = st.active && st.total_bytes > 0
+                let _ = obs_bridge.media.obs_live_stream_stop()
+            }
+            .Err(msg) => { stream_err = msg }
+        }
+    }
+
     let fps_10 = std.f64.round(fps_val * 10.0).to_i64()
     let p99_10 = std.f64.round(p99_val * 10.0).to_i64()
     let fps_str = "${fps_10 / 10}.${fps_10 % 10}"
     let p99_str = "${p99_10 / 10}.${p99_10 % 10}"
     let end_frames = obs_bridge.media.obs_live_frame_seq()
-    println_out("{\"passed\":true,\"dll_path\":\"${esc_json_slashes(dll_path)}\",\"frames_received\":$end_frames,\"non_black_pixels\":$non_black,\"measured_fps\":$fps_str,\"p99_ms\":$p99_str,\"encoder_used\":\"${esc_json_slashes(enc_used)}\",\"output_path\":\"${esc_json_slashes(out_path)}\",\"camera_count\":${devs.cameras.len()},\"mic_count\":${devs.microphones.len()},\"output_count\":${devs.outputs.len()},\"encoders\":${std.json.encode(devs.encoders)},\"mic_attached\":${if mic_attached { "true" } else { "false" }}}")
+    println_out("{\"passed\":true,\"dll_path\":\"${esc_json_slashes(dll_path)}\",\"frames_received\":$end_frames,\"non_black_pixels\":$non_black,\"measured_fps\":$fps_str,\"p99_ms\":$p99_str,\"encoder_used\":\"${esc_json_slashes(enc_used)}\",\"output_path\":\"${esc_json_slashes(out_path)}\",\"camera_count\":${devs.cameras.len()},\"mic_count\":${devs.microphones.len()},\"output_count\":${devs.outputs.len()},\"encoders\":${std.json.encode(devs.encoders)},\"mic_attached\":${if mic_attached { "true" } else { "false" }},\"replay_passed\":${if replay_passed { "true" } else { "false" }},\"replay_encoder\":\"${esc_json_slashes(replay_encoder)}\",\"replay_dir\":\"${esc_json_slashes(replay_dir)}\",\"replay_error\":\"${esc_json_slashes(replay_err)}\",\"stream_tested\":${if stream_tested { "true" } else { "false" }},\"stream_passed\":${if stream_passed { "true" } else { "false" }},\"stream_encoder\":\"${esc_json_slashes(stream_encoder)}\",\"stream_bytes\":$stream_bytes,\"stream_frames\":$stream_frames,\"stream_dropped\":$stream_dropped,\"stream_error\":\"${esc_json_slashes(stream_err)}\"}")
     0u8
 }
 
 pub fn run_app(default_app: Option<producer_studio.state.ActiveApp>, title: str) -> u8 needs { obs_bridge.obs.ObsWin, obs_bridge.media.NativeWin, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, ui.WindowHost } {
     let opts = producer_studio.state.parse_launch_opts()
     if opts.obs_live_smoke_out.len() > 0 {
-        return run_obs_live_smoke(opts.obs_live_smoke_out)
+        return run_obs_live_smoke(opts.obs_live_smoke_out, opts.obs_live_rtmp_url, opts.obs_live_rtmp_key)
     }
     if !opts.app_explicit {
         if default_app is .Some(da) {
@@ -764,6 +829,8 @@ test "framer_layout_dropdown_tabs_scene_editor_and_agent" {
             state_dir: .Some(td.path().clone())
             mock_tooling: true
             obs_live_smoke_out: ""
+            obs_live_rtmp_url: ""
+            obs_live_rtmp_key: ""
         }
         let s = producer_studio.state.init_state(opts, false)
         let scene = ui.Scene.open<producer_studio.state.Msg>(256, 1440.0, 900.0)
