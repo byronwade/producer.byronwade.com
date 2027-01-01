@@ -670,6 +670,12 @@ static void rec_stopped_cb(void *data, void *cd) {
     InterlockedExchange(&g_rec_stop_received, 1);
 }
 
+static void record_stream_stop_signal(struct rtmp_dest_slot *slot, int64_t code) {
+    if (!slot) return;
+    InterlockedExchange(&slot->stop_code, (LONG)code);
+    InterlockedExchange(&slot->stop_received, 1);
+}
+
 static void stream_stopped_cb(void *data, void *cd) {
     struct rtmp_dest_slot *slot = (struct rtmp_dest_slot *)data;
     if (!slot) return;
@@ -677,8 +683,7 @@ static void stream_stopped_cb(void *data, void *cd) {
     if (g_fn_calldata_get_data && cd) {
         g_fn_calldata_get_data(cd, "code", &code, sizeof(code));
     }
-    InterlockedExchange(&slot->stop_code, (LONG)code);
-    InterlockedExchange(&slot->stop_received, 1);
+    record_stream_stop_signal(slot, code);
 }
 
 static void redact_secret_inplace(char *buf, const char *secret) {
@@ -1716,18 +1721,39 @@ static bool stop_recording_impl(bool force_teardown, uint8_t *err_buf, size_t er
     return true;
 }
 
-static bool stop_stream_slot_impl(int32_t slot_idx, bool force_teardown, uint8_t *err_buf, size_t err_cap, uint32_t *out_err_len) {
-    ensure_lock();
+struct stream_stop_ops {
+    obs_output_stop_fn fn_stop;
+    obs_output_force_stop_fn fn_force;
+    obs_output_active_fn fn_active;
+    obs_output_release_fn fn_out_rel;
+    obs_service_release_fn fn_svc_rel;
+    obs_encoder_release_fn fn_enc_rel;
+    signal_handler_disconnect_fn fn_sig_disc;
+    obs_wait_for_destroy_queue_fn fn_wait;
+    uint32_t stop_timeout_ms;
+    uint32_t force_timeout_ms;
+    uint32_t sig_timeout_ms;
+};
+
+static bool stop_stream_slot_core(
+    struct rtmp_dest_slot *slot,
+    int32_t slot_idx,
+    bool force_teardown,
+    const struct stream_stop_ops *ops,
+    bool take_lock,
+    uint8_t *err_buf,
+    size_t err_cap,
+    uint32_t *out_err_len
+) {
     if (out_err_len) *out_err_len = 0;
-    if (slot_idx < 0 || slot_idx >= MAX_STREAM_SLOTS) {
-        write_err(err_buf, err_cap, out_err_len, "Invalid stream slot index.");
+    if (!slot || !ops) {
+        write_err(err_buf, err_cap, out_err_len, "Invalid stream slot.");
         return false;
     }
 
-    struct rtmp_dest_slot *slot = &g_stream_slots[slot_idx];
-    EnterCriticalSection(&g_lock);
+    if (take_lock) EnterCriticalSection(&g_lock);
     if (!slot->active || !slot->output) {
-        LeaveCriticalSection(&g_lock);
+        if (take_lock) LeaveCriticalSection(&g_lock);
         return true;
     }
     void *output = slot->output;
@@ -1735,36 +1761,28 @@ static bool stop_stream_slot_impl(int32_t slot_idx, bool force_teardown, uint8_t
     void *venc = slot->venc;
     void *aenc = slot->aenc;
     void *signals = slot->signals;
-    obs_output_stop_fn fn_stop = g_fn_output_stop;
-    obs_output_force_stop_fn fn_force = g_fn_output_force_stop;
-    obs_output_active_fn fn_active = g_fn_output_active;
-    obs_output_release_fn fn_out_rel = g_fn_output_release;
-    obs_service_release_fn fn_svc_rel = g_fn_service_release;
-    obs_encoder_release_fn fn_enc_rel = g_fn_enc_release;
-    signal_handler_disconnect_fn fn_sig_disc = g_fn_sig_disconnect;
-    obs_wait_for_destroy_queue_fn fn_wait = g_fn_wait_destroy;
-    LeaveCriticalSection(&g_lock);
+    if (take_lock) LeaveCriticalSection(&g_lock);
 
-    if (fn_stop) fn_stop(output);
+    if (ops->fn_stop) ops->fn_stop(output);
 
-    ULONGLONG deadline = GetTickCount64() + 4000u;
-    while (fn_active && fn_active(output) && GetTickCount64() < deadline) {
+    ULONGLONG deadline = GetTickCount64() + ops->stop_timeout_ms;
+    while (ops->fn_active && ops->fn_active(output) && GetTickCount64() < deadline) {
         Sleep(10);
     }
-    if (fn_active && fn_active(output)) {
-        if (fn_force) fn_force(output);
-        ULONGLONG grace = GetTickCount64() + 2000u;
-        while (fn_active(output) && GetTickCount64() < grace) {
+    if (ops->fn_active && ops->fn_active(output)) {
+        if (ops->fn_force) ops->fn_force(output);
+        ULONGLONG grace = GetTickCount64() + ops->force_timeout_ms;
+        while (ops->fn_active(output) && GetTickCount64() < grace) {
             Sleep(10);
         }
     }
-    ULONGLONG sig_deadline = GetTickCount64() + 500u;
+    ULONGLONG sig_deadline = GetTickCount64() + ops->sig_timeout_ms;
     while (InterlockedCompareExchange(&slot->stop_received, 0, 0) == 0 && GetTickCount64() < sig_deadline) {
         Sleep(5);
     }
 
-    int32_t still_active = (fn_active && fn_active(output)) ? 1 : 0;
-    int32_t has_sig = (signals && fn_sig_disc) ? 1 : 0;
+    int32_t still_active = (ops->fn_active && ops->fn_active(output)) ? 1 : 0;
+    int32_t has_sig = (signals && ops->fn_sig_disc) ? 1 : 0;
     int32_t stop_rx = InterlockedCompareExchange(&slot->stop_received, 0, 0) != 0 ? 1 : 0;
     if (!producer_obs_stop_should_release(still_active, has_sig, stop_rx, force_teardown ? 1 : 0)) {
         write_err(err_buf, err_cap, out_err_len,
@@ -1772,25 +1790,163 @@ static bool stop_stream_slot_impl(int32_t slot_idx, bool force_teardown, uint8_t
         return false;
     }
 
-    if (signals && fn_sig_disc) {
-        fn_sig_disc(signals, "stop", stream_stopped_cb, slot);
-    }
-    if (fn_out_rel) fn_out_rel(output);
-    if (fn_wait) fn_wait();
-    if (svc && fn_svc_rel) fn_svc_rel(svc);
-    if (venc && fn_enc_rel) fn_enc_rel(venc);
-    if (aenc && fn_enc_rel) fn_enc_rel(aenc);
-    if (fn_wait) fn_wait();
+    LONG stop_code = InterlockedCompareExchange(&slot->stop_code, 0, 0);
 
-    EnterCriticalSection(&g_lock);
+    if (signals && ops->fn_sig_disc) {
+        ops->fn_sig_disc(signals, "stop", stream_stopped_cb, slot);
+    }
+    if (ops->fn_out_rel) ops->fn_out_rel(output);
+    if (ops->fn_wait) ops->fn_wait();
+    if (svc && ops->fn_svc_rel) ops->fn_svc_rel(svc);
+    if (venc && ops->fn_enc_rel) ops->fn_enc_rel(venc);
+    if (aenc && ops->fn_enc_rel) ops->fn_enc_rel(aenc);
+    if (ops->fn_wait) ops->fn_wait();
+
+    if (take_lock) EnterCriticalSection(&g_lock);
     slot->output = NULL;
     slot->svc = NULL;
     slot->venc = NULL;
     slot->aenc = NULL;
     slot->signals = NULL;
     slot->active = false;
-    LeaveCriticalSection(&g_lock);
+    if (take_lock) LeaveCriticalSection(&g_lock);
+
+    if (stop_code != 0) {
+        char err_copy[256];
+        snprintf(err_copy, sizeof(err_copy),
+            "Stream slot %d stopped with OBS error code %ld.",
+            (int)slot_idx, (long)stop_code);
+        write_err(err_buf, err_cap, out_err_len, err_copy);
+        return false;
+    }
     return true;
+}
+
+static bool stop_stream_slot_impl(int32_t slot_idx, bool force_teardown, uint8_t *err_buf, size_t err_cap, uint32_t *out_err_len) {
+    ensure_lock();
+    if (out_err_len) *out_err_len = 0;
+    if (slot_idx < 0 || slot_idx >= MAX_STREAM_SLOTS) {
+        write_err(err_buf, err_cap, out_err_len, "Invalid stream slot index.");
+        return false;
+    }
+    EnterCriticalSection(&g_lock);
+    struct stream_stop_ops ops;
+    ops.fn_stop = g_fn_output_stop;
+    ops.fn_force = g_fn_output_force_stop;
+    ops.fn_active = g_fn_output_active;
+    ops.fn_out_rel = g_fn_output_release;
+    ops.fn_svc_rel = g_fn_service_release;
+    ops.fn_enc_rel = g_fn_enc_release;
+    ops.fn_sig_disc = g_fn_sig_disconnect;
+    ops.fn_wait = g_fn_wait_destroy;
+    ops.stop_timeout_ms = 4000u;
+    ops.force_timeout_ms = 2000u;
+    ops.sig_timeout_ms = 500u;
+    LeaveCriticalSection(&g_lock);
+    return stop_stream_slot_core(&g_stream_slots[slot_idx], slot_idx, force_teardown, &ops, true, err_buf, err_cap, out_err_len);
+}
+
+struct stream_shutdown_selftest_ctx {
+    struct rtmp_dest_slot *slot;
+    bool mock_active;
+    bool emit_signal;
+    int64_t emit_code;
+};
+
+static struct stream_shutdown_selftest_ctx *g_selftest_stream_ctx = NULL;
+
+static void selftest_stream_stop(void *output) {
+    (void)output;
+    if (!g_selftest_stream_ctx) return;
+    g_selftest_stream_ctx->mock_active = false;
+    if (g_selftest_stream_ctx->emit_signal) {
+        record_stream_stop_signal(g_selftest_stream_ctx->slot, g_selftest_stream_ctx->emit_code);
+    }
+}
+
+static bool selftest_stream_active(const void *output) {
+    (void)output;
+    return g_selftest_stream_ctx ? g_selftest_stream_ctx->mock_active : false;
+}
+
+static void selftest_sig_disconnect(void *sh, const char *sig, signal_cb_t cb, void *data) {
+    (void)sh; (void)sig; (void)cb; (void)data;
+}
+
+int32_t producer_obs_selftest_stream_shutdown(void) {
+    struct stream_stop_ops ops;
+    memset(&ops, 0, sizeof(ops));
+    ops.fn_stop = selftest_stream_stop;
+    ops.fn_active = selftest_stream_active;
+    ops.fn_sig_disc = selftest_sig_disconnect;
+    ops.stop_timeout_ms = 10u;
+    ops.force_timeout_ms = 10u;
+    ops.sig_timeout_ms = 10u;
+
+    int dummy_out = 1;
+    int dummy_sig = 2;
+    uint8_t err_buf[257];
+    uint32_t err_len = 0;
+
+    // 1. Nonzero shutdown callback releases slot, preserves stop_code, and returns false.
+    struct rtmp_dest_slot s1;
+    memset(&s1, 0, sizeof(s1));
+    s1.output = &dummy_out;
+    s1.signals = &dummy_sig;
+    s1.active = true;
+    struct stream_shutdown_selftest_ctx c1 = { &s1, true, true, -5 };
+    g_selftest_stream_ctx = &c1;
+    memset(err_buf, 0, sizeof(err_buf));
+    bool ok1 = stop_stream_slot_core(&s1, 0, false, &ops, false, err_buf, 256, &err_len);
+    g_selftest_stream_ctx = NULL;
+    if (ok1 || s1.active || s1.output != NULL || s1.stop_code != -5 || strstr((const char *)err_buf, "-5") == NULL) {
+        return -1;
+    }
+
+    // 2. Clean shutdown callback returns true, empty error, releases slot, stop_code == 0.
+    struct rtmp_dest_slot s2;
+    memset(&s2, 0, sizeof(s2));
+    s2.output = &dummy_out;
+    s2.signals = &dummy_sig;
+    s2.active = true;
+    struct stream_shutdown_selftest_ctx c2 = { &s2, true, true, 0 };
+    g_selftest_stream_ctx = &c2;
+    memset(err_buf, 0, sizeof(err_buf));
+    err_len = 99;
+    bool ok2 = stop_stream_slot_core(&s2, 1, false, &ops, false, err_buf, 256, &err_len);
+    g_selftest_stream_ctx = NULL;
+    if (!ok2 || err_len != 0 || s2.active || s2.output != NULL || s2.stop_code != 0) {
+        return -2;
+    }
+
+    // 3. Timeout without stop callback retains ownership while inactive reports not-live.
+    struct rtmp_dest_slot s3;
+    memset(&s3, 0, sizeof(s3));
+    s3.output = &dummy_out;
+    s3.signals = &dummy_sig;
+    s3.active = true;
+    struct stream_shutdown_selftest_ctx c3 = { &s3, true, false, 0 };
+    g_selftest_stream_ctx = &c3;
+    memset(err_buf, 0, sizeof(err_buf));
+    bool ok3 = stop_stream_slot_core(&s3, 0, false, &ops, false, err_buf, 256, &err_len);
+    g_selftest_stream_ctx = NULL;
+    if (ok3 || !s3.active || s3.output == NULL
+        || producer_obs_stream_slot_is_owned(1, 1, 0) != 1
+        || producer_obs_stream_slot_is_active(1, 1, 0) != 0) {
+        return -3;
+    }
+
+    // 4. Retry cleanup after late disconnect reports -5 and releases ownership.
+    record_stream_stop_signal(&s3, -5);
+    g_selftest_stream_ctx = &c3;
+    memset(err_buf, 0, sizeof(err_buf));
+    bool ok4 = stop_stream_slot_core(&s3, 0, false, &ops, false, err_buf, 256, &err_len);
+    g_selftest_stream_ctx = NULL;
+    if (ok4 || s3.active || s3.output != NULL || s3.stop_code != -5 || strstr((const char *)err_buf, "-5") == NULL) {
+        return -4;
+    }
+
+    return 1;
 }
 
 int32_t producer_obs_stream_stop_all(void) {

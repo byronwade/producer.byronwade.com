@@ -919,6 +919,9 @@ pub struct AppState {
     pub stream_slot_bytes: Vec<u64>
     pub stream_slot_dropped: Vec<u64>
     pub stream_slot_active: Vec<bool>
+    pub stream_slot_owned: Vec<bool>
+    pub stream_slot_stop_code: Vec<i32>
+    pub stream_any_owned: bool
 
     // Video Scopes & Lab
     pub scope_layout: ScopeLayout
@@ -1323,6 +1326,9 @@ pub fn init_state(opts: LaunchOpts, live_probe: bool) -> AppState needs { obs_br
         stream_slot_bytes: [0, 0, 0, 0]
         stream_slot_dropped: [0, 0, 0, 0]
         stream_slot_active: [false, false, false, false]
+        stream_slot_owned: [false, false, false, false]
+        stream_slot_stop_code: [0, 0, 0, 0]
+        stream_any_owned: false
         scope_layout: .Four
         scope_pattern: .RgbBars75
         scope_full_range: true
@@ -1402,6 +1408,35 @@ pub fn init_state(opts: LaunchOpts, live_probe: bool) -> AppState needs { obs_br
         s.toast_is_err = false
     }
     move s
+}
+
+pub fn apply_live_stream_slot_stats(mut s: AppState, slots: Vec<obs_bridge.media.LiveStreamStats>) {
+    let any_live = false
+    let any_owned = false
+    let tot_b: u64 = 0
+    let tot_d: u32 = 0
+    let count = std.num.min<u64>(4u64, slots.len())
+    for si in 0..count {
+        let st = slots[si]
+        s.stream_slot_owned[si] = st.owned
+        s.stream_slot_active[si] = st.active
+        s.stream_slot_stop_code[si] = st.stop_code
+        s.stream_slot_bytes[si] = st.total_bytes
+        s.stream_slot_dropped[si] = st.dropped_frames.to_u64()
+        if st.owned { any_owned = true }
+        if st.active { any_live = true }
+        if st.owned || st.active {
+            tot_b += st.total_bytes
+            tot_d += st.dropped_frames
+        }
+    }
+    s.stream_any_owned = any_owned
+    s.store.streaming = any_live
+    s.stream_total_bytes = tot_b
+    s.stream_dropped_frames = tot_d
+    if !any_owned && !any_live {
+        s.stream_encoder_used = ""
+    }
 }
 
 pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWin, obs_bridge.media.NativeWin, std.sys.Env, std.sys.Fs, std.sys.Process } {
@@ -1890,28 +1925,21 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
         }
         .ToggleLive => {
             if s.obs_live_active {
-                if s.store.streaming {
+                if s.store.streaming || s.stream_any_owned {
                     let all_stopped = obs_bridge.media.obs_live_stream_stop_all()
-                    let any_active = false
+                    let stats: Vec<obs_bridge.media.LiveStreamStats> = []
                     for si in 0..4u64 {
-                        let st = obs_bridge.media.obs_live_stream_stats_slot(si.to_i32())
-                        s.stream_slot_active[si] = st.owned
-                        s.stream_slot_bytes[si] = st.total_bytes
-                        s.stream_slot_dropped[si] = st.dropped_frames.to_u64()
-                        if st.owned { any_active = true }
+                        stats.push(obs_bridge.media.obs_live_stream_stats_slot(si.to_i32()))
                     }
-                    s.store.streaming = any_active
-                    if !any_active {
-                        s.stream_total_bytes = 0
-                        s.stream_dropped_frames = 0
-                        s.stream_encoder_used = ""
-                    }
+                    apply_live_stream_slot_stats(mut s, stats)
                     s.store.revision += 1
                     persist_store(s)
-                    if all_stopped && !any_active {
-                        set_toast(mut s, "Stopped all live stream destinations.", false)
+                    if s.stream_any_owned {
+                        set_toast(mut s, "One or more stream destinations did not finalize; retry Clean up stream.", true)
+                    } else if !all_stopped {
+                        set_toast(mut s, "Stream destinations closed after an OBS disconnect or error.", true)
                     } else {
-                        set_toast(mut s, "One or more stream destinations did not finalize; retry Stop live.", true)
+                        set_toast(mut s, "Stopped all live stream destinations.", false)
                     }
                 } else {
                     sync_active_slot_from_fields(mut s)
@@ -1943,7 +1971,6 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
                         }
                         match res {
                             .Ok(used_enc) => {
-                                s.stream_slot_active[si] = true
                                 s.stream_slot_bytes[si] = 0
                                 s.stream_slot_dropped[si] = 0
                                 if first_enc.len() == 0 { first_enc = used_enc.clone() }
@@ -1952,18 +1979,27 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
                             }
                             .Err(e) => {
                                 s.stream_slot_active[si] = false
+                                s.stream_slot_owned[si] = false
                                 last_err = e
                             }
                         }
                     }
                     if started_count > 0 {
-                        s.store.streaming = true
+                        let stats: Vec<obs_bridge.media.LiveStreamStats> = []
+                        for si in 0..4u64 {
+                            stats.push(obs_bridge.media.obs_live_stream_stats_slot(si.to_i32()))
+                        }
                         s.stream_encoder_used = first_enc.clone()
-                        s.stream_total_bytes = 0
-                        s.stream_dropped_frames = 0
+                        apply_live_stream_slot_stats(mut s, stats)
                         s.store.revision += 1
                         persist_store(s)
-                        set_toast(mut s, "Live on $started_count destination(s) ($first_enc).", false)
+                        if s.store.streaming {
+                            set_toast(mut s, "Live on $started_count destination(s) ($first_enc).", false)
+                        } else if s.stream_any_owned {
+                            set_toast(mut s, "Stream destination(s) started but disconnected; click Clean up stream.", true)
+                        } else {
+                            set_toast(mut s, if last_err.len() > 0 { last_err } else { "Stream stopped immediately after start." }, true)
+                        }
                     } else {
                         s.store.streaming = false
                         set_toast(mut s, if last_err.len() > 0 { last_err } else { "Enable at least one destination in Settings -> Streaming." }, true)
@@ -1995,8 +2031,11 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
                 s.stream_total_bytes = 0
                 s.stream_dropped_frames = 0
                 s.stream_encoder_used = ""
+                s.stream_any_owned = false
                 for si in 0..4u64 {
                     s.stream_slot_active[si] = false
+                    s.stream_slot_owned[si] = false
+                    s.stream_slot_stop_code[si] = 0
                     s.stream_slot_bytes[si] = 0
                     s.stream_slot_dropped[si] = 0
                 }

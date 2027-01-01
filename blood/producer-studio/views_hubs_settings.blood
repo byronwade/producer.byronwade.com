@@ -1955,11 +1955,22 @@ pub fn draw_settings(
                                 }
                             }
                             v.row("sr_act_r", ui.Box { w: .Fill, align: .Center, gap: 10.0 }) { mut v =>
-                                v.button_box("sr_go", if s.store.streaming { "Stop all streams" } else { "Start enabled streams" }, .Hug, .Hug, if s.store.streaming { subtle } else { pri }, .ToggleLive)
+                                let sr_cleanup = s.obs_live_active && s.stream_any_owned && !s.store.streaming
+                                v.button_box(
+                                    "sr_go",
+                                    if s.store.streaming { "Stop all streams" } else if sr_cleanup { "Clean up stream" } else { "Start enabled streams" },
+                                    .Hug,
+                                    .Hug,
+                                    if s.store.streaming || sr_cleanup { subtle } else { pri },
+                                    .ToggleLive
+                                )
                                 if s.obs_live_active && s.store.streaming {
                                     let kb = s.stream_slot_bytes[cur_si] / 1024u64
                                     let dr = s.stream_slot_dropped[cur_si]
                                     v.text("sr_stats", "Slot ${cur_si + 1}: $kb KB sent · $dr dropped", mono)
+                                } else if sr_cleanup {
+                                    let sc = s.stream_slot_stop_code[cur_si]
+                                    v.text("sr_stats", "Slot ${cur_si + 1} disconnected (code $sc) · click Clean up stream.", mono)
                                 } else if !s.obs_live_active {
                                     v.text("sr_hint", "Connect Live OBS in Devices to send real RTMP/WHIP output.", quiet)
                                 }

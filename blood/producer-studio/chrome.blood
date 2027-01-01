@@ -93,6 +93,7 @@ pub fn draw_framer_topbar(
         pad: ui.Insets.xy(if s.store.recording { 10.0 } else { 0.0 }, 4.0)
     })
     let live_on = s.obs_live_active || s.store.streaming
+    let live_icon_col = if s.obs_live_active && s.stream_any_owned && !s.store.streaming { p.warn } else if live_on { p.ok } else { p.muted }
     let doc_lbl = active_doc_label(s)
     let room_lbl = match s.room {
         .Home => "Producer"
@@ -132,7 +133,7 @@ pub fn draw_framer_topbar(
                     v.text("tbm_rt", "Stop", v.style(ui.Style { color: .Some(ui.Color.from_rgb(0xFFFFFFu32, 1.0)), font: producer_studio.theme.font_strong(11.5) }))
                 }
             }
-            producer_studio.theme.neutral_icon_btn(mut v, "tb_mliv", .Broadcast, 28.0, 14.5, if live_on { p.ok } else { p.muted }, .GoRoom { room: .Live }, quiet_icon_st)
+            producer_studio.theme.neutral_icon_btn(mut v, "tb_mliv", .Broadcast, 28.0, 14.5, live_icon_col, .GoRoom { room: .Live }, quiet_icon_st)
         } else {
             // Left: back/forward capsule matching top-left of reference image
             v.row("tb_nav_cap", ui.Box { w: .Hug, h: .Fixed { pt: 28.0 }, align: .Center, gap: 2.0, style: cap_st }) { mut v =>
@@ -165,7 +166,7 @@ pub fn draw_framer_topbar(
                     producer_studio.icons.draw_dot(mut v, "tb_rdot", 7.5, p.rec)
                 }
             }
-            producer_studio.theme.neutral_icon_btn(mut v, "tb_live", .Broadcast, 28.0, 14.0, if live_on { p.ok } else { p.muted }, .GoRoom { room: .Live }, quiet_icon_st)
+            producer_studio.theme.neutral_icon_btn(mut v, "tb_live", .Broadcast, 28.0, 14.0, live_icon_col, .GoRoom { room: .Live }, quiet_icon_st)
             producer_studio.theme.neutral_icon_btn(mut v, "tb_grid", .Grid, 28.0, 14.0, if s.studio_tools_menu_open { p.fg } else { p.muted }, .ToggleStudioToolsMenu, quiet_icon_st)
             producer_studio.theme.neutral_icon_btn(mut v, "tb_cards", .Sidebar, 28.0, 14.0, if cards_on { p.fg } else { p.muted }, .ToggleSidebar, cards_st)
         }

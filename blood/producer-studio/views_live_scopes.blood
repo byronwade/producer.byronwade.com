@@ -499,6 +499,16 @@ pub fn draw_horizon_backdrop(mut c: ui.canvas.Ctx, w: f32, h: f32, scenery: str)
     hz_ridge(mut c, w, h, 0.86, 0.82, 0.88, 0.84, 0.87, ui.Color.from_rgb(0x131620u32, 1.0))
 }
 
+pub fn live_stream_badge_state(s: producer_studio.state.AppState) -> str {
+    if s.obs_live_active && s.store.streaming {
+        "live"
+    } else if s.obs_live_active && s.stream_any_owned && !s.store.streaming {
+        "disconnected"
+    } else {
+        "idle"
+    }
+}
+
 pub fn draw_live(
     s: producer_studio.state.AppState,
     p: producer_studio.theme.Palette,
@@ -617,7 +627,7 @@ pub fn draw_live(
                         pad: ui.Insets.xy(12.0, 0.0)
                         style: v.style(ui.Style { bg: .Some(p.panel_raised) })
                     }) { mut v =>
-                        producer_studio.icons.draw_dot(mut v, "lm_hdot", 6.0, if s.store.streaming || s.store.recording { p.rec } else if s.obs_live_active { p.ok } else { p.muted })
+                        producer_studio.icons.draw_dot(mut v, "lm_hdot", 6.0, if s.store.streaming || s.store.recording { p.rec } else if s.obs_live_active && s.stream_any_owned { p.warn } else if s.obs_live_active { p.ok } else { p.muted })
                         v.text("lm_hnm", act_scene_name, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.0) }))
                         v.spacer("lm_hsp", .Fill, .Fixed { pt: 1.0 })
                         v.text("lm_hres", "1080p · ${s.rec_fps} fps", mono)
@@ -691,9 +701,13 @@ pub fn draw_live(
                         v.button_box("lv_tdur", "${s.transition_ms}ms", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, false)), .CycleTransitionDuration)
                     }
                     v.spacer("lv_tsp", .Fill, .Fixed { pt: 1.0 })
-                    if s.obs_live_active && s.store.streaming {
+                    let stream_badge = live_stream_badge_state(s)
+                    if stream_badge == "live" {
                         let kb = s.stream_total_bytes / 1024u64
                         producer_studio.theme.badge_pill_filled(mut v, "lv_st_kb", "Live · $kb KB", p.ok, p.ok_bg)
+                    } else if stream_badge == "disconnected" {
+                        producer_studio.theme.badge_pill_filled(mut v, "lv_st_disc", "Stream disconnected", p.warn, p.warn_bg)
+                        v.button_box("lv_st_cln", "Clean up stream", .Hug, .Hug, subtle, .ToggleLive)
                     }
                     if s.obs_live_active && s.store.recording {
                         v.button_box("lv_rpau", if s.obs_record_paused { "Resume rec" } else { "Pause rec" }, .Hug, .Hug, subtle, .ToggleRecordPause)

@@ -85,6 +85,7 @@ pub extern service NativeWin {
         obs_output_active: i32
     ) -> i32 = "producer_obs_stream_slot_is_active"
     fn obs_stream_slot_owned(slot_idx: i32) -> i32 = "producer_obs_stream_slot_owned"
+    fn obs_selftest_stream_shutdown() -> i32 = "producer_obs_selftest_stream_shutdown"
     fn obs_live_config_dir(
         mut buf: [u8],
         mut out_len: u32
@@ -750,6 +751,10 @@ pub fn obs_live_stream_stop_all() -> bool needs { NativeWin } {
     NativeWin.obs_stream_stop_all() != 0
 }
 
+pub fn obs_selftest_stream_shutdown() -> i32 needs { NativeWin } {
+    NativeWin.obs_selftest_stream_shutdown()
+}
+
 pub fn obs_live_replay_start(dir: str, max_secs: u32, max_mb: u32, encoder_id: str, bitrate_kbps: u32) -> Result<str, str> needs { NativeWin } {
     let db = std.bytes.of_str(dir)
     let eb = std.bytes.of_str(encoder_id)
@@ -1279,6 +1284,12 @@ test "stop_timeout_retains_ownership_until_confirmed_or_forced" {
         assert !obs_stream_slot_is_active(false, true, true)
         assert !obs_live_scene_switch("", 0xFF000000u32, "fade_transition", 250)
         assert !obs_live_scene_switch("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", 0xFF000000u32, "fade_transition", 250)
+    }
+}
+
+test "stream_shutdown_nonzero_stop_code_and_timeout_recovery" {
+    provide { std.Unsafe, NativeWin } {
+        assert obs_selftest_stream_shutdown() == 1
     }
 }
 

@@ -12,9 +12,11 @@ import hashlib
 import json
 import os
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -354,6 +356,122 @@ def main() -> int:
         assert replay_files, f"No saved replay MKV in {replay_dir}"
         replay_ffprobe = ffprobe_media(replay_files[-1], 0.4)
 
+        # H1: Real mid-stream RTMP disconnect (TCP RST via loopback proxy) must fail smoke and clean up temp config dir.
+        drop_mkv = root / "drop_smoke.mkv"
+        drop_flv = root / "drop_loopback.flv"
+        drop_ff_port = free_loopback_port()
+        drop_proxy_port = free_loopback_port()
+        while drop_proxy_port == drop_ff_port:
+            drop_proxy_port = free_loopback_port()
+        drop_canary = "PRODUCER_SECRET_CANARY_DROP_554433"
+        drop_ff_url = f"rtmp://127.0.0.1:{drop_ff_port}/live"
+        drop_proxy_url = f"rtmp://127.0.0.1:{drop_proxy_port}/live"
+        drop_sink = subprocess.Popen(
+            [
+                "ffmpeg", "-y", "-v", "error",
+                "-listen", "1", "-timeout", "20",
+                "-f", "flv", "-i", f"{drop_ff_url}/{drop_canary}",
+                "-c", "copy", str(drop_flv),
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        proxy_stats = {"bytes": 0, "rst_sent": False}
+
+        def rst_proxy() -> None:
+            srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            cli: socket.socket | None = None
+            up: socket.socket | None = None
+            try:
+                srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                srv.bind(("127.0.0.1", drop_proxy_port))
+                srv.listen(1)
+                srv.settimeout(25)
+                cli, _ = srv.accept()
+                up = socket.create_connection(("127.0.0.1", drop_ff_port), timeout=5)
+
+                def upstream_to_client() -> None:
+                    assert cli is not None and up is not None
+                    try:
+                        while True:
+                            data = up.recv(4096)
+                            if not data:
+                                break
+                            cli.sendall(data)
+                    except OSError:
+                        pass
+
+                relay_t = threading.Thread(target=upstream_to_client, daemon=True)
+                relay_t.start()
+                while True:
+                    data = cli.recv(4096)
+                    if not data:
+                        break
+                    up.sendall(data)
+                    proxy_stats["bytes"] += len(data)
+                    if proxy_stats["bytes"] >= 131072:
+                        cli.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("HH", 1, 0))
+                        proxy_stats["rst_sent"] = True
+                        break
+            except OSError:
+                pass
+            finally:
+                if cli is not None:
+                    try:
+                        cli.close()
+                    except OSError:
+                        pass
+                if up is not None:
+                    try:
+                        up.close()
+                    except OSError:
+                        pass
+                srv.close()
+
+        proxy_thread = threading.Thread(target=rst_proxy, daemon=True)
+        proxy_thread.start()
+        try:
+            time.sleep(0.35)
+            drop_proc = subprocess.run(
+                [
+                    str(APP_EXE),
+                    "--obs-live-smoke", str(drop_mkv),
+                    "--rtmp-url", drop_proxy_url,
+                    "--rtmp-key", drop_canary,
+                ],
+                capture_output=True,
+                text=True,
+                timeout=60,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            proxy_thread.join(timeout=5)
+            assert proxy_stats["rst_sent"] is True, f"TCP RST proxy did not trigger: {proxy_stats}"
+            assert drop_canary not in drop_proc.stdout and drop_canary not in drop_proc.stderr, (
+                "Canary drop key leaked!"
+            )
+            drop_lines = [ln.strip() for ln in drop_proc.stdout.splitlines() if ln.strip().startswith("{")]
+            assert drop_lines, (
+                f"Expected JSON from disconnect smoke (rc={drop_proc.returncode}): "
+                f"stdout={drop_proc.stdout!r} stderr={drop_proc.stderr!r}"
+            )
+            drop_report = json.loads(drop_lines[-1])
+            assert drop_proc.returncode != 0, f"Disconnect smoke unexpectedly exited 0: {drop_report}"
+            assert drop_report.get("passed") is False, drop_report
+            assert drop_report.get("stream_passed") is False, drop_report
+            assert int(drop_report.get("stream_bytes", 0)) > 10000, drop_report
+            drop_cfg_dir = drop_report.get("obs_config_dir", "")
+            assert drop_cfg_dir and "producer-blood-obs-" in drop_cfg_dir, drop_report
+            assert not Path(drop_cfg_dir).exists(), (
+                f"Per-process OBS config dir leaked after disconnect smoke: {drop_cfg_dir}"
+            )
+            drop_err = drop_report.get("stream_error", "")
+        finally:
+            if drop_sink.poll() is None:
+                drop_sink.kill()
+                drop_sink.wait(timeout=5)
+
         mcp_result = run_mcp_live_test(root / "mcp_state")
 
     assert not (HERE.parent / "rtmp-services").exists(), "Unexpected rtmp-services dir created in repo root!"
@@ -373,6 +491,8 @@ def main() -> int:
         "replay_ffprobe": replay_ffprobe,
         "canary_keys_leaked": False,
         "overwrite_refused": True,
+        "disconnect_failure_detected": True,
+        "disconnect_stream_error": drop_err,
         "temp_obs_config_dirs_cleaned": True,
         "rtmp_services_dir_absent": True,
         "win_capture_dir_absent": True,
