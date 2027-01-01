@@ -204,6 +204,28 @@ pub fn obs_meter_step(sample_db: f32) -> (f32, f32, bool) needs { NativeWin } {
     (smooth, held, clipped != 0)
 }
 
+pub fn crop_rgba(img: RgbaImage, x0: u32, y0: u32, cw: u32, ch: u32) -> RgbaImage {
+    if img.w == 0 || img.h == 0 || x0 >= img.w || y0 >= img.h || cw == 0 || ch == 0 {
+        let px = Vec.filled<u8>(4, 0)
+        return RgbaImage { w: 1, h: 1, rgba: move px }
+    }
+    let w_cl = std.num.min<u32>(cw, img.w - x0)
+    let h_cl = std.num.min<u32>(ch, img.h - y0)
+    let src_w = img.w.to_u64()
+    let x0_64 = x0.to_u64()
+    let y0_64 = y0.to_u64()
+    let w_64 = w_cl.to_u64()
+    let h_64 = h_cl.to_u64()
+    let out: Vec<u8> = Vec.with_capacity<u8>(w_64 * h_64 * 4)
+    for ry in 0..h_64 {
+        let row_base = ((y0_64 + ry) * src_w + x0_64) * 4
+        for rx in 0..(w_64 * 4) {
+            out.push(img.rgba[row_base + rx])
+        }
+    }
+    RgbaImage { w: w_cl, h: h_cl, rgba: move out }
+}
+
 pub fn make_procedural_hero(kind: str, w: u32, h: u32) -> RgbaImage {
     let rgba: Vec<u8> = Vec.with_capacity<u8>((w * h * 4).to_u64())
     for y in 0..h {
@@ -275,4 +297,19 @@ test "wic_png_roundtrip_and_job_object_runner_and_obs_guard" {
         let (_s2, _h2, clipped2) = obs_meter_step(0.0)
         assert clipped2
     }
+}
+
+test "crop_rgba_extracts_exact_quadrant" {
+    let img = make_procedural_hero("stream", 32, 18)
+    let q = crop_rgba(img, 16, 9, 16, 9)
+    assert q.w == 16 && q.h == 9
+    assert q.rgba.len() == 16 * 9 * 4
+    let src_off = (9u64 * 32u64 + 16u64) * 4u64
+    assert q.rgba[0] == img.rgba[src_off]
+    assert q.rgba[1] == img.rgba[src_off + 1]
+    assert q.rgba[2] == img.rgba[src_off + 2]
+    assert q.rgba[3] == img.rgba[src_off + 3]
+    let clamped = crop_rgba(img, 24, 12, 40, 40)
+    assert clamped.w == 8 && clamped.h == 6
+    assert clamped.rgba.len() == 8 * 6 * 4
 }

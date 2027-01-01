@@ -968,6 +968,32 @@ test "rust_ui_parity_navigation_hubs_and_split_chat" {
         producer_studio.state.update_state(mut s, .BackFromSettings)
         assert s.room == .SceneCanvas
 
+        // Home context chip toggle & active-thread routing in Split Chat
+        producer_studio.state.update_state(mut s, .GoRoom { room: .Home })
+        let ctx_before = s.attached_context.clone()
+        assert ctx_before.len() > 0
+        producer_studio.state.update_state(mut s, .ToggleAttachedContext)
+        assert s.attached_context.len() == 0
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+        producer_studio.state.update_state(mut s, .ToggleAttachedContext)
+        assert s.attached_context.len() > 0
+
+        producer_studio.state.update_state(mut s, .GoRoom { room: .Scopes })
+        producer_studio.state.update_state(mut s, .NewChat)
+        let new_idx = producer_studio.state.active_thread_index(s) ?? 0u64
+        assert s.split_chat && s.store.threads[new_idx].title == "New chat"
+        assert s.store.threads[new_idx].messages.len() == 0
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+        producer_studio.state.update_state(mut s, .SetCmdPrompt { text: "open scopes" })
+        assert s.store.threads[new_idx].title == "open scopes"
+        assert s.store.threads[new_idx].messages.len() == 2
+        if s.store.threads.len() > 1 {
+            producer_studio.state.update_state(mut s, .SelectThread { idx: 0 })
+            let picked = producer_studio.state.active_thread_index(s) ?? 99u64
+            assert picked == 0
+            let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+        }
+
         // Global sidebar & mic mute toggles
         let sb_was = s.sidebar_open
         producer_studio.state.update_state(mut s, .ToggleSidebar)

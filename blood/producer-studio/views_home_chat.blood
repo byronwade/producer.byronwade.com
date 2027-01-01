@@ -367,11 +367,20 @@ pub fn draw_home(
                                     )
                                     v.row("comp_bar", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
                                         producer_studio.theme.neutral_icon_btn(mut v, "comp_plus", .Plus, 28.0, 15.0, p.muted, .RunQuickAction { action: "art_illustrate" }, quiet_icon_st)
-                                        let chip_txt = if narrow { "Main…" } else { s.attached_context.clone() }
-                                        v.row("ctx_chip", ui.Box { w: .Hug, align: .Center, gap: 6.0, style: tag_st }) { mut v =>
-                                            producer_studio.icons.draw_icon(mut v, "cc_ic", .Layers, 13.0, p.muted)
-                                            v.text("cc_tx", chip_txt, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_body(12.0) }))
-                                            producer_studio.icons.draw_icon(mut v, "cc_x", .Close, 11.0, p.muted)
+                                        if s.attached_context.len() > 0 {
+                                            let chip_txt = if narrow { "Main…" } else { s.attached_context.clone() }
+                                            v.row("ctx_chip", ui.Box { w: .Hug, align: .Center, gap: 6.0, style: tag_st }) { mut v =>
+                                                v.on_click(.ToggleAttachedContext)
+                                                producer_studio.icons.draw_icon(mut v, "cc_ic", .Layers, 13.0, p.muted)
+                                                v.text("cc_tx", chip_txt, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_body(12.0) }))
+                                                producer_studio.icons.draw_icon(mut v, "cc_x", .Close, 11.0, p.muted)
+                                            }
+                                        } else {
+                                            v.row("ctx_add", ui.Box { w: .Hug, align: .Center, gap: 5.0, style: ctx_btn_st }) { mut v =>
+                                                v.on_click(.ToggleAttachedContext)
+                                                producer_studio.icons.draw_icon(mut v, "ca_ic", .Plus, 12.0, p.muted)
+                                                v.text("ca_tx", "Context", v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.0) }))
+                                            }
                                         }
                                         v.spacer("comp_sp", .Fill, .Fixed { pt: 1.0 })
                                         v.row("comp_mdl", ui.Box { w: .Hug, align: .Center, gap: 6.0, style: ctx_btn_st }) { mut v =>
@@ -514,19 +523,27 @@ pub fn draw_split_chat_rail(
         bg: .Some(if has_text { p.cta_bg } else { p.selected })
         radius: 999.0
     })
-    let has_msgs = s.store.threads.len() > 0 && s.store.threads[s.store.threads.len() - 1].messages.len() > 0
+    let th_idx = producer_studio.state.active_thread_index(s)
+    let has_msgs = match th_idx {
+        .Some(idx) => s.store.threads[idx].messages.len() > 0
+        .None => false
+    }
 
     v.col("chat_rail", ui.Box { w: .Fill, h: .Fill, style: sheet_st }) { mut v =>
         // Chat bar matching 18-split-chat-scopes-dark.png
         v.row("cr_top", ui.Box { w: .Fill, h: .Fixed { pt: 44.0 }, align: .Center, gap: 4.0, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
-            let title = if s.store.threads.len() > 0 { s.store.threads[s.store.threads.len() - 1].title.clone() } else { "New chat" }
+            let title = match th_idx {
+                .Some(idx) => s.store.threads[idx].title.clone()
+                .None => "New chat"
+            }
             let short = if title.len() > 22 { "${title[0..21]}…" } else { title }
             v.row("cr_ttl", ui.Box { w: .Hug, align: .Center, gap: 5.0, pad: ui.Insets.xy(4.0, 3.0) }) { mut v =>
+                v.on_click(.NewChat)
                 v.text("cr_t", short, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.0) }))
                 producer_studio.icons.draw_icon(mut v, "cr_ch", .ChevronDown, 11.5, p.muted)
             }
             v.spacer("cr_tsp", .Fill, .Fixed { pt: 1.0 })
-            producer_studio.theme.neutral_icon_btn(mut v, "cr_exp", .NewChat, 26.0, 14.0, p.muted, .GoRoom { room: .Home }, quiet_icon_st)
+            producer_studio.theme.neutral_icon_btn(mut v, "cr_exp", .NewChat, 26.0, 14.0, p.muted, .NewChat, quiet_icon_st)
             producer_studio.theme.neutral_icon_btn(mut v, "cr_more", .MoreDots, 26.0, 14.0, p.muted, .ToggleStudioToolsMenu, quiet_icon_st)
             producer_studio.theme.neutral_icon_btn(mut v, "cr_x", .Close, 26.0, 13.0, p.muted, .ToggleSplitChat, quiet_icon_st)
         }
@@ -534,7 +551,8 @@ pub fn draw_split_chat_rail(
         if has_msgs {
             v.scroll("cr_scroll", ui.Box { w: .Fill, h: .Fill }) { mut v =>
                 v.col("cr_msgs", ui.Box { w: .Fill, gap: 12.0, pad: ui.Insets.xy(14.0, 10.0) }) { mut v =>
-                    let th = s.store.threads[s.store.threads.len() - 1]
+                    let idx = th_idx ?? 0u64
+                    let th = s.store.threads[idx]
                     for i in 0..th.messages.len() {
                         let m = th.messages[i]
                         if m.role == "user" {

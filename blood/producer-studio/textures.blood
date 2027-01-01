@@ -10,6 +10,12 @@ pub struct TexBank {
     pub animate: ui.ImageId
     pub film: ui.ImageId
     pub studio3d: ui.ImageId
+    pub cinema: ui.ImageId
+    pub crew: ui.ImageId
+    pub archive: ui.ImageId
+    pub desk: ui.ImageId
+    pub dusk_horizon: ui.ImageId
+    pub night_horizon: ui.ImageId
     pub monitor: ui.ImageId
     pub before_img: ui.ImageId
     pub after_img: ui.ImageId
@@ -23,6 +29,12 @@ pub fn TexBank.empty() -> TexBank {
         animate: ui.ImageId.none()
         film: ui.ImageId.none()
         studio3d: ui.ImageId.none()
+        cinema: ui.ImageId.none()
+        crew: ui.ImageId.none()
+        archive: ui.ImageId.none()
+        desk: ui.ImageId.none()
+        dusk_horizon: ui.ImageId.none()
+        night_horizon: ui.ImageId.none()
         monitor: ui.ImageId.none()
         before_img: ui.ImageId.none()
         after_img: ui.ImageId.none()
@@ -30,7 +42,7 @@ pub fn TexBank.empty() -> TexBank {
     }
 }
 
-priv fn load_hero(state_dir: str, rel_name: str, fallback_kind: str) -> obs_bridge.media.RgbaImage needs { obs_bridge.media.NativeWin, std.sys.Fs } {
+priv fn load_hero_sized(state_dir: str, rel_name: str, cache_key: str, fallback_kind: str, max_w: u32, max_h: u32) -> obs_bridge.media.RgbaImage needs { obs_bridge.media.NativeWin, std.sys.Fs } {
     let cache_dir = std.path.join(state_dir, "cache")
     let candidates: [str; 3] = [
         "studio-ui\\illustrations\\$rel_name.webp"
@@ -38,12 +50,16 @@ priv fn load_hero(state_dir: str, rel_name: str, fallback_kind: str) -> obs_brid
         "blood\\..\\studio-ui\\illustrations\\$rel_name.webp"
     ]
     for p in candidates {
-        let img = obs_bridge.media.decode_image_with_ffmpeg_cache(p, cache_dir, rel_name, 480, 270)
+        let img = obs_bridge.media.decode_image_with_ffmpeg_cache(p, cache_dir, cache_key, max_w, max_h)
         if img is .Some(decoded) {
             return move decoded
         }
     }
-    obs_bridge.media.make_procedural_hero(fallback_kind, 320, 180)
+    obs_bridge.media.make_procedural_hero(fallback_kind, std.num.min<u32>(max_w, 320), std.num.min<u32>(max_h, 180))
+}
+
+priv fn load_hero(state_dir: str, rel_name: str, fallback_kind: str) -> obs_bridge.media.RgbaImage needs { obs_bridge.media.NativeWin, std.sys.Fs } {
+    load_hero_sized(state_dir, rel_name, rel_name, fallback_kind, 480, 270)
 }
 
 pub fn upload_heroes(mut bank: TexBank, mut w: ui.Window, state_dir: str) needs { ui.WindowHost, obs_bridge.media.NativeWin, std.sys.Fs } {
@@ -58,9 +74,28 @@ pub fn upload_heroes(mut bank: TexBank, mut w: ui.Window, state_dir: str) needs 
     bank.film = w.upload_image(f_img.rgba.view_of(), f_img.w.to_u64(), f_img.h.to_u64())
     bank.studio3d = w.upload_image(d_img.rgba.view_of(), d_img.w.to_u64(), d_img.h.to_u64())
 
+    // Decode 2x2 studio.webp painting once and slice into cinema/crew/archive/desk quadrants.
+    let sheet = load_hero_sized(state_dir, "studio", "studio_sheet", "film", 960, 540)
+    let hw = sheet.w / 2
+    let hh = sheet.h / 2
+    let q_cinema = obs_bridge.media.crop_rgba(sheet, 0, 0, hw, hh)
+    let q_crew = obs_bridge.media.crop_rgba(sheet, hw, 0, sheet.w - hw, hh)
+    let q_archive = obs_bridge.media.crop_rgba(sheet, 0, hh, hw, sheet.h - hh)
+    let q_desk = obs_bridge.media.crop_rgba(sheet, hw, hh, sheet.w - hw, sheet.h - hh)
+    bank.cinema = w.upload_image(q_cinema.rgba.view_of(), q_cinema.w.to_u64(), q_cinema.h.to_u64())
+    bank.crew = w.upload_image(q_crew.rgba.view_of(), q_crew.w.to_u64(), q_crew.h.to_u64())
+    bank.archive = w.upload_image(q_archive.rgba.view_of(), q_archive.w.to_u64(), q_archive.h.to_u64())
+    bank.desk = w.upload_image(q_desk.rgba.view_of(), q_desk.w.to_u64(), q_desk.h.to_u64())
+
+    // Smooth per-pixel GPU Dusk & Moonlight horizon textures matching Rust settings-page.js.
+    let dusk_img = obs_bridge.scopes.generate_horizon_scenery("dusk", 640, 360)
+    let night_img = obs_bridge.scopes.generate_horizon_scenery("night", 640, 360)
+    bank.dusk_horizon = w.upload_image(dusk_img.rgba.view_of(), dusk_img.w.to_u64(), dusk_img.h.to_u64())
+    bank.night_horizon = w.upload_image(night_img.rgba.view_of(), night_img.w.to_u64(), night_img.h.to_u64())
+
     // Initial before/after turnaround frames for 3D Studio Quality tab.
-    let b_img = obs_bridge.scopes.apply_film_stock_preview(d_img, "agx_digital", -0.25)
-    let af_img = obs_bridge.scopes.apply_film_stock_preview(d_img, "kodak_5219", 0.25)
+    let b_img = obs_bridge.scopes.apply_film_stock_preview(d_img, "agx_digital", -0.65)
+    let af_img = obs_bridge.scopes.apply_film_stock_preview(d_img, "kodak_2383_warm", 0.45)
     bank.before_img = w.upload_image(b_img.rgba.view_of(), b_img.w.to_u64(), b_img.h.to_u64())
     bank.after_img = w.upload_image(af_img.rgba.view_of(), af_img.w.to_u64(), af_img.h.to_u64())
     bank.uploaded = true
@@ -90,5 +125,9 @@ pub fn hero_id(bank: TexBank, kind: str) -> ui.ImageId {
     if kind == "stream" { bank.stream }
     else if kind == "animate" { bank.animate }
     else if kind == "coast" || kind == "film" { bank.film }
+    else if kind == "crew" { bank.crew }
+    else if kind == "cinema" { bank.cinema }
+    else if kind == "archive" { bank.archive }
+    else if kind == "desk" { bank.desk }
     else { bank.studio3d }
 }

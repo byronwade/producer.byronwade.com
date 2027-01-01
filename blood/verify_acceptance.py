@@ -359,6 +359,7 @@ def suite_5_visual_and_binaries(td: Path) -> dict:
         ("live-dark-1440.png", [APP_EXE, "--room", "live", "--theme", "dark", "--width", "1440", "--height", "900"]),
         ("canvas-dark-1440.png", [APP_EXE, "--room", "canvas", "--theme", "dark", "--width", "1440", "--height", "900"]),
         ("studio-dark-1440.png", [APP_EXE, "--room", "workflows", "--theme", "dark", "--width", "1440", "--height", "900"]),
+        ("wf-quality-dark-1440.png", [APP_EXE, "--room", "workflows", "--wf-tab", "quality", "--theme", "dark", "--width", "1440", "--height", "900"]),
         ("edit-dark-1440.png", [APP_EXE, "--room", "edit", "--theme", "dark", "--width", "1440", "--height", "900"]),
         ("film-dark-1440.png", [APP_EXE, "--room", "film", "--theme", "dark", "--width", "1440", "--height", "900"]),
         ("scopes-split-dark-1440.png", [APP_EXE, "--room", "scopes", "--split", "--theme", "dark", "--width", "1440", "--height", "900"]),

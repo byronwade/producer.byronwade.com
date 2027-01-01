@@ -271,9 +271,17 @@ pub fn draw_scene_canvas(
 
             // Composited 16:9 Artboard (clean dusk/night/black horizon matching 09-design-dark.png + added overlays)
             v.stack("se_board", ui.Box { w: .Fixed { pt: cw }, h: .Fixed { pt: ch }, style: board_st }) { mut v =>
-                // Layer 0: Smooth dusk/night/black horizon base matching Rust empty monitor
-                v.canvas_static("se_hz", ui.Size { w: cw, h: ch }) { mut c =>
-                    producer_studio.views_live_scopes.draw_horizon_backdrop(mut c, cw, ch, s.empty_monitor)
+                // Layer 0: Smooth GPU dusk/night/black horizon base matching Rust empty monitor
+                if s.empty_monitor == "black" {
+                    v.rect("se_hz_blk", ui.Box { w: .Fixed { pt: cw }, h: .Fixed { pt: ch }, style: v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x050507u32, 1.0)) }) })
+                } else if s.empty_monitor == "night" && !s.tex.night_horizon.is_none() {
+                    v.image_styled("se_hz_im", ui.Size { w: cw, h: ch }, s.tex.night_horizon, v.style(ui.Style { radius: 0.0 }))
+                } else if s.empty_monitor != "night" && !s.tex.dusk_horizon.is_none() {
+                    v.image_styled("se_hz_im", ui.Size { w: cw, h: ch }, s.tex.dusk_horizon, v.style(ui.Style { radius: 0.0 }))
+                } else {
+                    v.canvas_static("se_hz", ui.Size { w: cw, h: ch }) { mut c =>
+                        producer_studio.views_live_scopes.draw_horizon_backdrop(mut c, cw, ch, s.empty_monitor)
+                    }
                 }
                 if has_sc && s.empty_monitor != "black" {
                     let sc = s.store.scenes[si]

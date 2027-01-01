@@ -336,14 +336,14 @@ pub fn draw_workflows(
                         let ph = std.f32.round(pw * 0.56)
                         v.row("wq_imgs", ui.Box { gap: 14.0 }) { mut v =>
                             v.col("wq_b", ui.Box { gap: 5.0 }) { mut v =>
-                                v.text("wqb_l", "BEFORE · AgX neutral", faint)
+                                v.text("wqb_l", "BEFORE · AgX neutral (-0.65 EV)", faint)
                                 if !s.tex.before_img.is_none() {
                                     v.image_styled("wqb_img", ui.Size { w: pw, h: ph }, s.tex.before_img, v.style(ui.Style { radius: 10.0, border: .Some(p.border), border_w: 1.0 }))
                                 }
                             }
                             if !narrow {
                                 v.col("wq_a", ui.Box { gap: 5.0 }) { mut v =>
-                                    v.text("wqa_l", "AFTER · Kodak 5219 +0.25 EV", faint)
+                                    v.text("wqa_l", "AFTER · Kodak 2383 Warm (+0.45 EV)", faint)
                                     if !s.tex.after_img.is_none() {
                                         v.image_styled("wqa_img", ui.Size { w: pw, h: ph }, s.tex.after_img, v.style(ui.Style { radius: 10.0, border: .Some(p.border), border_w: 1.0 }))
                                     }

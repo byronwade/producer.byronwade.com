@@ -597,8 +597,12 @@ pub fn draw_timeline(
                         if s.empty_monitor == "black" {
                             v.rect("ed_mon_blk", ui.Box { w: .Fixed { pt: mw }, h: .Fixed { pt: mh }, style: v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x050507u32, 1.0)) }) })
                         } else if s.empty_monitor == "night" {
-                            v.canvas_static("ed_mon_ngt", ui.Size { w: mw, h: mh }) { mut c =>
-                                draw_night_silhouette(mut c, mw, mh)
+                            if !s.tex.night_horizon.is_none() {
+                                v.image_styled("ed_mon_ngti", ui.Size { w: mw, h: mh }, s.tex.night_horizon, v.style(ui.Style { radius: 0.0 }))
+                            } else {
+                                v.canvas_static("ed_mon_ngt", ui.Size { w: mw, h: mh }) { mut c =>
+                                    draw_night_silhouette(mut c, mw, mh)
+                                }
                             }
                         } else {
                             let mon_img = monitor_tex_for_clip(s, act_idx)
@@ -687,49 +691,89 @@ pub fn draw_timeline(
                         v.text("th_cp", "Captions", v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_strong(11.5) }))
                     }
                     let tl_bg = v.style(ui.Style { bg: .Some(p.field), border: .Some(p.border), border_w: 1.0, radius: 8.0 })
-                    v.canvas_static_styled("tl_cv", ui.Size { w: tw, h: 192.0 }, tl_bg) { mut c =>
-                        let grid_st = ui.canvas.StrokeStyle { width: 1.0, ink: p.border }
-                        let total_s: f32 = 20.0
-                        let sec_w = tw / total_s
-                        let bs: f32 = 0.0
-                        while bs <= total_s {
-                            let gx = bs * sec_w
-                            c.line(ui.canvas.Pt { x: gx, y: 0.0 }, ui.canvas.Pt { x: gx, y: 192.0 }, grid_st)
-                            bs += 2.0
+                    let total_s: f32 = 20.0
+                    let sec_w = tw / total_s
+                    v.stack("tl_cv_stack", ui.Box { w: .Fixed { pt: tw }, h: .Fixed { pt: 192.0 } }) { mut v =>
+                        v.canvas_static_styled("tl_cv", ui.Size { w: tw, h: 192.0 }, tl_bg) { mut c =>
+                            let grid_st = ui.canvas.StrokeStyle { width: 1.0, ink: p.border }
+                            let bs: f32 = 0.0
+                            while bs <= total_s {
+                                let gx = bs * sec_w
+                                c.line(ui.canvas.Pt { x: gx, y: 0.0 }, ui.canvas.Pt { x: gx, y: 192.0 }, grid_st)
+                                bs += 2.0
+                            }
+                            for li in 0..4u64 {
+                                let ly = 18.0 + li.to_f32() * 42.0
+                                c.line(ui.canvas.Pt { x: 0.0, y: ly + 34.0 }, ui.canvas.Pt { x: tw, y: ly + 34.0 }, grid_st)
+                            }
+                            let wave_st = ui.canvas.StrokeStyle { width: 1.6, ink: ui.Color.from_rgb(0x0B2E18u32, 0.72) }
+                            for ci in 0..s.store.timeline_clips.len() {
+                                let cl = s.store.timeline_clips[ci]
+                                let lane: f32 = if cl.track == "V1" { 0.0 } else if cl.track == "V2" { 1.0 } else if cl.track == "A1" { 2.0 } else { 3.0 }
+                                let cx = cl.start_s * sec_w
+                                let cw = std.num.max<f32>(16.0, cl.duration_s * sec_w)
+                                let cy = 20.0 + lane * 42.0
+                                let col = if cl.track == "Captions" && p.light { ui.Color.from_rgb(0x4A433Bu32, 1.0) } else { hex_to_color(cl.color) }
+                                cv_fill_rect(mut c, cx, cy, cw, 28.0, col)
+                                if cl.track == "A1" && cw > 16.0 {
+                                    let bars: u64 = 32
+                                    let inner_w = cw - 8.0
+                                    let step_x = inner_w / bars.to_f32()
+                                    let mid_y = cy + 14.0
+                                    for bi in 0..bars {
+                                        let t = bi.to_f32() * 0.45
+                                        let raw = 0.25 + 0.40 * std.f32.abs(std.f32.sin(t * 1.7 + 0.3)) + 0.35 * std.f32.abs(std.f32.cos(t * 3.1))
+                                        let amp = std.num.clamp<f32>(raw * 11.0, 2.0, 11.0)
+                                        let bx = cx + 4.0 + (bi.to_f32() + 0.5) * step_x
+                                        c.line(ui.canvas.Pt { x: bx, y: mid_y - amp }, ui.canvas.Pt { x: bx, y: mid_y + amp }, wave_st)
+                                    }
+                                }
+                                if ci == s.clip_idx {
+                                    cv_stroke_rect(mut c, cx, cy, cw, 28.0, 1.5, p.fg)
+                                }
+                            }
+                            let phx = s.store.timeline_playhead_s * sec_w
+                            c.line(ui.canvas.Pt { x: phx, y: 0.0 }, ui.canvas.Pt { x: phx, y: 192.0 }, ui.canvas.StrokeStyle { width: 2.0, ink: p.rec })
+                            c.tri_solid(ui.canvas.Pt { x: phx - 5.0, y: 0.0 }, ui.canvas.Pt { x: phx + 5.0, y: 0.0 }, ui.canvas.Pt { x: phx, y: 8.0 }, p.rec, 0u32)
                         }
-                        for li in 0..4u64 {
-                            let ly = 18.0 + li.to_f32() * 42.0
-                            c.line(ui.canvas.Pt { x: 0.0, y: ly + 34.0 }, ui.canvas.Pt { x: tw, y: ly + 34.0 }, grid_st)
-                        }
-                        let wave_st = ui.canvas.StrokeStyle { width: 1.6, ink: ui.Color.from_rgb(0x0B2E18u32, 0.72) }
                         for ci in 0..s.store.timeline_clips.len() {
                             let cl = s.store.timeline_clips[ci]
                             let lane: f32 = if cl.track == "V1" { 0.0 } else if cl.track == "V2" { 1.0 } else if cl.track == "A1" { 2.0 } else { 3.0 }
                             let cx = cl.start_s * sec_w
                             let cw = std.num.max<f32>(16.0, cl.duration_s * sec_w)
+                            if cw < 42.0 { continue }
                             let cy = 20.0 + lane * 42.0
-                            let col = if cl.track == "Captions" && p.light { ui.Color.from_rgb(0x4A433Bu32, 1.0) } else { hex_to_color(cl.color) }
-                            cv_fill_rect(mut c, cx, cy, cw, 28.0, col)
-                            if cl.track == "A1" && cw > 16.0 {
-                                let bars: u64 = 32
-                                let inner_w = cw - 8.0
-                                let step_x = inner_w / bars.to_f32()
-                                let mid_y = cy + 14.0
-                                for bi in 0..bars {
-                                    let t = bi.to_f32() * 0.45
-                                    let raw = 0.25 + 0.40 * std.f32.abs(std.f32.sin(t * 1.7 + 0.3)) + 0.35 * std.f32.abs(std.f32.cos(t * 3.1))
-                                    let amp = std.num.clamp<f32>(raw * 11.0, 2.0, 11.0)
-                                    let bx = cx + 4.0 + (bi.to_f32() + 0.5) * step_x
-                                    c.line(ui.canvas.Pt { x: bx, y: mid_y - amp }, ui.canvas.Pt { x: bx, y: mid_y + amp }, wave_st)
+                            let raw_max = std.f32.floor((cw - 14.0) / 6.2).to_u64()
+                            let max_chars: u64 = if raw_max < 4 { 4 } else { raw_max }
+                            let lbl_txt = if cl.label.len() > max_chars { "${cl.label[0..(max_chars - 1)]}…" } else { cl.label.clone() }
+                            let txt_ink = if cl.track == "Captions" && !p.light {
+                                ui.Color.from_rgb(0x14161Bu32, 1.0)
+                            } else {
+                                ui.Color.from_rgb(0xFFFFFFu32, 1.0)
+                            }
+                            let label_w = std.num.max<f32>(20.0, cw - 10.0)
+                            let pill_bg = if cl.track == "A1" {
+                                ui.Color.from_rgb(0x0B2E18u32, 0.56)
+                            } else {
+                                ui.Color.clear()
+                            }
+                            v.col("tl_cl_pos_$ci", ui.Box {
+                                w: .Fixed { pt: tw }
+                                h: .Fixed { pt: 192.0 }
+                                pad: ui.Insets { top: cy + 5.0, left: cx + 5.0, right: 0.0, bottom: 0.0 }
+                            }) { mut v =>
+                                v.row("tl_cl_hit_$ci", ui.Box {
+                                    w: .Fixed { pt: label_w }
+                                    h: .Fixed { pt: 18.0 }
+                                    align: .Center
+                                    pad: ui.Insets.xy(if cl.track == "A1" { 4.0 } else { 2.0 }, 0.0)
+                                    style: v.style(ui.Style { bg: .Some(pill_bg), radius: 3.0 })
+                                }) { mut v =>
+                                    v.on_click(.SelectClip { idx: ci })
+                                    v.text("tl_cl_tx_$ci", lbl_txt, v.style(ui.Style { color: .Some(txt_ink), font: producer_studio.theme.font_strong(10.5) }))
                                 }
                             }
-                            if ci == s.clip_idx {
-                                cv_stroke_rect(mut c, cx, cy, cw, 28.0, 1.5, p.fg)
-                            }
                         }
-                        let phx = s.store.timeline_playhead_s * sec_w
-                        c.line(ui.canvas.Pt { x: phx, y: 0.0 }, ui.canvas.Pt { x: phx, y: 192.0 }, ui.canvas.StrokeStyle { width: 2.0, ink: p.rec })
-                        c.tri_solid(ui.canvas.Pt { x: phx - 5.0, y: 0.0 }, ui.canvas.Pt { x: phx + 5.0, y: 0.0 }, ui.canvas.Pt { x: phx, y: 8.0 }, p.rec, 0u32)
                     }
                 }
             }

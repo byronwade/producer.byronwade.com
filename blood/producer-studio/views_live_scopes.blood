@@ -617,6 +617,12 @@ pub fn draw_live(
                 v.stack("lm_stack", ui.Box { w: .Fixed { pt: iw }, h: .Fixed { pt: mon_h }, style: v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x050507u32, 1.0)), clip_children: true }) }) { mut v =>
                     if s.obs_live_active && !s.tex.monitor.is_none() {
                         v.image_styled("lm_img", ui.Size { w: iw, h: mon_h }, s.tex.monitor, v.style(ui.Style { radius: 0.0 }))
+                    } else if s.empty_monitor == "black" {
+                        v.rect("lm_hz_blk", ui.Box { w: .Fixed { pt: iw }, h: .Fixed { pt: mon_h }, style: v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x050507u32, 1.0)) }) })
+                    } else if s.empty_monitor == "night" && !s.tex.night_horizon.is_none() {
+                        v.image_styled("lm_hz_im", ui.Size { w: iw, h: mon_h }, s.tex.night_horizon, v.style(ui.Style { radius: 0.0 }))
+                    } else if s.empty_monitor != "night" && !s.tex.dusk_horizon.is_none() {
+                        v.image_styled("lm_hz_im", ui.Size { w: iw, h: mon_h }, s.tex.dusk_horizon, v.style(ui.Style { radius: 0.0 }))
                     } else {
                         v.canvas_static("lm_hz", ui.Size { w: iw, h: mon_h }) { mut c =>
                             draw_horizon_backdrop(mut c, iw, mon_h, s.empty_monitor)

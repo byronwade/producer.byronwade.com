@@ -8,10 +8,14 @@ priv fn push_exchange(mut s: producer_studio.state.AppState, user_text: str, rep
         s.store.threads.push(obs_bridge.studio_store.ChatThread { id: "th1", title: user_text.clone(), subtitle: card_detail.clone(), messages: [] })
         s.store.active_thread_id = "th1"
     }
-    let last = s.store.threads.len() - 1
-    s.store.threads[last].subtitle = card_detail.clone()
-    s.store.threads[last].messages.push(obs_bridge.studio_store.ChatMessage { role: "user", text: user_text.clone(), cards: [] })
-    s.store.threads[last].messages.push(obs_bridge.studio_store.ChatMessage {
+    let idx = producer_studio.state.active_thread_index(s) ?? (s.store.threads.len() - 1)
+    if s.store.threads[idx].title == "New chat" {
+        let trimmed = user_text.trim()
+        s.store.threads[idx].title = if trimmed.len() > 42 { "${trimmed[0..41]}…" } else if trimmed.len() > 0 { trimmed.clone() } else { "New chat" }
+    }
+    s.store.threads[idx].subtitle = card_detail.clone()
+    s.store.threads[idx].messages.push(obs_bridge.studio_store.ChatMessage { role: "user", text: user_text.clone(), cards: [] })
+    s.store.threads[idx].messages.push(obs_bridge.studio_store.ChatMessage {
         role: "assistant"
         text: reply.clone()
         cards: [obs_bridge.studio_store.ToolCard { title: card_title.clone(), detail: card_detail.clone(), undoable }]

@@ -207,6 +207,7 @@ pub enum Msg {
 
     // Home & Chat Director
     SetHomeFilter { filter: str }
+    ToggleAttachedContext
     NewChat
     SelectThread { idx: u64 }
     CommandChange { change: ui.FieldChange }
@@ -867,6 +868,16 @@ pub fn active_project_name(s: AppState) -> str {
         if pr.id == s.store.active_production_id { return pr.name.clone() }
     }
     if s.store.productions.len() > 0 { s.store.productions[0].name.clone() } else { "Untitled" }
+}
+
+pub fn active_thread_index(s: AppState) -> Option<u64> {
+    if s.store.threads.len() == 0 { return .None }
+    for i in 0..s.store.threads.len() {
+        if s.store.threads[i].id == s.store.active_thread_id {
+            return .Some(i)
+        }
+    }
+    .Some(s.store.threads.len() - 1)
 }
 
 pub fn clone_workflows(wfs: [obs_bridge.store.Workflow]) -> Vec<obs_bridge.store.Workflow> {
@@ -1598,6 +1609,16 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
             }
         }
         .SetHomeFilter { filter } => { s.home_filter = filter }
+        .ToggleAttachedContext => {
+            if s.attached_context.len() > 0 {
+                s.attached_context = ""
+            } else if s.store.scenes.len() > 0 {
+                let si = active_scene_index(s)
+                s.attached_context = s.store.scenes[si].name.clone()
+            } else {
+                s.attached_context = "Main Cam + Green Screen"
+            }
+        }
         .NewChat => {
             let tid = "th${s.store.threads.len() + 1}"
             s.store.threads.push(obs_bridge.studio_store.ChatThread { id: tid.clone(), title: "New chat", subtitle: "Local AI ready", messages: [] })
