@@ -1564,6 +1564,24 @@ int32_t producer_obs_stream_slot_is_owned(
     return (slot_active != 0 && has_output != 0) ? 1 : 0;
 }
 
+int32_t producer_obs_stream_slot_is_active(
+    int32_t slot_active,
+    int32_t has_output,
+    int32_t obs_output_active
+) {
+    return (slot_active != 0 && has_output != 0 && obs_output_active != 0) ? 1 : 0;
+}
+
+int32_t producer_obs_stream_slot_owned(int32_t slot_idx) {
+    ensure_lock();
+    if (slot_idx < 0 || slot_idx >= MAX_STREAM_SLOTS) return 0;
+    struct rtmp_dest_slot *slot = &g_stream_slots[slot_idx];
+    EnterCriticalSection(&g_lock);
+    int32_t owned = producer_obs_stream_slot_is_owned(slot->active ? 1 : 0, slot->output ? 1 : 0, 0);
+    LeaveCriticalSection(&g_lock);
+    return owned;
+}
+
 int32_t producer_obs_stop_should_release(
     int32_t still_active,
     int32_t has_signals,
@@ -2447,7 +2465,7 @@ int32_t producer_obs_stream_stats_slot(
     float cong = 0.0f;
     if (slot->active && slot->output) {
         int32_t obs_act = (g_fn_output_active && g_fn_output_active(slot->output)) ? 1 : 0;
-        active = producer_obs_stream_slot_is_owned(slot->active ? 1 : 0, slot->output ? 1 : 0, obs_act);
+        active = producer_obs_stream_slot_is_active(slot->active ? 1 : 0, slot->output ? 1 : 0, obs_act);
         if (g_fn_output_total_bytes) bytes = g_fn_output_total_bytes(slot->output);
         if (g_fn_output_total_frames) frames = g_fn_output_total_frames(slot->output);
         if (g_fn_output_frames_dropped) dropped = (int32_t)g_fn_output_frames_dropped(slot->output);
@@ -3088,11 +3106,17 @@ int32_t producer_obs_scene_switch(
     uint32_t duration_ms
 ) {
     ensure_lock();
+    if (!name_ptr || name_len == 0 || name_len >= 128) return 0;
+    bool has_non_ws = false;
+    for (size_t i = 0; i < name_len; i++) {
+        uint8_t c = name_ptr[i];
+        if (c < 0x20u) return 0;
+        if (c != ' ' && c != '\t') has_non_ws = true;
+    }
+    if (!has_non_ws) return 0;
     char name_buf[128];
-    size_t nl = (name_ptr && name_len < sizeof(name_buf)) ? name_len : 0;
-    if (nl > 0) memcpy(name_buf, name_ptr, nl);
-    name_buf[nl] = '\0';
-    if (name_buf[0] == '\0') strncpy(name_buf, "Main Scene", sizeof(name_buf) - 1);
+    memcpy(name_buf, name_ptr, name_len);
+    name_buf[name_len] = '\0';
 
     char trans_raw[64];
     size_t tl = (trans_ptr && trans_len < sizeof(trans_raw)) ? trans_len : 0;

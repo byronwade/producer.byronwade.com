@@ -134,6 +134,11 @@ def run_mcp_live_session(state_dir: Path, verify_manifest: bool = False) -> dict
         cfg_dir = status.get("obs_config_dir", "")
         assert cfg_dir and "producer-blood-obs-" in cfg_dir, status
 
+        bad_sc = mcp_rpc(proc, 14, "tools/call", {"name": "obs_create_scene", "arguments": {"name": "x" * 128}})
+        assert bad_sc["result"]["isError"] is True, bad_sc
+        scenes_after = mcp_rpc(proc, 15, "tools/call", {"name": "obs_list_scenes", "arguments": {}})
+        assert "x" * 128 not in scenes_after["result"]["structuredContent"]["scenes"], scenes_after
+
         sel_res = mcp_rpc(proc, 3, "tools/call", {"name": "obs_select_scene", "arguments": {"name": "Camera A"}})
         assert sel_res["result"]["isError"] is False, sel_res
         assert sel_res["result"]["structuredContent"]["session_mode"] == "live", sel_res

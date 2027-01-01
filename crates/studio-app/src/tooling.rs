@@ -923,12 +923,31 @@ struct ToolTask {
 }
 
 fn remove_receipt_checked(receipt_path: &Path, tool_name: &str) -> StudioResult<()> {
-    if receipt_path.exists() {
-        fs::remove_file(receipt_path).map_err(|e| {
-            format!("Could not invalidate existing installation receipt for {tool_name}: {e}")
-        })?;
+    match fs::remove_file(receipt_path) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            if let Some(parent) = receipt_path.parent() {
+                match fs::symlink_metadata(parent) {
+                    Ok(meta) if !meta.is_dir() => {
+                        return Err(format!(
+                            "Could not invalidate existing installation receipt for {tool_name}: parent path is not a directory"
+                        ));
+                    }
+                    Ok(_) => {}
+                    Err(pe) if pe.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(pe) => {
+                        return Err(format!(
+                            "Could not inspect installation receipt directory for {tool_name}: {pe}"
+                        ));
+                    }
+                }
+            }
+            Ok(())
+        }
+        Err(e) => Err(format!(
+            "Could not invalidate existing installation receipt for {tool_name}: {e}"
+        )),
     }
-    Ok(())
 }
 
 fn detect_isolated_git_venv(
@@ -2583,6 +2602,22 @@ Unrelated App   Contoso.Other               1.0.0    2.0.0     winget
     fn remove_receipt_checked_propagates_failure_and_external_only_update_all_returns_skipped() {
         let dir = tempfile::tempdir().unwrap();
         let base = dir.path();
+
+        // Missing file in a valid directory returns Ok.
+        let missing = base.join("does-not-exist-receipt.json");
+        assert!(remove_receipt_checked(&missing, "TestTool").is_ok());
+
+        // Existing regular file is removed and returns Ok.
+        let existing = base.join("existing-receipt.json");
+        fs::write(&existing, b"{}").unwrap();
+        assert!(remove_receipt_checked(&existing, "TestTool").is_ok());
+        assert!(!existing.exists());
+
+        // Non-directory ancestor (where Path::exists() would silently return false) must return Err.
+        let regular_parent = base.join("not-a-dir");
+        fs::write(&regular_parent, b"file").unwrap();
+        let impossible = regular_parent.join("install-receipt.json");
+        assert!(remove_receipt_checked(&impossible, "TestTool").is_err());
 
         // Place a non-empty directory at receipt_path so remove_file must fail loudly.
         let bad_receipt = base.join("install-receipt.json");

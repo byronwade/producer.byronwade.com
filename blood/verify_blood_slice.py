@@ -209,6 +209,8 @@ def main():
             checks += 1
 
             # Mock OBS session tools
+            bad_sc = rpc(proc, 701, 'tools/call', {'name': 'obs_create_scene', 'arguments': {'name': 'x' * 128}})
+            assert bad_sc['result']['isError'] is True, bad_sc
             c = rpc(proc, 7, 'tools/call', {'name': 'obs_create_scene', 'arguments': {'name': 'Blood Stage'}})
             assert c['result']['structuredContent']['created'] == 'Blood Stage' and c['result']['structuredContent']['session_mode'] == 'mock', c
             sel = rpc(proc, 8, 'tools/call', {'name': 'obs_select_scene', 'arguments': {'name': 'Blood Stage'}})

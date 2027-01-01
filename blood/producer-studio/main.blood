@@ -533,8 +533,8 @@ priv fn sync_textures(mut s: producer_studio.state.AppState, mut r: ui.app.Runne
                 let st = obs_bridge.media.obs_live_stream_stats_slot(si.to_i32())
                 s.stream_slot_bytes[si] = st.total_bytes
                 s.stream_slot_dropped[si] = st.dropped_frames.to_u64()
-                s.stream_slot_active[si] = st.active
-                if st.active { any_act = true }
+                s.stream_slot_active[si] = st.owned
+                if st.owned { any_act = true }
                 tot_b += st.total_bytes
                 tot_d += st.dropped_frames
             }
@@ -779,19 +779,27 @@ priv fn run_obs_live_smoke(out_path: str, rtmp_url: str, rtmp_key: str, rtmp_url
                 stream_bytes = st.total_bytes
                 stream_frames = st.total_frames
                 stream_dropped = st.dropped_frames
-                stream_passed = st.active && st.total_bytes > 0
+                stream_passed = st.active && st.total_bytes > 0 && st.stop_code == 0
             }
             if s2_ok {
                 let st2 = obs_bridge.media.obs_live_stream_stats_slot(1)
                 stream2_bytes = st2.total_bytes
                 stream2_frames = st2.total_frames
                 stream2_dropped = st2.dropped_frames
-                stream2_passed = st2.active && st2.total_bytes > 0
+                stream2_passed = st2.active && st2.total_bytes > 0 && st2.stop_code == 0
             }
             if !obs_bridge.media.obs_live_stream_stop_all() {
                 stream_passed = false
                 stream2_passed = false
                 stream_err = "One or more stream slots failed to stop cleanly."
+            }
+            if obs_bridge.media.obs_live_stream_stats_slot(0).owned {
+                stream_passed = false
+                stream_err = "Stream slot 0 remained owned after stop."
+            }
+            if obs_bridge.media.obs_live_stream_stats_slot(1).owned {
+                stream2_passed = false
+                stream2_err = "Stream slot 1 remained owned after stop."
             }
         }
     }

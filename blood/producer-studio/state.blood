@@ -1895,10 +1895,10 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
                     let any_active = false
                     for si in 0..4u64 {
                         let st = obs_bridge.media.obs_live_stream_stats_slot(si.to_i32())
-                        s.stream_slot_active[si] = st.active
+                        s.stream_slot_active[si] = st.owned
                         s.stream_slot_bytes[si] = st.total_bytes
                         s.stream_slot_dropped[si] = st.dropped_frames.to_u64()
-                        if st.active { any_active = true }
+                        if st.owned { any_active = true }
                     }
                     s.store.streaming = any_active
                     if !any_active {

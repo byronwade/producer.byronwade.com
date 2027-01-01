@@ -249,6 +249,14 @@ priv fn make_ref_audio(mode: str, sr: u32, secs: f32, freq_hz: f32, amp: f32) ->
     move out
 }
 
+priv fn is_valid_scene_name(nm: str) -> bool {
+    if nm.trim().len() == 0 || nm.len() >= 128 { return false }
+    for i in 0..nm.len() {
+        if nm.byte(i) < 32u8 { return false }
+    }
+    true
+}
+
 priv fn call_tool(mut s: Server, name: str, args: std.json.Cursor) -> str needs { obs_bridge.media.NativeWin, obs_bridge.obs.ObsWin, std.sys.Env, std.sys.Fs, std.sys.Process } {
     match name {
         // === OBS & Hardware (8) ===
@@ -268,7 +276,7 @@ priv fn call_tool(mut s: Server, name: str, args: std.json.Cursor) -> str needs 
         "obs_create_scene" => {
             let scene_name = args.opt_str("name") catch { _ => return tool_err("Invalid name argument.") }
             let .Some(nm) = scene_name else { return tool_err("Missing required string field: name.") }
-            if nm.trim().len() == 0 { return tool_err("Scene name cannot be empty.") }
+            if !is_valid_scene_name(nm) { return tool_err("Scene name must be 1..127 bytes with no control characters.") }
             if has_scene(s, nm) { return tool_err("Scene already exists.") }
             s.scenes.push(nm.clone())
             let mode_str = if s.live_obs { "live" } else { "mock" }
@@ -281,6 +289,7 @@ priv fn call_tool(mut s: Server, name: str, args: std.json.Cursor) -> str needs 
         "obs_select_scene" => {
             let scene_name = args.opt_str("name") catch { _ => return tool_err("Invalid name argument.") }
             let .Some(nm) = scene_name else { return tool_err("Missing required string field: name.") }
+            if !is_valid_scene_name(nm) { return tool_err("Scene name must be 1..127 bytes with no control characters.") }
             if !has_scene(s, nm) { return tool_err("Scene not found. Call obs_list_scenes first.") }
             let mode_str = if s.live_obs { "live" } else { "mock" }
             if s.live_obs {
