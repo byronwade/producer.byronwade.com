@@ -12,7 +12,7 @@ The shipped/active Rust + WebView2 Producer desktop application (`Cargo.toml`, `
 | Archive SHA-256 | `096ab95093b94792736121437f43f5eed7a240d14030196c126db79dd1f6aa0b` |
 | Install location | `C:\Users\bcw19\.blood` (`bin\blood.exe`, `bin\bdev.exe`, `share\blood\`) |
 | Native C / linker toolchain | `clang version 22.1.8`, `lld-link`, `llvm-ar` |
-| Host hardware / media tools | `NVIDIA GeForce RTX 3080` (`10,240 MiB` VRAM), `OBS 33.0.3`, `Blender 5.2.1 LTS`, `FFmpeg 9.1` / `FFprobe 9.1`, `Python 3.12.10` |
+| Host hardware / media tools | `AMD Radeon RX 7900 XTX` (`24.0 GiB` Adapter 0) + `NVIDIA GeForce RTX 3080` (`9.8 GiB` Adapter 1), `OBS 33.0.3`, `Blender 5.2.1 LTS`, `FFmpeg 9.1` / `FFprobe 9.1`, `Python 3.12.10` |
 | Thorbis Design sync source | `C:/Dev/thorbis-design/src/styles/tokens.generated.css` (SHA-256 `5C30FC40C969A2A32BB26373F2A59C413E3AE8C122F2550DD64024A2C4176A66`, `exact_match`) |
 | Workspace isolation | `blood/` only (+ disposable screenshots in `target/blood-verify/`); zero edits to connected `crates/media-*` copies |
 
@@ -29,8 +29,8 @@ The 3 redundant split desktop packages (`producer-live-app`, `producer-studio-ap
 
 | Binary | Entry Point | Exact Size (bytes) | Role |
 |---|---|---:|---|
-| `blood/producer-blood.exe` | `producer_app.main` | **4,407,296** (4.20 MiB) | Unified desktop Producer app (Home, Live, Canvas, Edit, Film, 3D Studio, Scopes, Vector art, 7 Hubs, 13 Settings pages) — D3D12 + DirectWrite + DirectComposition |
-| `blood/producer-mcp-blood.exe` | `producer_mcp.main` | **2,050,560** (1.96 MiB) | Companion **89-tool** MCP (`2026-07-28` / `2025-11-25`) stdio server |
+| `blood/producer-blood.exe` | `producer_app.main` | **4,434,944** (4.23 MiB) | Unified desktop Producer app (Home, Live, Canvas, Edit, Film, 3D Studio, Scopes, Vector art, 7 Hubs, 13 Settings pages) — D3D12 + DirectWrite + DirectComposition + opt-in live OBS 33.0.3 session |
+| `blood/producer-mcp-blood.exe` | `producer_mcp.main` | **2,063,360** (1.97 MiB) | Companion **89-tool** MCP (`2026-07-28` / `2025-11-25`) stdio server |
 
 ## Completed Modules
 
@@ -44,9 +44,10 @@ The 3 redundant split desktop packages (`producer-live-app`, `producer-studio-ap
 - `scheduler.blood` — priority-ordered render queue (`PRIO_LIVE_CAPTURE`..`PRIO_AI_GENERATION`), selective rerendering (skips clean shots), and `failed` → `retry` (`queued`) → `cancelled` / `completed` lifecycle.
 - `intelligence.blood` — shared 16-role Producer Intelligence 10-step planner/executor supporting `dry_run`, honest capability limitations (zero fabricated paid cloud AI claims), editable `.producer` entities, and atomic undo.
 
-### 3. `blood/obs-bridge/` — OBS 33.0.3 Probe, Hardware Discovery, FFmpeg 9.1 & Blender 5.2 Bridges
+### 3. `blood/obs-bridge/` — OBS 33.0.3 Probe + Opt-In Live Capture/Recording, Hardware Discovery, FFmpeg 9.1 & Blender 5.2 Bridges
 - `obs_probe.c` / `obs.blood` — read-only dynamic loader resolving 24 OBS 33.0.3 symbols; confirmed `obs_initialized() == false`.
-- `media.blood` — Win32 WIC/FFmpeg decode + cache wrapper, contained JobObject runner, and `crop_rgba` quadrant slicing (`studio.webp` 2×2 sprite sheet → `cinema`/`crew`/`archive`/`desk`).
+- `obs_native.c` / `media.blood` — strictly opt-in live OBS 33.0.3 D3D11 + 48 kHz stereo audio session (never invoked by passive `obs_probe_runtime`; refuses startup if `obs64.exe` is running; acquires `RTWorkQ.dll` lock; loads safe non-Qt core modules with `core/<m>/data` + legacy data paths; checks `obs_enum_encoder_types` before creating encoders so unavailable hardware encoders fall through to registered `obs_x264`; non-blocking `TryEnterCriticalSection` `640×360` raw RGBA preview callback computing real FPS/p99 frame times; `ffmpeg_muxer` H.264 + `ffmpeg_aac` 192 kbps MKV recording with retried temporary `obs-ffmpeg-mux.exe` cleanup on stop).
+- `media.blood` — Win32 WIC/FFmpeg decode + cache wrapper, contained JobObject runner, safe wrappers for live OBS preview/recording, and `crop_rgba` quadrant slicing (`studio.webp` 2×2 sprite sheet → `cinema`/`crew`/`archive`/`desk`).
 - `hardware.blood` / `store.blood` / `tooling.blood` / `scopes.blood` — bounded local probes, GPU/VRAM/WSL2/license warnings, shared studio store, and per-pixel `generate_horizon_scenery` (`640×360` GPU Dusk & Moonlight sky gradients, starfield, aspect-corrected Gaussian sun/moon halo, and multi-octave anti-aliased mountain ridges with masked `u64` `hz_hash`).
 - `ffmpeg_bridge.blood` — validated subprocess wrapper (Win32 JobObject containment, shell metacharacter rejection, separate `escape_ffmpeg_concat_path` preserving Windows drive colons and `escape_ffmpeg_filter_path` for `lut3d`) supporting `probe_media`, synthetic green-screen take generation, `chromakey` + `despill` + contact shadow + `.cube` LUT compositing, proxy/thumbnail generation, PNG sequence encoding, and multi-segment `.mp4` concat export.
 - `blender_bridge.blood` — parameterized headless Blender 5.2.1 LTS Cycles CPU bridge (zero arbitrary code execution) generating real `.blend`, OpenUSD `.usda`, `plate.png` virtual environments (`ancient_mountain_fortress`, `coastal_lighthouse`, `studio_cyclorama`), and articulated digital character PNG sequences driven by Bloodshot 12-viseme keyframes.
@@ -81,8 +82,9 @@ The 3 redundant split desktop packages (`producer-live-app`, `producer-studio-ap
 | `python -B blood/design/verify_thorbis_sync.py` | **PASS** (`source_status: "exact_match"`) |
 | `python -B blood/verify_parity.py` | **8/8 match** |
 | `python -B blood/verify_blood_slice.py` | **121/121** stdio E2E checks (89 tools, 10 `mcp_eval.xml` QAs, 16 core E2E checks) |
-| `python -B blood/verify_acceptance.py` | **6/6 suites passed**: cross-app graph & selective rerender (`queued: 1`, `skipped_clean: 1`), real Blender 5.2 fortress plate (`640×360`, `.blend` 122,573 B, `.usda` 299,003 B) + FFmpeg green-screen/LUT composite + multi-segment concat `.mp4` (108,397 B, `3.96s`), real viseme digital character (12 keys, `.blend` 114,314 B, `.mp4` 9,724 B, `1.0s`), 10-step AI plan/execute/undo (`limitations: 4`, `rev 1 → 3 → 1`, `nodes_delta: 7`), **26 headless D3D12 PNGs** generated from the single `producer-blood.exe` (adding `art`, `film-shots`, `film-dailies`, `edit-motion`, and `edit-lipsync`) visually inspected at high resolution, reliability/corrupt JSON/missing asset/job lifecycle/OBS safety (`obs_initialized: false`) |
-| `python -B blood/verify_live_window.py` | **PASS** (`rooms_verified: 4`): unified `producer-blood.exe` (`"Producer"`, `1280×800`, `hung: false`, exit `0`) across `Home` (with `WM_KEYDOWN/UP` Tab+Esc + `SetWindowPos` `1024×700`→`1280×800` resize), `Live`, `Canvas`, and `Edit` |
+| `python -B blood/verify_acceptance.py` | **6/6 suites passed**: cross-app graph & selective rerender (`queued: 1`, `skipped_clean: 1`), real Blender 5.2 fortress plate (`640×360`, `.blend` 122,330 B, `.usda` 299,003 B) + FFmpeg green-screen/LUT composite + multi-segment concat `.mp4` (108,362 B, `3.96s`), real viseme digital character (12 keys, `.blend` 114,237 B, `.mp4` 9,724 B, `1.0s`), 10-step AI plan/execute/undo (`limitations: 4`, `rev 1 → 3 → 1`, `nodes_delta: 7`), **26 headless D3D12 PNGs** generated from the single `producer-blood.exe` (including `art`, `film-shots`, `film-dailies`, `edit-motion`, and `edit-lipsync`), reliability/corrupt JSON/missing asset/job lifecycle/OBS safety (`obs_initialized: false`) |
+| `python -B blood/verify_obs_live.py` | **PASS** (`skipped: false`): opt-in live OBS 33.0.3 D3D11 + 48 kHz session via `producer-blood.exe --obs-live-smoke` (`frames_received: 118`, `non_black_pixels: 230,400`, `measured_fps: 30.0`, `p99_ms: 33.6`, `encoder_used: "obs_x264"`), `ffprobe` verified MKV (`827,529` B, `1.233s`, `h264 1280x720`, `aac 48000 Hz`), `blood_exes`: only `producer-blood.exe` & `producer-mcp-blood.exe` (zero leftover `obs-ffmpeg-mux.exe`) |
+| `python -B blood/verify_live_window.py` | **PASS** (`rooms_verified: 4`, `class_name: BloodUiWindowClass`, `msaa_accessible_ok: true`, `hung: false`, `exit_code: 0`): `Home` (`23` pointer events, `19` ASCII+Unicode `WM_CHAR`, `VK_BACK`/`VK_TAB`/`VK_ESCAPE`, `4` resizes `390×844`→`1024×700`→`1440×900`→`1280×800`, handles `394`→`666` settled→`650` end [`-16` delta], WS `76.69`→`169.3`→`170.74` MB), `Live` (`302`→`425`→`425` [`0`], `93.01` MB), `Canvas` (`394`→`425`→`425` [`0`], `93.39` MB), `Edit` (`274`→`425`→`425` [`0`], `93.09` MB) |
 | Rust `cargo check --workspace --tests --examples` | **PASS** (`49.34s`) |
 | Rust `cargo test --locked -p producer-mcp` | **25 passed**, 0 failed, 1 ignored (`12` unit + `1` golden + `12` rpc) |
 | Rust `cargo test --locked -p studio-app --lib -- tooling security` | **16 passed**, 0 failed |
@@ -93,11 +95,11 @@ The 3 redundant split desktop packages (`producer-live-app`, `producer-studio-ap
 | `node research/verify-evidence.mjs` | Failed strictly due to Windows `core.autocrlf=true` expanding 18 LF bytes to CRLF on `research/protocol.json` (`1422` vs `1404`; record untouched) |
 
 ## Honest Remaining Gaps
-1. **Live OBS capture/encoding session:** `obs-bridge` remains read-only (`obs_initialized() == false`), and OBS scene/recording MCP tools stay explicitly labeled `"session_mode": "mock"`. Production live capture/encoding remains in Rust (`crates/libobs-sys`, `crates/obs-bridge`).
+1. **Live OBS parity scope:** Opt-in live OBS 33.0.3 D3D11 + 48 kHz audio startup, raw RGBA preview callback, and `ffmpeg_muxer` H.264/AAC MKV recording are now verified via `blood/verify_obs_live.py` (passive `obs_probe_runtime` stays read-only with `obs_initialized: false`). Hardware encoder probe helpers (`obs-nvenc-test.exe` / `obs-amf-test.exe`) are not copied into `blood/`, so live recording currently uses registered `obs_x264` + `ffmpeg_aac`; live RTMP streaming, hardware camera/WASAPI device routing inside Blood, and live MCP OBS tools (still labeled `"session_mode": "mock"`) remain in Rust (`crates/libobs-sys`, `crates/obs-bridge`).
 2. **External AI/3D installer & local generative inference:** ComfyUI, TRELLIS Studio/2, Hunyuan3D 2.1 downloads/installs remain in Rust (`crates/studio-app/src/tooling.rs`). `blood/` never runs paid cloud APIs or external installers.
 3. **Connected standalone media tools:** The 21 connected executables listed in `crates/CONNECTED.md` remain Rust binaries.
 4. **Windows CRLF check note:** `node research/verify-evidence.mjs` reports `1422 !== 1404` on `research/protocol.json` strictly from Windows `core.autocrlf=true` CRLF expansion; the committed research record file was not altered.
-5. **Prolonged interactive soak:** The unified `producer-blood.exe` passes visible-window launch, interactive key/resize (`Home`), `IsHungAppWindow` soak, and clean `WM_CLOSE` shutdown across 4 startup rooms (`Home`, `Live`, `Canvas`, `Edit`) via `blood/verify_live_window.py`, alongside headless `ui.Scene` and 26 D3D12 `--headless-render` PNGs; prolonged human pointer/IME/screen-reader testing remains pending.
+5. **Prolonged interactive & accessibility soak:** The unified `producer-blood.exe` passes visible-window launch, MSAA root probing (`AccessibleObjectFromWindow` `OBJID_CLIENT`), non-focus-stealing pointer/wheel/Unicode `WM_CHAR`/key/4-breakpoint resize sweeps, steady-state handle/working-set stability checks, and clean `WM_CLOSE` shutdown across 4 rooms (`Home`, `Live`, `Canvas`, `Edit`) via `blood/verify_live_window.py`, alongside headless `ui.Scene` and 26 D3D12 `--headless-render` PNGs. Full per-widget UIA tree exposure beyond the Win32 MSAA root and prolonged human pointer/IME/screen-reader testing remain open.
 6. **Pre-alpha compiler/crypto status:** Blood `v0.0.28` is pre-alpha; built-in crypto/TLS packages remain deliberately unused.
 
 ## Run & Verification Commands
@@ -116,4 +118,6 @@ python -B blood/design/verify_thorbis_sync.py
 python -B blood/verify_parity.py
 python -B blood/verify_blood_slice.py
 python -B blood/verify_acceptance.py
+python -B blood/verify_obs_live.py
+python -B blood/verify_live_window.py
 ```

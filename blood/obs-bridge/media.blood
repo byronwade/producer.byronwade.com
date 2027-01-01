@@ -52,6 +52,23 @@ pub extern service NativeWin {
         mut out_fps: f64,
         mut out_p99_ms: f64
     ) -> i32 = "producer_obs_live_copy_frame"
+    fn obs_live_frame_seq() -> u64 = "producer_obs_live_frame_seq"
+    fn obs_live_set_color(abgr: u32) -> i32 = "producer_obs_live_set_color"
+    fn obs_record_start(
+        path: [u8],
+        enc: [u8],
+        bitrate_kbps: u32,
+        mut used_enc_buf: [u8],
+        mut out_used_enc_len: u32,
+        mut err_buf: [u8],
+        mut out_err_len: u32
+    ) -> i32 = "producer_obs_record_start"
+    fn obs_record_stop(
+        mut err_buf: [u8],
+        mut out_err_len: u32
+    ) -> i32 = "producer_obs_record_stop"
+    fn obs_record_is_active() -> i32 = "producer_obs_record_is_active"
+    fn sleep_ms(ms: u32) = "producer_sleep_ms"
     fn obs_meter_step(
         sample_db: f32,
         mut out_smooth_db: f32,
@@ -194,6 +211,72 @@ pub fn obs_live_metrics() -> (bool, f64, f64) needs { NativeWin } {
     let p99: f64 = 0.0
     let rc = NativeWin.obs_live_copy_frame(mut buf.items.slice_mut(0, cap), mut ow, mut oh, mut fps, mut p99)
     (rc != 0, fps, p99)
+}
+
+pub fn obs_live_frame_seq() -> u64 needs { NativeWin } {
+    NativeWin.obs_live_frame_seq()
+}
+
+pub fn obs_live_set_color(abgr: u32) -> bool needs { NativeWin } {
+    NativeWin.obs_live_set_color(abgr) != 0
+}
+
+pub fn obs_live_copy_frame_rgba() -> Option<(RgbaImage, f64, f64)> needs { NativeWin } {
+    let cap: u64 = 640 * 360 * 4
+    let buf = Vec.filled<u8>(cap, 0)
+    let ow: i32 = 0
+    let oh: i32 = 0
+    let fps: f64 = 30.0
+    let p99: f64 = 0.0
+    let rc = NativeWin.obs_live_copy_frame(mut buf.items.slice_mut(0, cap), mut ow, mut oh, mut fps, mut p99)
+    if rc == 0 || ow <= 0 || oh <= 0 {
+        return .None
+    }
+    .Some((RgbaImage { w: ow.to_u32(), h: oh.to_u32(), rgba: move buf }, fps, p99))
+}
+
+pub fn obs_live_record_start(out_path: str, encoder_id: str, bitrate_kbps: u32) -> Result<str, str> needs { NativeWin } {
+    let pb = std.bytes.of_str(out_path)
+    let eb = std.bytes.of_str(encoder_id)
+    let used_buf = Vec.filled<u8>(64, 0)
+    let used_len: u32 = 0
+    let err_buf = Vec.filled<u8>(512, 0)
+    let err_len: u32 = 0
+    let rc = NativeWin.obs_record_start(
+        pb.view_of(),
+        eb.view_of(),
+        bitrate_kbps,
+        mut used_buf.items.slice_mut(0, 64),
+        mut used_len,
+        mut err_buf.items.slice_mut(0, 512),
+        mut err_len
+    )
+    if rc == 1 {
+        let un = std.num.min<u64>(used_len.to_u64(), 64)
+        let enc_str = std.text.from_utf8_slice(used_buf.slice(0, un).view_of()) catch { _ => encoder_id.clone() }
+        return .Ok(enc_str)
+    }
+    let en = std.num.min<u64>(err_len.to_u64(), 512)
+    let msg = std.text.from_utf8_slice(err_buf.slice(0, en).view_of()) catch { _ => "OBS recording failed to start." }
+    .Err(if msg.len() > 0 { msg } else { "OBS recording failed to start." })
+}
+
+pub fn obs_live_record_stop() -> Result<(), str> needs { NativeWin } {
+    let err_buf = Vec.filled<u8>(512, 0)
+    let err_len: u32 = 0
+    let rc = NativeWin.obs_record_stop(mut err_buf.items.slice_mut(0, 512), mut err_len)
+    if rc == 1 { return .Ok(()) }
+    let en = std.num.min<u64>(err_len.to_u64(), 512)
+    let msg = std.text.from_utf8_slice(err_buf.slice(0, en).view_of()) catch { _ => "OBS recording stop failed." }
+    .Err(if msg.len() > 0 { msg } else { "OBS recording stop failed." })
+}
+
+pub fn obs_live_is_recording() -> bool needs { NativeWin } {
+    NativeWin.obs_record_is_active() != 0
+}
+
+pub fn sleep_ms(ms: u32) needs { NativeWin } {
+    NativeWin.sleep_ms(ms)
 }
 
 pub fn obs_meter_step(sample_db: f32) -> (f32, f32, bool) needs { NativeWin } {

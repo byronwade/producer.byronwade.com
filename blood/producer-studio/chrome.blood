@@ -338,7 +338,15 @@ pub fn draw_statusbar(
         v.text("sb_mode", if narrow { "Studio test backend" } else { s.obs_live_status }, mono_st)
         v.spacer("sb_fill", .Fill, .Fixed { pt: 1.0 })
         if !narrow {
-            v.text("sb_fps", "FPS 30.0  ·  CPU 0.0%", mono_st)
+            if s.obs_live_active && s.obs_live_frame_seq > 0 {
+                let fps_10 = std.f64.round(s.obs_live_fps * 10.0).to_i64()
+                let p99_10 = std.f64.round(s.obs_live_p99_ms * 10.0).to_i64()
+                let fps_s = "${fps_10 / 10}.${fps_10 % 10}"
+                let p99_s = "${p99_10 / 10}.${p99_10 % 10}"
+                v.text("sb_fps", "FPS $fps_s  ·  p99 $p99_s ms  ·  OBS live", mono_st)
+            } else {
+                v.text("sb_fps", "FPS 30.0  ·  CPU 0.0%", mono_st)
+            }
         }
         let upd = s.tooling.updates_available
         if upd > 0 && !narrow {

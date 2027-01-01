@@ -16,7 +16,7 @@ flowchart LR
     MCP["producer-mcp-blood.exe (89 tools)"] --> CORE
     APP --> BL["Blender 5.2.1 LTS Bridge (.blend / .usda / PNG)"]
     APP --> FF["FFmpeg 9.1 / FFprobe 9.1 Bridge"]
-    APP --> OBS["OBS 33.0.3 Read-Only Probe (initialized=false)"]
+    APP --> OBS["OBS 33.0.3 Read-Only Probe + Opt-In Live Engine (obs_native.c)"]
 ```
 
 ## Product Boundaries
@@ -58,7 +58,7 @@ flowchart LR
 | Producer desktop & workspace | This repository | GPL-2.0 (`CONTRIBUTING.md`) |
 | Blood toolchain | `v0.0.28` (`096ab950...6aa0b`) | Pre-alpha; unaudited TLS/crypto excluded |
 | Thorbis Design tokens | Local `C:/Dev/thorbis-design/src/styles/tokens.generated.css` (`5C30FC40...76A66`) | Local token sync verified by `blood/design/verify_thorbis_sync.py` (`exact_match`) |
-| OBS Studio runtime | `33.0.3` (`obs.dll`, probe-only in Blood) | GPL-2.0; read-only symbol probe (`initialized=false`) |
+| OBS Studio runtime | `33.0.3` (`obs.dll`, read-only probe + opt-in live `obs_native.c` in Blood) | GPL-2.0; passive probe keeps `initialized=false`; opt-in engine refuses startup if `obs64.exe` is running |
 | Blender | `5.2.1 LTS` (external subprocess) | GPL-3.0+; invoked out-of-process with parameterized scripts |
 | FFmpeg / FFprobe | `9.1` (external subprocess) | LGPL/GPL build-dependent; invoked out-of-process |
 | Optional Hunyuan3D 2.1 (probe warning only) | External model (not bundled) | **Territorial commercial-use restrictions** — verify distribution region before enabling |
@@ -66,11 +66,11 @@ flowchart LR
 
 ## Measured Verification Baselines
 
-Hardware: `NVIDIA GeForce RTX 3080` (`10,240 MiB` VRAM), Windows, Python `3.12.10`, Node `v22.21.1`.
-Key commits on branch `t3/merge-cleanup-rebuild-producer`: `138764e` (merged unmerged tooling/`blood/`/`scene_speed.rs`), `ab65dd5` (Thorbis sync + `producer-core` + FFmpeg/Blender bridges), `94f1ac7` (initial multi-app + Palette + 89-tool MCP), `d1870b8` (initial Thorbis UI + 6-suite acceptance), `0d957cd` (1:1 Rust-UI structural parity rebuild), `edf9f9d` (Settings-from-Home fix + Canvas/Look/Productions polish + `producer_core` secret boundary fix), `00497a9` (Edit Monitor/waveforms + Live guides + `obs_bridge.store` secret boundary fix + `verify_live_window.py`), `144221e` (16-tool catalog / 21-connected-media-tools / 89-tool MCP parity), `3277db7` (global shortcuts / Settings `Layout` & `Shortcuts` / interactive Win32 soak), `7e7766c` (13/13 Settings pages & keyword search), `57fdde4` (single unified `producer-blood.exe` + full Rust page-parity polish), `739521a` (GPU Dusk/Moonlight horizons, `studio.webp` quadrants, Quality A/B, active-thread routing, Edit clip labels), plus this hub/workflow/workspace/tooling polish and 26-PNG full-view verification pass. All four `app/fast-scenes` (`1aeb67a`, `5f3b112`, `d2267b0`, `e2b2483`) Rust fixes are confirmed already present in `HEAD`.
+Hardware: `AMD Radeon RX 7900 XTX` (`24.0 GiB`, Adapter 0) + `NVIDIA GeForce RTX 3080` (`9.8 GiB`, Adapter 1), Windows, Python `3.12.10`, Node `v22.21.1`.
+Key commits on branch `t3/merge-cleanup-rebuild-producer`: `138764e` (merged unmerged tooling/`blood/`/`scene_speed.rs`), `ab65dd5` (Thorbis sync + `producer-core` + FFmpeg/Blender bridges), `94f1ac7` (initial multi-app + Palette + 89-tool MCP), `d1870b8` (initial Thorbis UI + 6-suite acceptance), `0d957cd` (1:1 Rust-UI structural parity rebuild), `edf9f9d` (Settings-from-Home fix + Canvas/Look/Productions polish + `producer_core` secret boundary fix), `00497a9` (Edit Monitor/waveforms + Live guides + `obs_bridge.store` secret boundary fix + `verify_live_window.py`), `144221e` (16-tool catalog / 21-connected-media-tools / 89-tool MCP parity), `3277db7` (global shortcuts / Settings `Layout` & `Shortcuts` / interactive Win32 soak), `7e7766c` (13/13 Settings pages & keyword search), `57fdde4` (single unified `producer-blood.exe` + full Rust page-parity polish), `739521a` (GPU Dusk/Moonlight horizons, `studio.webp` quadrants, Quality A/B, active-thread routing, Edit clip labels), `e4aeba2` (hub empty states, dynamic Automations, single-CTA Tooling, 26-PNG verification), plus this opt-in live OBS 33.0.3 capture/recording and extended interactive soak pass. All four `app/fast-scenes` (`1aeb67a`, `5f3b112`, `d2267b0`, `e2b2483`) Rust fixes are confirmed already present in `HEAD`.
 
-- `blood/producer-blood.exe`: `4,407,296` bytes
-- `blood/producer-mcp-blood.exe`: `2,050,560` bytes
+- `blood/producer-blood.exe`: `4,434,944` bytes
+- `blood/producer-mcp-blood.exe`: `2,063,360` bytes
 - `target/release/producer.exe`: `39,137,280` bytes (clean, zero personal paths; embeds `studio-ui/harness.css` + `studio-ui/sidebar.js` Settings-from-Home fix)
 - `target/release/producer-mcp.exe`: `6,469,120` bytes (clean, zero personal paths)
 - `blood check --all-errors`: `ok: check` (exit 0)
@@ -78,8 +78,9 @@ Key commits on branch `t3/merge-cleanup-rebuild-producer`: `138764e` (merged unm
 - `blood/design/verify_thorbis_sync.py`: `PASS` (`exact_match`, `240pt` sidebar + floating `14px` sheet + `Ctrl+K` focus ring + zero nav blue washes)
 - `blood/verify_parity.py`: `8/8` match
 - `blood/verify_blood_slice.py`: `121/121` stdio E2E checks (16-tool `producer_tooling_status` verified)
-- `blood/verify_acceptance.py`: `6/6` suites passed, **26** headless D3D12 PNGs from the unified `producer-blood.exe` visually inspected across Live, Canvas, Edit, Motion Graph, Lip-Sync, Film, Shot Pipeline, Dailies/QC, Vector art, Studio, Quality A/B, Scopes, Activity, Productions, Library, Team, Automations, Workspaces, Connections, Settings Look/Tooling, and Palette (see [blood/MIGRATION.md](../blood/MIGRATION.md) for per-suite byte counts and durations)
-- `blood/verify_live_window.py`: `PASS` (`rooms_verified: 4`: unified `producer-blood.exe` across `Home` with interactive keys/resize, `Live`, `Canvas`, and `Edit`, all `1280x800`, `hung: false`, `exit_code: 0`)
+- `blood/verify_acceptance.py`: `6/6` suites passed, **26** headless D3D12 PNGs from the unified `producer-blood.exe` across Live, Canvas, Edit, Motion Graph, Lip-Sync, Film, Shot Pipeline, Dailies/QC, Vector art, Studio, Quality A/B, Scopes, Activity, Productions, Library, Team, Automations, Workspaces, Connections, Settings Look/Tooling, and Palette (see [blood/MIGRATION.md](../blood/MIGRATION.md) for per-suite byte counts and durations)
+- `blood/verify_obs_live.py`: `PASS` (`skipped: false`, `frames_received: 118`, `non_black_pixels: 230,400`, `measured_fps: 30.0`, `p99_ms: 33.6`, `encoder_used: "obs_x264"`, `ffprobe`: `827,529` B MKV, `1.233s`, `h264 1280x720`, `aac 48000 Hz`, zero leftover `obs-ffmpeg-mux.exe`)
+- `blood/verify_live_window.py`: `PASS` (`rooms_verified: 4`, `class_name: BloodUiWindowClass`, `msaa_accessible_ok: true`, `hung: false`, `exit_code: 0`: `Home` with `23` pointer events, `19` ASCII+Unicode `WM_CHAR`, `VK_BACK`/`VK_TAB`/`VK_ESCAPE`, `4` resizes `390×844`→`1024×700`→`1440×900`→`1280×800`, handles `394`→`666` settled→`650` [`-16`], WS `76.69`→`169.3`→`170.74` MB; `Live`/`Canvas`/`Edit` all `0` settled handle delta at `93.01`–`93.39` MB)
 - `cargo check --workspace --tests --examples`: `PASS` (`49.34s`)
 - `cargo test --locked -p producer-mcp`: `25` passed, `0` failed, `1` ignored (`12` unit + `1` golden + `12` rpc)
 - `cargo test --locked -p studio-app --lib -- tooling security`: `16` passed, `0` failed
@@ -90,6 +91,6 @@ Key commits on branch `t3/merge-cleanup-rebuild-producer`: `138764e` (merged unm
 
 ## Open Gaps Before Any Product Promotion
 
-1. Live OBS capture/mixing/encoding inside Blood (currently read-only probe + `"session_mode": "mock"` tools).
-2. Prolonged interactive visible-window IME/pointer/UIA/accessibility soak testing (launch, 1.5s soak, and clean `WM_CLOSE` shutdown are now covered by `blood/verify_live_window.py`).
-3. Rust-hosted tooling/model manager parity and explicit engineering/release approval before promoting any Blood component out of **Experimental**.
+1. Live RTMP streaming, hardware camera/WASAPI device routing, and NVENC/AMF helper probe parity inside Blood (opt-in local D3D11 + 48 kHz + `obs_x264`/AAC MKV recording is verified via `blood/verify_obs_live.py`, while passive `obs_probe_runtime` stays `obs_initialized: false` and MCP OBS tools remain `"session_mode": "mock"`).
+2. Full per-widget UIA automation tree beyond the Win32 MSAA root (`AccessibleObjectFromWindow`) and prolonged human pointer/IME/screen-reader testing.
+3. Rust-hosted tooling/model manager parity, Blood `v0.0.28` pre-alpha maturity (remains **Experimental**, branch not pushed to `main`), and explicit engineering/release approval before promoting any Blood component.

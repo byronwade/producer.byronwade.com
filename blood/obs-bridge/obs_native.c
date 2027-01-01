@@ -1,27 +1,116 @@
 // Opt-in live OBS 33.0.3 native session engine for Producer Blood.
 // Safety invariants (docs/ENGINEERING-v1.md):
+// - Never invoked by producer_obs_probe (obs_probe.c stays 100% read-only with obs_initialized==false).
 // - Refuses to start if obs64.exe is currently running.
 // - Acquires Windows RTWorkQ lock so WASAPI does not stall on video capture teardown.
-// - Protects the latest 640x360 RGBA frame slot and meter envelopes with a CRITICAL_SECTION.
-// - Never invoked during automated unit tests or headless screenshots.
+// - Raw video callback uses TryEnterCriticalSection only (never blocks OBS video thread).
+// - Removes any temporary obs-ffmpeg-mux.exe copy on session stop.
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <stdint.h>
 #include <stddef.h>
 #include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
-#include <math.h>
 
 extern int32_t producer_process_running(const uint8_t *name_ptr, size_t name_len);
 
+// Exact OBS 33.0.3 ABI structs matching vendor/libobs/obs.h, video-io.h, audio-io.h
+struct obs_video_info_abi {
+    const char *graphics_module;
+    uint32_t fps_num;
+    uint32_t fps_den;
+    uint32_t base_width;
+    uint32_t base_height;
+    uint32_t output_width;
+    uint32_t output_height;
+    int32_t output_format;     // VIDEO_FORMAT_NV12 = 2
+    uint32_t adapter;
+    bool gpu_conversion;
+    int32_t colorspace;        // VIDEO_CS_709 = 2
+    int32_t range;             // VIDEO_RANGE_PARTIAL = 1
+    int32_t scale_type;        // OBS_SCALE_BICUBIC = 2
+};
+
+struct obs_audio_info_abi {
+    uint32_t samples_per_sec;
+    int32_t speakers;          // SPEAKERS_STEREO = 2
+};
+
+struct obs_audio_info2_abi {
+    uint32_t samples_per_sec;
+    int32_t speakers;          // SPEAKERS_STEREO = 2
+    uint32_t max_buffering_ms;
+    bool fixed_buffering;
+};
+
+struct video_scale_info_abi {
+    int32_t format;            // VIDEO_FORMAT_RGBA = 6
+    uint32_t width;
+    uint32_t height;
+    int32_t range;             // VIDEO_RANGE_FULL = 2
+    int32_t colorspace;        // VIDEO_CS_709 = 2
+};
+
+struct video_data_abi {
+    uint8_t *data[8];
+    uint32_t linesize[8];
+    uint64_t timestamp;
+};
+
+typedef void (*raw_video_cb_t)(void *param, struct video_data_abi *frame);
+typedef void (*signal_cb_t)(void *data, void *cd);
+
 typedef bool (*obs_startup_fn)(const char *locale, const char *module_config_path, void *store);
 typedef void (*obs_shutdown_fn)(void);
-typedef int (*obs_reset_audio_fn)(const void *oai);
-typedef void (*obs_load_all_modules2_fn)(void *mlc);
-typedef void (*obs_wait_for_destroy_queue_fn)(void);
 typedef bool (*obs_initialized_fn)(void);
+typedef void (*obs_add_data_path_fn)(const char *path);
+typedef void (*obs_add_module_path_fn)(const char *bin, const char *data);
+typedef int (*obs_open_module_fn)(void **module, const char *path, const char *data_path);
+typedef bool (*obs_init_module_fn)(void *module);
+typedef void (*obs_post_load_modules_fn)(void);
+typedef int (*obs_reset_video_fn)(struct obs_video_info_abi *ovi);
+typedef void (*obs_set_video_levels_fn)(float sdr_white_level, float hdr_nominal_peak_level);
+typedef bool (*obs_reset_audio_fn)(const struct obs_audio_info_abi *oai);
+typedef bool (*obs_reset_audio2_fn)(const struct obs_audio_info2_abi *oai);
+typedef void *(*obs_get_video_fn)(void);
+typedef void *(*obs_get_audio_fn)(void);
+typedef void *(*obs_scene_create_fn)(const char *name);
+typedef void *(*obs_scene_get_source_fn)(const void *scene);
+typedef void *(*obs_scene_add_fn)(void *scene, void *source);
+typedef void (*obs_scene_release_fn)(void *scene);
+typedef void *(*obs_source_create_fn)(const char *id, const char *name, void *settings, void *hotkey_data);
+typedef void (*obs_source_update_fn)(void *source, void *settings);
+typedef void (*obs_source_remove_fn)(void *source);
+typedef void (*obs_source_release_fn)(void *source);
+typedef void (*obs_set_output_source_fn)(uint32_t channel, void *source);
+typedef void *(*obs_data_create_from_json_fn)(const char *json_string);
+typedef void (*obs_data_release_fn)(void *data);
+typedef void (*obs_add_raw_video_callback_fn)(const struct video_scale_info_abi *conv, raw_video_cb_t cb, void *param);
+typedef void (*obs_remove_raw_video_callback_fn)(raw_video_cb_t cb, void *param);
+typedef void *(*obs_output_create_fn)(const char *id, const char *name, void *settings, void *hotkey_data);
+typedef bool (*obs_output_start_fn)(void *output);
+typedef void (*obs_output_stop_fn)(void *output);
+typedef void (*obs_output_force_stop_fn)(void *output);
+typedef bool (*obs_output_active_fn)(const void *output);
+typedef const char *(*obs_output_get_last_error_fn)(void *output);
+typedef void (*obs_output_release_fn)(void *output);
+typedef void (*obs_output_set_video_encoder_fn)(void *output, void *encoder);
+typedef void (*obs_output_set_audio_encoder_fn)(void *output, void *encoder, size_t idx);
+typedef void *(*obs_output_get_signal_handler_fn)(const void *output);
+typedef void *(*obs_video_encoder_create_fn)(const char *id, const char *name, void *settings, void *hotkey_data);
+typedef void *(*obs_audio_encoder_create_fn)(const char *id, const char *name, void *settings, size_t mixer_idx, void *hotkey_data);
+typedef void (*obs_encoder_set_video_fn)(void *encoder, void *video);
+typedef void (*obs_encoder_set_audio_fn)(void *encoder, void *audio);
+typedef void (*obs_encoder_release_fn)(void *encoder);
+typedef void (*signal_handler_connect_fn)(void *sh, const char *signal, signal_cb_t cb, void *data);
+typedef void (*signal_handler_disconnect_fn)(void *sh, const char *signal, signal_cb_t cb, void *data);
+typedef bool (*calldata_get_data_fn)(const void *data, const char *name, void *out, size_t size);
+typedef bool (*obs_wait_for_destroy_queue_fn)(void);
 typedef uint64_t (*obs_get_video_frame_time_fn)(void);
+typedef bool (*obs_enum_encoder_types_fn)(size_t idx, const char **id);
 
 typedef HRESULT (*rtwq_startup_fn)(void);
 typedef HRESULT (*rtwq_shutdown_fn)(void);
@@ -29,22 +118,91 @@ typedef HRESULT (*rtwq_shutdown_fn)(void);
 #define LIVE_W 640
 #define LIVE_H 360
 #define LIVE_BYTES (LIVE_W * LIVE_H * 4)
+#define DELTA_RING_CAP 120
 
 static CRITICAL_SECTION g_lock;
 static bool g_lock_init = false;
 static bool g_active = false;
+static bool g_raw_cb_added = false;
 static HMODULE g_obs_mod = NULL;
 static DLL_DIRECTORY_COOKIE g_cookie = NULL;
 static HMODULE g_rtwq_mod = NULL;
+static rtwq_shutdown_fn g_fn_rtwq_shutdown = NULL;
+
+static wchar_t g_obs_dir_w[2049];
+static wchar_t g_copied_mux_path_w[2049];
+static bool g_copied_mux_helper = false;
+
+static obs_startup_fn g_fn_startup = NULL;
 static obs_shutdown_fn g_fn_shutdown = NULL;
+static obs_initialized_fn g_fn_init = NULL;
+static obs_add_data_path_fn g_fn_add_data_path = NULL;
+static obs_add_module_path_fn g_fn_add_module_path = NULL;
+static obs_open_module_fn g_fn_open_module = NULL;
+static obs_init_module_fn g_fn_init_module = NULL;
+static obs_post_load_modules_fn g_fn_post_load_modules = NULL;
+static obs_reset_video_fn g_fn_reset_video = NULL;
+static obs_set_video_levels_fn g_fn_set_video_levels = NULL;
+static obs_reset_audio_fn g_fn_reset_audio = NULL;
+static obs_reset_audio2_fn g_fn_reset_audio2 = NULL;
+static obs_get_video_fn g_fn_get_video = NULL;
+static obs_get_audio_fn g_fn_get_audio = NULL;
+static obs_scene_create_fn g_fn_scene_create = NULL;
+static obs_scene_get_source_fn g_fn_scene_get_source = NULL;
+static obs_scene_add_fn g_fn_scene_add = NULL;
+static obs_scene_release_fn g_fn_scene_release = NULL;
+static obs_source_create_fn g_fn_source_create = NULL;
+static obs_source_update_fn g_fn_source_update = NULL;
+static obs_source_remove_fn g_fn_source_remove = NULL;
+static obs_source_release_fn g_fn_source_release = NULL;
+static obs_set_output_source_fn g_fn_set_output_source = NULL;
+static obs_data_create_from_json_fn g_fn_data_from_json = NULL;
+static obs_data_release_fn g_fn_data_release = NULL;
+static obs_add_raw_video_callback_fn g_fn_add_raw_video_cb = NULL;
+static obs_remove_raw_video_callback_fn g_fn_remove_raw_video_cb = NULL;
+static obs_output_create_fn g_fn_output_create = NULL;
+static obs_output_start_fn g_fn_output_start = NULL;
+static obs_output_stop_fn g_fn_output_stop = NULL;
+static obs_output_force_stop_fn g_fn_output_force_stop = NULL;
+static obs_output_active_fn g_fn_output_active = NULL;
+static obs_output_get_last_error_fn g_fn_output_last_error = NULL;
+static obs_output_release_fn g_fn_output_release = NULL;
+static obs_output_set_video_encoder_fn g_fn_output_set_venc = NULL;
+static obs_output_set_audio_encoder_fn g_fn_output_set_aenc = NULL;
+static obs_output_get_signal_handler_fn g_fn_output_signals = NULL;
+static obs_video_encoder_create_fn g_fn_venc_create = NULL;
+static obs_audio_encoder_create_fn g_fn_aenc_create = NULL;
+static obs_encoder_set_video_fn g_fn_enc_set_video = NULL;
+static obs_encoder_set_audio_fn g_fn_enc_set_audio = NULL;
+static obs_encoder_release_fn g_fn_enc_release = NULL;
+static signal_handler_connect_fn g_fn_sig_connect = NULL;
+static signal_handler_disconnect_fn g_fn_sig_disconnect = NULL;
+static calldata_get_data_fn g_fn_calldata_get_data = NULL;
 static obs_wait_for_destroy_queue_fn g_fn_wait_destroy = NULL;
 static obs_get_video_frame_time_fn g_fn_frame_time = NULL;
-static rtwq_shutdown_fn g_fn_rtwq_shutdown = NULL;
+static obs_enum_encoder_types_fn g_fn_enum_enc_types = NULL;
+
+static void *g_scene = NULL;
+static void *g_color_src = NULL;
+static void *g_output = NULL;
+static void *g_venc = NULL;
+static void *g_aenc = NULL;
+static void *g_rec_signals = NULL;
+static bool g_recording = false;
+static volatile LONG g_rec_stop_received = 0;
+static volatile LONG g_rec_stop_code = 0;
 
 static uint8_t g_frame_rgba[LIVE_BYTES];
 static bool g_has_frame = false;
+static uint64_t g_frame_seq = 0;
+static LARGE_INTEGER g_qpc_freq;
+static int64_t g_last_qpc = 0;
+static double g_delta_ms[DELTA_RING_CAP];
+static uint32_t g_delta_count = 0;
+static uint32_t g_delta_pos = 0;
 static double g_fps = 30.0;
 static double g_p99_ms = 0.0;
+
 static float g_peak_db = -60.0f;
 static float g_held_db = -60.0f;
 static ULONGLONG g_hold_until_ms = 0;
@@ -54,6 +212,7 @@ static ULONGLONG g_last_meter_ms = 0;
 static void ensure_lock(void) {
     if (!g_lock_init) {
         InitializeCriticalSection(&g_lock);
+        QueryPerformanceFrequency(&g_qpc_freq);
         g_lock_init = true;
     }
 }
@@ -68,7 +227,303 @@ static void write_err(uint8_t *err_buf, size_t err_cap, uint32_t *out_err_len, c
     *out_err_len = (uint32_t)n;
 }
 
-// Returns 1 if live OBS session started safely, 0 on refusal/failure.
+static void normalize_slashes_a(char *s) {
+    for (; *s; s++) {
+        if (*s == '\\') *s = '/';
+    }
+}
+
+static void prepend_process_path_w(const wchar_t *dir_w) {
+    DWORD need = GetEnvironmentVariableW(L"PATH", NULL, 0);
+    size_t dir_len = wcslen(dir_w);
+    if (need == 0) {
+        SetEnvironmentVariableW(L"PATH", dir_w);
+        return;
+    }
+    size_t total = dir_len + 1 + need + 2;
+    wchar_t *buf = (wchar_t *)malloc(total * sizeof(wchar_t));
+    if (!buf) return;
+    wcscpy(buf, dir_w);
+    buf[dir_len] = L';';
+    DWORD got = GetEnvironmentVariableW(L"PATH", buf + dir_len + 1, need + 1);
+    if (got > 0 && wcsstr(buf + dir_len + 1, dir_w) == NULL) {
+        SetEnvironmentVariableW(L"PATH", buf);
+    }
+    free(buf);
+}
+
+static void json_escape_path(const char *src, char *dst, size_t dst_cap) {
+    size_t j = 0;
+    for (size_t i = 0; src[i] != '\0' && j + 2 < dst_cap; i++) {
+        char c = src[i] == '\\' ? '/' : src[i];
+        if (c == '"' || c == '\\') {
+            dst[j++] = '\\';
+        }
+        dst[j++] = c;
+    }
+    dst[j] = '\0';
+}
+
+static int cmp_double(const void *a, const void *b) {
+    double da = *(const double *)a;
+    double db = *(const double *)b;
+    return (da > db) - (da < db);
+}
+
+static void raw_video_cb(void *param, struct video_data_abi *frame) {
+    (void)param;
+    if (!frame || !frame->data[0] || frame->linesize[0] < LIVE_W * 4) return;
+    if (!TryEnterCriticalSection(&g_lock)) return;
+
+    const uint8_t *src = frame->data[0];
+    uint32_t pitch = frame->linesize[0];
+    for (uint32_t y = 0; y < LIVE_H; y++) {
+        memcpy(g_frame_rgba + (size_t)y * LIVE_W * 4, src + (size_t)y * pitch, LIVE_W * 4);
+    }
+    g_has_frame = true;
+    g_frame_seq++;
+
+    LARGE_INTEGER now_qpc;
+    QueryPerformanceCounter(&now_qpc);
+    if (g_last_qpc > 0 && g_qpc_freq.QuadPart > 0 && now_qpc.QuadPart > g_last_qpc) {
+        double dt_ms = (double)(now_qpc.QuadPart - g_last_qpc) * 1000.0 / (double)g_qpc_freq.QuadPart;
+        if (dt_ms > 0.1 && dt_ms < 2000.0) {
+            g_delta_ms[g_delta_pos] = dt_ms;
+            g_delta_pos = (g_delta_pos + 1) % DELTA_RING_CAP;
+            if (g_delta_count < DELTA_RING_CAP) g_delta_count++;
+            double sum = 0.0;
+            double sorted[DELTA_RING_CAP];
+            for (uint32_t i = 0; i < g_delta_count; i++) {
+                sum += g_delta_ms[i];
+                sorted[i] = g_delta_ms[i];
+            }
+            if (sum > 0.0) {
+                g_fps = (double)g_delta_count * 1000.0 / sum;
+            }
+            qsort(sorted, g_delta_count, sizeof(double), cmp_double);
+            uint32_t p_idx = (uint32_t)(((double)(g_delta_count - 1)) * 0.99);
+            g_p99_ms = sorted[p_idx];
+        }
+    }
+    g_last_qpc = now_qpc.QuadPart;
+    LeaveCriticalSection(&g_lock);
+}
+
+static void rec_stopped_cb(void *data, void *cd) {
+    (void)data;
+    int64_t code = 0;
+    if (g_fn_calldata_get_data && cd) {
+        g_fn_calldata_get_data(cd, "code", &code, sizeof(code));
+    }
+    InterlockedExchange(&g_rec_stop_code, (LONG)code);
+    InterlockedExchange(&g_rec_stop_received, 1);
+}
+
+static void cleanup_mux_helper(void) {
+    if (g_copied_mux_helper && g_copied_mux_path_w[0] != L'\0') {
+        for (int attempt = 0; attempt < 10; attempt++) {
+            if (GetFileAttributesW(g_copied_mux_path_w) == INVALID_FILE_ATTRIBUTES) {
+                break;
+            }
+            if (DeleteFileW(g_copied_mux_path_w)) {
+                break;
+            }
+            Sleep(50);
+        }
+    }
+    g_copied_mux_helper = false;
+    g_copied_mux_path_w[0] = L'\0';
+}
+
+static void clear_obs_fns(void) {
+    g_fn_startup = NULL; g_fn_shutdown = NULL; g_fn_init = NULL;
+    g_fn_add_data_path = NULL; g_fn_add_module_path = NULL;
+    g_fn_open_module = NULL; g_fn_init_module = NULL; g_fn_post_load_modules = NULL;
+    g_fn_reset_video = NULL; g_fn_set_video_levels = NULL;
+    g_fn_reset_audio = NULL; g_fn_reset_audio2 = NULL;
+    g_fn_get_video = NULL; g_fn_get_audio = NULL;
+    g_fn_scene_create = NULL; g_fn_scene_get_source = NULL;
+    g_fn_scene_add = NULL; g_fn_scene_release = NULL;
+    g_fn_source_create = NULL; g_fn_source_update = NULL;
+    g_fn_source_remove = NULL; g_fn_source_release = NULL;
+    g_fn_set_output_source = NULL; g_fn_data_from_json = NULL; g_fn_data_release = NULL;
+    g_fn_add_raw_video_cb = NULL; g_fn_remove_raw_video_cb = NULL;
+    g_fn_output_create = NULL; g_fn_output_start = NULL; g_fn_output_stop = NULL;
+    g_fn_output_force_stop = NULL; g_fn_output_active = NULL;
+    g_fn_output_last_error = NULL; g_fn_output_release = NULL;
+    g_fn_output_set_venc = NULL; g_fn_output_set_aenc = NULL;
+    g_fn_output_signals = NULL; g_fn_venc_create = NULL; g_fn_aenc_create = NULL;
+    g_fn_enc_set_video = NULL; g_fn_enc_set_audio = NULL; g_fn_enc_release = NULL;
+    g_fn_sig_connect = NULL; g_fn_sig_disconnect = NULL; g_fn_calldata_get_data = NULL;
+    g_fn_wait_destroy = NULL; g_fn_frame_time = NULL; g_fn_enum_enc_types = NULL;
+}
+
+static void teardown_locked(bool call_shutdown) {
+    if (g_raw_cb_added && g_fn_remove_raw_video_cb) {
+        g_fn_remove_raw_video_cb(raw_video_cb, NULL);
+    }
+    g_raw_cb_added = false;
+
+    if (g_fn_set_output_source) {
+        g_fn_set_output_source(0, NULL);
+    }
+    if (g_scene) {
+        void *sc_src = g_fn_scene_get_source ? g_fn_scene_get_source(g_scene) : NULL;
+        if (sc_src && g_fn_source_remove) g_fn_source_remove(sc_src);
+        if (g_fn_scene_release) g_fn_scene_release(g_scene);
+        g_scene = NULL;
+    }
+    if (g_color_src) {
+        if (g_fn_source_remove) g_fn_source_remove(g_color_src);
+        if (g_fn_source_release) g_fn_source_release(g_color_src);
+        g_color_src = NULL;
+    }
+    if (g_fn_wait_destroy) g_fn_wait_destroy();
+    if (call_shutdown && g_fn_shutdown) g_fn_shutdown();
+
+    clear_obs_fns();
+    if (g_obs_mod) {
+        FreeLibrary(g_obs_mod);
+        g_obs_mod = NULL;
+    }
+    if (g_cookie) {
+        RemoveDllDirectory(g_cookie);
+        g_cookie = NULL;
+    }
+    if (g_fn_rtwq_shutdown) {
+        g_fn_rtwq_shutdown();
+        g_fn_rtwq_shutdown = NULL;
+    }
+    if (g_rtwq_mod) {
+        FreeLibrary(g_rtwq_mod);
+        g_rtwq_mod = NULL;
+    }
+    cleanup_mux_helper();
+    g_active = false;
+    g_has_frame = false;
+    g_frame_seq = 0;
+    g_last_qpc = 0;
+    g_delta_count = 0;
+    g_delta_pos = 0;
+}
+
+static bool load_obs_symbols(HMODULE mod) {
+    g_fn_startup = (obs_startup_fn)GetProcAddress(mod, "obs_startup");
+    g_fn_shutdown = (obs_shutdown_fn)GetProcAddress(mod, "obs_shutdown");
+    g_fn_init = (obs_initialized_fn)GetProcAddress(mod, "obs_initialized");
+    g_fn_add_data_path = (obs_add_data_path_fn)GetProcAddress(mod, "obs_add_data_path");
+    g_fn_add_module_path = (obs_add_module_path_fn)GetProcAddress(mod, "obs_add_module_path");
+    g_fn_open_module = (obs_open_module_fn)GetProcAddress(mod, "obs_open_module");
+    g_fn_init_module = (obs_init_module_fn)GetProcAddress(mod, "obs_init_module");
+    g_fn_post_load_modules = (obs_post_load_modules_fn)GetProcAddress(mod, "obs_post_load_modules");
+    g_fn_reset_video = (obs_reset_video_fn)GetProcAddress(mod, "obs_reset_video");
+    g_fn_set_video_levels = (obs_set_video_levels_fn)GetProcAddress(mod, "obs_set_video_levels");
+    g_fn_reset_audio = (obs_reset_audio_fn)GetProcAddress(mod, "obs_reset_audio");
+    g_fn_reset_audio2 = (obs_reset_audio2_fn)GetProcAddress(mod, "obs_reset_audio2");
+    g_fn_get_video = (obs_get_video_fn)GetProcAddress(mod, "obs_get_video");
+    g_fn_get_audio = (obs_get_audio_fn)GetProcAddress(mod, "obs_get_audio");
+    g_fn_scene_create = (obs_scene_create_fn)GetProcAddress(mod, "obs_scene_create");
+    g_fn_scene_get_source = (obs_scene_get_source_fn)GetProcAddress(mod, "obs_scene_get_source");
+    g_fn_scene_add = (obs_scene_add_fn)GetProcAddress(mod, "obs_scene_add");
+    g_fn_scene_release = (obs_scene_release_fn)GetProcAddress(mod, "obs_scene_release");
+    g_fn_source_create = (obs_source_create_fn)GetProcAddress(mod, "obs_source_create");
+    g_fn_source_update = (obs_source_update_fn)GetProcAddress(mod, "obs_source_update");
+    g_fn_source_remove = (obs_source_remove_fn)GetProcAddress(mod, "obs_source_remove");
+    g_fn_source_release = (obs_source_release_fn)GetProcAddress(mod, "obs_source_release");
+    g_fn_set_output_source = (obs_set_output_source_fn)GetProcAddress(mod, "obs_set_output_source");
+    g_fn_data_from_json = (obs_data_create_from_json_fn)GetProcAddress(mod, "obs_data_create_from_json");
+    g_fn_data_release = (obs_data_release_fn)GetProcAddress(mod, "obs_data_release");
+    g_fn_add_raw_video_cb = (obs_add_raw_video_callback_fn)GetProcAddress(mod, "obs_add_raw_video_callback");
+    g_fn_remove_raw_video_cb = (obs_remove_raw_video_callback_fn)GetProcAddress(mod, "obs_remove_raw_video_callback");
+    g_fn_output_create = (obs_output_create_fn)GetProcAddress(mod, "obs_output_create");
+    g_fn_output_start = (obs_output_start_fn)GetProcAddress(mod, "obs_output_start");
+    g_fn_output_stop = (obs_output_stop_fn)GetProcAddress(mod, "obs_output_stop");
+    g_fn_output_force_stop = (obs_output_force_stop_fn)GetProcAddress(mod, "obs_output_force_stop");
+    g_fn_output_active = (obs_output_active_fn)GetProcAddress(mod, "obs_output_active");
+    g_fn_output_last_error = (obs_output_get_last_error_fn)GetProcAddress(mod, "obs_output_get_last_error");
+    g_fn_output_release = (obs_output_release_fn)GetProcAddress(mod, "obs_output_release");
+    g_fn_output_set_venc = (obs_output_set_video_encoder_fn)GetProcAddress(mod, "obs_output_set_video_encoder");
+    g_fn_output_set_aenc = (obs_output_set_audio_encoder_fn)GetProcAddress(mod, "obs_output_set_audio_encoder");
+    g_fn_output_signals = (obs_output_get_signal_handler_fn)GetProcAddress(mod, "obs_output_get_signal_handler");
+    g_fn_venc_create = (obs_video_encoder_create_fn)GetProcAddress(mod, "obs_video_encoder_create");
+    g_fn_aenc_create = (obs_audio_encoder_create_fn)GetProcAddress(mod, "obs_audio_encoder_create");
+    g_fn_enc_set_video = (obs_encoder_set_video_fn)GetProcAddress(mod, "obs_encoder_set_video");
+    g_fn_enc_set_audio = (obs_encoder_set_audio_fn)GetProcAddress(mod, "obs_encoder_set_audio");
+    g_fn_enc_release = (obs_encoder_release_fn)GetProcAddress(mod, "obs_encoder_release");
+    g_fn_sig_connect = (signal_handler_connect_fn)GetProcAddress(mod, "signal_handler_connect");
+    g_fn_sig_disconnect = (signal_handler_disconnect_fn)GetProcAddress(mod, "signal_handler_disconnect");
+    g_fn_calldata_get_data = (calldata_get_data_fn)GetProcAddress(mod, "calldata_get_data");
+    g_fn_wait_destroy = (obs_wait_for_destroy_queue_fn)GetProcAddress(mod, "obs_wait_for_destroy_queue");
+    g_fn_frame_time = (obs_get_video_frame_time_fn)GetProcAddress(mod, "obs_get_video_frame_time");
+    g_fn_enum_enc_types = (obs_enum_encoder_types_fn)GetProcAddress(mod, "obs_enum_encoder_types");
+
+    return g_fn_startup && g_fn_shutdown && g_fn_init && g_fn_add_data_path
+        && g_fn_reset_video && g_fn_reset_audio && g_fn_get_video && g_fn_get_audio
+        && g_fn_scene_create && g_fn_scene_get_source && g_fn_scene_add && g_fn_scene_release
+        && g_fn_source_create && g_fn_source_release && g_fn_set_output_source
+        && g_fn_data_from_json && g_fn_data_release
+        && g_fn_add_raw_video_cb && g_fn_remove_raw_video_cb
+        && g_fn_output_create && g_fn_output_start && g_fn_output_stop && g_fn_output_active
+        && g_fn_output_release && g_fn_output_set_venc && g_fn_output_set_aenc
+        && g_fn_venc_create && g_fn_aenc_create && g_fn_enc_set_video && g_fn_enc_set_audio
+        && g_fn_enc_release && g_fn_wait_destroy && g_fn_enum_enc_types;
+}
+
+static bool encoder_type_exists(const char *wanted) {
+    if (!g_fn_enum_enc_types || !wanted || wanted[0] == '\0') return false;
+    const char *id = NULL;
+    for (size_t i = 0; g_fn_enum_enc_types(i, &id); i++) {
+        if (id && strcmp(id, wanted) == 0) return true;
+    }
+    return false;
+}
+
+static void load_safe_core_modules(const char *obs_root_utf8) {
+    static const char *const kModules[] = {
+        "image-source",
+        "obs-transitions",
+        "obs-filters",
+        "obs-ffmpeg",
+        "obs-x264",
+        "obs-nvenc",
+        "obs-outputs",
+    };
+    if (!g_fn_add_module_path || !g_fn_open_module || !g_fn_init_module) return;
+
+    char bin_dir[2200];
+    char dll_path[2300];
+    char core_data_dir[2300];
+    char legacy_data_dir[2300];
+    for (size_t i = 0; i < sizeof(kModules) / sizeof(kModules[0]); i++) {
+        const char *m = kModules[i];
+        snprintf(bin_dir, sizeof(bin_dir), "%s/core/%s", obs_root_utf8, m);
+        snprintf(dll_path, sizeof(dll_path), "%s/core/%s/%s.dll", obs_root_utf8, m, m);
+        snprintf(core_data_dir, sizeof(core_data_dir), "%s/core/%s/data", obs_root_utf8, m);
+        snprintf(legacy_data_dir, sizeof(legacy_data_dir), "%s/data/obs-plugins/%s", obs_root_utf8, m);
+        g_fn_add_module_path(bin_dir, legacy_data_dir);
+        g_fn_add_module_path(bin_dir, core_data_dir);
+
+        wchar_t wdll[2300];
+        if (MultiByteToWideChar(CP_UTF8, 0, dll_path, -1, wdll, 2300) <= 0) continue;
+        if (GetFileAttributesW(wdll) == INVALID_FILE_ATTRIBUTES) continue;
+
+        const char *data_dir = legacy_data_dir;
+        wchar_t wdata[2300];
+        if (MultiByteToWideChar(CP_UTF8, 0, core_data_dir, -1, wdata, 2300) > 0
+            && GetFileAttributesW(wdata) != INVALID_FILE_ATTRIBUTES) {
+            data_dir = core_data_dir;
+        }
+
+        void *mod = NULL;
+        int rc = g_fn_open_module(&mod, dll_path, data_dir);
+        if (rc == 0 && mod) {
+            g_fn_init_module(mod);
+        }
+    }
+    if (g_fn_post_load_modules) g_fn_post_load_modules();
+}
+
+// Returns 1 if live OBS D3D11 + 48kHz audio session started safely, 0 on refusal/failure.
 int32_t producer_obs_live_start(
     const uint8_t *dll_path_ptr,
     size_t dll_path_len,
@@ -98,26 +553,42 @@ int32_t producer_obs_live_start(
         return 0;
     }
 
-    char utf8_path[2049];
-    memcpy(utf8_path, dll_path_ptr, dll_path_len);
-    utf8_path[dll_path_len] = '\0';
+    char obs_dll_utf8[2049];
+    memcpy(obs_dll_utf8, dll_path_ptr, dll_path_len);
+    obs_dll_utf8[dll_path_len] = '\0';
+
     wchar_t wpath[2049];
-    if (MultiByteToWideChar(CP_UTF8, 0, utf8_path, -1, wpath, 2048) <= 0) {
+    if (MultiByteToWideChar(CP_UTF8, 0, obs_dll_utf8, -1, wpath, 2048) <= 0) {
         LeaveCriticalSection(&g_lock);
         write_err(err_buf, err_cap, out_err_len, "Failed to convert obs.dll path.");
         return 0;
     }
 
-    wchar_t wdir[2049];
-    wcsncpy(wdir, wpath, 2048);
-    wdir[2048] = L'\0';
-    wchar_t *sep = wcsrchr(wdir, L'\\');
-    wchar_t *fwd = wcsrchr(wdir, L'/');
-    if (fwd && (!sep || fwd > sep)) sep = fwd;
-    if (sep) {
-        *sep = L'\0';
-        g_cookie = AddDllDirectory(wdir);
+    wcsncpy(g_obs_dir_w, wpath, 2048);
+    g_obs_dir_w[2048] = L'\0';
+    wchar_t *wsep = wcsrchr(g_obs_dir_w, L'\\');
+    wchar_t *wfwd = wcsrchr(g_obs_dir_w, L'/');
+    if (wfwd && (!wsep || wfwd > wsep)) wsep = wfwd;
+    if (wsep) {
+        *wsep = L'\0';
+        g_cookie = AddDllDirectory(g_obs_dir_w);
+        prepend_process_path_w(g_obs_dir_w);
     }
+
+    // Derive forward-slash <obs_dir> and <obs_root> (<root>/bin/64bit/obs.dll)
+    normalize_slashes_a(obs_dll_utf8);
+    char obs_dir_utf8[2049];
+    char obs_root_utf8[2049];
+    strncpy(obs_dir_utf8, obs_dll_utf8, 2048);
+    obs_dir_utf8[2048] = '\0';
+    char *s = strrchr(obs_dir_utf8, '/');
+    if (s) *s = '\0';
+    strncpy(obs_root_utf8, obs_dir_utf8, 2048);
+    obs_root_utf8[2048] = '\0';
+    s = strrchr(obs_root_utf8, '/');
+    if (s) *s = '\0';
+    s = strrchr(obs_root_utf8, '/');
+    if (s) *s = '\0';
 
     g_rtwq_mod = LoadLibraryW(L"rtworkq.dll");
     if (g_rtwq_mod) {
@@ -128,82 +599,224 @@ int32_t producer_obs_live_start(
 
     g_obs_mod = LoadLibraryExW(wpath, NULL, 0x00000100u | 0x00001000u);
     if (!g_obs_mod) {
-        if (g_cookie) { RemoveDllDirectory(g_cookie); g_cookie = NULL; }
-        if (g_fn_rtwq_shutdown) { g_fn_rtwq_shutdown(); g_fn_rtwq_shutdown = NULL; }
-        if (g_rtwq_mod) { FreeLibrary(g_rtwq_mod); g_rtwq_mod = NULL; }
+        teardown_locked(false);
         LeaveCriticalSection(&g_lock);
         write_err(err_buf, err_cap, out_err_len, "Could not load obs.dll for live session.");
         return 0;
     }
 
-    obs_startup_fn fn_startup = (obs_startup_fn)GetProcAddress(g_obs_mod, "obs_startup");
-    obs_initialized_fn fn_init = (obs_initialized_fn)GetProcAddress(g_obs_mod, "obs_initialized");
-    g_fn_shutdown = (obs_shutdown_fn)GetProcAddress(g_obs_mod, "obs_shutdown");
-    g_fn_wait_destroy = (obs_wait_for_destroy_queue_fn)GetProcAddress(g_obs_mod, "obs_wait_for_destroy_queue");
-    g_fn_frame_time = (obs_get_video_frame_time_fn)GetProcAddress(g_obs_mod, "obs_get_video_frame_time");
-
-    if (!fn_startup || !g_fn_shutdown || !fn_init) {
-        FreeLibrary(g_obs_mod);
-        g_obs_mod = NULL;
-        if (g_cookie) { RemoveDllDirectory(g_cookie); g_cookie = NULL; }
-        if (g_fn_rtwq_shutdown) { g_fn_rtwq_shutdown(); g_fn_rtwq_shutdown = NULL; }
-        if (g_rtwq_mod) { FreeLibrary(g_rtwq_mod); g_rtwq_mod = NULL; }
+    if (!load_obs_symbols(g_obs_mod)) {
+        teardown_locked(false);
         LeaveCriticalSection(&g_lock);
-        write_err(err_buf, err_cap, out_err_len, "Required OBS lifecycle symbols are unavailable.");
+        write_err(err_buf, err_cap, out_err_len, "Required OBS 33 capture/recording symbols are unavailable.");
         return 0;
     }
 
-    if (!fn_init()) {
-        if (!fn_startup("en-US", NULL, NULL)) {
-            FreeLibrary(g_obs_mod);
-            g_obs_mod = NULL;
-            if (g_cookie) { RemoveDllDirectory(g_cookie); g_cookie = NULL; }
-            if (g_fn_rtwq_shutdown) { g_fn_rtwq_shutdown(); g_fn_rtwq_shutdown = NULL; }
-            if (g_rtwq_mod) { FreeLibrary(g_rtwq_mod); g_rtwq_mod = NULL; }
+    bool started_here = false;
+    if (!g_fn_init()) {
+        if (!g_fn_startup("en-US", NULL, NULL)) {
+            teardown_locked(false);
             LeaveCriticalSection(&g_lock);
             write_err(err_buf, err_cap, out_err_len, "obs_startup returned false; staying in safe synthetic mode.");
             return 0;
         }
+        started_here = true;
     }
+
+    char data_libobs[2200];
+    snprintf(data_libobs, sizeof(data_libobs), "%s/data/libobs/", obs_root_utf8);
+    g_fn_add_data_path(data_libobs);
+
+    char d3d11_path[2200];
+    snprintf(d3d11_path, sizeof(d3d11_path), "%s/libobs-d3d11.dll", obs_dir_utf8);
+    struct obs_video_info_abi ovi;
+    memset(&ovi, 0, sizeof(ovi));
+    ovi.graphics_module = d3d11_path;
+    ovi.fps_num = 30;
+    ovi.fps_den = 1;
+    ovi.base_width = 1280;
+    ovi.base_height = 720;
+    ovi.output_width = 1280;
+    ovi.output_height = 720;
+    ovi.output_format = 2; // VIDEO_FORMAT_NV12
+    ovi.adapter = 0;
+    ovi.gpu_conversion = true;
+    ovi.colorspace = 2;    // VIDEO_CS_709
+    ovi.range = 1;         // VIDEO_RANGE_PARTIAL
+    ovi.scale_type = 2;    // OBS_SCALE_BICUBIC
+
+    int vrc = g_fn_reset_video(&ovi);
+    if (vrc != 0) {
+        char msg[128];
+        snprintf(msg, sizeof(msg), "obs_reset_video failed (code %d).", vrc);
+        teardown_locked(started_here);
+        LeaveCriticalSection(&g_lock);
+        write_err(err_buf, err_cap, out_err_len, msg);
+        return 0;
+    }
+    if (g_fn_set_video_levels) {
+        g_fn_set_video_levels(300.0f, 1000.0f);
+    }
+
+    bool audio_ok = false;
+    if (g_fn_reset_audio2) {
+        struct obs_audio_info2_abi oai2 = { 48000, 2, 200, false };
+        audio_ok = g_fn_reset_audio2(&oai2);
+    } else {
+        struct obs_audio_info_abi oai = { 48000, 2 };
+        audio_ok = g_fn_reset_audio(&oai);
+    }
+    if (!audio_ok) {
+        teardown_locked(started_here);
+        LeaveCriticalSection(&g_lock);
+        write_err(err_buf, err_cap, out_err_len, "OBS 48kHz audio initialization failed.");
+        return 0;
+    }
+
+    load_safe_core_modules(obs_root_utf8);
+
+    g_scene = g_fn_scene_create("Producer Live");
+    if (!g_scene) {
+        teardown_locked(started_here);
+        LeaveCriticalSection(&g_lock);
+        write_err(err_buf, err_cap, out_err_len, "obs_scene_create failed.");
+        return 0;
+    }
+
+    // Warm studio dusk slate (ABGR 0xFF42322A -> R=0x2A, G=0x32, B=0x42)
+    void *cfg = g_fn_data_from_json("{\"color\":4282528298,\"width\":1280,\"height\":720}");
+    if (cfg) {
+        g_color_src = g_fn_source_create("color_source_v3", "Producer Studio Slate", cfg, NULL);
+        if (!g_color_src) {
+            g_color_src = g_fn_source_create("color_source", "Producer Studio Slate", cfg, NULL);
+        }
+        g_fn_data_release(cfg);
+    }
+    if (g_color_src) {
+        g_fn_scene_add(g_scene, g_color_src);
+    }
+    g_fn_set_output_source(0, g_fn_scene_get_source(g_scene));
+
+    struct video_scale_info_abi vsi;
+    memset(&vsi, 0, sizeof(vsi));
+    vsi.format = 6;     // VIDEO_FORMAT_RGBA
+    vsi.width = LIVE_W;
+    vsi.height = LIVE_H;
+    vsi.range = 2;      // VIDEO_RANGE_FULL
+    vsi.colorspace = 2; // VIDEO_CS_709
+    g_fn_add_raw_video_cb(&vsi, raw_video_cb, NULL);
+    g_raw_cb_added = true;
 
     g_active = true;
     g_has_frame = false;
+    g_frame_seq = 0;
+    g_last_qpc = 0;
+    g_delta_count = 0;
+    g_delta_pos = 0;
+    g_fps = 30.0;
     g_p99_ms = g_fn_frame_time ? ((double)g_fn_frame_time() / 1000000.0) : 0.0;
     g_last_meter_ms = GetTickCount64();
     LeaveCriticalSection(&g_lock);
     return 1;
 }
 
+static bool stop_recording_impl(uint8_t *err_buf, size_t err_cap, uint32_t *out_err_len) {
+    ensure_lock();
+    if (out_err_len) *out_err_len = 0;
+
+    void *output = NULL;
+    void *venc = NULL;
+    void *aenc = NULL;
+    void *signals = NULL;
+    obs_output_stop_fn fn_stop = NULL;
+    obs_output_active_fn fn_active = NULL;
+    obs_output_force_stop_fn fn_force = NULL;
+
+    EnterCriticalSection(&g_lock);
+    if (!g_recording || !g_output) {
+        LeaveCriticalSection(&g_lock);
+        return true;
+    }
+    output = g_output;
+    venc = g_venc;
+    aenc = g_aenc;
+    signals = g_rec_signals;
+    fn_stop = g_fn_output_stop;
+    fn_active = g_fn_output_active;
+    fn_force = g_fn_output_force_stop;
+    obs_output_get_last_error_fn fn_last_err = g_fn_output_last_error;
+    obs_output_release_fn fn_out_rel = g_fn_output_release;
+    obs_encoder_release_fn fn_enc_rel = g_fn_enc_release;
+    signal_handler_disconnect_fn fn_sig_disc = g_fn_sig_disconnect;
+    obs_wait_for_destroy_queue_fn fn_wait = g_fn_wait_destroy;
+    LeaveCriticalSection(&g_lock);
+
+    if (fn_stop) fn_stop(output);
+
+    ULONGLONG deadline = GetTickCount64() + 10000u;
+    while (fn_active && fn_active(output) && GetTickCount64() < deadline) {
+        Sleep(10);
+    }
+    if (fn_active && fn_active(output)) {
+        if (fn_force) fn_force(output);
+        ULONGLONG grace = GetTickCount64() + 2000u;
+        while (fn_active(output) && GetTickCount64() < grace) {
+            Sleep(10);
+        }
+    }
+    ULONGLONG sig_deadline = GetTickCount64() + 500u;
+    while (InterlockedCompareExchange(&g_rec_stop_received, 0, 0) == 0 && GetTickCount64() < sig_deadline) {
+        Sleep(5);
+    }
+
+    LONG stop_code = InterlockedCompareExchange(&g_rec_stop_code, 0, 0);
+    char err_copy[512];
+    err_copy[0] = '\0';
+    if (stop_code != 0 && fn_last_err) {
+        const char *le = fn_last_err(output);
+        if (le && le[0] != '\0') {
+            snprintf(err_copy, sizeof(err_copy), "Recording stopped with OBS code %ld: %s", (long)stop_code, le);
+        } else {
+            snprintf(err_copy, sizeof(err_copy), "Recording stopped with OBS code %ld.", (long)stop_code);
+        }
+    }
+
+    if (signals && fn_sig_disc) {
+        fn_sig_disc(signals, "stop", rec_stopped_cb, NULL);
+    }
+    if (fn_out_rel) fn_out_rel(output);
+    if (fn_wait) fn_wait();
+    if (venc && fn_enc_rel) fn_enc_rel(venc);
+    if (aenc && fn_enc_rel) fn_enc_rel(aenc);
+    if (fn_wait) fn_wait();
+
+    EnterCriticalSection(&g_lock);
+    g_output = NULL;
+    g_venc = NULL;
+    g_aenc = NULL;
+    g_rec_signals = NULL;
+    g_recording = false;
+    LeaveCriticalSection(&g_lock);
+
+    if (stop_code != 0) {
+        write_err(err_buf, err_cap, out_err_len, err_copy);
+        return false;
+    }
+    return true;
+}
+
 int32_t producer_obs_live_stop(void) {
     ensure_lock();
+    uint8_t dummy[64];
+    uint32_t dummy_len = 0;
+    stop_recording_impl(dummy, sizeof(dummy), &dummy_len);
+
     EnterCriticalSection(&g_lock);
-    if (!g_active) {
+    if (!g_active && !g_obs_mod) {
         LeaveCriticalSection(&g_lock);
         return 0;
     }
-    if (g_fn_wait_destroy) g_fn_wait_destroy();
-    if (g_fn_shutdown) g_fn_shutdown();
-    g_fn_shutdown = NULL;
-    g_fn_wait_destroy = NULL;
-    g_fn_frame_time = NULL;
-    if (g_obs_mod) {
-        FreeLibrary(g_obs_mod);
-        g_obs_mod = NULL;
-    }
-    if (g_cookie) {
-        RemoveDllDirectory(g_cookie);
-        g_cookie = NULL;
-    }
-    if (g_fn_rtwq_shutdown) {
-        g_fn_rtwq_shutdown();
-        g_fn_rtwq_shutdown = NULL;
-    }
-    if (g_rtwq_mod) {
-        FreeLibrary(g_rtwq_mod);
-        g_rtwq_mod = NULL;
-    }
-    g_active = false;
-    g_has_frame = false;
+    teardown_locked(true);
     LeaveCriticalSection(&g_lock);
     return 1;
 }
@@ -214,6 +827,248 @@ int32_t producer_obs_live_is_active(void) {
     int32_t active = g_active ? 1 : 0;
     LeaveCriticalSection(&g_lock);
     return active;
+}
+
+uint64_t producer_obs_live_frame_seq(void) {
+    ensure_lock();
+    EnterCriticalSection(&g_lock);
+    uint64_t seq = g_frame_seq;
+    LeaveCriticalSection(&g_lock);
+    return seq;
+}
+
+int32_t producer_obs_live_set_color(uint32_t abgr) {
+    ensure_lock();
+    EnterCriticalSection(&g_lock);
+    if (!g_active || !g_color_src || !g_fn_data_from_json || !g_fn_source_update) {
+        LeaveCriticalSection(&g_lock);
+        return 0;
+    }
+    char json_buf[128];
+    snprintf(json_buf, sizeof(json_buf), "{\"color\":%u,\"width\":1280,\"height\":720}", abgr);
+    void *cfg = g_fn_data_from_json(json_buf);
+    if (cfg) {
+        g_fn_source_update(g_color_src, cfg);
+        g_fn_data_release(cfg);
+    }
+    LeaveCriticalSection(&g_lock);
+    return 1;
+}
+
+static bool ensure_mux_helper_beside_exe(void) {
+    wchar_t exe_w[2049];
+    DWORD len = GetModuleFileNameW(NULL, exe_w, 2048);
+    if (len == 0 || len >= 2048) return false;
+    wchar_t *sep = wcsrchr(exe_w, L'\\');
+    if (!sep) return false;
+    *(sep + 1) = L'\0';
+
+    wchar_t dst_w[2049];
+    swprintf(dst_w, 2048, L"%sobs-ffmpeg-mux.exe", exe_w);
+    if (GetFileAttributesW(dst_w) != INVALID_FILE_ATTRIBUTES) {
+        return true;
+    }
+    wchar_t src_w[2049];
+    swprintf(src_w, 2048, L"%s\\obs-ffmpeg-mux.exe", g_obs_dir_w);
+    if (GetFileAttributesW(src_w) == INVALID_FILE_ATTRIBUTES) {
+        return false;
+    }
+    if (!CopyFileW(src_w, dst_w, TRUE)) {
+        return false;
+    }
+    wcsncpy(g_copied_mux_path_w, dst_w, 2048);
+    g_copied_mux_path_w[2048] = L'\0';
+    g_copied_mux_helper = true;
+    return true;
+}
+
+int32_t producer_obs_record_start(
+    const uint8_t *path_ptr,
+    size_t path_len,
+    const uint8_t *enc_ptr,
+    size_t enc_len,
+    uint32_t bitrate_kbps,
+    uint8_t *used_enc_buf,
+    size_t used_enc_cap,
+    uint32_t *out_used_enc_len,
+    uint8_t *err_buf,
+    size_t err_cap,
+    uint32_t *out_err_len
+) {
+    ensure_lock();
+    if (out_err_len) *out_err_len = 0;
+    if (out_used_enc_len) *out_used_enc_len = 0;
+
+    if (!path_ptr || path_len == 0 || path_len > 2048) {
+        write_err(err_buf, err_cap, out_err_len, "Invalid recording output path.");
+        return 0;
+    }
+
+    EnterCriticalSection(&g_lock);
+    if (!g_active) {
+        LeaveCriticalSection(&g_lock);
+        write_err(err_buf, err_cap, out_err_len, "Start live OBS session before recording.");
+        return 0;
+    }
+    if (g_recording) {
+        LeaveCriticalSection(&g_lock);
+        write_err(err_buf, err_cap, out_err_len, "A live OBS recording is already active.");
+        return 0;
+    }
+    if (!ensure_mux_helper_beside_exe()) {
+        LeaveCriticalSection(&g_lock);
+        write_err(err_buf, err_cap, out_err_len, "obs-ffmpeg-mux.exe helper is unavailable.");
+        return 0;
+    }
+
+    char out_path[2049];
+    memcpy(out_path, path_ptr, path_len);
+    out_path[path_len] = '\0';
+    char esc_path[4200];
+    json_escape_path(out_path, esc_path, sizeof(esc_path));
+
+    char req_enc[64];
+    req_enc[0] = '\0';
+    if (enc_ptr && enc_len > 0 && enc_len < sizeof(req_enc)) {
+        memcpy(req_enc, enc_ptr, enc_len);
+        req_enc[enc_len] = '\0';
+    }
+
+    char out_json[4400];
+    snprintf(out_json, sizeof(out_json), "{\"path\":\"%s\",\"allow_overwrite\":true}", esc_path);
+    void *out_cfg = g_fn_data_from_json(out_json);
+    if (!out_cfg) {
+        LeaveCriticalSection(&g_lock);
+        write_err(err_buf, err_cap, out_err_len, "Failed to construct ffmpeg_muxer settings.");
+        return 0;
+    }
+    void *output = g_fn_output_create("ffmpeg_muxer", "Producer Live Recording", out_cfg, NULL);
+    g_fn_data_release(out_cfg);
+    if (!output) {
+        LeaveCriticalSection(&g_lock);
+        write_err(err_buf, err_cap, out_err_len, "ffmpeg_muxer output unavailable.");
+        return 0;
+    }
+
+    uint32_t kbps = bitrate_kbps >= 500 ? bitrate_kbps : 6000;
+    char venc_json[256];
+    snprintf(venc_json, sizeof(venc_json),
+        "{\"rate_control\":\"CBR\",\"bitrate\":%u,\"keyint_sec\":2}", kbps);
+    void *venc_cfg = g_fn_data_from_json(venc_json);
+
+    const char *candidates[6];
+    size_t n_cand = 0;
+    if (strcmp(req_enc, "jim_nvenc") == 0) {
+        candidates[n_cand++] = "jim_nvenc";
+        candidates[n_cand++] = "obs_nvenc_h264_tex";
+        candidates[n_cand++] = "obs_nvenc_h264";
+        candidates[n_cand++] = "h264_texture_amf";
+        candidates[n_cand++] = "amd_amf_h264";
+        candidates[n_cand++] = "obs_x264";
+    } else if (req_enc[0] != '\0' && strcmp(req_enc, "obs_x264") != 0) {
+        candidates[n_cand++] = req_enc;
+        candidates[n_cand++] = "obs_x264";
+    } else {
+        candidates[n_cand++] = "obs_x264";
+    }
+
+    void *venc = NULL;
+    const char *chosen_enc = "";
+    for (size_t i = 0; i < n_cand; i++) {
+        if (!encoder_type_exists(candidates[i])) continue;
+        venc = g_fn_venc_create(candidates[i], "Producer Live Video", venc_cfg, NULL);
+        if (venc) {
+            chosen_enc = candidates[i];
+            break;
+        }
+    }
+    if (venc_cfg) g_fn_data_release(venc_cfg);
+    if (!venc) {
+        g_fn_output_release(output);
+        g_fn_wait_destroy();
+        LeaveCriticalSection(&g_lock);
+        write_err(err_buf, err_cap, out_err_len, "No H.264 video encoder available (NVENC/AMF/x264).");
+        return 0;
+    }
+
+    if (!encoder_type_exists("ffmpeg_aac")) {
+        g_fn_enc_release(venc);
+        g_fn_output_release(output);
+        g_fn_wait_destroy();
+        LeaveCriticalSection(&g_lock);
+        write_err(err_buf, err_cap, out_err_len, "ffmpeg_aac audio encoder is not registered.");
+        return 0;
+    }
+    void *aenc_cfg = g_fn_data_from_json("{\"bitrate\":192}");
+    void *aenc = g_fn_aenc_create("ffmpeg_aac", "Producer Live Audio", aenc_cfg, 0, NULL);
+    if (aenc_cfg) g_fn_data_release(aenc_cfg);
+    if (!aenc) {
+        g_fn_enc_release(venc);
+        g_fn_output_release(output);
+        g_fn_wait_destroy();
+        LeaveCriticalSection(&g_lock);
+        write_err(err_buf, err_cap, out_err_len, "ffmpeg_aac audio encoder unavailable.");
+        return 0;
+    }
+
+    g_fn_enc_set_video(venc, g_fn_get_video());
+    g_fn_enc_set_audio(aenc, g_fn_get_audio());
+    g_fn_output_set_venc(output, venc);
+    g_fn_output_set_aenc(output, aenc, 0);
+
+    InterlockedExchange(&g_rec_stop_received, 0);
+    InterlockedExchange(&g_rec_stop_code, 0);
+    void *signals = g_fn_output_signals ? g_fn_output_signals(output) : NULL;
+    if (signals && g_fn_sig_connect) {
+        g_fn_sig_connect(signals, "stop", rec_stopped_cb, NULL);
+    }
+
+    if (!g_fn_output_start(output)) {
+        const char *le = g_fn_output_last_error ? g_fn_output_last_error(output) : NULL;
+        char msg[512];
+        snprintf(msg, sizeof(msg), "obs_output_start failed: %s", (le && le[0]) ? le : "unknown error");
+        if (signals && g_fn_sig_disconnect) {
+            g_fn_sig_disconnect(signals, "stop", rec_stopped_cb, NULL);
+        }
+        g_fn_output_release(output);
+        g_fn_wait_destroy();
+        g_fn_enc_release(venc);
+        g_fn_enc_release(aenc);
+        g_fn_wait_destroy();
+        LeaveCriticalSection(&g_lock);
+        write_err(err_buf, err_cap, out_err_len, msg);
+        return 0;
+    }
+
+    g_output = output;
+    g_venc = venc;
+    g_aenc = aenc;
+    g_rec_signals = signals;
+    g_recording = true;
+    if (used_enc_buf && used_enc_cap > 0 && out_used_enc_len) {
+        size_t n = strlen(chosen_enc);
+        if (n > used_enc_cap) n = used_enc_cap;
+        memcpy(used_enc_buf, chosen_enc, n);
+        *out_used_enc_len = (uint32_t)n;
+    }
+    LeaveCriticalSection(&g_lock);
+    return 1;
+}
+
+int32_t producer_obs_record_stop(
+    uint8_t *err_buf,
+    size_t err_cap,
+    uint32_t *out_err_len
+) {
+    return stop_recording_impl(err_buf, err_cap, out_err_len) ? 1 : 0;
+}
+
+int32_t producer_obs_record_is_active(void) {
+    ensure_lock();
+    EnterCriticalSection(&g_lock);
+    int32_t rec = g_recording ? 1 : 0;
+    LeaveCriticalSection(&g_lock);
+    return rec;
 }
 
 int32_t producer_obs_live_copy_frame(
@@ -239,6 +1094,10 @@ int32_t producer_obs_live_copy_frame(
     if (out_p99_ms) *out_p99_ms = g_p99_ms;
     LeaveCriticalSection(&g_lock);
     return 1;
+}
+
+void producer_sleep_ms(uint32_t ms) {
+    Sleep(ms);
 }
 
 // Updates meter envelope matching docs/ENGINEERING-v1.md:

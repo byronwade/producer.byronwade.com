@@ -121,6 +121,19 @@ pub fn refresh_monitor(
     bank.monitor_dirty = false
 }
 
+pub fn refresh_monitor_live_rgba(
+    mut bank: TexBank,
+    mut w: ui.Window,
+    img: obs_bridge.media.RgbaImage
+) needs { ui.WindowHost } {
+    if bank.monitor.is_none() {
+        bank.monitor = w.upload_image(img.rgba.view_of(), img.w.to_u64(), img.h.to_u64())
+    } else {
+        bank.monitor = w.replace_image(bank.monitor, img.rgba.view_of(), img.w.to_u64(), img.h.to_u64())
+    }
+    bank.monitor_dirty = false
+}
+
 pub fn hero_id(bank: TexBank, kind: str) -> ui.ImageId {
     if kind == "stream" { bank.stream }
     else if kind == "animate" { bank.animate }

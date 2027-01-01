@@ -437,6 +437,7 @@ pub fn LaunchOpts.default() -> LaunchOpts {
         height: 900.0
         state_dir: .None
         mock_tooling: false
+        obs_live_smoke_out: ""
     }
 }
 
@@ -468,6 +469,7 @@ pub struct LaunchOpts {
     pub height: f32
     pub state_dir: Option<str>
     pub mock_tooling: bool
+    pub obs_live_smoke_out: str
 }
 
 pub fn parse_launch_opts() -> LaunchOpts needs { std.sys.Env } {
@@ -499,6 +501,7 @@ pub fn parse_launch_opts() -> LaunchOpts needs { std.sys.Env } {
     let height: f32 = 900.0
     let state_dir: Option<str> = .None
     let mock_tooling = false
+    let obs_live_smoke_out = ""
 
     let i: u64 = 0
     while i < args.len() {
@@ -656,12 +659,16 @@ pub fn parse_launch_opts() -> LaunchOpts needs { std.sys.Env } {
             state_dir = .Some(args[i + 1].clone())
             i += 2; continue
         }
+        if a == "--obs-live-smoke" && i + 1 < args.len() {
+            obs_live_smoke_out = args[i + 1].clone()
+            i += 2; continue
+        }
         i += 1
     }
     if std.sys.Env.var("PRODUCER_BLOOD_MOCK_TOOLING") is .Some(v) {
         if v == "1" { mock_tooling = true }
     }
-    LaunchOpts { active_app, app_explicit, experience_level, project_dir, palette_open, mode, project_tab, live_tab, projects_grid, left_tab, right_tab, right_open, menu_open, room, theme, accent, film_view, editor_view, scene_aspect, run_qc, wf_tab, settings_tab, split_chat, width, height, state_dir, mock_tooling }
+    LaunchOpts { active_app, app_explicit, experience_level, project_dir, palette_open, mode, project_tab, live_tab, projects_grid, left_tab, right_tab, right_open, menu_open, room, theme, accent, film_view, editor_view, scene_aspect, run_qc, wf_tab, settings_tab, split_chat, width, height, state_dir, mock_tooling, obs_live_smoke_out }
 }
 
 pub struct AppState {
@@ -734,6 +741,10 @@ pub struct AppState {
     pub obs_scene_idx: u64
     pub obs_live_active: bool
     pub obs_live_status: str
+    pub obs_live_fps: f64
+    pub obs_live_p99_ms: f64
+    pub obs_live_frame_seq: u64
+    pub last_recording_path: str
     pub sound_pad_msg: str
 
     // Video Scopes & Lab
@@ -1074,6 +1085,10 @@ pub fn init_state(opts: LaunchOpts, live_probe: bool) -> AppState needs { obs_br
         obs_scene_idx: 0
         obs_live_active: false
         obs_live_status: "Studio test backend · synthetic media"
+        obs_live_fps: 30.0
+        obs_live_p99_ms: 0.0
+        obs_live_frame_seq: 0
+        last_recording_path: ""
         sound_pad_msg: ""
         scope_layout: .Four
         scope_pattern: .RgbBars75
@@ -1579,10 +1594,48 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
             set_toast(mut s, "Refreshed GPU, OBS 33, and 16-tool status.", false)
         }
         .ToggleRecord => {
-            s.store.recording = !s.store.recording
-            s.store.revision += 1
-            persist_store(s)
-            set_toast(mut s, if s.store.recording { "Recording started (synthetic studio session)." } else { "Recording stopped." }, false)
+            if s.obs_live_active {
+                if !s.store.recording {
+                    let rec_dir = std.path.join(s.state_dir, "recordings")
+                    let _ = std.sys.Fs.make_dir_all(rec_dir) catch { _ => {} }
+                    let ext = if s.rec_file == "mp4" || s.rec_file == "hybrid_mp4" { "mp4" } else if s.rec_file == "mov" { "mov" } else { "mkv" }
+                    let out_path = std.path.join(rec_dir, "take-${s.store.revision + 1}.$ext")
+                    let br: u32 = if s.rec_detail == "best" { 18000 } else if s.rec_detail == "small" { 4000 } else { 8000 }
+                    match obs_bridge.media.obs_live_record_start(out_path, s.rec_encoder, br) {
+                        .Ok(used_enc) => {
+                            s.store.recording = true
+                            s.store.revision += 1
+                            s.last_recording_path = out_path.clone()
+                            s.store.activity_log.push("Started live OBS recording ($used_enc) -> $out_path")
+                            persist_store(s)
+                            set_toast(mut s, "Live OBS recording ($used_enc) -> $out_path", false)
+                        }
+                        .Err(e) => {
+                            s.store.recording = false
+                            set_toast(mut s, e, true)
+                        }
+                    }
+                } else {
+                    match obs_bridge.media.obs_live_record_stop() {
+                        .Ok(()) => {
+                            s.store.recording = false
+                            s.store.revision += 1
+                            s.store.activity_log.push("Saved live OBS recording: ${s.last_recording_path}")
+                            persist_store(s)
+                            set_toast(mut s, "Live OBS recording saved: ${s.last_recording_path}", false)
+                        }
+                        .Err(e) => {
+                            s.store.recording = false
+                            set_toast(mut s, e, true)
+                        }
+                    }
+                }
+            } else {
+                s.store.recording = !s.store.recording
+                s.store.revision += 1
+                persist_store(s)
+                set_toast(mut s, if s.store.recording { "Recording started (synthetic studio session)." } else { "Recording stopped." }, false)
+            }
         }
         .ToggleLive => {
             s.store.streaming = !s.store.streaming
@@ -1595,14 +1648,17 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
             if s.obs_live_active {
                 let _ = obs_bridge.media.obs_live_stop()
                 s.obs_live_active = false
+                s.obs_live_frame_seq = 0
+                s.store.recording = false
                 s.obs_live_status = "Studio test backend · synthetic media"
                 set_toast(mut s, "Stopped live OBS engine; returned to safe synthetic mode.", false)
             } else {
                 match obs_bridge.media.obs_live_start(s.hw.obs.dll_path) {
                     .Ok(()) => {
                         s.obs_live_active = true
-                        s.obs_live_status = "Live OBS ${s.hw.obs.version_string} active"
-                        set_toast(mut s, "Live OBS ${s.hw.obs.version_string} session started with RTWorkQ.", false)
+                        s.obs_live_frame_seq = 0
+                        s.obs_live_status = "Live OBS ${s.hw.obs.version_string} · D3D11 + 48kHz"
+                        set_toast(mut s, "Live OBS ${s.hw.obs.version_string} session started (D3D11 + 48kHz + RTWorkQ).", false)
                     }
                     .Err(msg) => {
                         s.obs_live_active = false
@@ -1682,6 +1738,10 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
                 s.scene_source_idx = 0
                 s.store.active_scene_id = s.store.scenes[idx].id.clone()
                 s.store.revision += 1
+                if s.obs_live_active {
+                    let tint: u32 = if idx % 3 == 0 { 0xFF42322Au32 } else if idx % 3 == 1 { 0xFF4A2E20u32 } else { 0xFF283A2Eu32 }
+                    let _ = obs_bridge.media.obs_live_set_color(tint)
+                }
                 persist_store(s)
             }
         }

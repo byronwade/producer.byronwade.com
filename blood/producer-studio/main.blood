@@ -544,19 +544,126 @@ priv fn sync_textures(mut s: producer_studio.state.AppState, mut r: ui.app.Runne
     let ev = s.exposure_ev
     let need_heroes = !s.tex.uploaded
     let need_mon = s.tex.monitor_dirty
-    if !need_heroes && !need_mon { return }
+    let live_seq = if s.obs_live_active { obs_bridge.media.obs_live_frame_seq() } else { 0u64 }
+    let need_live = s.obs_live_active && live_seq > 0 && live_seq != s.obs_live_frame_seq
+    if !need_heroes && !need_mon && !need_live { return }
     let _ = r.with_window(ui.app.MAIN, |mut w| {
         if need_heroes {
             producer_studio.textures.upload_heroes(mut s.tex, mut w, sd)
         }
-        if need_mon {
+        if need_live {
+            if obs_bridge.media.obs_live_copy_frame_rgba() is .Some((img, fps, p99)) {
+                s.obs_live_frame_seq = live_seq
+                s.obs_live_fps = fps
+                s.obs_live_p99_ms = p99
+                producer_studio.textures.refresh_monitor_live_rgba(mut s.tex, mut w, img)
+            }
+        } else if need_mon && !s.obs_live_active {
             producer_studio.textures.refresh_monitor(mut s.tex, mut w, pat, sid, ev, 0)
         }
     })
 }
 
+priv fn esc_json_slashes(s: str) -> str {
+    let out: Vec<u8> = []
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b == 92u8 {
+            out.push(47u8)
+        } else if b == 34u8 {
+            out.push(92u8)
+            out.push(34u8)
+        } else if b == 10u8 || b == 13u8 {
+            out.push(32u8)
+        } else {
+            out.push(b)
+        }
+    }
+    std.text.from_utf8_slice(out.view_of()) catch { _ => "" }
+}
+
+priv fn println_out(line: str) needs { std.sys.Stdio } {
+    let _ = std.sys.Stdio.write_out("$line\n") catch { _ => {} }
+}
+
+priv fn run_obs_live_smoke(out_path: str) -> u8 needs { obs_bridge.obs.ObsWin, obs_bridge.media.NativeWin, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let dll_path = obs_bridge.obs.discover_obs_dll_path()
+    match obs_bridge.media.obs_live_start(dll_path) {
+        .Err(msg) => {
+            println_out("{\"passed\":false,\"stage\":\"start\",\"error\":\"${esc_json_slashes(msg)}\"}")
+            return 2u8
+        }
+        .Ok(()) => {}
+    }
+    defer {
+        let _ = obs_bridge.media.obs_live_stop()
+    }
+
+    let waited_ms: u32 = 0
+    while obs_bridge.media.obs_live_frame_seq() < 10 && waited_ms < 4000 {
+        obs_bridge.media.sleep_ms(25)
+        waited_ms += 25
+    }
+    let frames = obs_bridge.media.obs_live_frame_seq()
+    if frames < 10 {
+        println_out("{\"passed\":false,\"stage\":\"preview\",\"frames_received\":$frames,\"error\":\"Timed out waiting for 10 live OBS RGBA frames.\"}")
+        return 2u8
+    }
+
+    let non_black: u64 = 0
+    let fps_val: f64 = 0.0
+    let p99_val: f64 = 0.0
+    match obs_bridge.media.obs_live_copy_frame_rgba() {
+        .Some((img, fps, p99)) => {
+            fps_val = fps
+            p99_val = p99
+            let px_count = (img.w.to_u64() * img.h.to_u64())
+            for i in 0..px_count {
+                let off = i * 4
+                let sum = img.rgba[off].to_u32() + img.rgba[off + 1].to_u32() + img.rgba[off + 2].to_u32()
+                if sum > 12u32 { non_black += 1 }
+            }
+        }
+        .None => {
+            println_out("{\"passed\":false,\"stage\":\"copy_frame\",\"error\":\"obs_live_copy_frame_rgba returned None.\"}")
+            return 2u8
+        }
+    }
+
+    let enc_used = match obs_bridge.media.obs_live_record_start(out_path, "jim_nvenc", 6000) {
+        .Ok(e) => e
+        .Err(msg) => {
+            println_out("{\"passed\":false,\"stage\":\"record_start\",\"error\":\"${esc_json_slashes(msg)}\"}")
+            return 2u8
+        }
+    }
+
+    obs_bridge.media.sleep_ms(600)
+    let _ = obs_bridge.media.obs_live_set_color(0xFF2E4A36u32)
+    obs_bridge.media.sleep_ms(600)
+
+    match obs_bridge.media.obs_live_record_stop() {
+        .Ok(()) => {}
+        .Err(msg) => {
+            println_out("{\"passed\":false,\"stage\":\"record_stop\",\"error\":\"${esc_json_slashes(msg)}\"}")
+            return 2u8
+        }
+    }
+
+    let fps_10 = std.f64.round(fps_val * 10.0).to_i64()
+    let p99_10 = std.f64.round(p99_val * 10.0).to_i64()
+    let fps_str = "${fps_10 / 10}.${fps_10 % 10}"
+    let p99_str = "${p99_10 / 10}.${p99_10 % 10}"
+    let end_frames = obs_bridge.media.obs_live_frame_seq()
+    println_out("{\"passed\":true,\"dll_path\":\"${esc_json_slashes(dll_path)}\",\"frames_received\":$end_frames,\"non_black_pixels\":$non_black,\"measured_fps\":$fps_str,\"p99_ms\":$p99_str,\"encoder_used\":\"${esc_json_slashes(enc_used)}\",\"output_path\":\"${esc_json_slashes(out_path)}\"}")
+    0u8
+}
+
 pub fn run_app(default_app: Option<producer_studio.state.ActiveApp>, title: str) -> u8 needs { obs_bridge.obs.ObsWin, obs_bridge.media.NativeWin, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, ui.WindowHost } {
     let opts = producer_studio.state.parse_launch_opts()
+    if opts.obs_live_smoke_out.len() > 0 {
+        return run_obs_live_smoke(opts.obs_live_smoke_out)
+    }
     if !opts.app_explicit {
         if default_app is .Some(da) {
             opts.active_app = da
@@ -571,6 +678,11 @@ pub fn run_app(default_app: Option<producer_studio.state.ActiveApp>, title: str)
     let w = opts.width
     let h = opts.height
     let s = producer_studio.state.init_state(opts, true)
+    defer {
+        if s.obs_live_active {
+            let _ = obs_bridge.media.obs_live_stop()
+        }
+    }
 
     let r = ui.app.Runner.open<ui.app.Main, producer_studio.state.Msg>()
     defer r.close()
@@ -662,6 +774,7 @@ test "framer_layout_dropdown_tabs_scene_editor_and_agent" {
             height: 900.0
             state_dir: .Some(td.path().clone())
             mock_tooling: true
+            obs_live_smoke_out: ""
         }
         let s = producer_studio.state.init_state(opts, false)
         let scene = ui.Scene.open<producer_studio.state.Msg>(256, 1440.0, 900.0)
