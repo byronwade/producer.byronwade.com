@@ -257,6 +257,10 @@ fn main() {
                 .set_ai_progress(std::sync::Arc::new(move |event| {
                     let _ = ai_handle.emit("studio-ai", event);
                 }));
+            let tool_handle = app.handle().clone();
+            tooling::set_event_sink(move |event| {
+                let _ = tool_handle.emit_to("main", "studio-tooling", event);
+            });
             let handle = app.handle().clone();
             app.state::<StudioState>()
                 .set_tool_events(move |card| {
@@ -286,6 +290,7 @@ fn main() {
             channels::studio_channel,
             studio_feature_list,
             creative::studio_shot,
+            tooling::studio_tooling,
             isolation::studio_isolated,
             studio_movie,
             file_share::studio_files,

@@ -1,0 +1,276 @@
+// CPU motion kinematics, spatial layout verifier, and WCAG 2.1 contrast helpers
+// ported from crates/bloodshot-core/src/verify.rs.
+namespace bloodshot_core.verify
+
+priv const MAX_DEFECTS: u64 = 64
+
+priv fn channel_lin(v: u8) -> f64 {
+    let s = v.to_f64() / 255.0
+    if s <= 0.04045 {
+        s / 12.92
+    } else {
+        std.f64.pow((s + 0.055) / 1.055, 2.4)
+    }
+}
+
+pub fn wcag_relative_luminance(r: u8, g: u8, b: u8) -> f64 {
+    0.2126 * channel_lin(r) + 0.7152 * channel_lin(g) + 0.0722 * channel_lin(b)
+}
+
+pub fn wcag_contrast_ratio(fg_r: u8, fg_g: u8, fg_b: u8, bg_r: u8, bg_g: u8, bg_b: u8) -> f64 {
+    let a = wcag_relative_luminance(fg_r, fg_g, fg_b)
+    let b = wcag_relative_luminance(bg_r, bg_g, bg_b)
+    let hi = if a >= b { a } else { b }
+    let lo = if a >= b { b } else { a }
+    (hi + 0.05) / (lo + 0.05)
+}
+
+@derive(Copy, std.Json)
+pub struct SampledPose {
+    pub x: f32
+    pub y: f32
+    pub w: f32
+    pub h: f32
+    pub visible: bool
+}
+
+@derive(std.Json)
+pub struct MotionTrackSample {
+    pub id: str
+    pub label: str
+    pub frames: Vec<SampledPose>
+}
+
+@derive(std.Json)
+pub struct MotionLintInput {
+    pub canvas_w: f32
+    pub canvas_h: f32
+    pub fps: u32
+    pub tracks: Vec<MotionTrackSample>
+}
+
+@derive(std.Json)
+pub struct MotionDefect {
+    pub rule: str
+    pub frame: u32
+    pub layer: str
+    pub detail: str
+}
+
+@derive(std.Json)
+pub struct MotionLintReport {
+    pub passed: bool
+    pub frames_checked: u32
+    pub defects: Vec<MotionDefect>
+}
+
+priv fn rect_overlap_ratio(a: SampledPose, b: SampledPose) -> f32 {
+    let x0 = std.f32.max(a.x, b.x)
+    let y0 = std.f32.max(a.y, b.y)
+    let x1 = std.f32.min(a.x + a.w, b.x + b.w)
+    let y1 = std.f32.min(a.y + a.h, b.y + b.h)
+    let iw = std.f32.max(x1 - x0, 0.0)
+    let ih = std.f32.max(y1 - y0, 0.0)
+    let inter = iw * ih
+    let small = std.f32.min(a.w * a.h, b.w * b.h)
+    if small <= 0.0 { 0.0 } else { inter / small }
+}
+
+priv fn on_canvas(p: SampledPose, cw: f32, ch: f32) -> bool {
+    p.x + p.w > 0.0 && p.x < cw && p.y + p.h > 0.0 && p.y < ch
+}
+
+priv fn push_defect(mut out: Vec<MotionDefect>, rule: str, frame: u32, layer: str, detail: str) {
+    if out.len() < MAX_DEFECTS {
+        out.push(MotionDefect { rule: rule.clone(), frame: frame, layer: layer.clone(), detail: detail.clone() })
+    }
+}
+
+pub fn lint_motion(input: MotionLintInput) -> MotionLintReport {
+    let cw = std.f32.max(input.canvas_w, 1.0)
+    let ch = std.f32.max(input.canvas_h, 1.0)
+    let diag = std.f32.sqrt(cw * cw + ch * ch)
+    let teleport_px = diag * 0.35
+    let defects: Vec<MotionDefect> = []
+    let frames_checked: u32 = 0
+
+    for track in input.tracks {
+        let len = track.frames.len()
+        if len.to_u32() > frames_checked {
+            frames_checked = len.to_u32()
+        }
+        let prev_dx: f32 = 0.0
+        let prev_dy: f32 = 0.0
+        let prev_speed: f32 = 0.0
+        let rev_frames: Vec<u64> = []
+        let reported_osc = false
+
+        for f in 0..len {
+            let cur = track.frames[f]
+            if !std.f32.is_finite(cur.x) || !std.f32.is_finite(cur.y) || !std.f32.is_finite(cur.w) || !std.f32.is_finite(cur.h) || cur.w <= 0.0 || cur.h <= 0.0 {
+                push_defect(mut defects, "non_finite", f.to_u32(), track.label.clone(), "Position or size is invalid.")
+                continue
+            }
+            if f == 0 {
+                continue
+            }
+            let prev = track.frames[f - 1]
+            if !prev.visible && cur.visible && on_canvas(cur, cw, ch) {
+                push_defect(mut defects, "pop_in", f.to_u32(), track.label.clone(), "Layer becomes visible while already inside the frame.")
+            } else if prev.visible && !cur.visible && on_canvas(prev, cw, ch) {
+                push_defect(mut defects, "pop_out", f.to_u32(), track.label.clone(), "Layer disappears abruptly while inside the frame.")
+            }
+            if !(prev.visible && cur.visible) {
+                prev_dx = 0.0
+                prev_dy = 0.0
+                prev_speed = 0.0
+                rev_frames.clear()
+                continue
+            }
+            let dx = (cur.x + cur.w * 0.5) - (prev.x + prev.w * 0.5)
+            let dy = (cur.y + cur.h * 0.5) - (prev.y + prev.h * 0.5)
+            let speed = std.f32.sqrt(dx * dx + dy * dy)
+
+            if speed > teleport_px {
+                push_defect(mut defects, "teleport", f.to_u32(), track.label.clone(), "Jumps ${std.f64.round(speed.to_f64()).to_u64()} px in one frame.")
+            } else if f >= 2 && prev_speed > 2.0 && speed > prev_speed * 8.0 && speed > 40.0 {
+                push_defect(mut defects, "jump", f.to_u32(), track.label.clone(), "Sudden speed spike (${std.f64.round(prev_speed.to_f64()).to_u64()} to ${std.f64.round(speed.to_f64()).to_u64()} px/frame).")
+            }
+
+            let rev_x = dx * prev_dx < -0.25
+            let rev_y = dy * prev_dy < -0.25
+            if rev_x || rev_y {
+                rev_frames.push(f)
+                let kept: Vec<u64> = []
+                for rf in rev_frames {
+                    if f - rf <= 4 { kept.push(rf) }
+                }
+                rev_frames = kept
+                if rev_frames.len() >= 2 && !reported_osc {
+                    reported_osc = true
+                    push_defect(mut defects, "oscillation", f.to_u32(), track.label.clone(), "Direction reverses twice within 4 frames (ringing/jiggle).")
+                }
+            }
+            if std.f32.abs(dx) > 0.1 { prev_dx = dx }
+            if std.f32.abs(dy) > 0.1 { prev_dy = dy }
+            prev_speed = speed
+        }
+
+        if len > 0 {
+            let last = track.frames[len - 1]
+            if last.visible && !on_canvas(last, cw, ch) {
+                push_defect(mut defects, "outside", (len - 1).to_u32(), track.label.clone(), "Layer ends completely outside the canvas while visible.")
+            } else if last.visible {
+                let margin = std.f32.min(cw, ch) * 0.01
+                let clipped = last.x < -last.w * 0.5 || last.y < -last.h * 0.5 || last.x + last.w > cw + last.w * 0.5 || last.y + last.h > ch + last.h * 0.5
+                if clipped && last.w > margin && last.h > margin {
+                    push_defect(mut defects, "cut", (len - 1).to_u32(), track.label.clone(), "Layer is cut heavily by the canvas edge at rest.")
+                }
+            }
+        }
+    }
+
+    if input.tracks.len() >= 2 && frames_checked > 0 {
+        let seen_pairs: Set<str> = Set.new()
+        let check_frames: Vec<u64> = [0, (frames_checked - 1).to_u64()]
+        for f in check_frames {
+            for i in 0..input.tracks.len() {
+                let .Some(a) = input.tracks[i].frames.get_cloned(f) else { continue }
+                if !a.visible || !on_canvas(a, cw, ch) { continue }
+                for j in (i + 1)..input.tracks.len() {
+                    let key = "$i:$j"
+                    if seen_pairs.contains(key) { continue }
+                    let .Some(b) = input.tracks[j].frames.get_cloned(f) else { continue }
+                    if !b.visible || !on_canvas(b, cw, ch) { continue }
+                    let ratio = rect_overlap_ratio(a, b)
+                    if ratio > 0.15 {
+                        seen_pairs.insert(key)
+                        let pct = std.f64.round((ratio * 100.0).to_f64()).to_u64()
+                        push_defect(mut defects, "overlap", f.to_u32(), "${input.tracks[i].label} / ${input.tracks[j].label}", "Layers overlap by $pct%.")
+                    }
+                }
+            }
+        }
+    }
+
+    MotionLintReport {
+        passed: defects.len() == 0
+        frames_checked: frames_checked
+        defects: defects
+    }
+}
+
+test "wcag_contrast_ratio_matches_known_values" {
+    assert std.f64.abs(wcag_contrast_ratio(0, 0, 0, 255, 255, 255) - 21.0) < 0.000001
+    assert std.f64.abs(wcag_contrast_ratio(128, 128, 128, 128, 128, 128) - 1.0) < 0.000001
+    assert wcag_contrast_ratio(255, 255, 255, 50, 50, 50) >= 4.5
+}
+
+test "motion_lint_passes_smooth_move_and_catches_injected_defects" {
+    let clean_frames: Vec<SampledPose> = []
+    for f in 0..30 {
+        clean_frames.push(SampledPose { x: 100.0 + f.to_f32() * 10.0, y: 200.0, w: 300.0, h: 80.0, visible: true })
+    }
+    let clean = MotionLintInput {
+        canvas_w: 1920.0
+        canvas_h: 1080.0
+        fps: 30
+        tracks: [MotionTrackSample { id: "1", label: "Title", frames: clean_frames }]
+    }
+    assert lint_motion(clean).passed
+
+    let bad = MotionLintInput {
+        canvas_w: 1920.0
+        canvas_h: 1080.0
+        fps: 30
+        tracks: [
+            MotionTrackSample {
+                id: "t"
+                label: "Teleport"
+                frames: [
+                    SampledPose { x: 100.0, y: 100.0, w: 100.0, h: 100.0, visible: true },
+                    SampledPose { x: 1500.0, y: 800.0, w: 100.0, h: 100.0, visible: true },
+                ]
+            },
+            MotionTrackSample {
+                id: "o"
+                label: "Jitter"
+                frames: [
+                    SampledPose { x: 200.0, y: 200.0, w: 50.0, h: 50.0, visible: true },
+                    SampledPose { x: 215.0, y: 200.0, w: 50.0, h: 50.0, visible: true },
+                    SampledPose { x: 200.0, y: 200.0, w: 50.0, h: 50.0, visible: true },
+                    SampledPose { x: 215.0, y: 200.0, w: 50.0, h: 50.0, visible: true },
+                ]
+            },
+            MotionTrackSample {
+                id: "p"
+                label: "Pop"
+                frames: [
+                    SampledPose { x: 400.0, y: 400.0, w: 50.0, h: 50.0, visible: false },
+                    SampledPose { x: 400.0, y: 400.0, w: 50.0, h: 50.0, visible: true },
+                ]
+            },
+            MotionTrackSample {
+                id: "x"
+                label: "Outside"
+                frames: [
+                    SampledPose { x: 2400.0, y: 400.0, w: 50.0, h: 50.0, visible: true },
+                    SampledPose { x: 2400.0, y: 400.0, w: 50.0, h: 50.0, visible: true },
+                ]
+            },
+        ]
+    }
+    let report = lint_motion(bad)
+    assert !report.passed
+    let saw_tp = false
+    let saw_osc = false
+    let saw_pop = false
+    let saw_out = false
+    for d in report.defects {
+        if d.rule == "teleport" { saw_tp = true }
+        if d.rule == "oscillation" { saw_osc = true }
+        if d.rule == "pop_in" { saw_pop = true }
+        if d.rule == "outside" { saw_out = true }
+    }
+    assert saw_tp && saw_osc && saw_pop && saw_out
+}

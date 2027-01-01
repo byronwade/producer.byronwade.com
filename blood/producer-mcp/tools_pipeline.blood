@@ -1,0 +1,574 @@
+// Top-of-the-line Animation & Film Studio MCP tools (19 new tools -> 72 total in v1.0.0):
+// - Real Scene Editor Compositing (5): scene_list_layers, scene_add_layer, scene_update_layer, scene_delete_layer, scene_undo
+// - ShotGrid/Kitsu Shot Pipeline & Animation (6): shot_list, shot_create, shot_update_department, shot_add_dailies_note, animation_sample_fcurve, timeline_edit_clips
+// - Industry Interchange & 6-Gate Delivery QC (5): interchange_export_otio, interchange_export_edl, interchange_export_usd, interchange_export_srt, delivery_preflight_qc
+// - AI Agent Ergonomics (3): studio_search_tools, studio_batch_execute, studio_health_audit
+// Every tool includes title, annotations, strict inputSchema (additionalProperties: false), outputSchema, and guided error recovery.
+namespace producer_mcp.tools_pipeline
+
+priv fn json_esc(s: str) -> str { std.json.encode(s) }
+
+pub fn tool_ok(structured_json: str) -> str {
+    "{\"content\":[{\"type\":\"text\",\"text\":${json_esc(structured_json)}}],\"structuredContent\":$structured_json,\"isError\":false}"
+}
+
+pub fn tool_err_guided(code: str, message: str, hint: str, next_tool: str) -> str {
+    let payload = "{\"error_code\":${json_esc(code)},\"message\":${json_esc(message)},\"recovery_hint\":${json_esc(hint)},\"next_tools\":[${json_esc(next_tool)}]}"
+    "{\"content\":[{\"type\":\"text\",\"text\":${json_esc(payload)}}],\"structuredContent\":$payload,\"isError\":true}"
+}
+
+// Bracket/string-aware top-level JSON array splitter for JSON-RPC 2.0 batch & studio_batch_execute.
+pub fn split_json_array(raw: str) -> Result<Vec<str>, str> {
+    let trimmed = raw.trim()
+    if trimmed.len() < 2 || trimmed.byte(0) != 91 || trimmed.byte(trimmed.len() - 1) != 93 {
+        return .Err("Expected JSON array starting with '[' and ending with ']'.")
+    }
+    let out: Vec<str> = []
+    let inner_start: u64 = 1
+    let inner_end: u64 = trimmed.len() - 1
+    let i: u64 = inner_start
+    let elem_start: u64 = 0
+    let in_elem = false
+    let in_str = false
+    let esc = false
+    let depth: i32 = 0
+
+    while i < inner_end {
+        let b = trimmed.byte(i)
+        if !in_elem {
+            if b == 32 || b == 9 || b == 10 || b == 13 || b == 44 {
+                i += 1
+                continue
+            }
+            in_elem = true
+            elem_start = i
+        }
+        if in_str {
+            if esc { esc = false }
+            else if b == 92 { esc = true }
+            else if b == 34 { in_str = false }
+        } else {
+            if b == 34 { in_str = true }
+            else if b == 123 || b == 91 { depth += 1 }
+            else if b == 125 || b == 93 { depth -= 1 }
+            else if b == 44 && depth == 0 {
+                let piece = trimmed[elem_start..i].trim().clone()
+                if piece.len() > 0 { out.push(piece) }
+                in_elem = false
+            }
+        }
+        i += 1
+    }
+    if in_str || depth != 0 { return .Err("Malformed JSON array nesting.") }
+    if in_elem {
+        let piece = trimmed[elem_start..inner_end].trim().clone()
+        if piece.len() > 0 { out.push(piece) }
+    }
+    .Ok(out)
+}
+
+pub fn pipeline_tool_defs() -> Vec<str> {
+    [
+        // === Scene Editor Compositing (5) ===
+        "{\"name\":\"scene_list_layers\",\"title\":\"List Scene Editor Layers\",\"description\":\"List all compositing layers (camera, media, text, shape) in a Scene Editor scene with transforms, filters, and revision.\",\"annotations\":{\"readOnlyHint\":true,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{\"scene_id\":{\"type\":\"string\"}}},\"outputSchema\":{\"type\":\"object\",\"properties\":{\"scene_id\":{\"type\":\"string\"},\"revision\":{\"type\":\"integer\"},\"layers\":{\"type\":\"array\"}}}}",
+        "{\"name\":\"scene_add_layer\",\"title\":\"Add Scene Editor Layer\",\"description\":\"Add a camera, media, display_capture, text, shape, or audio_input layer to a Scene Editor scene and persist atomically.\",\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false,\"idempotentHint\":false,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"name\",\"kind\"],\"properties\":{\"scene_id\":{\"type\":\"string\"},\"name\":{\"type\":\"string\",\"minLength\":1},\"kind\":{\"type\":\"string\",\"enum\":[\"camera\",\"media\",\"display_capture\",\"text\",\"shape\",\"audio_input\"]},\"x\":{\"type\":\"number\"},\"y\":{\"type\":\"number\"},\"scale\":{\"type\":\"number\",\"minimum\":0.1,\"maximum\":3.0},\"filter_name\":{\"type\":\"string\"},\"filter_enabled\":{\"type\":\"boolean\"}}},\"outputSchema\":{\"type\":\"object\",\"properties\":{\"layer_id\":{\"type\":\"string\"},\"scene_id\":{\"type\":\"string\"},\"revision\":{\"type\":\"integer\"}}}}",
+        "{\"name\":\"scene_update_layer\",\"title\":\"Update Scene Editor Layer\",\"description\":\"Transform, align (left|center_h|right|top|center_v|bottom on 1920x1080), crop, reorder z_order, toggle visibility, or update filter on a Scene Editor layer.\",\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"layer_id\"],\"properties\":{\"scene_id\":{\"type\":\"string\"},\"layer_id\":{\"type\":\"string\"},\"expected_revision\":{\"type\":\"integer\",\"minimum\":1},\"x\":{\"type\":\"number\"},\"y\":{\"type\":\"number\"},\"scale\":{\"type\":\"number\",\"minimum\":0.1,\"maximum\":3.0},\"crop_px\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":240},\"visible\":{\"type\":\"boolean\"},\"filter_name\":{\"type\":\"string\"},\"filter_enabled\":{\"type\":\"boolean\"},\"align\":{\"type\":\"string\",\"enum\":[\"left\",\"center_h\",\"right\",\"top\",\"center_v\",\"bottom\"]},\"z_order\":{\"type\":\"string\",\"enum\":[\"up\",\"down\"]}}},\"outputSchema\":{\"type\":\"object\",\"properties\":{\"layer_id\":{\"type\":\"string\"},\"revision\":{\"type\":\"integer\"},\"persisted\":{\"type\":\"boolean\"}}}}",
+        "{\"name\":\"scene_delete_layer\",\"title\":\"Delete Scene Editor Layer\",\"description\":\"Delete a layer from a Scene Editor scene (requires at least one layer to remain). Push undo snapshot first.\",\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":true,\"idempotentHint\":false,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"layer_id\"],\"properties\":{\"scene_id\":{\"type\":\"string\"},\"layer_id\":{\"type\":\"string\"},\"expected_revision\":{\"type\":\"integer\",\"minimum\":1}}},\"outputSchema\":{\"type\":\"object\",\"properties\":{\"deleted\":{\"type\":\"string\"},\"revision\":{\"type\":\"integer\"}}}}",
+        "{\"name\":\"scene_undo\",\"title\":\"Undo Scene Editor Change\",\"description\":\"Restore the previous Scene Editor snapshot and persist to studio_state.json.\",\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false,\"idempotentHint\":false,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{}},\"outputSchema\":{\"type\":\"object\",\"properties\":{\"undone\":{\"type\":\"boolean\"},\"revision\":{\"type\":\"integer\"}}}}",
+        // === Animation & Film Shot Pipeline (6) ===
+        "{\"name\":\"shot_list\",\"title\":\"List Studio Shot Board\",\"description\":\"List ShotGrid/Kitsu-style shots with frame ranges, lenses, takes, department statuses, dailies notes, and board summary.\",\"annotations\":{\"readOnlyHint\":true,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{\"sequence\":{\"type\":\"string\"},\"department\":{\"type\":\"string\",\"enum\":[\"layout\",\"animation\",\"lighting\",\"comp\",\"grade\"]},\"status\":{\"type\":\"string\",\"enum\":[\"todo\",\"wip\",\"review\",\"approved\",\"final\",\"retake\"]}}},\"outputSchema\":{\"type\":\"object\",\"properties\":{\"summary\":{\"type\":\"object\"},\"shots\":{\"type\":\"array\"}}}}",
+        "{\"name\":\"shot_create\",\"title\":\"Create Studio Shot\",\"description\":\"Create a shot with frame_in/out, lens_mm, aperture_t, aspect_ratio, and default department tasks persisted to shots.json.\",\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false,\"idempotentHint\":false,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"code\",\"sequence\",\"title\"],\"properties\":{\"code\":{\"type\":\"string\",\"minLength\":1},\"sequence\":{\"type\":\"string\",\"minLength\":1},\"title\":{\"type\":\"string\",\"minLength\":1},\"frame_in\":{\"type\":\"integer\"},\"frame_out\":{\"type\":\"integer\"},\"fps\":{\"type\":\"integer\"},\"lens_mm\":{\"type\":\"integer\"},\"aperture_t\":{\"type\":\"number\"},\"aspect_ratio\":{\"type\":\"string\"},\"camera_move\":{\"type\":\"string\"}}},\"outputSchema\":{\"type\":\"object\",\"properties\":{\"shot\":{\"type\":\"object\"},\"version\":{\"type\":\"integer\"}}}}",
+        "{\"name\":\"shot_update_department\",\"title\":\"Update Shot Department Status\",\"description\":\"Advance a shot department (layout, animation, lighting, comp, grade) to todo|wip|review|approved|final|retake and optionally bump take version.\",\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"shot_code\",\"department\",\"status\"],\"properties\":{\"shot_code\":{\"type\":\"string\"},\"department\":{\"type\":\"string\",\"enum\":[\"layout\",\"animation\",\"lighting\",\"comp\",\"grade\"]},\"status\":{\"type\":\"string\",\"enum\":[\"todo\",\"wip\",\"review\",\"approved\",\"final\",\"retake\"]},\"assignee\":{\"type\":\"string\"},\"bump_take\":{\"type\":\"boolean\"}}},\"outputSchema\":{\"type\":\"object\",\"properties\":{\"version\":{\"type\":\"integer\"},\"take_version\":{\"type\":\"integer\"}}}}",
+        "{\"name\":\"shot_add_dailies_note\",\"title\":\"Add Timecoded Dailies Note\",\"description\":\"Add a frame-accurate SMPTE timecoded Director Dailies note (note, fix, or approve) to a shot and persist to shots.json.\",\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false,\"idempotentHint\":false,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"shot_code\",\"frame\",\"text\"],\"properties\":{\"shot_code\":{\"type\":\"string\"},\"frame\":{\"type\":\"integer\",\"minimum\":1},\"text\":{\"type\":\"string\",\"minLength\":1},\"severity\":{\"type\":\"string\",\"enum\":[\"note\",\"fix\",\"approve\"]},\"author\":{\"type\":\"string\"}}},\"outputSchema\":{\"type\":\"object\",\"properties\":{\"note\":{\"type\":\"object\"}}}}",
+        "{\"name\":\"animation_sample_fcurve\",\"title\":\"Sample Animation F-Curve / Spring\",\"description\":\"Sample analytic easing curves (snap, smooth, silk, bounce, elastic, anticipate_and_snap) or 11 physical SpringSpec presets returning position, velocity, peak velocity, and overshoot.\",\"annotations\":{\"readOnlyHint\":true,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"curve\"],\"properties\":{\"curve\":{\"type\":\"string\"},\"frames\":{\"type\":\"integer\",\"minimum\":8,\"maximum\":120}}},\"outputSchema\":{\"type\":\"object\",\"properties\":{\"curve\":{\"type\":\"string\"},\"kind\":{\"type\":\"string\"},\"peak_velocity\":{\"type\":\"number\"},\"max_overshoot\":{\"type\":\"number\"},\"samples\":{\"type\":\"array\"}}}}",
+        "{\"name\":\"timeline_edit_clips\",\"title\":\"Edit Timeline Clips\",\"description\":\"Add, split, move, set_ease, or delete clips on the NLE timeline persisted to studio_state.json.\",\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false,\"idempotentHint\":false,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"op\"],\"properties\":{\"op\":{\"type\":\"string\",\"enum\":[\"add\",\"split\",\"set_ease\",\"move\",\"delete\"]},\"clip_id\":{\"type\":\"string\"},\"track\":{\"type\":\"string\",\"enum\":[\"V1\",\"V2\",\"A1\",\"Captions\"]},\"label\":{\"type\":\"string\"},\"start_s\":{\"type\":\"number\"},\"duration_s\":{\"type\":\"number\"},\"ease_id\":{\"type\":\"string\"},\"split_at_s\":{\"type\":\"number\"}}},\"outputSchema\":{\"type\":\"object\",\"properties\":{\"op\":{\"type\":\"string\"},\"clip_count\":{\"type\":\"integer\"},\"revision\":{\"type\":\"integer\"}}}}",
+        // === Industry Interchange & 6-Gate Delivery QC (5) ===
+        "{\"name\":\"interchange_export_otio\",\"title\":\"Export Pixar OpenTimelineIO (.otio)\",\"description\":\"Export the NLE timeline as valid Pixar OpenTimelineIO JSON (Timeline.1 / Track.1 / Clip.2 / RationalTime.1) under <state_dir>/exports/.\",\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{\"project_name\":{\"type\":\"string\"}}},\"outputSchema\":{\"type\":\"object\",\"properties\":{\"format\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"bytes\":{\"type\":\"integer\"},\"item_count\":{\"type\":\"integer\"}}}}",
+        "{\"name\":\"interchange_export_edl\",\"title\":\"Export CMX 3600 EDL (.edl)\",\"description\":\"Export the NLE timeline as a CMX 3600 non-drop-frame EDL with SMPTE timecodes under <state_dir>/exports/.\",\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{\"project_name\":{\"type\":\"string\"}}},\"outputSchema\":{\"type\":\"object\",\"properties\":{\"format\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"bytes\":{\"type\":\"integer\"},\"item_count\":{\"type\":\"integer\"}}}}",
+        "{\"name\":\"interchange_export_usd\",\"title\":\"Export Pixar OpenUSD Stage (.usda)\",\"description\":\"Export a Scene Editor scene as a valid Pixar OpenUSD ASCII stage (#usda 1.0) with camera, key light, and layer Xforms under <state_dir>/exports/.\",\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{\"scene_id\":{\"type\":\"string\"},\"aspect_ratio\":{\"type\":\"string\"},\"stock_id\":{\"type\":\"string\"}}},\"outputSchema\":{\"type\":\"object\",\"properties\":{\"format\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"bytes\":{\"type\":\"integer\"},\"item_count\":{\"type\":\"integer\"}}}}",
+        "{\"name\":\"interchange_export_srt\",\"title\":\"Export SubRip Captions (.srt)\",\"description\":\"Export unified Film Desk dialogue as SubRip .srt captions under <state_dir>/exports/.\",\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{}},\"outputSchema\":{\"type\":\"object\",\"properties\":{\"format\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"bytes\":{\"type\":\"integer\"},\"item_count\":{\"type\":\"integer\"}}}}",
+        "{\"name\":\"delivery_preflight_qc\",\"title\":\"Run 6-Gate Delivery Pre-Flight QC\",\"description\":\"Execute BS.1770-4 loudness, WCAG 2.3.1 flash/flicker, SMPTE gamut/clipping, motion lint, shot approvals, and local-only license audit, writing exports/qc_certificate.json.\",\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{\"stock_id\":{\"type\":\"string\"},\"target_lufs\":{\"type\":\"number\"}}},\"outputSchema\":{\"type\":\"object\",\"properties\":{\"passed\":{\"type\":\"boolean\"},\"overall_status\":{\"type\":\"string\"},\"certificate_path\":{\"type\":\"string\"},\"gates\":{\"type\":\"array\"}}}}",
+        // === AI Agent Ergonomics (3) ===
+        "{\"name\":\"studio_search_tools\",\"title\":\"Search Studio MCP Tools\",\"description\":\"Compact discovery across all 89 tools by domain (scene, shot, animation, interchange, qc, workflow, film, obs, bloodshot, studio) and keyword.\",\"annotations\":{\"readOnlyHint\":true,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{\"domain\":{\"type\":\"string\"},\"query\":{\"type\":\"string\"},\"limit\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":40}}},\"outputSchema\":{\"type\":\"object\",\"properties\":{\"total_tools\":{\"type\":\"integer\"},\"matched\":{\"type\":\"integer\"},\"tools\":{\"type\":\"array\"}}}}",
+        "{\"name\":\"studio_batch_execute\",\"title\":\"Batch Execute Studio Tools\",\"description\":\"Execute up to 16 sequential MCP tool calls in one round-trip (recursion-guarded against nested batch calls).\",\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false,\"idempotentHint\":false,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"calls\"],\"properties\":{\"calls\":{\"type\":\"array\",\"maxItems\":16},\"stop_on_error\":{\"type\":\"boolean\"}}},\"outputSchema\":{\"type\":\"object\",\"properties\":{\"executed\":{\"type\":\"integer\"},\"succeeded\":{\"type\":\"integer\"},\"failed\":{\"type\":\"integer\"},\"results\":{\"type\":\"array\"}}}}",
+        "{\"name\":\"studio_health_audit\",\"title\":\"Studio Holistic Health Audit\",\"description\":\"One-call holistic production snapshot returning active scene, layer counts, shot board approval metrics, timeline summary, workflow count, privacy flags, pending proposals, and recommended next tools.\",\"annotations\":{\"readOnlyHint\":true,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{}},\"outputSchema\":{\"type\":\"object\",\"properties\":{\"revision\":{\"type\":\"integer\"},\"shot_summary\":{\"type\":\"object\"},\"recommended_next\":{\"type\":\"array\"}}}}",
+    ]
+}
+
+priv fn clone_scenes(scenes: [obs_bridge.studio_store.SceneItem]) -> Vec<obs_bridge.studio_store.SceneItem> {
+    let out: Vec<obs_bridge.studio_store.SceneItem> = []
+    for sc in scenes { out.push(sc.clone()) }
+    move out
+}
+
+priv fn find_scene_idx(st: obs_bridge.studio_store.StudioState, scene_id_opt: Option<str>) -> Option<u64> {
+    if st.scenes.len() == 0 { return .None }
+    let target = scene_id_opt ?? st.active_scene_id.clone()
+    for i in 0..st.scenes.len() {
+        if st.scenes[i].id == target { return .Some(i) }
+    }
+    if scene_id_opt is .None { .Some(0) } else { .None }
+}
+
+priv fn source_box_wh(src: obs_bridge.studio_store.SourceItem) -> (f32, f32) {
+    let sc = std.num.clamp<f32>(src.scale, 0.1, 3.0)
+    if src.kind == "text" { (740.0 * sc, 152.0 * sc) }
+    else if src.kind == "shape" { (460.0 * sc, 280.0 * sc) }
+    else if src.kind == "audio_input" { (420.0 * sc, 96.0 * sc) }
+    else { (1920.0 * sc, 1080.0 * sc) }
+}
+
+priv fn catalog_index(live_obs: bool) -> Vec<(str, str, str)> {
+    let s_list = if live_obs { "List active live OBS Studio scenes" } else { "List mock Studio scenes" }
+    let s_create = if live_obs { "Register scene name in live OBS session" } else { "Create mock Studio scene" }
+    let s_select = if live_obs { "Switch active live OBS scene with transition" } else { "Select active mock scene" }
+    let s_status = if live_obs { "Live OBS Studio status & telemetry" } else { "Mock Studio status & versions" }
+    let s_rec_start = if live_obs { "Start real live OBS MKV recording on disk" } else { "Start mock recording" }
+    let s_rec_stop = if live_obs { "Stop and finalize live OBS MKV recording" } else { "Stop mock recording" }
+    [
+        ("obs_probe_runtime", "obs", "Read-only OBS 33 DLL probe"),
+        ("studio_hardware_report", "obs", "GPU VRAM, WSL2, tools report"),
+        ("obs_list_scenes", "obs", s_list),
+        ("obs_create_scene", "obs", s_create),
+        ("obs_select_scene", "obs", s_select),
+        ("obs_get_status", "obs", s_status),
+        ("obs_start_recording", "obs", s_rec_start),
+        ("obs_stop_recording", "obs", s_rec_stop),
+        ("obs_set_transition", "obs", "Set Cut/Fade/Stinger transition"),
+        ("obs_set_audio_tracks", "obs", "Update mixer dB/mute/sync"),
+        ("obs_get_stats", "obs", "Live safety telemetry stats"),
+        ("obs_export_scene_collection", "obs", "Export OBS scene collection JSON"),
+        ("scene_list_layers", "scene", "List Scene Editor layers & filters"),
+        ("scene_add_layer", "scene", "Add camera/media/text/shape layer"),
+        ("scene_update_layer", "scene", "Move, align, scale, crop, filter layer"),
+        ("scene_delete_layer", "scene", "Delete layer from scene"),
+        ("scene_undo", "scene", "Undo last Scene Editor edit"),
+        ("shot_list", "shot", "List ShotGrid/Kitsu shot board"),
+        ("shot_create", "shot", "Create shot with lens/frame range"),
+        ("shot_update_department", "shot", "Update layout/anim/light/comp/grade"),
+        ("shot_add_dailies_note", "shot", "Add timecoded dailies note"),
+        ("animation_sample_fcurve", "animation", "Sample easing or 11 SpringSpecs"),
+        ("timeline_edit_clips", "animation", "Add/split/move/ease/delete clips"),
+        ("producer_timeline_get", "animation", "Read timeline clips & playhead"),
+        ("bloodshot_generate_visemes", "animation", "12-viseme lip-sync & blink keys"),
+        ("bloodshot_eval_ease", "animation", "Evaluate single easing curve u"),
+        ("bloodshot_beat_grid", "animation", "BPM beat period & snapped frame"),
+        ("bloodshot_lint_motion", "animation", "Lint motion kinematics defects"),
+        ("interchange_export_otio", "interchange", "Export Pixar OpenTimelineIO .otio"),
+        ("interchange_export_edl", "interchange", "Export CMX 3600 .edl"),
+        ("interchange_export_usd", "interchange", "Export Pixar OpenUSD .usda"),
+        ("interchange_export_srt", "interchange", "Export SubRip .srt captions"),
+        ("delivery_preflight_qc", "qc", "Run 6-gate delivery QC certificate"),
+        ("bloodshot_audio_master_qa", "qc", "BS.1770-4 loudness & audio QA"),
+        ("bloodshot_picture_qa", "qc", "WCAG 2.3.1 flash & flicker QA"),
+        ("bloodshot_video_scopes", "qc", "Waveform/parade/vectorscope/hist"),
+        ("bloodshot_wcag_contrast", "qc", "WCAG 2.1 contrast ratio check"),
+        ("bloodshot_film_stocks", "bloodshot", "List 6 AgX film stocks"),
+        ("bloodshot_export_lut", "bloodshot", "Export Adobe 3D .cube LUT"),
+        ("bloodshot_contact_sheet", "bloodshot", "Export film contact sheet .ppm"),
+        ("workflow_list", "workflow", "List editable AI workflows"),
+        ("workflow_get", "workflow", "Get workflow stages & criteria"),
+        ("workflow_update_stage", "workflow", "Edit workflow stage prompt"),
+        ("workflow_undo", "workflow", "Undo last workflow edit"),
+        ("workflow_check_compatibility", "workflow", "Check VRAM/WSL2/license readiness"),
+        ("workflow_render_prompt", "workflow", "Render target orchestrator prompt"),
+        ("film_get_document", "film", "Read unified Script/Board/Shots"),
+        ("film_edit_scene", "film", "Edit screenplay scene with version"),
+        ("film_undo", "film", "Undo last screenplay edit"),
+        ("producer_production_list", "studio", "List productions"),
+        ("producer_production_create", "studio", "Create new production"),
+        ("producer_library_list", "studio", "List media library items"),
+        ("producer_workspace_list", "studio", "List workspaces & memory"),
+        ("producer_workspace_memory", "studio", "Add/approve/reject memory note"),
+        ("producer_illustration_list", "studio", "List vector illustrations"),
+        ("producer_illustration_add_layer", "studio", "Add vector art layer"),
+        ("producer_illustration_export_svg", "studio", "Export illustration SVG"),
+        ("producer_tooling_status", "studio", "Read-only 16-tool status"),
+        ("studio_connect", "studio", "Check privacy gates & revision"),
+        ("studio_inspect", "studio", "Inspect open Studio state"),
+        ("studio_workflows", "studio", "Read shared workflows"),
+        ("studio_workflow", "studio", "Propose workflow stage edit"),
+        ("studio_script", "studio", "Read shared film screenplay"),
+        ("studio_film", "studio", "Propose film scene edit"),
+        ("studio_compose", "studio", "Propose scene switch"),
+        ("studio_layer", "studio", "Propose illustration layer edit"),
+        ("studio_grade", "studio", "Propose AgX film stock grade"),
+        ("studio_motion", "studio", "Propose timeline ease edit"),
+        ("studio_undo", "studio", "Check proposal queue status"),
+        ("studio_search_tools", "studio", "Compact 89-tool discovery"),
+        ("studio_batch_execute", "studio", "Batch up to 16 calls"),
+        ("studio_health_audit", "studio", "Holistic production snapshot"),
+        ("project_create", "core", "Create portable .producer package"),
+        ("project_open", "core", "Open and validate .producer project"),
+        ("project_graph_get", "core", "Read ProductionGraph, assets, timeline"),
+        ("project_register_live_take", "core", "Send Live recording into Edit"),
+        ("project_link_studio_scene", "core", "Link Studio scene into Edit"),
+        ("project_mutate_studio_scene", "core", "Update Studio scene and invalidate"),
+        ("project_undo", "core", "Undo atomic .producer revision"),
+        ("screenplay_compile", "core", "Compile Fountain/brief to graph"),
+        ("continuity_audit", "core", "Audit wardrobe/time/180-deg rules"),
+        ("studio_composite_greenscreen", "core", "FFmpeg chromakey+despill+LUT composite"),
+        ("studio_render_blender_scene", "core", "Headless Blender 5.2 Cycles plate"),
+        ("studio_retarget_character", "core", "Viseme-driven Blender 5.2 character"),
+        ("edit_timeline_op", "core", "Ripple/roll/slip/slide/split/speed ops"),
+        ("edit_export_sequence", "core", "Export verified H.264/AAC MP4"),
+        ("render_queue_list", "core", "List priority render queue"),
+        ("render_queue_run_stale", "core", "Enqueue only stale outputs"),
+        ("intelligence_plan_and_execute", "core", "16-role 10-step creative harness"),
+    ]
+}
+
+pub fn dispatch_pipeline(
+    state_dir: str,
+    mut st: obs_bridge.studio_store.StudioState,
+    mut scene_undo: Vec<Vec<obs_bridge.studio_store.SceneItem>>,
+    mut board: obs_bridge.pipeline.ShotBoard,
+    workflows: Vec<obs_bridge.store.Workflow>,
+    film_doc: obs_bridge.store.FilmDoc,
+    live_obs: bool,
+    name: str,
+    args: std.json.Cursor
+) -> Option<str> needs { std.sys.Fs } {
+    match name {
+        "scene_list_layers" => {
+            let sid_opt = args.opt_str("scene_id") catch { _ => .None }
+            let .Some(si) = find_scene_idx(st, sid_opt) else {
+                return .Some(tool_err_guided("SCENE_NOT_FOUND", "Scene not found.", "Call obs_get_stats or omit scene_id to inspect the active scene.", "obs_get_stats"))
+            }
+            let sc = st.scenes[si]
+            .Some(tool_ok("{\"scene_id\":${json_esc(sc.id)},\"name\":${json_esc(sc.name)},\"revision\":${st.revision},\"layers\":${std.json.encode(sc.sources)}}"))
+        }
+        "scene_add_layer" => {
+            let sid_opt = args.opt_str("scene_id") catch { _ => .None }
+            let .Some(si) = find_scene_idx(st, sid_opt) else {
+                return .Some(tool_err_guided("SCENE_NOT_FOUND", "Scene not found.", "Omit scene_id to add to the active scene.", "scene_list_layers"))
+            }
+            let lname = (args.opt_str("name") catch { _ => .None }) ?? ""
+            let kind = (args.opt_str("kind") catch { _ => .None }) ?? "text"
+            if lname.trim().len() == 0 {
+                return .Some(tool_err_guided("INVALID_NAME", "Layer name is required.", "Provide a non-empty name string.", "scene_list_layers"))
+            }
+            if obs_bridge.store.looks_like_secret(lname) {
+                return .Some(tool_err_guided("SECRET_REJECTED", "Secret-like token detected in layer name.", "Remove API keys or passwords from layer metadata.", "scene_list_layers"))
+            }
+            scene_undo.push(clone_scenes(st.scenes))
+            let lid = "src_${st.revision}_${st.scenes[si].sources.len() + 1}"
+            let lx = ((args.opt_f64("x") catch { _ => .None }) ?? (if kind == "text" { 96.0 } else if kind == "shape" { 180.0 } else { 0.0 })).to_f32()
+            let ly = ((args.opt_f64("y") catch { _ => .None }) ?? (if kind == "text" { 820.0 } else if kind == "shape" { 140.0 } else { 0.0 })).to_f32()
+            let lsc = std.num.clamp<f32>(((args.opt_f64("scale") catch { _ => .None }) ?? 1.0).to_f32(), 0.1, 3.0)
+            let fname = (args.opt_str("filter_name") catch { _ => .None }) ?? "Color Correction"
+            let fen = (args.opt_bool("filter_enabled") catch { _ => .None }) ?? false
+            st.scenes[si].sources.push(obs_bridge.studio_store.SourceItem {
+                id: lid.clone(), name: lname.clone(), kind: kind.clone()
+                visible: true, x: lx, y: ly, scale: lsc, crop_px: 0
+                filter_name: fname, filter_enabled: fen
+            })
+            st.revision += 1
+            let _ = obs_bridge.studio_store.save_studio_state(state_dir, st.clone())
+            .Some(tool_ok("{\"layer_id\":${json_esc(lid)},\"scene_id\":${json_esc(st.scenes[si].id)},\"name\":${json_esc(lname)},\"revision\":${st.revision},\"persisted\":true}"))
+        }
+        "scene_update_layer" => {
+            let sid_opt = args.opt_str("scene_id") catch { _ => .None }
+            let lid = (args.opt_str("layer_id") catch { _ => .None }) ?? ""
+            let exp_opt = args.opt_u64("expected_revision") catch { _ => .None }
+            if exp_opt is .Some(ev) {
+                if ev.to_u32() != st.revision {
+                    return .Some(tool_err_guided("REVISION_CONFLICT", "Revision conflict: expected $ev, current is ${st.revision}.", "Re-read scene_list_layers and retry with the latest revision.", "scene_list_layers"))
+                }
+            }
+            let .Some(si) = find_scene_idx(st, sid_opt) else {
+                return .Some(tool_err_guided("SCENE_NOT_FOUND", "Scene not found.", "Call scene_list_layers first.", "scene_list_layers"))
+            }
+            let found_opt: Option<u64> = .None
+            for i in 0..st.scenes[si].sources.len() {
+                if st.scenes[si].sources[i].id == lid { found_opt = .Some(i); break }
+            }
+            let .Some(li) = found_opt else {
+                return .Some(tool_err_guided("LAYER_NOT_FOUND", "Layer '$lid' not found.", "Call scene_list_layers to inspect valid layer_id values.", "scene_list_layers"))
+            }
+            scene_undo.push(clone_scenes(st.scenes))
+            let vx_opt = args.opt_f64("x") catch { _ => .None }
+            if vx_opt is .Some(vx) { st.scenes[si].sources[li].x = vx.to_f32() }
+            let vy_opt = args.opt_f64("y") catch { _ => .None }
+            if vy_opt is .Some(vy) { st.scenes[si].sources[li].y = vy.to_f32() }
+            let vs_opt = args.opt_f64("scale") catch { _ => .None }
+            if vs_opt is .Some(vs) { st.scenes[si].sources[li].scale = std.num.clamp<f32>(vs.to_f32(), 0.1, 3.0) }
+            let vc_opt = args.opt_u64("crop_px") catch { _ => .None }
+            if vc_opt is .Some(vc) { st.scenes[si].sources[li].crop_px = std.num.clamp<u32>(vc.to_u32(), 0, 240) }
+            let vv_opt = args.opt_bool("visible") catch { _ => .None }
+            if vv_opt is .Some(vv) { st.scenes[si].sources[li].visible = vv }
+            let fnm_opt = args.opt_str("filter_name") catch { _ => .None }
+            if fnm_opt is .Some(fnm) { st.scenes[si].sources[li].filter_name = fnm }
+            let fe_opt = args.opt_bool("filter_enabled") catch { _ => .None }
+            if fe_opt is .Some(fe) { st.scenes[si].sources[li].filter_enabled = fe }
+            let edge_opt = args.opt_str("align") catch { _ => .None }
+            if edge_opt is .Some(edge) {
+                let (bw, bh) = source_box_wh(st.scenes[si].sources[li])
+                if edge == "left" { st.scenes[si].sources[li].x = 0.0 }
+                else if edge == "center_h" { st.scenes[si].sources[li].x = std.f32.round((1920.0 - bw) * 0.5) }
+                else if edge == "right" { st.scenes[si].sources[li].x = std.f32.round(1920.0 - bw) }
+                else if edge == "top" { st.scenes[si].sources[li].y = 0.0 }
+                else if edge == "center_v" { st.scenes[si].sources[li].y = std.f32.round((1080.0 - bh) * 0.5) }
+                else if edge == "bottom" { st.scenes[si].sources[li].y = std.f32.round(1080.0 - bh) }
+            }
+            let zo_opt = args.opt_str("z_order") catch { _ => .None }
+            if zo_opt is .Some(zo) {
+                let n = st.scenes[si].sources.len()
+                if zo == "up" && li + 1 < n {
+                    let tmp = st.scenes[si].sources[li].clone()
+                    st.scenes[si].sources[li] = st.scenes[si].sources[li + 1].clone()
+                    st.scenes[si].sources[li + 1] = move tmp
+                } else if zo == "down" && li > 0 {
+                    let tmp = st.scenes[si].sources[li].clone()
+                    st.scenes[si].sources[li] = st.scenes[si].sources[li - 1].clone()
+                    st.scenes[si].sources[li - 1] = move tmp
+                }
+            }
+            st.revision += 1
+            let _ = obs_bridge.studio_store.save_studio_state(state_dir, st.clone())
+            .Some(tool_ok("{\"layer_id\":${json_esc(lid)},\"revision\":${st.revision},\"persisted\":true}"))
+        }
+        "scene_delete_layer" => {
+            let sid_opt = args.opt_str("scene_id") catch { _ => .None }
+            let lid = (args.opt_str("layer_id") catch { _ => .None }) ?? ""
+            let .Some(si) = find_scene_idx(st, sid_opt) else {
+                return .Some(tool_err_guided("SCENE_NOT_FOUND", "Scene not found.", "Call scene_list_layers first.", "scene_list_layers"))
+            }
+            if st.scenes[si].sources.len() <= 1 {
+                return .Some(tool_err_guided("MIN_LAYERS", "At least one layer must remain in a scene.", "Add another layer before deleting the last one.", "scene_add_layer"))
+            }
+            scene_undo.push(clone_scenes(st.scenes))
+            let kept: Vec<obs_bridge.studio_store.SourceItem> = []
+            let removed = false
+            for src in st.scenes[si].sources {
+                if src.id == lid && !removed { removed = true } else { kept.push(src.clone()) }
+            }
+            if !removed {
+                return .Some(tool_err_guided("LAYER_NOT_FOUND", "Layer '$lid' not found.", "Call scene_list_layers to list layer IDs.", "scene_list_layers"))
+            }
+            st.scenes[si].sources = move kept
+            st.revision += 1
+            let _ = obs_bridge.studio_store.save_studio_state(state_dir, st.clone())
+            .Some(tool_ok("{\"deleted\":${json_esc(lid)},\"revision\":${st.revision},\"persisted\":true}"))
+        }
+        "scene_undo" => {
+            let prev = scene_undo.pop() catch {
+                _ => return .Some(tool_err_guided("NOTHING_TO_UNDO", "No Scene Editor undo snapshots available.", "Perform a scene_add_layer or scene_update_layer edit first.", "scene_list_layers"))
+            }
+            st.scenes = move prev
+            st.revision += 1
+            let _ = obs_bridge.studio_store.save_studio_state(state_dir, st.clone())
+            .Some(tool_ok("{\"undone\":true,\"remaining\":${scene_undo.len()},\"revision\":${st.revision},\"persisted\":true}"))
+        }
+        // === Shot Pipeline & Animation ===
+        "shot_list" => {
+            let seq_f = args.opt_str("sequence") catch { _ => .None }
+            let dept_f = args.opt_str("department") catch { _ => .None }
+            let stat_f = args.opt_str("status") catch { _ => .None }
+            let matched: Vec<obs_bridge.pipeline.ShotRecord> = []
+            for sh in board.shots {
+                if seq_f is .Some(sq) {
+                    if sq.len() > 0 && sh.sequence != sq { continue }
+                }
+                if dept_f is .Some(dp) {
+                    if dp.len() > 0 {
+                        let ok = false
+                        for dt in sh.departments {
+                            if dt.dept == dp {
+                                match stat_f {
+                                    .Some(sf) if sf.len() > 0 => { if dt.status == sf { ok = true } }
+                                    _ => { ok = true }
+                                }
+                            }
+                        }
+                        if !ok { continue }
+                    }
+                }
+                matched.push(sh.clone())
+            }
+            let sum = obs_bridge.pipeline.board_summary(board)
+            .Some(tool_ok("{\"summary\":${std.json.encode(sum)},\"shots\":${std.json.encode(matched)}}"))
+        }
+        "shot_create" => {
+            let code = (args.opt_str("code") catch { _ => .None }) ?? ""
+            let seq = (args.opt_str("sequence") catch { _ => .None }) ?? "SQ010"
+            let title = (args.opt_str("title") catch { _ => .None }) ?? ""
+            let fi = ((args.opt_u64("frame_in") catch { _ => .None }) ?? 1001).to_u32()
+            let fo = ((args.opt_u64("frame_out") catch { _ => .None }) ?? 1120).to_u32()
+            let fps = ((args.opt_u64("fps") catch { _ => .None }) ?? 24).to_u32()
+            let lens = ((args.opt_u64("lens_mm") catch { _ => .None }) ?? 35).to_u32()
+            let ap = ((args.opt_f64("aperture_t") catch { _ => .None }) ?? 2.0).to_f32()
+            let ar = (args.opt_str("aspect_ratio") catch { _ => .None }) ?? "2.39:1"
+            let mv = (args.opt_str("camera_move") catch { _ => .None }) ?? "Locked frame"
+            match obs_bridge.pipeline.create_shot(mut board, code, seq, title, fi, fo, fps, lens, ap, ar, mv) {
+                .Ok(rec) => {
+                    let _ = obs_bridge.pipeline.save_shot_board(state_dir, board.clone())
+                    .Some(tool_ok("{\"shot\":${std.json.encode(rec)},\"version\":${board.version},\"persisted\":true}"))
+                }
+                .Err(e) => .Some(tool_err_guided("SHOT_CREATE_FAILED", e, "Use a unique shot code like SQ020_SH020 with non-empty title.", "shot_list"))
+            }
+        }
+        "shot_update_department" => {
+            let scode = (args.opt_str("shot_code") catch { _ => .None }) ?? ""
+            let dept = (args.opt_str("department") catch { _ => .None }) ?? ""
+            let status = (args.opt_str("status") catch { _ => .None }) ?? ""
+            let assignee = args.opt_str("assignee") catch { _ => .None }
+            let bump = (args.opt_bool("bump_take") catch { _ => .None }) ?? false
+            match obs_bridge.pipeline.update_department(mut board, scode, dept, status, assignee, bump) {
+                .Ok((ver, tk)) => {
+                    let _ = obs_bridge.pipeline.save_shot_board(state_dir, board.clone())
+                    .Some(tool_ok("{\"shot_code\":${json_esc(scode)},\"department\":${json_esc(dept)},\"status\":${json_esc(status)},\"take_version\":$tk,\"version\":$ver,\"persisted\":true}"))
+                }
+                .Err(e) => .Some(tool_err_guided("SHOT_UPDATE_FAILED", e, "Check valid shot_code via shot_list and use status todo|wip|review|approved|final|retake.", "shot_list"))
+            }
+        }
+        "shot_add_dailies_note" => {
+            let scode = (args.opt_str("shot_code") catch { _ => .None }) ?? ""
+            let fr = ((args.opt_u64("frame") catch { _ => .None }) ?? 1001).to_u32()
+            let txt = (args.opt_str("text") catch { _ => .None }) ?? ""
+            let sev = (args.opt_str("severity") catch { _ => .None }) ?? "note"
+            let who = (args.opt_str("author") catch { _ => .None }) ?? "Director"
+            match obs_bridge.pipeline.add_dailies_note(mut board, scode, fr, who, sev, txt) {
+                .Ok(note) => {
+                    let _ = obs_bridge.pipeline.save_shot_board(state_dir, board.clone())
+                    .Some(tool_ok("{\"shot_code\":${json_esc(scode)},\"note\":${std.json.encode(note)},\"persisted\":true}"))
+                }
+                .Err(e) => .Some(tool_err_guided("DAILIES_NOTE_FAILED", e, "Call shot_list to confirm the shot_code and remove any secret-like text.", "shot_list"))
+            }
+        }
+        "animation_sample_fcurve" => {
+            let curve = (args.opt_str("curve") catch { _ => .None }) ?? "snap"
+            let frames = ((args.opt_u64("frames") catch { _ => .None }) ?? 48).to_u32()
+            match obs_bridge.pipeline.sample_fcurve(curve, frames) {
+                .Ok(rep) => .Some(tool_ok(std.json.encode(rep)))
+                .Err(e) => .Some(tool_err_guided("UNKNOWN_CURVE", e, "Use snap, smooth, silk, bounce, elastic, anticipate_and_snap, or spring_* presets.", "studio_search_tools"))
+            }
+        }
+        "timeline_edit_clips" => {
+            let op = (args.opt_str("op") catch { _ => .None }) ?? ""
+            if op == "add" {
+                let trk = (args.opt_str("track") catch { _ => .None }) ?? "V2"
+                let lbl = (args.opt_str("label") catch { _ => .None }) ?? "Clip ${st.timeline_clips.len() + 1}"
+                let start = ((args.opt_f64("start_s") catch { _ => .None }) ?? st.timeline_playhead_s.to_f64()).to_f32()
+                let dur = std.num.max<f32>(0.5, ((args.opt_f64("duration_s") catch { _ => .None }) ?? 3.0).to_f32())
+                let ez = (args.opt_str("ease_id") catch { _ => .None }) ?? "snap"
+                let col = if trk == "A1" { "#22c55e" } else if trk == "Captions" { "#64748b" } else if trk == "V2" { "#a855f7" } else { "#3b82f6" }
+                st.timeline_clips.push(obs_bridge.studio_store.TimelineClip { id: "c${st.timeline_clips.len() + 1}", track: trk, label: lbl, start_s: start, duration_s: dur, ease_id: ez, color: col })
+            } else if op == "split" {
+                let cid = (args.opt_str("clip_id") catch { _ => .None }) ?? ""
+                let split_at = ((args.opt_f64("split_at_s") catch { _ => .None }) ?? 0.0).to_f32()
+                let did = false
+                for i in 0..st.timeline_clips.len() {
+                    let c = st.timeline_clips[i].clone()
+                    if c.id == cid && split_at > c.start_s + 0.25 && split_at < c.start_s + c.duration_s - 0.25 {
+                        st.timeline_clips[i].duration_s = split_at - c.start_s
+                        st.timeline_clips.push(obs_bridge.studio_store.TimelineClip { id: "c${st.timeline_clips.len() + 1}", track: c.track, label: "${c.label} B", start_s: split_at, duration_s: (c.start_s + c.duration_s) - split_at, ease_id: c.ease_id, color: c.color })
+                        did = true
+                        break
+                    }
+                }
+                if !did { return .Some(tool_err_guided("SPLIT_FAILED", "Could not split clip '$cid' at ${split_at}s.", "Ensure split_at_s lies strictly inside clip [start_s, start_s + duration_s].", "producer_timeline_get")) }
+            } else if op == "set_ease" {
+                let cid = (args.opt_str("clip_id") catch { _ => .None }) ?? ""
+                let ez = (args.opt_str("ease_id") catch { _ => .None }) ?? "snap"
+                let did = false
+                for cl in mut st.timeline_clips {
+                    if cl.id == cid { cl.ease_id = ez.clone(); did = true; break }
+                }
+                if !did { return .Some(tool_err_guided("CLIP_NOT_FOUND", "Clip '$cid' not found.", "Call producer_timeline_get first.", "producer_timeline_get")) }
+            } else if op == "move" {
+                let cid = (args.opt_str("clip_id") catch { _ => .None }) ?? ""
+                let st_s = ((args.opt_f64("start_s") catch { _ => .None }) ?? 0.0).to_f32()
+                let did = false
+                for cl in mut st.timeline_clips {
+                    if cl.id == cid { cl.start_s = std.num.max<f32>(0.0, st_s); did = true; break }
+                }
+                if !did { return .Some(tool_err_guided("CLIP_NOT_FOUND", "Clip '$cid' not found.", "Call producer_timeline_get first.", "producer_timeline_get")) }
+            } else if op == "delete" {
+                let cid = (args.opt_str("clip_id") catch { _ => .None }) ?? ""
+                let kept: Vec<obs_bridge.studio_store.TimelineClip> = []
+                let del = false
+                for cl in st.timeline_clips {
+                    if cl.id == cid && !del { del = true } else { kept.push(cl.clone()) }
+                }
+                if !del { return .Some(tool_err_guided("CLIP_NOT_FOUND", "Clip '$cid' not found.", "Call producer_timeline_get first.", "producer_timeline_get")) }
+                st.timeline_clips = move kept
+            } else {
+                return .Some(tool_err_guided("INVALID_OP", "Unknown timeline op '$op'.", "Use add, split, set_ease, move, or delete.", "producer_timeline_get"))
+            }
+            st.revision += 1
+            let _ = obs_bridge.studio_store.save_studio_state(state_dir, st.clone())
+            .Some(tool_ok("{\"op\":${json_esc(op)},\"clip_count\":${st.timeline_clips.len()},\"revision\":${st.revision},\"persisted\":true}"))
+        }
+        // === Interchange & Delivery QC ===
+        "interchange_export_otio" => {
+            let pname = (args.opt_str("project_name") catch { _ => .None }) ?? board.project_name.clone()
+            match obs_bridge.pipeline.export_otio(state_dir, pname, st.timeline_fps, st.timeline_clips.view_of()) {
+                .Ok(res) => .Some(tool_ok(std.json.encode(res)))
+                .Err(e) => .Some(tool_err_guided("EXPORT_FAILED", e, "Verify state_dir is writable.", "obs_get_status"))
+            }
+        }
+        "interchange_export_edl" => {
+            let pname = (args.opt_str("project_name") catch { _ => .None }) ?? board.project_name.clone()
+            match obs_bridge.pipeline.export_cmx3600_edl(state_dir, pname, st.timeline_fps, st.timeline_clips.view_of()) {
+                .Ok(res) => .Some(tool_ok(std.json.encode(res)))
+                .Err(e) => .Some(tool_err_guided("EXPORT_FAILED", e, "Verify state_dir is writable.", "obs_get_status"))
+            }
+        }
+        "interchange_export_usd" => {
+            let sid_opt = args.opt_str("scene_id") catch { _ => .None }
+            let .Some(si) = find_scene_idx(st, sid_opt) else {
+                return .Some(tool_err_guided("SCENE_NOT_FOUND", "Scene not found for USD export.", "Call scene_list_layers or omit scene_id.", "scene_list_layers"))
+            }
+            let ar = (args.opt_str("aspect_ratio") catch { _ => .None }) ?? "2.39:1"
+            let stk = (args.opt_str("stock_id") catch { _ => .None }) ?? "kodak_5219"
+            match obs_bridge.pipeline.export_openusd_usda(state_dir, st.scenes[si], ar, stk) {
+                .Ok(res) => .Some(tool_ok(std.json.encode(res)))
+                .Err(e) => .Some(tool_err_guided("EXPORT_FAILED", e, "Verify state_dir is writable.", "obs_get_status"))
+            }
+        }
+        "interchange_export_srt" => {
+            match obs_bridge.pipeline.export_srt_captions(state_dir, film_doc) {
+                .Ok(res) => .Some(tool_ok(std.json.encode(res)))
+                .Err(e) => .Some(tool_err_guided("EXPORT_FAILED", e, "Check Film Desk dialogue scenes.", "film_get_document"))
+            }
+        }
+        "delivery_preflight_qc" => {
+            let stk = (args.opt_str("stock_id") catch { _ => .None }) ?? "agx_digital"
+            let lufs = ((args.opt_f64("target_lufs") catch { _ => .None }) ?? -16.0).to_f32()
+            match obs_bridge.pipeline.run_delivery_preflight_qc(state_dir, board, workflows.view_of(), stk, lufs) {
+                .Ok(rep) => .Some(tool_ok(std.json.encode(rep)))
+                .Err(e) => .Some(tool_err_guided("QC_FAILED", e, "Verify exports directory is writable.", "obs_get_status"))
+            }
+        }
+        // === AI Agent Ergonomics ===
+        "studio_search_tools" => {
+            let dom = std.text.ascii_lower_str((args.opt_str("domain") catch { _ => .None }) ?? "")
+            let q = std.text.ascii_lower_str((args.opt_str("query") catch { _ => .None }) ?? "")
+            let lim = std.num.clamp<u64>((args.opt_u64("limit") catch { _ => .None }) ?? 16, 1, 40)
+            let cat = catalog_index(live_obs)
+            let hits: Vec<str> = []
+            for (tname, tdom, tdesc) in cat {
+                if dom.len() > 0 && tdom != dom { continue }
+                if q.len() > 0 {
+                    let hay = std.text.ascii_lower_str("$tname $tdom $tdesc")
+                    if !hay.contains(q) { continue }
+                }
+                if hits.len() < lim {
+                    hits.push("{\"name\":${json_esc(tname)},\"domain\":${json_esc(tdom)},\"summary\":${json_esc(tdesc)}}")
+                }
+            }
+            .Some(tool_ok("{\"total_tools\":${cat.len()},\"matched\":${hits.len()},\"tools\":[${std.text.join(hits, ",")}]}"))
+        }
+        "studio_health_audit" => {
+            let bs = obs_bridge.pipeline.board_summary(board)
+            let props = obs_bridge.studio_store.load_proposals(state_dir)
+            let pending_p: u64 = 0
+            for pr in props { if pr.status == "pending" { pending_p += 1 } }
+            let layer_c: u64 = 0
+            for sc in st.scenes { layer_c += sc.sources.len() }
+            .Some(tool_ok("{\"revision\":${st.revision},\"active_scene_id\":${json_esc(st.active_scene_id)},\"scene_count\":${st.scenes.len()},\"total_layers\":$layer_c,\"timeline_clips\":${st.timeline_clips.len()},\"film_version\":${film_doc.version},\"workflow_count\":${workflows.len()},\"workflowsShared\":${if st.prefs.workflows_shared { "true" } else { "false" }},\"filmShared\":${if st.prefs.film_shared { "true" } else { "false" }},\"pending_proposals\":$pending_p,\"shot_summary\":${std.json.encode(bs)},\"recommended_next\":[\"scene_list_layers\",\"shot_list\",\"delivery_preflight_qc\",\"interchange_export_otio\"]}"))
+        }
+        _ => .None
+    }
+}

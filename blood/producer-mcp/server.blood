@@ -1,0 +1,970 @@
+// AI-native JSON-RPC 2.0 MCP server (2025-11-25) for Producer Blood.
+// Shares `obs_bridge.store` persistence with `producer_studio`, probes the real OBS 33.0.3
+// runtime & host GPU/tools (read-only), and exposes all 12 `bloodshot_core` engines.
+// OBS scene/recording session tools operate on clearly labeled mock state by default,
+// or opt-in live OBS 33.0.3 when launched with `--live-obs`.
+namespace producer_mcp.server
+
+pub const PROTOCOL_VERSION: str = "2025-11-25"
+pub const SERVER_NAME: str = "producer-mcp-blood"
+pub const SERVER_VERSION: str = "1.0.0"
+
+pub struct Server {
+    pub initialized: bool
+    pub state_dir: str
+    pub scenes: Vec<str>
+    pub active_scene: str
+    pub recording: bool
+    pub live_obs: bool
+    pub live_error: str
+    pub last_recording_path: str
+    pub last_encoder_used: str
+    pub rec_seq: u64
+    pub workflows: Vec<obs_bridge.store.Workflow>
+    pub workflow_undo: Vec<Vec<obs_bridge.store.Workflow>>
+    pub film_doc: obs_bridge.store.FilmDoc
+    pub film_undo: Vec<obs_bridge.store.FilmDoc>
+    pub studio_state: obs_bridge.studio_store.StudioState
+    pub shot_board: obs_bridge.pipeline.ShotBoard
+    pub scene_undo: Vec<Vec<obs_bridge.studio_store.SceneItem>>
+    pub log_level: str
+}
+
+pub fn Server.open(state_dir: str, want_live_obs: bool) -> Server needs { obs_bridge.media.NativeWin, obs_bridge.obs.ObsWin, std.sys.Env, std.sys.Fs } {
+    let workflows = obs_bridge.store.load_workflows(state_dir)
+    let film_doc = obs_bridge.store.load_film_doc(state_dir)
+    let studio_state = obs_bridge.studio_store.load_studio_state(state_dir)
+    let shot_board = obs_bridge.pipeline.load_shot_board(state_dir)
+    let live_obs = false
+    let live_error = ""
+    if want_live_obs {
+        let dll_path = obs_bridge.obs.discover_obs_dll_path()
+        match obs_bridge.media.obs_live_start(dll_path) {
+            .Ok(()) => {
+                live_obs = true
+                let _ = obs_bridge.media.obs_live_attach_mic("default")
+            }
+            .Err(e) => {
+                live_error = e
+            }
+        }
+    }
+    Server {
+        initialized: false
+        state_dir: state_dir.clone()
+        scenes: ["Main", "Camera A", "BRB"]
+        active_scene: "Main"
+        recording: false
+        live_obs
+        live_error
+        last_recording_path: ""
+        last_encoder_used: ""
+        rec_seq: 0
+        workflows
+        workflow_undo: []
+        film_doc
+        film_undo: []
+        studio_state
+        shot_board
+        scene_undo: []
+        log_level: "info"
+    }
+}
+
+pub fn Server.shutdown(mut s: Server) needs { obs_bridge.media.NativeWin } {
+    if s.live_obs {
+        let _ = obs_bridge.media.obs_live_stop()
+        s.live_obs = false
+        s.recording = false
+    }
+}
+
+priv fn clone_workflows(wfs: [obs_bridge.store.Workflow]) -> Vec<obs_bridge.store.Workflow> {
+    let out: Vec<obs_bridge.store.Workflow> = []
+    for wf in wfs {
+        out.push(wf.clone())
+    }
+    move out
+}
+
+priv fn json_esc(s: str) -> str {
+    std.json.encode(s)
+}
+
+priv fn rpc_ok(id_raw: str, result_json: str) -> str {
+    "{\"jsonrpc\":\"2.0\",\"id\":$id_raw,\"result\":$result_json}"
+}
+
+priv fn rpc_err(id_raw: str, code: i64, message: str) -> str {
+    "{\"jsonrpc\":\"2.0\",\"id\":$id_raw,\"error\":{\"code\":$code,\"message\":${json_esc(message)}}}"
+}
+
+priv fn tool_ok(structured_json: str) -> str {
+    "{\"content\":[{\"type\":\"text\",\"text\":${json_esc(structured_json)}}],\"structuredContent\":$structured_json,\"isError\":false}"
+}
+
+priv fn tool_err(message: str) -> str {
+    "{\"content\":[{\"type\":\"text\",\"text\":${json_esc(message)}}],\"isError\":true}"
+}
+
+priv fn extract_id_raw(c: std.json.Cursor) -> str {
+    let field = c.opt_field("id") catch { _ => return "null" }
+    let .Some(id_c) = field else { return "null" }
+    let raw = id_c.raw() catch { _ => return "null" }
+    std.text.from_utf8_slice(raw) catch { _ => "null" }
+}
+
+priv fn build_tool_defs(live_obs: bool) -> Vec<str> {
+    let mode_tag = if live_obs { "live" } else { "mock" }
+    let list_title = if live_obs { "List Live Studio Scenes" } else { "List Mock Scenes" }
+    let list_desc = if live_obs { "List Studio scenes and which scene is active on the live OBS 33.0.3 session (session_mode: live)." } else { "List mock Studio scenes and which scene is active (session_mode: mock)." }
+    let create_title = if live_obs { "Create Live Studio Scene" } else { "Create Mock Scene" }
+    let create_desc = if live_obs { "Register a scene name in the live OBS session; native OBS materializes the scene when selected via obs_select_scene (session_mode: live)." } else { "Create a new mock Studio scene by name (session_mode: mock)." }
+    let select_title = if live_obs { "Select Live Studio Scene" } else { "Select Mock Scene" }
+    let select_desc = if live_obs { "Switch the active live OBS 33.0.3 Studio scene with a real transition (session_mode: live)." } else { "Switch the active mock Studio scene (session_mode: mock)." }
+    let status_desc = if live_obs { "Return live OBS 33.0.3 session telemetry, device inventory, active recording path, temp config dir, shared state_dir, workflow count, and film document version (session_mode: live)." } else { "Return mock session state, shared state_dir, workflow count, and film document version (session_mode: mock)." }
+    let rec_start_title = if live_obs { "Start Live OBS Recording" } else { "Start Mock Recording" }
+    let rec_start_desc = if live_obs { "Start a real OBS 33.0.3 H.264/AAC MKV recording to a new non-overwriting file under <state_dir>/recordings/ (session_mode: live; creates real media on disk)." } else { "Start mock recording session flag (does not touch live obs64.exe; session_mode: mock)." }
+    let rec_stop_title = if live_obs { "Stop Live OBS Recording" } else { "Stop Mock Recording" }
+    let rec_stop_desc = if live_obs { "Stop and finalize the active live OBS 33.0.3 MKV recording on disk; retains active state if finalization times out so stop can be retried (session_mode: live)." } else { "Stop mock recording session flag (does not touch live obs64.exe; session_mode: mock)." }
+    let tools: Vec<str> = [
+        // === OBS & Hardware (8) ===
+        "{\"name\":\"obs_probe_runtime\",\"title\":\"Probe OBS 33 Runtime\",\"description\":\"Read-only LoadLibraryExW probe of the installed obs.dll runtime checking version, initialized state, and 24 core symbols without starting OBS.\",\"annotations\":{\"readOnlyHint\":true,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{\"dll_path\":{\"type\":\"string\"}}}}",
+        "{\"name\":\"studio_hardware_report\",\"title\":\"Studio Hardware Report\",\"description\":\"Probe host NVIDIA GPU VRAM, WSL2, OBS 33 runtime, Blender, FFmpeg, Python, and Cinematic 3D Studio tool readiness (zero paid APIs, read-only).\",\"annotations\":{\"readOnlyHint\":true,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{}}}",
+        "{\"name\":\"obs_list_scenes\",\"title\":${json_esc(list_title)},\"description\":${json_esc(list_desc)},\"annotations\":{\"readOnlyHint\":true,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{}}}",
+        "{\"name\":\"obs_create_scene\",\"title\":${json_esc(create_title)},\"description\":${json_esc(create_desc)},\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false,\"idempotentHint\":false,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"name\"],\"properties\":{\"name\":{\"type\":\"string\",\"minLength\":1}}}}",
+        "{\"name\":\"obs_select_scene\",\"title\":${json_esc(select_title)},\"description\":${json_esc(select_desc)},\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"name\"],\"properties\":{\"name\":{\"type\":\"string\",\"minLength\":1}}}}",
+        "{\"name\":\"obs_get_status\",\"title\":\"Get Studio Status ($mode_tag)\",\"description\":${json_esc(status_desc)},\"annotations\":{\"readOnlyHint\":true,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{}}}",
+        "{\"name\":\"obs_start_recording\",\"title\":${json_esc(rec_start_title)},\"description\":${json_esc(rec_start_desc)},\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{}}}",
+        "{\"name\":\"obs_stop_recording\",\"title\":${json_esc(rec_stop_title)},\"description\":${json_esc(rec_stop_desc)},\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{}}}",
+        // === AI Workflows (6) ===
+        "{\"name\":\"workflow_list\",\"title\":\"List AI Workflows\",\"description\":\"List Producer built-in and edited AI workflows shared with the desktop app.\",\"annotations\":{\"readOnlyHint\":true,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{}}}",
+        "{\"name\":\"workflow_get\",\"title\":\"Get AI Workflow\",\"description\":\"Fetch one workflow and all editable stages by workflow_id.\",\"annotations\":{\"readOnlyHint\":true,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"workflow_id\"],\"properties\":{\"workflow_id\":{\"type\":\"string\"}}}}",
+        "{\"name\":\"workflow_update_stage\",\"title\":\"Update Workflow Stage\",\"description\":\"Edit a stage prompt_template or enabled flag with secret/path validation, push undo snapshot, and persist atomically to workflows.json.\",\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"workflow_id\",\"stage_id\"],\"properties\":{\"workflow_id\":{\"type\":\"string\"},\"stage_id\":{\"type\":\"string\"},\"prompt_template\":{\"type\":\"string\"},\"enabled\":{\"type\":\"boolean\"}}}}",
+        "{\"name\":\"workflow_undo\",\"title\":\"Undo Workflow Edit\",\"description\":\"Restore the previous workflow snapshot and persist it atomically to workflows.json.\",\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false,\"idempotentHint\":false,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{}}}",
+        "{\"name\":\"workflow_check_compatibility\",\"title\":\"Check Workflow Hardware Compatibility\",\"description\":\"Evaluate workflow VRAM, WSL2, and commercial-license readiness.\",\"annotations\":{\"readOnlyHint\":true,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"workflow_id\",\"vram_gb\"],\"properties\":{\"workflow_id\":{\"type\":\"string\"},\"vram_gb\":{\"type\":\"number\"},\"wsl2_available\":{\"type\":\"boolean\"}}}}",
+        "{\"name\":\"workflow_render_prompt\",\"title\":\"Render Orchestrator Prompt\",\"description\":\"Render an enabled-stages production prompt for a target asset from the saved workflow.\",\"annotations\":{\"readOnlyHint\":true,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"workflow_id\",\"target\"],\"properties\":{\"workflow_id\":{\"type\":\"string\"},\"target\":{\"type\":\"string\"}}}}",
+        // === Unified Film Desk (3) ===
+        "{\"name\":\"film_get_document\",\"title\":\"Get Film Document\",\"description\":\"Read the single unified Film Desk document (Script, Storyboard, and Shots views share these scenes).\",\"annotations\":{\"readOnlyHint\":true,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{}}}",
+        "{\"name\":\"film_edit_scene\",\"title\":\"Edit Film Scene\",\"description\":\"Edit a scene inline with optimistic expected_version concurrency protection, push undo snapshot, and persist atomically to film_doc.json.\",\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"number\"],\"properties\":{\"number\":{\"type\":\"integer\",\"minimum\":1},\"expected_version\":{\"type\":\"integer\",\"minimum\":1},\"slugline\":{\"type\":\"string\"},\"framing\":{\"type\":\"string\"},\"action\":{\"type\":\"string\"},\"dialogue\":{\"type\":\"string\"},\"duration_s\":{\"type\":\"number\"}}}}",
+        "{\"name\":\"film_undo\",\"title\":\"Undo Film Edit\",\"description\":\"Restore the previous Film Desk document snapshot and persist it atomically to film_doc.json.\",\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false,\"idempotentHint\":false,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{}}}",
+        // === Bloodshot Core 12-Engine Media Suite (10) ===
+        "{\"name\":\"bloodshot_wcag_contrast\",\"title\":\"WCAG Contrast Ratio\",\"description\":\"Compute WCAG 2.1 relative contrast ratio and AA pass flags between two sRGB RGB triplets.\",\"annotations\":{\"readOnlyHint\":true,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"fg_r\",\"fg_g\",\"fg_b\",\"bg_r\",\"bg_g\",\"bg_b\"],\"properties\":{\"fg_r\":{\"type\":\"integer\"},\"fg_g\":{\"type\":\"integer\"},\"fg_b\":{\"type\":\"integer\"},\"bg_r\":{\"type\":\"integer\"},\"bg_g\":{\"type\":\"integer\"},\"bg_b\":{\"type\":\"integer\"}}}}",
+        "{\"name\":\"bloodshot_beat_grid\",\"title\":\"BeatGrid Timing\",\"description\":\"Compute beat period, beat timestamp, and snapped frame from BPM.\",\"annotations\":{\"readOnlyHint\":true,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"bpm\"],\"properties\":{\"bpm\":{\"type\":\"number\"},\"beat\":{\"type\":\"integer\"},\"fps\":{\"type\":\"number\"}}}}",
+        "{\"name\":\"bloodshot_eval_ease\",\"title\":\"Evaluate Easing Curve\",\"description\":\"Evaluate a Bloodshot analytic easing curve at normalized u in [0, 1].\",\"annotations\":{\"readOnlyHint\":true,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"curve\",\"u\"],\"properties\":{\"curve\":{\"type\":\"string\"},\"u\":{\"type\":\"number\"}}}}",
+        "{\"name\":\"bloodshot_film_stocks\",\"title\":\"List Film Stocks\",\"description\":\"Return all 6 Bloodshot OCIO AgX photochemical film stock presets.\",\"annotations\":{\"readOnlyHint\":true,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{}}}",
+        "{\"name\":\"bloodshot_export_lut\",\"title\":\"Export 3D .cube LUT\",\"description\":\"Generate an Adobe .cube 3D LUT via AgX Base Rec.1886 + subtractive dye chemistry and write it under <state_dir>/exports/.\",\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"stock_id\"],\"properties\":{\"stock_id\":{\"type\":\"string\"},\"size\":{\"type\":\"integer\",\"minimum\":9,\"maximum\":33}}}}",
+        "{\"name\":\"bloodshot_lint_motion\",\"title\":\"Lint Motion Track\",\"description\":\"Run CPU motion kinematics lint across sampled layer frames.\",\"annotations\":{\"readOnlyHint\":true,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"input\"],\"properties\":{\"input\":{\"type\":\"object\"}}}}",
+        "{\"name\":\"bloodshot_generate_visemes\",\"title\":\"Generate Lip-Sync Visemes\",\"description\":\"Convert dialogue text into 12-viseme Preston-Blair/Aardman lip-sync cues, blink track, and Studio face keyframes.\",\"annotations\":{\"readOnlyHint\":true,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"script\"],\"properties\":{\"script\":{\"type\":\"string\"},\"duration_s\":{\"type\":\"number\"},\"fps\":{\"type\":\"integer\"}}}}",
+        "{\"name\":\"bloodshot_audio_master_qa\",\"title\":\"Audio Mastering & QA Suite\",\"description\":\"Run BS.1770-4 gated LUFS, 4x polyphase FIR true-peak limiting/mastering, signal-level Audio QA, lookahead voice ducking, and silence/beat landmark extraction on a reference signal mode (clean_sine, dc_click, inter_sample).\",\"annotations\":{\"readOnlyHint\":true,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{\"mode\":{\"type\":\"string\"},\"target_lufs\":{\"type\":\"number\"},\"ceiling_dbtp\":{\"type\":\"number\"},\"duration_s\":{\"type\":\"number\"},\"freq_hz\":{\"type\":\"number\"},\"amp\":{\"type\":\"number\"}}}}",
+        "{\"name\":\"bloodshot_picture_qa\",\"title\":\"Picture Flash & Flicker QA\",\"description\":\"Run streaming WCAG 2.3.1 photosensitivity flash scanner and 3-frame flicker pop detector on a reference frame sequence (smooth_fade, strobe_5hz, red_flash_5hz, flicker_pop).\",\"annotations\":{\"readOnlyHint\":true,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{\"mode\":{\"type\":\"string\"},\"fps\":{\"type\":\"number\"}}}}",
+        "{\"name\":\"bloodshot_contact_sheet\",\"title\":\"Export Film Contact Sheet\",\"description\":\"Render an AgX-graded RGB24 contact sheet with bitmap labels for all Film Desk scenes and save as P6 .ppm under <state_dir>/exports/.\",\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{}}}",
+    ]
+    for d in producer_mcp.tools_studio.extra_tool_defs() {
+        tools.push(d.clone())
+    }
+    for d in producer_mcp.tools_pipeline.pipeline_tool_defs() {
+        tools.push(d.clone())
+    }
+    for d in producer_mcp.tools_core.core_tool_defs() {
+        tools.push(d.clone())
+    }
+    move tools
+}
+
+priv fn tools_list_json(live_obs: bool) -> str {
+    let tools = build_tool_defs(live_obs)
+    "{\"tools\":[${std.text.join(tools, ",")}]}"
+}
+
+priv fn resources_list_json() -> str {
+    "{\"resources\":[{\"uri\":\"producer://workflows\",\"name\":\"AI Workflows\",\"description\":\"Persisted Producer editable AI workflows\",\"mimeType\":\"application/json\"},{\"uri\":\"producer://film/document\",\"name\":\"Film Desk Document\",\"description\":\"Unified Script / Storyboard / Shots document\",\"mimeType\":\"application/json\"},{\"uri\":\"producer://bloodshot/film-stocks\",\"name\":\"Film Stocks\",\"description\":\"Bloodshot OCIO AgX film stock presets\",\"mimeType\":\"application/json\"},{\"uri\":\"producer://hardware/report\",\"name\":\"Hardware & OBS Report\",\"description\":\"Live read-only GPU, Blender, FFmpeg, and OBS 33 runtime probe\",\"mimeType\":\"application/json\"},{\"uri\":\"producer://studio/state\",\"name\":\"Studio State\",\"description\":\"Persistent scenes, audio mixer, productions, library, workspaces, and timeline\",\"mimeType\":\"application/json\"},{\"uri\":\"producer://studio/tooling\",\"name\":\"Tooling Status\",\"description\":\"Read-only status of all 16 Core & 3D Studio tools\",\"mimeType\":\"application/json\"},{\"uri\":\"producer://shots/board\",\"name\":\"Shot Production Board\",\"description\":\"ShotGrid/Kitsu-style shots, department approvals, and dailies notes\",\"mimeType\":\"application/json\"},{\"uri\":\"producer://delivery/qc-summary\",\"name\":\"Delivery QC Summary\",\"description\":\"Latest 6-gate delivery pre-flight QC certificate if generated\",\"mimeType\":\"application/json\"},{\"uri\":\"producer://capabilities/guide\",\"name\":\"MCP Capabilities Guide\",\"description\":\"Compact AI agent playbook covering all 89 tools, privacy gates, and interchange formats\",\"mimeType\":\"application/json\"}]}"
+}
+
+priv fn resource_templates_json() -> str {
+    "{\"resourceTemplates\":[{\"uriTemplate\":\"producer://workflows/{workflow_id}\",\"name\":\"AI Workflow Definition\",\"mimeType\":\"application/json\"},{\"uriTemplate\":\"producer://workflows/{workflow_id}/stage/{stage_id}\",\"name\":\"AI Workflow Stage\",\"mimeType\":\"application/json\"},{\"uriTemplate\":\"producer://workflows/{workflow_id}/prompt\",\"name\":\"AI Workflow Orchestrator Prompt\",\"mimeType\":\"text/markdown\"},{\"uriTemplate\":\"producer://studio/illustrations/{id}\",\"name\":\"Vector Illustration\",\"mimeType\":\"application/json\"},{\"uriTemplate\":\"producer://scenes/{scene_id}\",\"name\":\"Scene Editor Layers\",\"mimeType\":\"application/json\"},{\"uriTemplate\":\"producer://shots/{shot_code}\",\"name\":\"Shot Record & Dailies\",\"mimeType\":\"application/json\"}]}"
+}
+
+priv fn prompts_list_json() -> str {
+    "{\"prompts\":[{\"name\":\"direct_film_from_brief\",\"description\":\"Plan scenes, beats, and AgX stock from a short creative brief.\",\"arguments\":[{\"name\":\"brief\",\"required\":true}]},{\"name\":\"review_3d_character\",\"description\":\"Critique turnaround angles for a Local Cinematic 3D Studio character.\",\"arguments\":[{\"name\":\"target\",\"required\":true}]},{\"name\":\"cinematic_3d_character_director\",\"description\":\"Orchestrate the full 8-stage Local Cinematic 3D Studio pipeline locally ($0 paid APIs).\",\"arguments\":[{\"name\":\"target_name\",\"required\":false}]},{\"name\":\"workflow_stage_executor\",\"description\":\"Execute one editable workflow stage with acceptance criteria checks.\",\"arguments\":[{\"name\":\"workflow_id\",\"required\":true},{\"name\":\"stage_id\",\"required\":true}]},{\"name\":\"safe_studio_scene_edit\",\"description\":\"Revision-checked read -> propose -> review -> undo workflow for open Studio sessions.\",\"arguments\":[{\"name\":\"goal\",\"required\":false}]},{\"name\":\"master_audio_and_picture_qa\",\"description\":\"Run BS.1770-4 loudness mastering, audio QA, and WCAG 2.3.1 picture flash verification before delivery.\",\"arguments\":[{\"name\":\"target_lufs\",\"required\":false}]},{\"name\":\"direct_animation_shot_pipeline\",\"description\":\"Inspect shot approvals, sample F-curves, add dailies notes, and advance department tasks.\",\"arguments\":[{\"name\":\"sequence\",\"required\":false}]},{\"name\":\"deliver_film_master_package\",\"description\":\"Export .otio, .edl, .usda, .srt, .cube LUT, and run 6-gate delivery pre-flight QC.\",\"arguments\":[{\"name\":\"project_name\",\"required\":false},{\"name\":\"stock_id\",\"required\":false}]},{\"name\":\"compose_broadcast_scene\",\"description\":\"Compose a 1920x1080 broadcast/film scene with camera, backdrop, lower third, and alignment.\",\"arguments\":[{\"name\":\"scene_id\",\"required\":false}]},{\"name\":\"lipsync_dialogue_pass\",\"description\":\"Generate 12-viseme Preston-Blair lip-sync and blink tracks from Film Desk dialogue.\",\"arguments\":[{\"name\":\"script\",\"required\":true},{\"name\":\"fps\",\"required\":false}]}]}"
+}
+
+priv fn has_scene(s: Server, name: str) -> bool {
+    for sc in s.scenes {
+        if sc == name { return true }
+    }
+    false
+}
+
+priv fn fill_rgb(w: u32, h: u32, r: u8, g: u8, b: u8) -> Vec<u8> {
+    let n = w.to_u64() * h.to_u64()
+    let out: Vec<u8> = Vec.with_capacity<u8>(n * 3)
+    for _ in 0..n {
+        out.push(r)
+        out.push(g)
+        out.push(b)
+    }
+    move out
+}
+
+priv fn make_ref_audio(mode: str, sr: u32, secs: f32, freq_hz: f32, amp: f32) -> Vec<f32> {
+    let tau: f32 = 6.283185307
+    if mode == "inter_sample" {
+        let frames: u64 = 2048
+        let out: Vec<f32> = Vec.with_capacity<f32>(frames * 2)
+        let hp: f32 = 1.5707963268
+        let qp: f32 = 0.7853981634
+        for i in 0..frames {
+            let s = std.f32.sin(hp * i.to_f32() + qp) * 0.85
+            out.push(s)
+            out.push(s)
+        }
+        return move out
+    }
+    let frames = std.num.clamp<u64>((sr.to_f32() * secs).to_u64(), 4800, 96000)
+    let out: Vec<f32> = Vec.with_capacity<f32>(frames * 2)
+    if mode == "dc_click" {
+        for i in 0..frames {
+            let t = i.to_f32() / sr.to_f32()
+            let s = 0.08 + std.f32.sin(tau * freq_hz * t) * 0.2
+            out.push(s)
+            out.push(-s)
+        }
+        let mid = frames
+        if mid + 1 < out.len() {
+            out[mid] = 0.95
+            out[mid + 1] = -0.95
+        }
+        return move out
+    }
+    for i in 0..frames {
+        let t = i.to_f32() / sr.to_f32()
+        let fi = std.num.clamp<f32>((t - 0.025) / 0.08, 0.0, 1.0)
+        let fo = std.num.clamp<f32>((secs - 0.025 - t) / 0.08, 0.0, 1.0)
+        let env = std.num.min<f32>(fi, fo)
+        let s = std.f32.sin(tau * freq_hz * t) * amp * env
+        out.push(s)
+        out.push(s)
+    }
+    move out
+}
+
+priv fn is_valid_scene_name(nm: str) -> bool {
+    if nm.trim().len() == 0 || nm.len() >= 128 { return false }
+    for i in 0..nm.len() {
+        if nm.byte(i) < 32u8 { return false }
+    }
+    true
+}
+
+priv fn call_tool(mut s: Server, name: str, args: std.json.Cursor) -> str needs { obs_bridge.media.NativeWin, obs_bridge.obs.ObsWin, std.sys.Env, std.sys.Fs, std.sys.Process } {
+    match name {
+        // === OBS & Hardware (8) ===
+        "obs_probe_runtime" => {
+            let dll_opt = args.opt_str("dll_path") catch { _ => return tool_err("Invalid dll_path.") }
+            let rep = obs_bridge.obs.probe_obs_runtime(dll_opt)
+            tool_ok(std.json.encode(rep))
+        }
+        "studio_hardware_report" => {
+            let rep = obs_bridge.hardware.probe_hardware(.None)
+            tool_ok(std.json.encode(rep))
+        }
+        "obs_list_scenes" => {
+            let mode_str = if s.live_obs { "live" } else { "mock" }
+            tool_ok("{\"session_mode\":\"$mode_str\",\"scenes\":${std.json.encode(s.scenes)},\"active_scene\":${json_esc(s.active_scene)}}")
+        }
+        "obs_create_scene" => {
+            let scene_name = args.opt_str("name") catch { _ => return tool_err("Invalid name argument.") }
+            let .Some(nm) = scene_name else { return tool_err("Missing required string field: name.") }
+            if !is_valid_scene_name(nm) { return tool_err("Scene name must be 1..127 bytes with no control characters.") }
+            if has_scene(s, nm) { return tool_err("Scene already exists.") }
+            s.scenes.push(nm.clone())
+            let mode_str = if s.live_obs { "live" } else { "mock" }
+            if s.live_obs {
+                tool_ok("{\"session_mode\":\"$mode_str\",\"created\":${json_esc(nm)},\"count\":${s.scenes.len()},\"deferred_native_creation\":true}")
+            } else {
+                tool_ok("{\"session_mode\":\"$mode_str\",\"created\":${json_esc(nm)},\"count\":${s.scenes.len()}}")
+            }
+        }
+        "obs_select_scene" => {
+            let scene_name = args.opt_str("name") catch { _ => return tool_err("Invalid name argument.") }
+            let .Some(nm) = scene_name else { return tool_err("Missing required string field: name.") }
+            if !is_valid_scene_name(nm) { return tool_err("Scene name must be 1..127 bytes with no control characters.") }
+            if !has_scene(s, nm) { return tool_err("Scene not found. Call obs_list_scenes first.") }
+            let mode_str = if s.live_obs { "live" } else { "mock" }
+            if s.live_obs {
+                let tint: u32 = if nm == "Camera A" { 0xFF4A2E20u32 } else if nm == "BRB" { 0xFF283A2Eu32 } else { 0xFF42322Au32 }
+                if obs_bridge.media.obs_live_scene_switch(nm, tint, "fade_transition", 250) {
+                    s.active_scene = nm.clone()
+                    tool_ok("{\"session_mode\":\"$mode_str\",\"active_scene\":${json_esc(s.active_scene)}}")
+                } else {
+                    tool_err("Failed to switch live OBS scene: $nm")
+                }
+            } else {
+                s.active_scene = nm.clone()
+                tool_ok("{\"session_mode\":\"$mode_str\",\"active_scene\":${json_esc(s.active_scene)}}")
+            }
+        }
+        "obs_get_status" => {
+            if s.live_obs {
+                let frames = obs_bridge.media.obs_live_frame_seq()
+                let devs = obs_bridge.media.obs_live_list_devices()
+                let ls = obs_bridge.media.obs_live_stats()
+                let afps10 = std.f64.round(ls.active_fps * 10.0).to_i64()
+                let cpu10 = std.f64.round(ls.cpu_percent * 10.0).to_i64()
+                let cfg_dir = obs_bridge.media.obs_live_config_dir()
+                tool_ok("{\"backend\":\"blood-hybrid\",\"session_mode\":\"live\",\"state_dir\":${json_esc(s.state_dir)},\"obs_config_dir\":${json_esc(cfg_dir)},\"active_scene\":${json_esc(s.active_scene)},\"scene_count\":${s.scenes.len()},\"recording\":${if s.recording { "true" } else { "false" }},\"workflow_count\":${s.workflows.len()},\"film_version\":${s.film_doc.version},\"frames_received\":$frames,\"active_fps\":${afps10 / 10}.${afps10 % 10},\"lagged_frames\":${ls.lagged_frames},\"cpu_percent\":${cpu10 / 10}.${cpu10 % 10},\"whip_registered\":${if ls.whip_registered { "true" } else { "false" }},\"registered_transitions\":${ls.registered_transitions},\"registered_filters\":${ls.registered_filters},\"registered_outputs\":${ls.registered_outputs},\"last_recording_path\":${json_esc(s.last_recording_path)},\"encoder_used\":${json_esc(s.last_encoder_used)},\"devices\":{\"camera_count\":${devs.cameras.len()},\"mic_count\":${devs.microphones.len()},\"output_count\":${devs.outputs.len()},\"display_count\":${devs.displays.len()},\"window_count\":${devs.windows.len()},\"encoders\":${std.json.encode(devs.encoders)}}}")
+            } else {
+                tool_ok("{\"backend\":\"blood-hybrid\",\"session_mode\":\"mock\",\"state_dir\":${json_esc(s.state_dir)},\"active_scene\":${json_esc(s.active_scene)},\"scene_count\":${s.scenes.len()},\"recording\":${if s.recording { "true" } else { "false" }},\"workflow_count\":${s.workflows.len()},\"film_version\":${s.film_doc.version}}")
+            }
+        }
+        "obs_start_recording" => {
+            if s.live_obs {
+                let rec_dir = std.path.join(s.state_dir, "recordings")
+                let _ = std.sys.Fs.make_dir_all(rec_dir) catch { _ => {} }
+                match obs_bridge.media.allocate_recording_path(rec_dir, "mcp-take", s.rec_seq, "mkv") {
+                    .Ok((next_seq, out_path)) => {
+                        match obs_bridge.media.obs_live_record_start(out_path, "auto", 6000) {
+                            .Ok(used_enc) => {
+                                s.rec_seq = next_seq
+                                s.recording = true
+                                s.last_recording_path = out_path.clone()
+                                s.last_encoder_used = used_enc.clone()
+                                tool_ok("{\"session_mode\":\"live\",\"recording\":true,\"encoder_used\":${json_esc(used_enc)},\"output_path\":${json_esc(out_path)}}")
+                            }
+                            .Err(e) => {
+                                tool_err(e)
+                            }
+                        }
+                    }
+                    .Err(e) => {
+                        tool_err(e)
+                    }
+                }
+            } else {
+                s.recording = true
+                tool_ok("{\"session_mode\":\"mock\",\"recording\":true}")
+            }
+        }
+        "obs_stop_recording" => {
+            if s.live_obs {
+                match obs_bridge.media.obs_live_record_stop() {
+                    .Ok(()) => {
+                        s.recording = false
+                        tool_ok("{\"session_mode\":\"live\",\"recording\":false,\"output_path\":${json_esc(s.last_recording_path)}}")
+                    }
+                    .Err(e) => {
+                        s.recording = obs_bridge.media.obs_live_is_recording()
+                        tool_err(e)
+                    }
+                }
+            } else {
+                s.recording = false
+                tool_ok("{\"session_mode\":\"mock\",\"recording\":false}")
+            }
+        }
+        // === AI Workflows (6) ===
+        "workflow_list" => {
+            let items: Vec<obs_bridge.store.WorkflowSummary> = []
+            for wf in s.workflows {
+                items.push(obs_bridge.store.summarize(wf))
+            }
+            tool_ok("{\"workflows\":${std.json.encode(items)}}")
+        }
+        "workflow_get" => {
+            let wf_id = args.opt_str("workflow_id") catch { _ => return tool_err("Invalid workflow_id.") }
+            let .Some(id) = wf_id else { return tool_err("Missing required field: workflow_id.") }
+            for wf in s.workflows {
+                if wf.id == id {
+                    return tool_ok(std.json.encode(wf))
+                }
+            }
+            tool_err("Workflow not found. Call workflow_list first.")
+        }
+        "workflow_update_stage" => {
+            let wf_id = (args.opt_str("workflow_id") catch { _ => return tool_err("Invalid workflow_id.") }) ?? ""
+            let st_id = (args.opt_str("stage_id") catch { _ => return tool_err("Invalid stage_id.") }) ?? ""
+            let prompt_opt = args.opt_str("prompt_template") catch { _ => return tool_err("Invalid prompt_template.") }
+            let enabled_opt = args.opt_bool("enabled") catch { _ => return tool_err("Invalid enabled flag.") }
+            let snap = clone_workflows(s.workflows)
+            match obs_bridge.store.apply_stage_update(mut s.workflows, wf_id, st_id, prompt_opt, enabled_opt) {
+                .Err(msg) => tool_err(msg)
+                .Ok((ver, en)) => {
+                    s.workflow_undo.push(move snap)
+                    let saved = obs_bridge.store.save_workflows(s.state_dir, clone_workflows(s.workflows))
+                    if saved is .Err(e) { return tool_err("Updated in memory but disk save failed: $e") }
+                    tool_ok("{\"workflow_id\":${json_esc(wf_id)},\"stage_id\":${json_esc(st_id)},\"version\":$ver,\"enabled\":${if en { "true" } else { "false" }},\"persisted\":true}")
+                }
+            }
+        }
+        "workflow_undo" => {
+            let prev = s.workflow_undo.pop() catch { _ => return tool_err("Nothing to undo in workflows.") }
+            s.workflows = move prev
+            let saved = obs_bridge.store.save_workflows(s.state_dir, clone_workflows(s.workflows))
+            if saved is .Err(e) { return tool_err("Undo failed to persist: $e") }
+            tool_ok("{\"undone\":true,\"remaining_undo\":${s.workflow_undo.len()},\"persisted\":true}")
+        }
+        "workflow_check_compatibility" => {
+            let wf_id = (args.opt_str("workflow_id") catch { _ => return tool_err("Invalid workflow_id.") }) ?? ""
+            let vram = (args.opt_f64("vram_gb") catch { _ => return tool_err("Invalid vram_gb.") }) ?? 0.0
+            let wsl2 = (args.opt_bool("wsl2_available") catch { _ => return tool_err("Invalid wsl2_available.") }) ?? false
+            for wf in s.workflows {
+                if wf.id == wf_id {
+                    let report = obs_bridge.store.check_compatibility(wf, vram.to_f32(), wsl2)
+                    return tool_ok(std.json.encode(report))
+                }
+            }
+            tool_err("Workflow not found.")
+        }
+        "workflow_render_prompt" => {
+            let wf_id = (args.opt_str("workflow_id") catch { _ => return tool_err("Invalid workflow_id.") }) ?? ""
+            let target = (args.opt_str("target") catch { _ => return tool_err("Invalid target.") }) ?? "Hero Asset"
+            for wf in s.workflows {
+                if wf.id == wf_id {
+                    let rendered = obs_bridge.store.render_orchestrator_prompt(wf, target)
+                    return tool_ok("{\"workflow_id\":${json_esc(wf.id)},\"version\":${wf.version},\"prompt\":${json_esc(rendered)}}")
+                }
+            }
+            tool_err("Workflow not found.")
+        }
+        // === Unified Film Desk (3) ===
+        "film_get_document" => {
+            tool_ok(std.json.encode(s.film_doc))
+        }
+        "film_edit_scene" => {
+            let num_opt = args.opt_u64("number") catch { _ => return tool_err("Invalid scene number.") }
+            let .Some(num) = num_opt else { return tool_err("Missing required integer field: number.") }
+            let exp_opt = args.opt_u64("expected_version") catch { _ => return tool_err("Invalid expected_version.") }
+            let exp_u32: Option<u32> = match exp_opt { .Some(v) => .Some(v.to_u32()), .None => .None }
+            let slug = args.opt_str("slugline") catch { _ => return tool_err("Invalid slugline.") }
+            let framing = args.opt_str("framing") catch { _ => return tool_err("Invalid framing.") }
+            let action = args.opt_str("action") catch { _ => return tool_err("Invalid action.") }
+            let dialogue = args.opt_str("dialogue") catch { _ => return tool_err("Invalid dialogue.") }
+            let dur_opt = args.opt_f64("duration_s") catch { _ => return tool_err("Invalid duration_s.") }
+            let dur_f32: Option<f32> = match dur_opt { .Some(d) => .Some(d.to_f32()), .None => .None }
+            let snap = s.film_doc.clone()
+            match obs_bridge.store.edit_film_scene(mut s.film_doc, num.to_u32(), exp_u32, slug, framing, action, dialogue, dur_f32) {
+                .Err(msg) => tool_err(msg)
+                .Ok(ver) => {
+                    s.film_undo.push(move snap)
+                    let saved = obs_bridge.store.save_film_doc(s.state_dir, s.film_doc.clone())
+                    if saved is .Err(e) { return tool_err("Edited in memory but disk save failed: $e") }
+                    tool_ok("{\"number\":$num,\"version\":$ver,\"persisted\":true}")
+                }
+            }
+        }
+        "film_undo" => {
+            let prev = s.film_undo.pop() catch { _ => return tool_err("Nothing to undo in film document.") }
+            s.film_doc = move prev
+            let saved = obs_bridge.store.save_film_doc(s.state_dir, s.film_doc.clone())
+            if saved is .Err(e) { return tool_err("Undo failed to persist: $e") }
+            tool_ok("{\"undone\":true,\"version\":${s.film_doc.version},\"persisted\":true}")
+        }
+        // === Bloodshot Core 12-Engine Media Suite (10) ===
+        "bloodshot_wcag_contrast" => {
+            let fg_r = (args.opt_u64("fg_r") catch { _ => return tool_err("Invalid fg_r.") }) ?? 255
+            let fg_g = (args.opt_u64("fg_g") catch { _ => return tool_err("Invalid fg_g.") }) ?? 255
+            let fg_b = (args.opt_u64("fg_b") catch { _ => return tool_err("Invalid fg_b.") }) ?? 255
+            let bg_r = (args.opt_u64("bg_r") catch { _ => return tool_err("Invalid bg_r.") }) ?? 0
+            let bg_g = (args.opt_u64("bg_g") catch { _ => return tool_err("Invalid bg_g.") }) ?? 0
+            let bg_b = (args.opt_u64("bg_b") catch { _ => return tool_err("Invalid bg_b.") }) ?? 0
+            if fg_r > 255 || fg_g > 255 || fg_b > 255 || bg_r > 255 || bg_g > 255 || bg_b > 255 {
+                return tool_err("RGB channels must be integers in 0..=255.")
+            }
+            let ratio = bloodshot_core.verify.wcag_contrast_ratio(fg_r.to_u8(), fg_g.to_u8(), fg_b.to_u8(), bg_r.to_u8(), bg_g.to_u8(), bg_b.to_u8())
+            let aa = if ratio >= 4.5 { "true" } else { "false" }
+            let aa_large = if ratio >= 3.0 { "true" } else { "false" }
+            tool_ok("{\"ratio\":$ratio,\"passes_aa\":$aa,\"passes_aa_large\":$aa_large}")
+        }
+        "bloodshot_beat_grid" => {
+            let bpm = (args.opt_f64("bpm") catch { _ => return tool_err("Invalid bpm.") }) ?? 120.0
+            let beat = (args.opt_u64("beat") catch { _ => return tool_err("Invalid beat.") }) ?? 0
+            let fps = (args.opt_f64("fps") catch { _ => return tool_err("Invalid fps.") }) ?? 30.0
+            let grid = bloodshot_core.rhythm.BeatGrid.new(bpm)
+            let period = grid.period_s()
+            let t = grid.beat_s(beat)
+            let frame = grid.beat_frame(beat, fps)
+            tool_ok("{\"bpm\":$bpm,\"period_s\":$period,\"beat\":$beat,\"beat_s\":$t,\"frame\":$frame}")
+        }
+        "bloodshot_eval_ease" => {
+            let curve_name = (args.opt_str("curve") catch { _ => return tool_err("Invalid curve.") }) ?? ""
+            let u = (args.opt_f64("u") catch { _ => return tool_err("Invalid u.") }) ?? 0.0
+            let .Some(ease) = bloodshot_core.ease.ease_by_name(curve_name) else {
+                return tool_err("Unknown curve name.")
+            }
+            let (value, slope) = bloodshot_core.ease.ease_eval(ease, u.to_f32())
+            tool_ok("{\"curve\":${json_esc(curve_name)},\"u\":$u,\"value\":$value,\"slope\":$slope}")
+        }
+        "bloodshot_film_stocks" => {
+            tool_ok("{\"stocks\":${std.json.encode(bloodshot_core.cinema.film_stocks())}}")
+        }
+        "bloodshot_export_lut" => {
+            let stock_id = (args.opt_str("stock_id") catch { _ => return tool_err("Invalid stock_id.") }) ?? "kodak_5219"
+            let size = (args.opt_u64("size") catch { _ => return tool_err("Invalid size.") }) ?? 17
+            match obs_bridge.store.export_stock_lut_cube(s.state_dir, stock_id, size.to_u32()) {
+                .Ok(res) => tool_ok(std.json.encode(res))
+                .Err(e) => tool_err(e)
+            }
+        }
+        "bloodshot_lint_motion" => {
+            let inp_opt = args.opt_field("input") catch { _ => return tool_err("Invalid input field.") }
+            let .Some(inp_c) = inp_opt else { return tool_err("Missing required object field: input.") }
+            let inp: bloodshot_core.verify.MotionLintInput = inp_c.decode() catch {
+                _ => return tool_err("Malformed MotionLintInput payload.")
+            }
+            let report = bloodshot_core.verify.lint_motion(inp)
+            tool_ok(std.json.encode(report))
+        }
+        "bloodshot_generate_visemes" => {
+            let script = (args.opt_str("script") catch { _ => return tool_err("Invalid script.") }) ?? ""
+            if script.trim().len() == 0 { return tool_err("script cannot be empty.") }
+            let dur = std.num.clamp<f32>(((args.opt_f64("duration_s") catch { _ => .None }) ?? 4.0).to_f32(), 0.5, 60.0)
+            let fps = std.num.clamp<u32>(((args.opt_u64("fps") catch { _ => .None }) ?? 24).to_u32(), 12, 60)
+            let words = bloodshot_core.viseme.words_from_script(script, 0.1, dur - 0.1)
+            let track = bloodshot_core.viseme.build_track(words, dur, fps, bloodshot_core.viseme.Options.default())
+            let total_frames = (dur * fps.to_f32()).to_u32()
+            let face_keys = bloodshot_core.viseme.to_studio_face_keys(track, fps, total_frames, 128)
+            tool_ok("{\"word_count\":${words.len()},\"cue_count\":${track.cues.len()},\"key_count\":${track.keys.len()},\"blink_count\":${track.blinks.len()},\"face_keys\":${std.json.encode(face_keys)}}")
+        }
+        "bloodshot_audio_master_qa" => {
+            let mode = (args.opt_str("mode") catch { _ => .None }) ?? "clean_sine"
+            let target_lufs = ((args.opt_f64("target_lufs") catch { _ => .None }) ?? -16.0).to_f32()
+            let ceiling = ((args.opt_f64("ceiling_dbtp") catch { _ => .None }) ?? -1.0).to_f32()
+            let dur = std.num.clamp<f32>(((args.opt_f64("duration_s") catch { _ => .None }) ?? 1.2).to_f32(), 0.2, 2.0)
+            let freq = std.num.clamp<f32>(((args.opt_f64("freq_hz") catch { _ => .None }) ?? 440.0).to_f32(), 40.0, 8000.0)
+            let amp = std.num.clamp<f32>(((args.opt_f64("amp") catch { _ => .None }) ?? 0.25).to_f32(), 0.001, 1.0)
+            let sr: u32 = 48000
+            let raw = make_ref_audio(mode, sr, dur, freq, amp)
+            let raw_stats = bloodshot_core.loudness.measure_lufs(raw, sr)
+            let raw_qa = bloodshot_core.audio_qa.analyze_audio_qa(raw, sr, bloodshot_core.audio_qa.AudioQaConfig.default())
+            let mastered = bloodshot_core.loudness.master_buffer_lufs(raw, sr, target_lufs, ceiling)
+            let mastered_stats = bloodshot_core.loudness.measure_lufs(mastered, sr)
+            let marks = bloodshot_core.landmarks.extract_audio_landmarks(raw, sr, bloodshot_core.landmarks.LandmarkConfig.default())
+            tool_ok("{\"mode\":${json_esc(mode)},\"raw_lufs\":${std.json.encode(raw_stats)},\"mastered_lufs\":${std.json.encode(mastered_stats)},\"qa_passed\":${if raw_qa.passed { "true" } else { "false" }},\"dc_ok\":${if raw_qa.dc_ok { "true" } else { "false" }},\"clicks_ok\":${if raw_qa.clicks_ok { "true" } else { "false" }},\"corr_ok\":${if raw_qa.corr_ok { "true" } else { "false" }},\"landmark_count\":${marks.len()}}")
+        }
+        "bloodshot_picture_qa" => {
+            let mode = (args.opt_str("mode") catch { _ => .None }) ?? "smooth_fade"
+            let fps = std.num.clamp<f64>(((args.opt_f64("fps") catch { _ => .None }) ?? 30.0), 12.0, 60.0)
+            let w: u32 = 64
+            let h: u32 = 36
+            let sc = bloodshot_core.picture_qa.PictureQaScanner.new(w, h, fps, bloodshot_core.picture_qa.PictureQaConfig.default())
+            let fs = bloodshot_core.picture_qa.FlickerScanner.new(w, h)
+            if mode == "strobe_5hz" {
+                for f in 0..45u64 {
+                    let on = ((f / 3) % 2) == 0
+                    let c: u8 = if on { 255 } else { 0 }
+                    let fr = fill_rgb(w, h, c, c, c)
+                    sc.push_rgb(fr)
+                    fs.push_rgb(fr)
+                }
+            } else if mode == "red_flash_5hz" {
+                for f in 0..45u64 {
+                    let on = ((f / 3) % 2) == 0
+                    let r: u8 = if on { 255 } else { 20 }
+                    let fr = fill_rgb(w, h, r, 0, 0)
+                    sc.push_rgb(fr)
+                    fs.push_rgb(fr)
+                }
+            } else if mode == "flicker_pop" {
+                for f in 0..15u64 {
+                    let c: u8 = if f == 7 { 240 } else { 40 }
+                    let fr = fill_rgb(w, h, c, c, c)
+                    sc.push_rgb(fr)
+                    fs.push_rgb(fr)
+                }
+            } else {
+                for f in 0..45u64 {
+                    let v = ((f.to_f32() / 44.0) * 255.0).to_u8()
+                    let fr = fill_rgb(w, h, v, v, v)
+                    sc.push_rgb(fr)
+                    fs.push_rgb(fr)
+                }
+            }
+            let rep = sc.finish()
+            let pops = fs.finish()
+            tool_ok("{\"mode\":${json_esc(mode)},\"passed\":${if rep.passed { "true" } else { "false" }},\"flash_violations\":${rep.flash_violations},\"peak_general_flashes_per_s\":${rep.peak_general_flashes_per_s},\"peak_red_flashes_per_s\":${rep.peak_red_flashes_per_s},\"flicker_pop_count\":${pops.len()}}")
+        }
+        "bloodshot_contact_sheet" => {
+            match obs_bridge.store.export_film_contact_sheet(s.state_dir, s.film_doc.clone()) {
+                .Ok(res) => tool_ok(std.json.encode(res))
+                .Err(e) => tool_err(e)
+            }
+        }
+        "studio_batch_execute" => {
+            let stop_on_err = (args.opt_bool("stop_on_error") catch { _ => .None }) ?? false
+            let calls_opt = args.opt_field("calls") catch { _ => .None }
+            let .Some(calls_c) = calls_opt else {
+                return producer_mcp.tools_pipeline.tool_err_guided("MISSING_CALLS", "Missing required array field: calls.", "Pass calls: [{name, arguments}] with up to 16 entries.", "studio_search_tools")
+            }
+            let raw_bytes = calls_c.raw() catch { _ => return tool_err("Could not read calls array.") }
+            let raw_str = std.text.from_utf8_slice(raw_bytes) catch { _ => return tool_err("Invalid UTF-8 in calls.") }
+            let .Ok(elems) = producer_mcp.tools_pipeline.split_json_array(raw_str) else {
+                return producer_mcp.tools_pipeline.tool_err_guided("INVALID_ARRAY", "calls must be a valid JSON array.", "Pass [{name, arguments}, ...].", "studio_search_tools")
+            }
+            if elems.len() > 16 {
+                return producer_mcp.tools_pipeline.tool_err_guided("BATCH_LIMIT", "Maximum 16 calls per studio_batch_execute.", "Split into batches of <=16 calls.", "studio_search_tools")
+            }
+            let out_items: Vec<str> = []
+            let ok_c: u64 = 0
+            let fail_c: u64 = 0
+            for el in elems {
+                let eb = std.bytes.of_str(el)
+                let ec = std.json.Cursor.new(eb.view_of())
+                let cname = (ec.opt_str("name") catch { _ => .None }) ?? ""
+                if cname == "studio_batch_execute" {
+                    fail_c += 1
+                    out_items.push("{\"name\":\"studio_batch_execute\",\"isError\":true,\"result\":${producer_mcp.tools_pipeline.tool_err_guided("NESTED_BATCH", "Nested studio_batch_execute is forbidden.", "Flatten calls into one top-level array.", "studio_search_tools")}}")
+                    if stop_on_err { break }
+                    continue
+                }
+                let cargs = (ec.opt_field("arguments") catch { _ => .None }) ?? std.json.Cursor.new(std.bytes.of_str("{}").view_of())
+                let res = call_tool(mut s, cname, cargs)
+                let is_err = res.contains("\"isError\":true")
+                if is_err { fail_c += 1 } else { ok_c += 1 }
+                out_items.push("{\"name\":${json_esc(cname)},\"isError\":${if is_err { "true" } else { "false" }},\"result\":$res}")
+                if is_err && stop_on_err { break }
+            }
+            tool_ok("{\"executed\":${out_items.len()},\"succeeded\":$ok_c,\"failed\":$fail_c,\"results\":[${std.text.join(out_items, ",")}]}")
+        }
+        _ => {
+            s.studio_state = obs_bridge.studio_store.load_studio_state(s.state_dir)
+            s.shot_board = obs_bridge.pipeline.load_shot_board(s.state_dir)
+            match producer_mcp.tools_studio.dispatch_extra(s.state_dir, mut s.studio_state, clone_workflows(s.workflows), s.film_doc.clone(), s.live_obs, s.recording, name, args) {
+                .Some(reply) => reply
+                .None => {
+                    match producer_mcp.tools_pipeline.dispatch_pipeline(s.state_dir, mut s.studio_state, mut s.scene_undo, mut s.shot_board, clone_workflows(s.workflows), s.film_doc.clone(), s.live_obs, name, args) {
+                        .Some(reply) => reply
+                        .None => {
+                            match producer_mcp.tools_core.dispatch_core(s.state_dir, name, args) {
+                                .Some(reply) => reply
+                                .None => producer_mcp.tools_pipeline.tool_err_guided("UNKNOWN_TOOL", "Unknown tool: $name", "Call studio_search_tools to discover valid tool names across all 89 tools.", "studio_search_tools")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn split_path_after(full: str, prefix: str) -> Option<str> {
+    if !full.starts_with(prefix) || full.len() <= prefix.len() { return .None }
+    .Some(full[prefix.len()..full.len()].clone())
+}
+
+priv fn completion_values(s: Server, arg_name: str, prefix: str) -> Vec<str> {
+    let candidates: Vec<str> = []
+    if arg_name == "workflow_id" {
+        for wf in s.workflows { candidates.push(wf.id.clone()) }
+    } else if arg_name == "stage_id" {
+        for wf in s.workflows {
+            for sg in wf.stages { candidates.push(sg.id.clone()) }
+        }
+    } else if arg_name == "stock_id" {
+        for st in bloodshot_core.cinema.film_stocks() { candidates.push(st.id.clone()) }
+    } else if arg_name == "shot_code" {
+        for sh in s.shot_board.shots { candidates.push(sh.code.clone()) }
+    } else if arg_name == "scene_id" {
+        for sc in s.studio_state.scenes { candidates.push(sc.id.clone()) }
+    } else if arg_name == "curve" {
+        for cv in obs_bridge.pipeline.available_fcurves() { candidates.push(cv.clone()) }
+    } else if arg_name == "department" {
+        candidates = ["layout", "animation", "lighting", "comp", "grade"]
+    } else if arg_name == "status" {
+        candidates = ["todo", "wip", "review", "approved", "final", "retake"]
+    } else if arg_name == "domain" {
+        candidates = ["scene", "shot", "animation", "interchange", "qc", "workflow", "film", "obs", "bloodshot", "studio"]
+    }
+    let out: Vec<str> = []
+    let low_p = std.text.ascii_lower_str(prefix)
+    for c in candidates {
+        if low_p.len() == 0 || std.text.ascii_lower_str(c).starts_with(low_p) {
+            if out.len() < 16 { out.push(c.clone()) }
+        }
+    }
+    move out
+}
+
+priv fn handle_single_object(mut s: Server, trimmed: str) -> Option<str> needs { obs_bridge.media.NativeWin, obs_bridge.obs.ObsWin, std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let bytes = std.bytes.of_str(trimmed)
+    let root = std.json.Cursor.new(bytes.view_of())
+    let id_raw = extract_id_raw(root)
+    let method_opt = root.opt_str("method") catch {
+        _ => return .Some(rpc_err(id_raw, -32700, "Parse error: invalid JSON."))
+    }
+    let .Some(method) = method_opt else {
+        return .Some(rpc_err(id_raw, -32600, "Invalid Request: missing method."))
+    }
+    if method == "notifications/initialized" || method.starts_with("notifications/") {
+        s.initialized = true
+        return .None
+    }
+    let params_c = (root.opt_field("params") catch { _ => .None }) ?? std.json.Cursor.new(std.bytes.of_str("{}").view_of())
+    match method {
+        "initialize" => {
+            s.initialized = true
+            let req_v = (params_c.opt_str("protocolVersion") catch { _ => .None }) ?? PROTOCOL_VERSION
+            let chosen = if req_v == "2026-07-28" || req_v == "2025-11-25" || req_v == "2025-06-18" || req_v == "2025-03-26" || req_v == "2024-11-05" { req_v } else { PROTOCOL_VERSION }
+            let tool_count = build_tool_defs(s.live_obs).len()
+            let mode_str = if s.live_obs { "live" } else { "mock" }
+            .Some(rpc_ok(id_raw, "{\"protocolVersion\":\"$chosen\",\"capabilities\":{\"tools\":{\"listChanged\":false},\"resources\":{\"subscribe\":false,\"listChanged\":false},\"prompts\":{\"listChanged\":false},\"completions\":{},\"logging\":{}},\"serverInfo\":{\"name\":\"$SERVER_NAME\",\"version\":\"$SERVER_VERSION\"},\"instructions\":\"$tool_count AI-first Producer Blood Studio v1.0.0 tools (OBS session_mode: $mode_str): Scene Editor compositing, ShotGrid/Kitsu shot board & dailies, analytic F-curve/spring sampling, 12-viseme lip-sync, OpenTimelineIO .otio / CMX 3600 .edl / OpenUSD .usda / SRT interchange, 6-gate delivery QC certificate, studio_search_tools, studio_batch_execute, and studio_health_audit. Privacy gates workflowsShared and filmShared default OFF.\"}"))
+        }
+        "ping" => .Some(rpc_ok(id_raw, "{}"))
+        "logging/setLevel" => {
+            let lvl = (params_c.opt_str("level") catch { _ => .None }) ?? "info"
+            if lvl == "debug" || lvl == "info" || lvl == "notice" || lvl == "warning" || lvl == "error" || lvl == "critical" {
+                s.log_level = lvl
+                .Some(rpc_ok(id_raw, "{}"))
+            } else {
+                .Some(rpc_err(id_raw, -32602, "Invalid log level. Use debug|info|notice|warning|error|critical."))
+            }
+        }
+        "completion/complete" => {
+            let arg_c = (params_c.opt_field("argument") catch { _ => .None }) ?? std.json.Cursor.new(std.bytes.of_str("{}").view_of())
+            let aname = (arg_c.opt_str("name") catch { _ => .None }) ?? ""
+            let aval = (arg_c.opt_str("value") catch { _ => .None }) ?? ""
+            let vals = completion_values(s, aname, aval)
+            .Some(rpc_ok(id_raw, "{\"completion\":{\"values\":${std.json.encode(vals)},\"total\":${vals.len()},\"hasMore\":false}}"))
+        }
+        "tools/list" => .Some(rpc_ok(id_raw, tools_list_json(s.live_obs)))
+        "tools/call" => {
+            let name_opt = params_c.opt_str("name") catch { _ => .None }
+            let .Some(name) = name_opt else {
+                return .Some(rpc_err(id_raw, -32602, "Invalid params: missing tool name."))
+            }
+            let args_c = (params_c.opt_field("arguments") catch { _ => .None }) ?? std.json.Cursor.new(std.bytes.of_str("{}").view_of())
+            .Some(rpc_ok(id_raw, call_tool(mut s, name, args_c)))
+        }
+        "resources/list" => .Some(rpc_ok(id_raw, resources_list_json()))
+        "resources/templates/list" => .Some(rpc_ok(id_raw, resource_templates_json()))
+        "resources/read" => {
+            let uri = (params_c.opt_str("uri") catch { _ => .None }) ?? ""
+            if uri == "producer://workflows" {
+                let text = std.json.encode(s.workflows)
+                .Some(rpc_ok(id_raw, "{\"contents\":[{\"uri\":${json_esc(uri)},\"mimeType\":\"application/json\",\"text\":${json_esc(text)}}]}"))
+            } else if uri == "producer://film/document" {
+                let text = std.json.encode(s.film_doc)
+                .Some(rpc_ok(id_raw, "{\"contents\":[{\"uri\":${json_esc(uri)},\"mimeType\":\"application/json\",\"text\":${json_esc(text)}}]}"))
+            } else if uri == "producer://bloodshot/film-stocks" {
+                let text = std.json.encode(bloodshot_core.cinema.film_stocks())
+                .Some(rpc_ok(id_raw, "{\"contents\":[{\"uri\":${json_esc(uri)},\"mimeType\":\"application/json\",\"text\":${json_esc(text)}}]}"))
+            } else if uri == "producer://hardware/report" {
+                let text = std.json.encode(obs_bridge.hardware.probe_hardware(.None))
+                .Some(rpc_ok(id_raw, "{\"contents\":[{\"uri\":${json_esc(uri)},\"mimeType\":\"application/json\",\"text\":${json_esc(text)}}]}"))
+            } else if uri == "producer://studio/state" {
+                s.studio_state = obs_bridge.studio_store.load_studio_state(s.state_dir)
+                let text = std.json.encode(s.studio_state)
+                .Some(rpc_ok(id_raw, "{\"contents\":[{\"uri\":${json_esc(uri)},\"mimeType\":\"application/json\",\"text\":${json_esc(text)}}]}"))
+            } else if uri == "producer://studio/tooling" {
+                let hw = obs_bridge.hardware.probe_hardware(.None)
+                let text = std.json.encode(obs_bridge.tooling.probe_tooling(s.state_dir, hw, false))
+                .Some(rpc_ok(id_raw, "{\"contents\":[{\"uri\":${json_esc(uri)},\"mimeType\":\"application/json\",\"text\":${json_esc(text)}}]}"))
+            } else if uri == "producer://shots/board" {
+                s.shot_board = obs_bridge.pipeline.load_shot_board(s.state_dir)
+                let text = std.json.encode(s.shot_board)
+                .Some(rpc_ok(id_raw, "{\"contents\":[{\"uri\":${json_esc(uri)},\"mimeType\":\"application/json\",\"text\":${json_esc(text)}}]}"))
+            } else if uri == "producer://delivery/qc-summary" {
+                let cert_path = std.path.join(std.path.join(s.state_dir, "exports"), "qc_certificate.json")
+                let text = std.sys.Fs.read_text(cert_path) catch { _ => "{\"status\":\"not_run\",\"hint\":\"Call delivery_preflight_qc to generate exports/qc_certificate.json\"}" }
+                .Some(rpc_ok(id_raw, "{\"contents\":[{\"uri\":${json_esc(uri)},\"mimeType\":\"application/json\",\"text\":${json_esc(text)}}]}"))
+            } else if uri == "producer://capabilities/guide" {
+                let text = "{\"server\":\"$SERVER_NAME\",\"version\":\"$SERVER_VERSION\",\"tool_count\":89,\"protocols\":[\"2025-11-25\",\"2026-07-28\"],\"features\":[\"outputSchema\",\"guided_errors\",\"batch_rpc\",\"studio_batch_execute\",\"studio_search_tools\",\"studio_health_audit\",\"completions\",\"logging\",\"dynamic_resource_templates\",\"producer_core\",\"ffmpeg_bridge\",\"blender_bridge\",\"intelligence\"],\"interchange\":[\"otio\",\"edl\",\"usda\",\"srt\",\"cube\",\"ppm\",\"svg\",\"mp4\",\"blend\"]}"
+                .Some(rpc_ok(id_raw, "{\"contents\":[{\"uri\":${json_esc(uri)},\"mimeType\":\"application/json\",\"text\":${json_esc(text)}}]}"))
+            } else if split_path_after(uri, "producer://workflows/") is .Some(rest) {
+                if rest.contains("/stage/") {
+                    let parts = rest.split("/stage/")
+                    if parts.len() == 2 {
+                        for wf in s.workflows {
+                            if wf.id == parts[0] {
+                                for sg in wf.stages {
+                                    if sg.id == parts[1] {
+                                        let text = std.json.encode(sg)
+                                        return .Some(rpc_ok(id_raw, "{\"contents\":[{\"uri\":${json_esc(uri)},\"mimeType\":\"application/json\",\"text\":${json_esc(text)}}]}"))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    .Some(rpc_err(id_raw, -32002, "Workflow stage not found."))
+                } else if rest.ends_with("/prompt") {
+                    let wid = rest[0..rest.len() - 7].clone()
+                    for wf in s.workflows {
+                        if wf.id == wid {
+                            let md = obs_bridge.store.render_orchestrator_prompt(wf, "Hero Asset")
+                            return .Some(rpc_ok(id_raw, "{\"contents\":[{\"uri\":${json_esc(uri)},\"mimeType\":\"text/markdown\",\"text\":${json_esc(md)}}]}"))
+                        }
+                    }
+                    .Some(rpc_err(id_raw, -32002, "Workflow not found."))
+                } else {
+                    for wf in s.workflows {
+                        if wf.id == rest {
+                            let text = std.json.encode(wf)
+                            return .Some(rpc_ok(id_raw, "{\"contents\":[{\"uri\":${json_esc(uri)},\"mimeType\":\"application/json\",\"text\":${json_esc(text)}}]}"))
+                        }
+                    }
+                    .Some(rpc_err(id_raw, -32002, "Workflow not found."))
+                }
+            } else if split_path_after(uri, "producer://studio/illustrations/") is .Some(iid) {
+                s.studio_state = obs_bridge.studio_store.load_studio_state(s.state_dir)
+                for art in s.studio_state.illustrations {
+                    if art.id == iid {
+                        let text = std.json.encode(art)
+                        return .Some(rpc_ok(id_raw, "{\"contents\":[{\"uri\":${json_esc(uri)},\"mimeType\":\"application/json\",\"text\":${json_esc(text)}}]}"))
+                    }
+                }
+                .Some(rpc_err(id_raw, -32002, "Illustration not found."))
+            } else if split_path_after(uri, "producer://scenes/") is .Some(sid) {
+                s.studio_state = obs_bridge.studio_store.load_studio_state(s.state_dir)
+                for sc in s.studio_state.scenes {
+                    if sc.id == sid {
+                        let text = std.json.encode(sc)
+                        return .Some(rpc_ok(id_raw, "{\"contents\":[{\"uri\":${json_esc(uri)},\"mimeType\":\"application/json\",\"text\":${json_esc(text)}}]}"))
+                    }
+                }
+                .Some(rpc_err(id_raw, -32002, "Scene not found."))
+            } else if split_path_after(uri, "producer://shots/") is .Some(scode) {
+                s.shot_board = obs_bridge.pipeline.load_shot_board(s.state_dir)
+                for sh in s.shot_board.shots {
+                    if sh.code == scode {
+                        let text = std.json.encode(sh)
+                        return .Some(rpc_ok(id_raw, "{\"contents\":[{\"uri\":${json_esc(uri)},\"mimeType\":\"application/json\",\"text\":${json_esc(text)}}]}"))
+                    }
+                }
+                .Some(rpc_err(id_raw, -32002, "Shot not found."))
+            } else {
+                .Some(rpc_err(id_raw, -32002, "Resource not found."))
+            }
+        }
+        "prompts/list" => .Some(rpc_ok(id_raw, prompts_list_json()))
+        "prompts/get" => {
+            let pname = (params_c.opt_str("name") catch { _ => .None }) ?? ""
+            let pargs = (params_c.opt_field("arguments") catch { _ => .None }) ?? std.json.Cursor.new(std.bytes.of_str("{}").view_of())
+            if pname == "direct_film_from_brief" {
+                let brief = (pargs.opt_str("brief") catch { _ => .None }) ?? "Untitled film"
+                if obs_bridge.store.looks_like_secret(brief) { return .Some(rpc_err(id_raw, -32602, "Invalid prompt argument")) }
+                let msg = "Direct this film locally using Producer AI workflows, the unified Film Desk document, and Bloodshot AgX film stocks. Brief: $brief"
+                .Some(rpc_ok(id_raw, "{\"messages\":[{\"role\":\"user\",\"content\":{\"type\":\"text\",\"text\":${json_esc(msg)}}}]}"))
+            } else if pname == "review_3d_character" {
+                let target = (pargs.opt_str("target") catch { _ => .None }) ?? "Hero"
+                if obs_bridge.store.looks_like_secret(target) { return .Some(rpc_err(id_raw, -32602, "Invalid prompt argument")) }
+                let msg = "Render front, 3/4, side, and back angles for $target in Blender and score proportions, topology, materials, rig deformation, and lighting."
+                .Some(rpc_ok(id_raw, "{\"messages\":[{\"role\":\"user\",\"content\":{\"type\":\"text\",\"text\":${json_esc(msg)}}}]}"))
+            } else if pname == "cinematic_3d_character_director" {
+                let target = (pargs.opt_str("target_name") catch { _ => .None }) ?? "Hero Asset"
+                if obs_bridge.store.looks_like_secret(target) { return .Some(rpc_err(id_raw, -32602, "Invalid prompt argument")) }
+                let msg = "Run the 8-stage Local Cinematic 3D Studio pipeline for $target with zero paid APIs, checking VRAM and commercial licenses via producer_tooling_status."
+                .Some(rpc_ok(id_raw, "{\"messages\":[{\"role\":\"user\",\"content\":{\"type\":\"text\",\"text\":${json_esc(msg)}}}]}"))
+            } else if pname == "workflow_stage_executor" {
+                let wid = (pargs.opt_str("workflow_id") catch { _ => .None }) ?? "cinematic-3d-studio"
+                let sid = (pargs.opt_str("stage_id") catch { _ => .None }) ?? "character_concept"
+                let msg = "Fetch $wid/$sid via workflow_get, verify deliverables and acceptance criteria, then persist progress."
+                .Some(rpc_ok(id_raw, "{\"messages\":[{\"role\":\"user\",\"content\":{\"type\":\"text\",\"text\":${json_esc(msg)}}}]}"))
+            } else if pname == "safe_studio_scene_edit" {
+                let goal = (pargs.opt_str("goal") catch { _ => .None }) ?? "Adjust active scene"
+                if obs_bridge.store.looks_like_secret(goal) { return .Some(rpc_err(id_raw, -32602, "Invalid prompt argument")) }
+                let msg = "Call studio_connect -> studio_inspect -> propose edit with expected_revision for goal: $goal"
+                .Some(rpc_ok(id_raw, "{\"messages\":[{\"role\":\"user\",\"content\":{\"type\":\"text\",\"text\":${json_esc(msg)}}}]}"))
+            } else if pname == "master_audio_and_picture_qa" {
+                let lufs = (pargs.opt_str("target_lufs") catch { _ => .None }) ?? "-16.0"
+                let msg = "Run bloodshot_audio_master_qa targeting $lufs LUFS (-1.0 dBTP ceiling) and bloodshot_picture_qa for WCAG 2.3.1 flash and flicker pop compliance."
+                .Some(rpc_ok(id_raw, "{\"messages\":[{\"role\":\"user\",\"content\":{\"type\":\"text\",\"text\":${json_esc(msg)}}}]}"))
+            } else if pname == "direct_animation_shot_pipeline" {
+                let seq = (pargs.opt_str("sequence") catch { _ => .None }) ?? "SQ010"
+                let msg = "Call shot_list(sequence='$seq'), inspect open dailies notes, sample curve spring_tactile via animation_sample_fcurve, and update approved departments."
+                .Some(rpc_ok(id_raw, "{\"messages\":[{\"role\":\"user\",\"content\":{\"type\":\"text\",\"text\":${json_esc(msg)}}}]}"))
+            } else if pname == "deliver_film_master_package" {
+                let pname_v = (pargs.opt_str("project_name") catch { _ => .None }) ?? "Ridge Walk"
+                let stk = (pargs.opt_str("stock_id") catch { _ => .None }) ?? "kodak_5219"
+                let msg = "Call studio_batch_execute to export OTIO, CMX 3600 EDL, OpenUSD .usda, SRT captions, and $stk .cube LUT for $pname_v, then run delivery_preflight_qc."
+                .Some(rpc_ok(id_raw, "{\"messages\":[{\"role\":\"user\",\"content\":{\"type\":\"text\",\"text\":${json_esc(msg)}}}]}"))
+            } else if pname == "compose_broadcast_scene" {
+                let sid = (pargs.opt_str("scene_id") catch { _ => .None }) ?? "s1"
+                let msg = "Call scene_list_layers(scene_id='$sid'), add camera/lower-third layers, align centered, verify chroma key filter, and export OpenUSD."
+                .Some(rpc_ok(id_raw, "{\"messages\":[{\"role\":\"user\",\"content\":{\"type\":\"text\",\"text\":${json_esc(msg)}}}]}"))
+            } else if pname == "lipsync_dialogue_pass" {
+                let script = (pargs.opt_str("script") catch { _ => .None }) ?? "Hello home"
+                if obs_bridge.store.looks_like_secret(script) { return .Some(rpc_err(id_raw, -32602, "Invalid prompt argument")) }
+                let fps = (pargs.opt_str("fps") catch { _ => .None }) ?? "24"
+                let msg = "Run bloodshot_generate_visemes at $fps fps for dialogue: $script"
+                .Some(rpc_ok(id_raw, "{\"messages\":[{\"role\":\"user\",\"content\":{\"type\":\"text\",\"text\":${json_esc(msg)}}}]}"))
+            } else {
+                .Some(rpc_err(id_raw, -32602, "Unknown prompt."))
+            }
+        }
+        _ => .Some(rpc_err(id_raw, -32601, "Method not found: $method"))
+    }
+}
+
+pub fn Server.handle_line(mut s: Server, line: str) -> Option<str> needs { obs_bridge.media.NativeWin, obs_bridge.obs.ObsWin, std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let trimmed = line.trim()
+    if trimmed.len() == 0 {
+        return .None
+    }
+    if trimmed.byte(0) == 91 {
+        let .Ok(items) = producer_mcp.tools_pipeline.split_json_array(trimmed) else {
+            return .Some(rpc_err("null", -32700, "Parse error: invalid JSON batch array."))
+        }
+        if items.len() == 0 {
+            return .Some(rpc_err("null", -32600, "Invalid Request: empty batch array."))
+        }
+        let replies: Vec<str> = []
+        for it in items {
+            if handle_single_object(mut s, it) is .Some(r) {
+                replies.push(r)
+            }
+        }
+        if replies.len() == 0 { return .None }
+        return .Some("[${std.text.join(replies, ",")}]")
+    }
+    handle_single_object(mut s, trimmed)
+}
+
+test "mcp_server_72_tools_batch_completions_templates_interchange_and_qc" {
+    provide { std.Unsafe, obs_bridge.obs.ObsWin, obs_bridge.media.NativeWin, std.sys.Host } {
+        let td = std.r#test.TempDir.with_prefix("producer-mcp-blood-") catch { _ => {
+            assert false
+            return
+        } }
+        defer { td.close() catch { _ => {} } }
+        let s = Server.open(td.path().clone(), false)
+        let .Some(init) = s.handle_line("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2026-07-28\"}}") else { assert false
+            return }
+        assert init.contains("producer-mcp-blood")
+        assert init.contains("1.0.0")
+        assert init.contains("completions")
+        assert init.contains("logging")
+        assert s.handle_line("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}") is .None
+
+        let .Some(list) = s.handle_line("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}") else { assert false
+            return }
+        assert list.contains("scene_list_layers")
+        assert list.contains("shot_list")
+        assert list.contains("interchange_export_usd")
+        assert list.contains("delivery_preflight_qc")
+        assert list.contains("studio_search_tools")
+        assert list.contains("studio_batch_execute")
+        assert list.contains("studio_health_audit")
+
+        // JSON-RPC 2.0 Batch array support
+        let .Some(batch_rpc) = s.handle_line("[{\"jsonrpc\":\"2.0\",\"id\":10,\"method\":\"ping\"},{\"jsonrpc\":\"2.0\",\"id\":11,\"method\":\"logging/setLevel\",\"params\":{\"level\":\"debug\"}}]") else { assert false; return }
+        assert batch_rpc.starts_with("[") && batch_rpc.contains("\"id\":10") && batch_rpc.contains("\"id\":11")
+
+        // Completions & dynamic resource template resolution
+        let .Some(comp) = s.handle_line("{\"jsonrpc\":\"2.0\",\"id\":12,\"method\":\"completion/complete\",\"params\":{\"argument\":{\"name\":\"stock_id\",\"value\":\"kodak\"}}}") else { assert false; return }
+        assert comp.contains("kodak_5219")
+        let .Some(dyn_wf) = s.handle_line("{\"jsonrpc\":\"2.0\",\"id\":13,\"method\":\"resources/read\",\"params\":{\"uri\":\"producer://workflows/cinematic-3d-studio\"}}") else { assert false; return }
+        assert dyn_wf.contains("Local Cinematic 3D Studio")
+        let .Some(dyn_sh) = s.handle_line("{\"jsonrpc\":\"2.0\",\"id\":14,\"method\":\"resources/read\",\"params\":{\"uri\":\"producer://shots/SQ010_SH010\"}}") else { assert false; return }
+        assert dyn_sh.contains("Breakwater Dusk")
+
+        // Guided error recovery + privacy default OFF
+        let .Some(deny_wf) = s.handle_line("{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"tools/call\",\"params\":{\"name\":\"studio_workflows\",\"arguments\":{}}}") else { assert false; return }
+        assert deny_wf.contains("\"isError\":true")
+        let .Some(unk) = s.handle_line("{\"jsonrpc\":\"2.0\",\"id\":15,\"method\":\"tools/call\",\"params\":{\"name\":\"nonexistent_tool\",\"arguments\":{}}}") else { assert false; return }
+        assert unk.contains("recovery_hint") && unk.contains("studio_search_tools")
+
+        // Studio batch execute + recursion guard
+        let .Some(sbatch) = s.handle_line("{\"jsonrpc\":\"2.0\",\"id\":16,\"method\":\"tools/call\",\"params\":{\"name\":\"studio_batch_execute\",\"arguments\":{\"calls\":[{\"name\":\"interchange_export_otio\",\"arguments\":{}},{\"name\":\"interchange_export_usd\",\"arguments\":{}},{\"name\":\"delivery_preflight_qc\",\"arguments\":{}}]}}}") else { assert false; return }
+        assert sbatch.contains("\"succeeded\":3") && sbatch.contains("\"failed\":0")
+    }
+}

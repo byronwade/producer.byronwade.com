@@ -1,0 +1,7 @@
+// Thin compatibility note: canonical AI workflow and Film Desk schema,
+// guards, persistence, and exporters live in `obs_bridge.store`.
+namespace producer_mcp.workflows
+
+pub fn builtin_count() -> u64 {
+    obs_bridge.store.builtin_workflows().len()
+}

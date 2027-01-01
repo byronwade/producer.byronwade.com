@@ -1,0 +1,233 @@
+// Pure-Blood RGB24 labeled contact-sheet compositor with self-contained 5x7 bitmap font
+// and binary PPM (P6) encoder for portable file output.
+namespace bloodshot_core.sheet
+
+pub struct ContactTile {
+    pub label: str
+    pub rgb: Vec<u8>
+}
+
+@derive(Copy)
+pub struct SheetConfig {
+    pub tile_w: u64
+    pub tile_h: u64
+    pub cols: u64
+    pub gap: u64
+    pub label_h: u64
+}
+
+pub fn SheetConfig.new(tile_w: u64, tile_h: u64, cols: u64, show_labels: bool) -> SheetConfig {
+    let tw = if tile_w < 16 { 16 } else { tile_w }
+    let th = if tile_h < 16 { 16 } else { tile_h }
+    let c = if cols < 1 { 1 } else { cols }
+    SheetConfig {
+        tile_w: tw
+        tile_h: th
+        cols: c
+        gap: 4
+        label_h: if show_labels { 16 } else { 0 }
+    }
+}
+
+priv fn upper_ascii(b: u8) -> u8 {
+    if b >= 97 && b <= 122 { b - 32 } else { b }
+}
+
+priv fn glyph_5x7(raw: u8) -> [u8; 7] {
+    let ch = upper_ascii(raw)
+    match ch {
+        48 => [14, 17, 19, 21, 25, 17, 14] // '0'
+        49 => [4, 12, 4, 4, 4, 4, 14]      // '1'
+        50 => [14, 17, 1, 6, 8, 16, 31]    // '2'
+        51 => [30, 1, 1, 14, 1, 1, 30]     // '3'
+        52 => [2, 6, 10, 18, 31, 2, 2]     // '4'
+        53 => [31, 16, 30, 1, 1, 17, 14]   // '5'
+        54 => [6, 8, 16, 30, 17, 17, 14]   // '6'
+        55 => [31, 1, 2, 4, 8, 8, 8]       // '7'
+        56 => [14, 17, 17, 14, 17, 17, 14] // '8'
+        57 => [14, 17, 17, 15, 1, 2, 12]   // '9'
+        65 => [14, 17, 17, 31, 17, 17, 17] // 'A'
+        66 => [30, 17, 17, 30, 17, 17, 30] // 'B'
+        67 => [14, 17, 16, 16, 16, 17, 14] // 'C'
+        68 => [28, 18, 17, 17, 17, 18, 28] // 'D'
+        69 => [31, 16, 16, 30, 16, 16, 31] // 'E'
+        70 => [31, 16, 16, 30, 16, 16, 16] // 'F'
+        71 => [14, 17, 16, 23, 17, 17, 14] // 'G'
+        72 => [17, 17, 17, 31, 17, 17, 17] // 'H'
+        73 => [14, 4, 4, 4, 4, 4, 14]      // 'I'
+        74 => [7, 2, 2, 2, 18, 18, 12]     // 'J'
+        75 => [17, 18, 20, 24, 20, 18, 17] // 'K'
+        76 => [16, 16, 16, 16, 16, 16, 31] // 'L'
+        77 => [17, 27, 21, 21, 17, 17, 17] // 'M'
+        78 => [17, 25, 21, 19, 17, 17, 17] // 'N'
+        79 => [14, 17, 17, 17, 17, 17, 14] // 'O'
+        80 => [30, 17, 17, 30, 16, 16, 16] // 'P'
+        81 => [14, 17, 17, 17, 21, 18, 13] // 'Q'
+        82 => [30, 17, 17, 30, 20, 18, 17] // 'R'
+        83 => [15, 16, 16, 14, 1, 1, 30]   // 'S'
+        84 => [31, 4, 4, 4, 4, 4, 4]       // 'T'
+        85 => [17, 17, 17, 17, 17, 17, 14] // 'U'
+        86 => [17, 17, 17, 17, 17, 10, 4]  // 'V'
+        87 => [17, 17, 17, 21, 21, 27, 17] // 'W'
+        88 => [17, 17, 10, 4, 10, 17, 17]  // 'X'
+        89 => [17, 17, 10, 4, 4, 4, 4]     // 'Y'
+        90 => [31, 1, 2, 4, 8, 16, 31]     // 'Z'
+        46 => [0, 0, 0, 0, 0, 12, 12]      // '.'
+        58 => [0, 12, 12, 0, 12, 12, 0]    // ':'
+        45 => [0, 0, 0, 31, 0, 0, 0]       // '-'
+        47 => [1, 2, 2, 4, 8, 8, 16]       // '/'
+        _ => [0, 0, 0, 0, 0, 0, 0]
+    }
+}
+
+priv fn draw_text(
+    mut canvas: Vec<u8>,
+    cw: u64,
+    ch: u64,
+    x0: u64,
+    y0: u64,
+    max_x: u64,
+    text: str,
+    r: u8,
+    g: u8,
+    b: u8
+) {
+    let cx: u64 = x0
+    let n = text.len()
+    for gi in 0..n {
+        if cx + 5 > max_x || cx + 5 > cw {
+            break
+        }
+        let rows = glyph_5x7(text.byte(gi))
+        for ry in 0..7u64 {
+            let py = y0 + ry
+            if py >= ch {
+                break
+            }
+            let bits = rows[ry]
+            for rx in 0..5u64 {
+                let shift: u8 = (4 - rx).to_u8()
+                if (bits & (1u8 << shift)) != 0 {
+                    let px = cx + rx
+                    let idx = (py * cw + px) * 3
+                    canvas[idx] = r
+                    canvas[idx + 1] = g
+                    canvas[idx + 2] = b
+                }
+            }
+        }
+        cx += 6
+    }
+}
+
+pub fn compose_contact_sheet(tiles: [ContactTile], cfg: SheetConfig) -> (u32, u32, Vec<u8>) {
+    let count = tiles.len()
+    if count == 0 {
+        let w = std.num.max<u64>(16, cfg.tile_w + cfg.gap * 2)
+        let h = std.num.max<u64>(16, cfg.tile_h + cfg.label_h + cfg.gap * 2)
+        return (w.to_u32(), h.to_u32(), Vec.filled<u8>(w * h * 3, 16))
+    }
+    let cols = std.num.max<u64>(1, std.num.min<u64>(cfg.cols, count))
+    let rows = (count + cols - 1) / cols
+    let cell_h = cfg.tile_h + cfg.label_h
+    let cw = cols * cfg.tile_w + (cols + 1) * cfg.gap
+    let ch = rows * cell_h + (rows + 1) * cfg.gap
+    let total_px = cw * ch
+    let canvas: Vec<u8> = Vec.filled<u8>(total_px * 3, 0)
+    for pi in 0..total_px {
+        let off = pi * 3
+        canvas[off] = 16
+        canvas[off + 1] = 17
+        canvas[off + 2] = 20
+    }
+
+    let tile_bytes = cfg.tile_w * cfg.tile_h * 3
+    let row_bytes = cfg.tile_w * 3
+    for idx in 0..count {
+        let col = idx % cols
+        let row = idx / cols
+        let x0 = cfg.gap + col * (cfg.tile_w + cfg.gap)
+        let y0 = cfg.gap + row * (cell_h + cfg.gap)
+        let tile = tiles[idx]
+
+        if tile.rgb.len() >= tile_bytes {
+            for ty in 0..cfg.tile_h {
+                let src_base = ty * row_bytes
+                let dst_base = ((y0 + ty) * cw + x0) * 3
+                for bx in 0..row_bytes {
+                    canvas[dst_base + bx] = tile.rgb[src_base + bx]
+                }
+            }
+        }
+
+        if cfg.label_h > 0 {
+            let ly0 = y0 + cfg.tile_h
+            let ly_end = std.num.min<u64>(ly0 + cfg.label_h, ch)
+            let lx_end = std.num.min<u64>(x0 + cfg.tile_w, cw)
+            for ly in ly0..ly_end {
+                for lx in x0..lx_end {
+                    let i = (ly * cw + lx) * 3
+                    canvas[i] = 24
+                    canvas[i + 1] = 26
+                    canvas[i + 2] = 32
+                }
+            }
+            let text_y = ly0 + (if cfg.label_h > 7 { (cfg.label_h - 7) / 2 } else { 0 })
+            let max_x = if x0 + cfg.tile_w > 4 { x0 + cfg.tile_w - 4 } else { 0 }
+            draw_text(mut canvas, cw, ch, x0 + 6, text_y, max_x, tile.label.clone(), 242, 243, 245)
+        }
+    }
+
+    (cw.to_u32(), ch.to_u32(), move canvas)
+}
+
+/// Encodes RGB24 pixel data into a binary Netpbm P6 `.ppm` buffer.
+pub fn encode_ppm_p6(width: u32, height: u32, rgb: [u8]) -> Vec<u8> {
+    let header = "P6\n$width $height\n255\n"
+    let out = std.bytes.Bytes.with_capacity(header.len() + rgb.len())
+    out.push_str(header)
+    out.push_bytes(rgb)
+    std.bytes.Bytes.into_vec(move out)
+}
+
+test "composes_labeled_multi_row_sheet_with_exact_dimensions" {
+    let tw: u64 = 80
+    let th: u64 = 44
+    let tile_a = Vec.filled<u8>(tw * th * 3, 120)
+    let tile_b = Vec.filled<u8>(tw * th * 3, 60)
+    let tile_c = Vec.filled<u8>(tw * th * 3, 200)
+    let tiles = [
+        ContactTile { label: "F0 0.00S", rgb: move tile_a }
+        ContactTile { label: "F30 1.00S", rgb: move tile_b }
+        ContactTile { label: "F60 2.00S", rgb: move tile_c }
+    ]
+    let cfg = SheetConfig.new(tw, th, 2, true)
+    let (cw, ch, rgb) = compose_contact_sheet(tiles, cfg)
+    assert cw == 2 * 80 + 3 * 4
+    assert ch == 2 * (44 + 16) + 3 * 4
+    assert rgb.len() == (cw.to_u64() * ch.to_u64() * 3)
+
+    let bright: u64 = 0
+    for y in (4u64 + 44)..(4 + 44 + 16) {
+        for x in 4u64..(4 + 80) {
+            let i = (y * cw.to_u64() + x) * 3
+            if rgb[i] > 200 && rgb[i + 1] > 200 && rgb[i + 2] > 200 {
+                bright += 1
+            }
+        }
+    }
+    assert bright > 20
+
+    let ppm = encode_ppm_p6(cw, ch, rgb)
+    assert ppm.len() > rgb.len()
+    assert ppm[0] == 80 && ppm[1] == 54 // "P6"
+}
+
+test "single_tile_without_labels_has_expected_size" {
+    let tile = Vec.filled<u8>(32 * 24 * 3, 90)
+    let cfg = SheetConfig.new(32, 24, 4, false)
+    let (cw, ch, rgb) = compose_contact_sheet([ContactTile { label: "", rgb: move tile }], cfg)
+    assert cw == 40
+    assert ch == 32
+    assert rgb.len() == (cw.to_u64() * ch.to_u64() * 3)
+}

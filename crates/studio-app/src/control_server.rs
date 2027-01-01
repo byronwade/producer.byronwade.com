@@ -511,6 +511,8 @@ static_assets! {
     "/film-desk.css" => ("film-desk.css", "text/css; charset=utf-8"),
     "/workflow-studio.js" => ("workflow-studio.js", "text/javascript; charset=utf-8"),
     "/workflow-studio.css" => ("workflow-studio.css", "text/css; charset=utf-8"),
+    "/tooling-manager.js" => ("tooling-manager.js", "text/javascript; charset=utf-8"),
+    "/tooling-manager.css" => ("tooling-manager.css", "text/css; charset=utf-8"),
     "/harness-editors.js" => ("harness-editors.js", "text/javascript; charset=utf-8"),
     "/harness-artifacts.js" => ("harness-artifacts.js", "text/javascript; charset=utf-8"),
     "/harness-shell.js" => ("harness-shell.js", "text/javascript; charset=utf-8"),
@@ -1997,6 +1999,14 @@ mod tests {
             (
                 "/workflow-studio.css",
                 include_bytes!("../../../studio-ui/workflow-studio.css"),
+            ),
+            (
+                "/tooling-manager.js",
+                include_bytes!("../../../studio-ui/tooling-manager.js"),
+            ),
+            (
+                "/tooling-manager.css",
+                include_bytes!("../../../studio-ui/tooling-manager.css"),
             ),
             (
                 "/harness-editors.js",

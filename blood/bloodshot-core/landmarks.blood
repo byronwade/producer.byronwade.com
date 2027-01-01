@@ -1,0 +1,215 @@
+// Pure-Blood audio landmark extractor: silence spans, transient peaks, and beat onsets
+// quantized to an editing frame rate.
+namespace bloodshot_core.landmarks
+
+@derive(Copy, Eq, std.Json)
+pub enum LandmarkKind {
+    SilenceStart
+    SilenceEnd
+    Peak
+    Beat
+}
+
+@derive(Copy, std.Json)
+pub struct Landmark {
+    pub frame: u64
+    pub time_s: f64
+    pub kind: LandmarkKind
+    pub strength_db: f32
+}
+
+@derive(Copy, std.Json)
+pub struct LandmarkConfig {
+    pub fps: f64 = 30.0
+    pub silence_dbfs: f32 = -48.0
+    pub min_silence_ms: u32 = 250
+    pub min_gap_ms: u32 = 200
+    pub limit: u64 = 128
+}
+
+pub fn LandmarkConfig.default() -> LandmarkConfig {
+    LandmarkConfig {
+        fps: 30.0
+        silence_dbfs: -48.0
+        min_silence_ms: 250
+        min_gap_ms: 200
+        limit: 128
+    }
+}
+
+priv fn rms_dbfs_slice(samples: [f32], start: u64, end: u64) -> f32 {
+    if end <= start { return -120.0 }
+    let sum: f64 = 0.0
+    for i in start..end {
+        let s = samples[i].to_f64()
+        sum += s * s
+    }
+    let rms = std.f64.sqrt(sum / (end - start).to_f64())
+    if rms <= 0.000001 {
+        -120.0
+    } else {
+        (20.0 * std.f64.log10(rms)).to_f32()
+    }
+}
+
+priv fn make_mark(hop_idx: u64, hop_frames: u64, rate: u32, fps: f64, kind: LandmarkKind, db: f32) -> Landmark {
+    let t = (hop_idx * hop_frames).to_f64() / rate.to_f64()
+    Landmark {
+        frame: std.f64.round(t * fps).to_u64()
+        time_s: std.f64.round(t * 1000.0) / 1000.0
+        kind
+        strength_db: std.f32.round(db * 10.0) / 10.0
+    }
+}
+
+priv fn cmp_landmark(a: Landmark, b: Landmark) -> Ordering {
+    if a.time_s < b.time_s { return .Less }
+    if a.time_s > b.time_s { return .Greater }
+    if a.frame < b.frame { return .Less }
+    if a.frame > b.frame { return .Greater }
+    .Equal
+}
+
+pub fn extract_audio_landmarks(samples: [f32], sr: u32, cfg: LandmarkConfig) -> Vec<Landmark> {
+    let frames = samples.len() / 2
+    let rate: u32 = if sr == 0 { 48000 } else { sr }
+    if frames == 0 {
+        return []
+    }
+    let fps = std.num.clamp<f64>(cfg.fps, 1.0, 240.0)
+    let hop_frames = std.num.max<u64>(1, rate.to_u64() / 50)
+    let hop_ms = 1000.0 * hop_frames.to_f64() / rate.to_f64()
+    let min_sil_hops = std.num.max<u64>(1, std.f64.ceil(cfg.min_silence_ms.to_f64() / hop_ms).to_u64())
+    let min_gap_hops = std.num.max<u64>(1, std.f64.ceil(cfg.min_gap_ms.to_f64() / hop_ms).to_u64())
+
+    let hops: Vec<f32> = Vec.with_capacity<f32>((frames + hop_frames - 1) / hop_frames)
+    let start: u64 = 0
+    while start < frames {
+        let end = std.num.min<u64>(start + hop_frames, frames)
+        hops.push(rms_dbfs_slice(samples, start * 2, end * 2))
+        start = end
+    }
+
+    let out: Vec<Landmark> = []
+    let n_hops = hops.len()
+
+    // 1. Silence boundary detection.
+    let silent_run: u64 = 0
+    let in_silence = false
+    let sil_start_hop: u64 = 0
+    for i in 0..n_hops {
+        let db = hops[i]
+        if db <= cfg.silence_dbfs {
+            if silent_run == 0 {
+                sil_start_hop = i
+            }
+            silent_run += 1
+            if !in_silence && silent_run >= min_sil_hops {
+                in_silence = true
+                out.push(make_mark(sil_start_hop, hop_frames, rate, fps, .SilenceStart, db))
+            }
+        } else {
+            if in_silence {
+                out.push(make_mark(i, hop_frames, rate, fps, .SilenceEnd, db))
+                in_silence = false
+            }
+            silent_run = 0
+        }
+    }
+
+    // 2. Beat/onset and peak detection against a 400 ms local baseline.
+    let base_win = std.f64.round(400.0 / hop_ms).to_u64()
+    let has_last = false
+    let last_event: u64 = 0
+    for i in 0..n_hops {
+        let db = hops[i]
+        if db <= cfg.silence_dbfs + 6.0 { continue }
+        let lo = if i > base_win { i - base_win } else { 0 }
+        let baseline: f32 = -90.0
+        if i > lo {
+            let bsum: f32 = 0.0
+            for j in lo..i { bsum += hops[j] }
+            baseline = bsum / (i - lo).to_f32()
+        }
+        let rise = db - baseline
+        let left_ok = i == 0 || db >= hops[i - 1]
+        let right_ok = i + 1 >= n_hops || db >= hops[i + 1]
+        let gap_ok = !has_last || (i - last_event >= min_gap_hops)
+        if !left_ok || !right_ok || !gap_ok { continue }
+        if rise >= 10.0 {
+            out.push(make_mark(i, hop_frames, rate, fps, .Beat, db))
+            has_last = true
+            last_event = i
+        } else if db >= -12.0 && rise >= 4.0 {
+            out.push(make_mark(i, hop_frames, rate, fps, .Peak, db))
+            has_last = true
+            last_event = i
+        }
+    }
+
+    out.sort_by(cmp_landmark)
+    if cfg.limit > 0 && out.len() > cfg.limit {
+        return out.slice(0, cfg.limit)
+    }
+    move out
+}
+
+test "detects_silence_boundaries_and_transient_beats" {
+    let sr: u32 = 48000
+    let tau: f32 = 6.283185307
+    let pcm = Vec.filled<f32>(sr.to_u64() * 3 * 2, 0.0)
+    // Tone 0.0..0.8s
+    let b1 = (0.8 * sr.to_f32()).to_u64()
+    for i in 0..b1 {
+        let s = std.f32.sin(tau * 440.0 * i.to_f32() / sr.to_f32()) * 0.2
+        pcm[i * 2] = s
+        pcm[i * 2 + 1] = s
+    }
+    // Loud hit 1.6..2.0s
+    let a2 = (1.6 * sr.to_f32()).to_u64()
+    let b2 = (2.0 * sr.to_f32()).to_u64()
+    for i in a2..b2 {
+        let s = std.f32.sin(tau * 440.0 * i.to_f32() / sr.to_f32()) * 0.7
+        pcm[i * 2] = s
+        pcm[i * 2 + 1] = s
+    }
+    let marks = extract_audio_landmarks(pcm, sr, LandmarkConfig.default())
+    let has_start = false
+    let has_end = false
+    let has_hit = false
+    for m in marks {
+        match m.kind {
+            .SilenceStart => has_start = true
+            .SilenceEnd => has_end = true
+            .Beat | .Peak => has_hit = true
+        }
+    }
+    assert has_start
+    assert has_end
+    assert has_hit
+    for i in 1..marks.len() {
+        assert marks[i - 1].time_s <= marks[i].time_s
+    }
+}
+
+test "respects_limit_and_handles_empty_input" {
+    let empty: Vec<f32> = []
+    assert extract_audio_landmarks(empty, 48000, LandmarkConfig.default()).len() == 0
+    let sr: u32 = 48000
+    let tau: f32 = 6.283185307
+    let pcm = Vec.filled<f32>(sr.to_u64() * 4 * 2, 0.0)
+    for hit in 0..10u64 {
+        let start = (hit.to_f32() * 0.35 * sr.to_f32()).to_u64()
+        for k in 0..1800u64 {
+            let idx = start + k
+            if idx * 2 + 1 < pcm.len() {
+                let s = 0.6 * std.f32.sin(tau * 220.0 * k.to_f32() / sr.to_f32())
+                pcm[idx * 2] = s
+                pcm[idx * 2 + 1] = s
+            }
+        }
+    }
+    let cfg = LandmarkConfig { limit: 3, ..LandmarkConfig.default() }
+    let marks = extract_audio_landmarks(pcm, sr, cfg)
+    assert marks.len() <= 3
+}

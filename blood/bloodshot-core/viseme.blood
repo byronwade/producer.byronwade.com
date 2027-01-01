@@ -1,0 +1,656 @@
+// Character-agnostic 12-viseme Preston-Blair / Aardman lip-sync and blink track engine.
+namespace bloodshot_core.viseme
+
+@derive(Copy, Eq, std.Json)
+pub enum Viseme {
+    Rest
+    Mm
+    Fv
+    Th
+    Dd
+    Ch
+    Ee
+    Eh
+    Ah
+    Oh
+    Ooh
+    Aside
+}
+
+@derive(std.Json)
+pub struct TimedWord {
+    pub text: str
+    pub start_s: f32
+    pub end_s: f32
+}
+
+@derive(Copy, std.Json)
+pub struct FaceCue {
+    pub viseme: Viseme
+    pub blink: bool
+}
+
+@derive(Copy, std.Json)
+pub struct Options {
+    pub lead_in_s: f32 = 0.0
+    pub lead_ms: f32 = 50.0
+    pub pause_s: f32 = 0.18
+    pub blink_interval_s: f32 = 3.2
+    pub seed: u64 = 1
+}
+
+pub fn Options.default() -> Options {
+    Options {
+        lead_in_s: 0.0
+        lead_ms: 50.0
+        pause_s: 0.18
+        blink_interval_s: 3.2
+        seed: 1
+    }
+}
+
+@derive(Copy, std.Json)
+pub struct VisemeKey {
+    pub time_s: f32
+    pub viseme: Viseme
+    pub jaw: f32
+    pub wide: f32
+}
+
+@derive(Copy, std.Json)
+pub struct BlinkKey {
+    pub time_s: f32
+    pub closed: f32
+}
+
+@derive(std.Json)
+pub struct VisemeTrack {
+    pub fps: u32
+    pub cues: Vec<FaceCue>
+    pub keys: Vec<VisemeKey>
+    pub blinks: Vec<BlinkKey>
+}
+
+@derive(Copy, std.Json)
+pub struct StudioFaceKey {
+    pub frame: u32
+    pub smile: f32
+    pub open: f32
+    pub round: f32
+    pub blink: f32
+}
+
+@derive(Copy)
+priv struct VisemeDesc {
+    open_vowel: bool
+    blink_cost: i64
+    jaw: f32
+    wide: f32
+    round: f32
+    smile: f32
+}
+
+priv fn viseme_desc(v: Viseme) -> VisemeDesc {
+    match v {
+        .Rest  => VisemeDesc { open_vowel: false, blink_cost: 0, jaw: 0.0,  wide: 0.0,  round: 0.0,  smile: 0.12 }
+        .Mm    => VisemeDesc { open_vowel: false, blink_cost: 1, jaw: 0.02, wide: 0.05, round: 0.05, smile: 0.08 }
+        .Fv    => VisemeDesc { open_vowel: false, blink_cost: 3, jaw: 0.14, wide: 0.25, round: 0.08, smile: 0.10 }
+        .Th    => VisemeDesc { open_vowel: false, blink_cost: 3, jaw: 0.22, wide: 0.18, round: 0.10, smile: 0.12 }
+        .Dd    => VisemeDesc { open_vowel: false, blink_cost: 2, jaw: 0.26, wide: 0.20, round: 0.10, smile: 0.12 }
+        .Ch    => VisemeDesc { open_vowel: false, blink_cost: 3, jaw: 0.24, wide: 0.10, round: 0.55, smile: 0.08 }
+        .Ee    => VisemeDesc { open_vowel: true,  blink_cost: 7, jaw: 0.34, wide: 0.85, round: 0.05, smile: 0.55 }
+        .Eh    => VisemeDesc { open_vowel: true,  blink_cost: 7, jaw: 0.52, wide: 0.55, round: 0.12, smile: 0.30 }
+        .Ah    => VisemeDesc { open_vowel: true,  blink_cost: 9, jaw: 0.85, wide: 0.30, round: 0.20, smile: 0.18 }
+        .Oh    => VisemeDesc { open_vowel: true,  blink_cost: 9, jaw: 0.68, wide: 0.05, round: 0.82, smile: 0.05 }
+        .Ooh   => VisemeDesc { open_vowel: true,  blink_cost: 9, jaw: 0.38, wide: 0.0,  round: 0.96, smile: 0.0  }
+        .Aside => VisemeDesc { open_vowel: false, blink_cost: 4, jaw: 0.08, wide: 0.45, round: 0.05, smile: 0.68 }
+    }
+}
+
+pub fn viseme_name(v: Viseme) -> str {
+    match v {
+        .Rest => "Rest"
+        .Mm => "Mm"
+        .Fv => "Fv"
+        .Th => "Th"
+        .Dd => "Dd"
+        .Ch => "Ch"
+        .Ee => "Ee"
+        .Eh => "Eh"
+        .Ah => "Ah"
+        .Oh => "Oh"
+        .Ooh => "Ooh"
+        .Aside => "Aside"
+    }
+}
+
+priv fn is_ascii_vowel(c: u8) -> bool {
+    c == 97 || c == 101 || c == 105 || c == 111 || c == 117
+}
+
+priv fn is_open_vowel(v: Viseme) -> bool {
+    viseme_desc(v).open_vowel
+}
+
+priv fn viseme_weight(v: Viseme) -> u64 {
+    if is_open_vowel(v) { 2 } else { 1 }
+}
+
+priv fn push_dedup(mut out: Vec<Viseme>, v: Viseme) {
+    let n = out.len()
+    if n == 0 || out[n - 1] != v {
+        out.push(v)
+    }
+}
+
+priv fn has_vowel_before(ls: [u8], end: u64) -> bool {
+    for i in 0..end {
+        if is_ascii_vowel(ls[i]) { return true }
+    }
+    false
+}
+
+priv fn hash64(k: u64) -> u64 {
+    let x = (k ^ 0x517cc1b727220a95).wrapping_mul(0x9e3779b97f4a7c15)
+    x = (x ^ (x >> 30)).wrapping_mul(0xbf58476d1ce4e5b9)
+    x = (x ^ (x >> 27)).wrapping_mul(0x94d049bb133111eb)
+    x ^ (x >> 31)
+}
+
+priv fn rand01(k: u64) -> f32 {
+    (hash64(k) >> 40).to_f32() / 16777216.0
+}
+
+priv fn extract_letters(word: str) -> (Vec<u8>, bool) {
+    let letters: Vec<u8> = []
+    let has_apos = false
+    for i in 0..word.len() {
+        let b = word.byte(i)
+        if b >= 65 && b <= 90 {
+            letters.push(b + 32)
+        } else if b >= 97 && b <= 122 {
+            letters.push(b)
+        } else if b == 39 {
+            has_apos = true
+        }
+    }
+    (move letters, has_apos)
+}
+
+priv fn starts_bytes(ls: [u8], pat: str) -> bool {
+    if ls.len() < pat.len() { return false }
+    for i in 0..pat.len() {
+        if ls[i] != pat.byte(i) { return false }
+    }
+    true
+}
+
+priv fn eq_bytes(ls: [u8], pat: str) -> bool {
+    ls.len() == pat.len() && starts_bytes(ls, pat)
+}
+
+priv fn is_to_ooh(ls: [u8], i: u64) -> bool {
+    let n = ls.len()
+    if i == 0 || ls[i] != 111 { return false }
+    let prev = ls[i - 1]
+    if (prev == 116 || prev == 100) && n == 2 && i == 1 { return true }
+    if i == 2 && n == 3 && ls[0] == 119 && ls[1] == 104 { return true }
+    if i == 1 && prev == 116 && n >= 4 && ls[2] == 100 && ls[3] == 97 { return true }
+    false
+}
+
+priv fn is_silent_l(ls: [u8], i: u64) -> bool {
+    if ls[i] != 108 { return false }
+    if i == 2 && (starts_bytes(ls, "talk") || starts_bytes(ls, "walk") || starts_bytes(ls, "calm") || starts_bytes(ls, "palm") || eq_bytes(ls, "half") || eq_bytes(ls, "calf")) {
+        return true
+    }
+    if i == 3 && (starts_bytes(ls, "chalk") || starts_bytes(ls, "would") || starts_bytes(ls, "could")) {
+        return true
+    }
+    if i == 4 && starts_bytes(ls, "should") {
+        return true
+    }
+    false
+}
+
+priv fn map_digraph(ls: [u8], i: u64) -> Option<Viseme> {
+    let a = ls[i]
+    let b = ls[i + 1]
+    if a == 116 && b == 104 { return .Some(.Th) }
+    if (a == 115 || a == 99) && b == 104 { return .Some(.Ch) }
+    if a == 112 && b == 104 { return .Some(.Fv) }
+    if (a == 119 && b == 104) || (a == 113 && b == 117) { return .Some(.Ooh) }
+    if (a == 110 && b == 103) || (a == 99 && b == 107) { return .Some(.Dd) }
+    if (a == 101 && b == 101) || (a == 101 && b == 97) { return .Some(.Ee) }
+    if a == 111 && b == 111 {
+        let short_oo = starts_bytes(ls, "blood") || starts_bytes(ls, "flood")
+        return .Some(if short_oo { .Ah } else { .Ooh })
+    }
+    if a == 111 && b == 97 { return .Some(.Oh) }
+    if a == 111 && b == 117 {
+        let would = starts_bytes(ls, "would") || starts_bytes(ls, "could") || starts_bytes(ls, "should")
+        return .Some(if (i > 0 && ls[i - 1] == 121) || would { .Ooh } else { .Oh })
+    }
+    if a == 111 && b == 119 { return .Some(.Oh) }
+    if a == 97 && (b == 105 || b == 121) { return .Some(.Eh) }
+    .None
+}
+
+pub fn word_visemes(word: str) -> Vec<Viseme> {
+    let (raw, has_apos) = extract_letters(word)
+    let out: Vec<Viseme> = []
+    if raw.len() == 0 { return move out }
+    let n = raw.len()
+    let silent_e = n > 2 && raw[n - 1] == 101 && !is_ascii_vowel(raw[n - 2]) && raw[n - 2] != 108 && raw[n - 2] != 121 && has_vowel_before(raw, n - 1)
+    let end = if silent_e { n - 1 } else { n }
+    let i: u64 = 0
+    while i < end {
+        let c = raw[i]
+        if c == 121 && i + 2 < end && raw[i + 1] == 111 && raw[i + 2] == 117 {
+            push_dedup(mut out, .Ee)
+            push_dedup(mut out, .Ooh)
+            i += 3
+            continue
+        }
+        if i + 1 < end {
+            let dv = map_digraph(raw, i)
+            if dv is .Some(v) {
+                push_dedup(mut out, v)
+                i += 2
+                continue
+            }
+        }
+        if c == 109 || c == 98 || c == 112 {
+            push_dedup(mut out, .Mm)
+        } else if c == 102 || c == 118 {
+            push_dedup(mut out, .Fv)
+        } else if c == 108 {
+            if !is_silent_l(raw, i) { push_dedup(mut out, .Dd) }
+        } else if c == 114 {
+            push_dedup(mut out, .Dd)
+        } else if c == 119 {
+            push_dedup(mut out, .Ooh)
+        } else if c == 106 {
+            push_dedup(mut out, .Ch)
+        } else if c == 97 {
+            push_dedup(mut out, if silent_e && i + 2 == end { .Eh } else { .Ah })
+        } else if c == 101 {
+            let short_open = end <= 2 && i + 1 == end
+            push_dedup(mut out, if short_open { .Ee } else { .Eh })
+        } else if c == 105 {
+            let long_i = end == 1 || (has_apos && i == 0 && end == 2) || (silent_e && i + 2 == end)
+            push_dedup(mut out, if long_i { .Ah } else { .Ee })
+        } else if c == 111 {
+            push_dedup(mut out, if is_to_ooh(raw, i) { .Ooh } else { .Oh })
+        } else if c == 117 {
+            push_dedup(mut out, .Ooh)
+        } else if c == 121 {
+            let no_vowel = !has_vowel_before(raw, i)
+            let is_last = i + 1 == end
+            push_dedup(mut out, if is_last && no_vowel { .Ah } else { .Ee })
+        } else if c == 104 {
+            if i + 1 == end || !is_ascii_vowel(raw[i + 1]) { push_dedup(mut out, .Dd) }
+        } else {
+            push_dedup(mut out, .Dd)
+        }
+        i += 1
+    }
+    move out
+}
+
+priv fn round_frame(t_s: f32, fps: u64, limit: u64) -> u64 {
+    if t_s <= 0.0 { return 0 }
+    std.num.min<u64>((t_s * fps.to_f32() + 0.5).to_u64(), limit)
+}
+
+priv fn sample_weighted(vs: [Viseme], k: u64, span: u64, total_w: u64) -> Viseme {
+    let target = (2 * k + 1) * total_w
+    let acc: u64 = 0
+    for i in 0..vs.len() {
+        acc += viseme_weight(vs[i])
+        if target <= 2 * acc * span {
+            return vs[i]
+        }
+    }
+    if vs.len() > 0 { vs[vs.len() - 1] } else { .Rest }
+}
+
+priv fn enforce_bilabials(mut track: Vec<FaceCue>, vs: [Viseme], s0: u64, span: u64, total_w: u64) {
+    let acc: u64 = 0
+    for i in 0..vs.len() {
+        let v = vs[i]
+        let w = viseme_weight(v)
+        if v == .Mm {
+            let mid = 2 * acc + w
+            let rel = std.num.min<u64>((mid * span) / (2 * total_w), span - 1)
+            let lo = if rel > 0 { rel - 1 } else { 0 }
+            let hi = std.num.min<u64>(rel + 1, span - 1)
+            let found = false
+            for c in lo..=hi {
+                if track[s0 + c].viseme == .Mm { found = true }
+            }
+            if !found {
+                let cue = track[s0 + rel]
+                track[s0 + rel] = FaceCue { viseme: .Mm, blink: cue.blink }
+            }
+        }
+        acc += w
+    }
+}
+
+priv fn carry_viseme(vs: [Viseme], span: u64) -> Viseme {
+    let n = vs.len()
+    if n == 0 { return .Rest }
+    if span == 1 && vs[0] == .Mm && n > 1 { return vs[1] }
+    let last = vs[n - 1]
+    if last != .Mm { last } else if n > 1 { vs[n - 2] } else { .Dd }
+}
+
+priv fn insert_blinks(mut track: Vec<FaceCue>, fps: u64, opts: Options) {
+    let n = track.len()
+    if n < 6 || opts.blink_interval_s <= 0.1 { return }
+    let hold: u64 = if fps >= 12 { 2 } else { 1 }
+    let search = std.num.max<u64>(1, (0.45 * fps.to_f32() + 0.5).to_u64())
+    let min_gap = std.num.max<u64>(hold + 2, fps)
+    let cursor = opts.lead_in_s + 0.45 * opts.blink_interval_s * (0.75 + 0.40 * rand01(opts.seed.wrapping_add(17)))
+    let last_blink: u64 = 0
+    let has_prev = false
+    let idx: u64 = 0
+    let dur_s = n.to_f32() / fps.to_f32()
+    while cursor < dur_s - 0.25 {
+        let center = round_frame(cursor, fps, n - 1)
+        let lo = std.num.max<u64>(2, if center > search { center - search } else { 0 })
+        let hi_limit = if n > hold + 2 { n - (hold + 2) } else { 0 }
+        let hi = std.num.min<u64>(center + search, hi_limit)
+        if lo <= hi {
+            let best = center
+            let best_score: i64 = std.i64.MAX
+            let picked = false
+            for c in lo..=hi {
+                if has_prev && c < last_blink + min_gap { continue }
+                let dist: i64 = if c >= center { (c - center).to_i64() } else { (center - c).to_i64() }
+                let score = viseme_desc(track[c].viseme).blink_cost * 10 + dist
+                if score < best_score {
+                    best_score = score
+                    best = c
+                    picked = true
+                }
+            }
+            if picked {
+                for b in 0..hold {
+                    if best + b < n {
+                        let cue = track[best + b]
+                        track[best + b] = FaceCue { viseme: cue.viseme, blink: true }
+                    }
+                }
+                last_blink = best
+                has_prev = true
+            }
+        }
+        idx += 1
+        let jitter = 0.85 + 0.30 * rand01(opts.seed.wrapping_add(idx.wrapping_mul(131)).wrapping_add(7))
+        cursor += opts.blink_interval_s * jitter
+    }
+}
+
+priv fn is_alnum(b: u8) -> bool {
+    (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122)
+}
+
+priv fn is_alpha(b: u8) -> bool {
+    (b >= 65 && b <= 90) || (b >= 97 && b <= 122)
+}
+
+priv fn split_ws(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let n = s.len()
+    let i: u64 = 0
+    while i < n {
+        while i < n && (s.byte(i) == 32 || s.byte(i) == 9 || s.byte(i) == 10 || s.byte(i) == 13) { i += 1 }
+        let start = i
+        while i < n && s.byte(i) != 32 && s.byte(i) != 9 && s.byte(i) != 10 && s.byte(i) != 13 { i += 1 }
+        if i > start {
+            out.push(s[start..i].clone())
+        }
+    }
+    move out
+}
+
+pub fn words_from_script(script: str, start_s: f32, end_s: f32) -> Vec<TimedWord> {
+    if !(end_s > start_s) { return [] }
+    let raw = split_ws(script)
+    let tokens: Vec<str> = []
+    for tok in raw {
+        let keep = false
+        for i in 0..tok.len() {
+            if is_alnum(tok.byte(i)) { keep = true }
+        }
+        if keep { tokens.push(tok.clone()) }
+    }
+    if tokens.len() == 0 { return [] }
+    let weights: Vec<f32> = []
+    let total: f32 = 0.0
+    for tok in tokens {
+        let alpha_cnt: u64 = 0
+        for i in 0..tok.len() {
+            if is_alpha(tok.byte(i)) { alpha_cnt += 1 }
+        }
+        let len_w = std.num.max<u64>(1, alpha_cnt).to_f32()
+        let last = tok.byte(tok.len() - 1)
+        let pause: f32 = if last == 46 || last == 33 || last == 63 { 1.8 } else if last == 44 || last == 59 || last == 58 { 0.9 } else { 0.0 }
+        let w = len_w + 1.0 + pause
+        weights.push(w)
+        total += w
+    }
+    let span = end_s - start_s
+    let cursor = start_s
+    let out: Vec<TimedWord> = []
+    for i in 0..tokens.len() {
+        let tok = tokens[i]
+        let dur = span * (weights[i] / total)
+        let last = tok.byte(tok.len() - 1)
+        let pause_tail: f32 = if last == 46 || last == 33 || last == 63 {
+            std.num.min<f32>(dur * 0.28, 0.22)
+        } else if last == 44 || last == 59 || last == 58 {
+            std.num.min<f32>(dur * 0.16, 0.12)
+        } else {
+            0.0
+        }
+        let end = std.num.min<f32>(std.num.max<f32>(cursor + dur - pause_tail, cursor + 0.04), end_s)
+        out.push(TimedWord { text: tok.clone(), start_s: cursor, end_s: end })
+        cursor += dur
+    }
+    move out
+}
+
+pub fn build_track(words: [TimedWord], dur_s: f32, fps: u32, options: Options) -> VisemeTrack {
+    if !(dur_s > 0.0) || fps == 0 {
+        return VisemeTrack { fps, cues: [], keys: [], blinks: [] }
+    }
+    let fps_u = fps.to_u64()
+    let count = std.num.max<u64>(1, (dur_s * fps.to_f32() + 0.999).to_u64())
+    let cues: Vec<FaceCue> = Vec.filled<FaceCue>(count, FaceCue { viseme: .Rest, blink: false })
+    let lead_s = options.lead_ms * 0.001
+    let has_prev = false
+    let prev_end_s: f32 = 0.0
+    let prev_s1: u64 = 0
+    let prev_carry: Viseme = .Rest
+
+    for wi in 0..words.len() {
+        let w = words[wi]
+        let vs = word_visemes(w.text)
+        if vs.len() == 0 { continue }
+        let t0 = options.lead_in_s + w.start_s - lead_s
+        let t1_raw = options.lead_in_s + std.num.max<f32>(w.end_s, w.start_s + 0.02) - lead_s
+        if t0 >= dur_s || t1_raw <= 0.0 { continue }
+        let s0 = round_frame(t0, fps_u, count - 1)
+        if has_prev && s0 < prev_s1 {
+            if prev_s1 >= count { continue }
+            s0 = prev_s1
+        }
+        let s1 = std.num.max<u64>(s0 + 1, round_frame(t1_raw, fps_u, count))
+        if has_prev && s0 > prev_s1 {
+            let gap_s = w.start_s - prev_end_s
+            if gap_s >= 0.0 && gap_s <= options.pause_s {
+                let onset_glide = !is_open_vowel(vs[0]) || vs[0] == .Ee
+                for g in prev_s1..s0 {
+                    let anticipate = (g + 1 == s0) && ((s0 - prev_s1 >= 2) || (onset_glide && vs[0] != prev_carry))
+                    let cue = cues[g]
+                    cues[g] = FaceCue { viseme: if anticipate { vs[0] } else { prev_carry }, blink: cue.blink }
+                }
+            }
+        }
+        let span = s1 - s0
+        let total_w: u64 = 0
+        for vi in 0..vs.len() { total_w += viseme_weight(vs[vi]) }
+        for k in 0..span {
+            let cue = cues[s0 + k]
+            cues[s0 + k] = FaceCue { viseme: sample_weighted(vs, k, span, total_w), blink: cue.blink }
+        }
+        if span == 1 && vs.len() >= 2 && has_prev && cues[s0].viseme == prev_carry {
+            let cue = cues[s0]
+            cues[s0] = FaceCue { viseme: vs[0], blink: cue.blink }
+        }
+        enforce_bilabials(mut cues, vs, s0, span, total_w)
+        has_prev = true
+        prev_end_s = w.end_s
+        prev_s1 = s1
+        prev_carry = carry_viseme(vs, span)
+    }
+
+    insert_blinks(mut cues, fps_u, options)
+
+    let keys: Vec<VisemeKey> = []
+    let blinks: Vec<BlinkKey> = []
+    let has_last_v = false
+    let last_v: Viseme = .Rest
+    let last_b = false
+    for i in 0..cues.len() {
+        let cue = cues[i]
+        let t = i.to_f32() / fps.to_f32()
+        if !has_last_v || last_v != cue.viseme {
+            let d = viseme_desc(cue.viseme)
+            keys.push(VisemeKey { time_s: t, viseme: cue.viseme, jaw: d.jaw, wide: d.wide })
+            last_v = cue.viseme
+            has_last_v = true
+        }
+        if cue.blink != last_b {
+            blinks.push(BlinkKey { time_s: t, closed: if cue.blink { 1.0 } else { 0.0 } })
+            last_b = cue.blink
+        }
+    }
+
+    VisemeTrack { fps, cues: move cues, keys: move keys, blinks: move blinks }
+}
+
+pub fn set_aside(mut track: VisemeTrack, at_s: f32, hold_s: f32) {
+    let n = track.cues.len()
+    if n == 0 || track.fps == 0 || !(hold_s > 0.0) { return }
+    let fps_u = track.fps.to_u64()
+    let s0 = round_frame(at_s, fps_u, n)
+    let s1 = round_frame(at_s + hold_s, fps_u, n)
+    for i in s0..s1 {
+        let cue = track.cues[i]
+        track.cues[i] = FaceCue { viseme: .Aside, blink: cue.blink }
+    }
+}
+
+pub fn to_studio_face_keys(track: VisemeTrack, fps: u32, total_frames: u32, max_keys: u64) -> Vec<StudioFaceKey> {
+    let n = track.cues.len()
+    if n == 0 || fps == 0 || total_frames == 0 || max_keys == 0 { return [] }
+    let cap = std.num.min<u64>(max_keys, 128)
+    let raw: Vec<StudioFaceKey> = []
+    let has_prev = false
+    let prev_v: Viseme = .Rest
+    let prev_b = false
+    for i in 0..n {
+        let cue = track.cues[i]
+        let frame = std.num.min<u32>((i + 1).to_u32(), total_frames)
+        let is_edge = i == 0 || i + 1 == n
+        if !is_edge && has_prev && prev_v == cue.viseme && prev_b == cue.blink {
+            continue
+        }
+        if raw.len() > 0 && raw[raw.len() - 1].frame == frame {
+            let _ = raw.pop() catch { _ => StudioFaceKey { frame: 0, smile: 0.0, open: 0.0, round: 0.0, blink: 0.0 } }
+        }
+        let d = viseme_desc(cue.viseme)
+        raw.push(StudioFaceKey {
+            frame
+            smile: std.num.clamp<f32>(d.smile, 0.0, 1.0)
+            open: std.num.clamp<f32>(d.jaw, 0.0, 1.0)
+            round: std.num.clamp<f32>(d.round, 0.0, 1.0)
+            blink: if cue.blink { 1.0 } else { 0.0 }
+        })
+        prev_v = cue.viseme
+        prev_b = cue.blink
+        has_prev = true
+    }
+    if raw.len() <= cap { return move raw }
+    if cap == 1 { return [raw[0]] }
+    let sampled: Vec<StudioFaceKey> = []
+    let last_idx = raw.len() - 1
+    let prev_frame: u32 = 0
+    for k in 0..cap {
+        let idx = (k * last_idx) / (cap - 1)
+        let item = raw[idx]
+        if item.frame <= prev_frame { continue }
+        prev_frame = item.frame
+        sampled.push(item)
+    }
+    move sampled
+}
+
+test "maps_classic_english_words_to_expected_visemes" {
+    let mom = word_visemes("mom")
+    assert mom.len() == 3 && mom[0] == .Mm && mom[1] == .Oh && mom[2] == .Mm
+    let pop = word_visemes("pop")
+    assert pop.len() == 3 && pop[0] == .Mm && pop[1] == .Oh && pop[2] == .Mm
+    assert word_visemes("five").contains(.Fv)
+    assert word_visemes("think")[0] == .Th
+    assert word_visemes("moon").contains(.Ooh)
+    assert word_visemes("blood").contains(.Ah)
+    assert word_visemes("...").len() == 0
+}
+
+test "track_has_anticipation_bilabials_and_blinks" {
+    let words = [
+        TimedWord { text: "Hello", start_s: 0.4, end_s: 0.9 }
+        TimedWord { text: "mom", start_s: 1.0, end_s: 1.4 }
+        TimedWord { text: "today", start_s: 1.6, end_s: 2.2 }
+    ]
+    let track = build_track(words, 4.0, 24, Options.default())
+    assert track.cues.len() >= 96
+    assert track.cues[8].viseme != .Rest
+    let has_mm = false
+    for i in 22..36u64 {
+        if track.cues[i].viseme == .Mm { has_mm = true }
+    }
+    assert has_mm
+    let has_blink = false
+    for c in track.cues {
+        if c.blink { has_blink = true }
+    }
+    assert has_blink
+    assert track.keys.len() > 0
+}
+
+test "words_from_script_and_studio_face_keys_stay_bounded_and_ordered" {
+    let words = words_from_script("Hello studio, welcome to Bloodshot!", 0.2, 4.5)
+    assert words.len() == 5
+    for i in 1..words.len() {
+        assert words[i - 1].end_s <= words[i].start_s + 0.001
+    }
+    let track = build_track(words, 5.0, 24, Options.default())
+    let keys = to_studio_face_keys(track, 24, 120, 128)
+    assert keys.len() > 0 && keys.len() <= 128
+    let prev_f: u32 = 0
+    for k in keys {
+        assert k.frame >= 1 && k.frame <= 120
+        assert k.frame > prev_f
+        prev_f = k.frame
+        assert k.smile >= 0.0 && k.smile <= 1.0
+        assert k.open >= 0.0 && k.open <= 1.0
+        assert k.round >= 0.0 && k.round <= 1.0
+        assert k.blink >= 0.0 && k.blink <= 1.0
+    }
+}

@@ -1,0 +1,722 @@
+// Producer Blood — Authoritative Thorbis Design System tokens (synced from C:/Dev/thorbis-design).
+// Pinned in blood/design/thorbis-tokens.json and checked by blood/design/verify_thorbis_sync.py.
+// Uses pre-blended opaque sRGB hex equivalents of Thorbis OKLCH values so Blood's linear-space GPU
+// compositor renders crisp 1px rims and warm cream ink on neutral canvas without washout.
+namespace producer_studio.theme
+
+@derive(Copy, Eq)
+pub enum ThemeKind {
+    Dark
+    Obsidian
+    Light
+}
+
+@derive(Copy, Eq)
+pub enum AccentKind {
+    Cobalt
+    Amber
+    Emerald
+    Rose
+}
+
+@derive(Copy, Eq)
+pub enum DensityKind {
+    Compact
+    Comfortable
+    Spacious
+}
+
+@derive(Copy)
+pub struct Palette {
+    pub theme_kind: ThemeKind
+    pub theme: ui.tokens.Theme
+    pub light: bool
+    pub canvas: ui.Color          // outer inverted-L rail / titlebar / statusbar / split chat
+    pub sheet: ui.Color           // elevated 14px-rounded workspace sheet
+    pub panel_raised: ui.Color    // composer card, summary cards, toasts, user bubbles
+    pub field: ui.Color           // inset prompt wells, deliverables, search input
+    pub hover: ui.Color           // opaque subtle hover fill
+    pub selected: ui.Color        // opaque active nav item, active doc tab, neutral chip
+    pub sheet_border: ui.Color    // whisper-quiet rim around floating workspace sheet
+    pub border: ui.Color          // velvety hairline dividers
+    pub rim: ui.Color             // smooth button & well borders
+    pub rim_strong: ui.Color      // composer card edge
+    pub fg: ui.Color              // primary ink
+    pub body: ui.Color            // body prose ink
+    pub muted: ui.Color           // muted secondary ink / placeholder ink
+    pub faint: ui.Color           // faint caption / index ink
+    pub accent: ui.Color          // default Thorbis Electric Blue (Cobalt)
+    pub accent_text: ui.Color     // accessible accent ink
+    pub accent_soft: ui.Color     // opaque tinted cobalt fill
+    pub accent_border: ui.Color   // opaque cobalt rim
+    pub accent_fg: ui.Color
+    pub cta_bg: ui.Color          // monochrome commit action (white on dark, charcoal on light)
+    pub cta_fg: ui.Color
+    pub rec: ui.Color             // recording tally dot / active record fill
+    pub info: ui.Color            // Thorbis info hue (not brand accent)
+    pub olive: ui.Color           // quiet place mark
+    pub forest: ui.Color          // quiet place mark
+    pub pumpkin: ui.Color         // quiet place mark
+    pub burnt: ui.Color           // quiet place mark
+    pub ok: ui.Color
+    pub ok_bg: ui.Color
+    pub warn: ui.Color
+    pub warn_bg: ui.Color
+    pub danger: ui.Color
+    pub danger_bg: ui.Color
+    pub neutral_pill_bg: ui.Color
+    pub art_bg: ui.Color          // dotted illustration canvas base
+    pub pad_scale: f32
+}
+
+pub fn accent_color(accent: AccentKind, light: bool) -> ui.Color {
+    match accent {
+        .Cobalt => if light { ui.Color.from_rgb(0x325FD0u32, 1.0) } else { ui.Color.from_rgb(0x507CF0u32, 1.0) }
+        .Amber => if light { ui.Color.from_rgb(0xB45309u32, 1.0) } else { ui.Color.from_rgb(0xF59E0Bu32, 1.0) }
+        .Emerald => if light { ui.Color.from_rgb(0x047857u32, 1.0) } else { ui.Color.from_rgb(0x34D399u32, 1.0) }
+        .Rose => if light { ui.Color.from_rgb(0xBE123Cu32, 1.0) } else { ui.Color.from_rgb(0xFB7185u32, 1.0) }
+    }
+}
+
+pub fn palette_full(tk: ThemeKind, ak: AccentKind, dk: DensityKind) -> Palette {
+    let pad_scale = match dk { .Compact => 0.88, .Comfortable => 1.0, .Spacious => 1.15 }
+    let light = tk == .Light
+    let acc = accent_color(ak, light)
+    let acc_text = match ak {
+        .Cobalt => if light { ui.Color.from_rgb(0x274EB3u32, 1.0) } else { ui.Color.from_rgb(0x789BF6u32, 1.0) }
+        _ => acc
+    }
+    let acc_soft = match (tk, ak) {
+        (.Dark, .Cobalt) => ui.Color.from_rgb(0x16223Bu32, 1.0)
+        (.Obsidian, .Cobalt) => ui.Color.from_rgb(0x121C33u32, 1.0)
+        (.Light, .Cobalt) => ui.Color.from_rgb(0xE6ECFBu32, 1.0)
+        (.Dark, _) => ui.Color.mix_srgb(ui.Color.from_rgb(0x171717u32, 1.0), acc, 0.16)
+        (.Obsidian, _) => ui.Color.mix_srgb(ui.Color.from_rgb(0x121212u32, 1.0), acc, 0.18)
+        (.Light, _) => ui.Color.mix_srgb(ui.Color.from_rgb(0xFDFCFAu32, 1.0), acc, 0.12)
+    }
+    let acc_border = match (tk, ak) {
+        (.Dark, .Cobalt) => ui.Color.from_rgb(0x2A4785u32, 1.0)
+        (.Obsidian, .Cobalt) => ui.Color.from_rgb(0x27417Au32, 1.0)
+        (.Light, .Cobalt) => ui.Color.from_rgb(0x9BB3ECu32, 1.0)
+        (.Dark, _) => ui.Color.mix_srgb(ui.Color.from_rgb(0x171717u32, 1.0), acc, 0.36)
+        (.Obsidian, _) => ui.Color.mix_srgb(ui.Color.from_rgb(0x121212u32, 1.0), acc, 0.40)
+        (.Light, _) => ui.Color.mix_srgb(ui.Color.from_rgb(0xFDFCFAu32, 1.0), acc, 0.34)
+    }
+    let p_olive = ui.Color.from_rgb(0x6D7A4Fu32, 1.0)
+    let p_forest = ui.Color.from_rgb(0x466B52u32, 1.0)
+    let p_pumpkin = ui.Color.from_rgb(0xB76E36u32, 1.0)
+    let p_burnt = ui.Color.from_rgb(0x9E563Bu32, 1.0)
+    match tk {
+        .Dark => Palette {
+            theme_kind: .Dark
+            theme: .Dark
+            light: false
+            canvas: ui.Color.from_rgb(0x0A0A0Au32, 1.0)
+            sheet: ui.Color.from_rgb(0x171717u32, 1.0)
+            panel_raised: ui.Color.from_rgb(0x1E1E20u32, 1.0)
+            field: ui.Color.from_rgb(0x080808u32, 1.0)
+            hover: ui.Color.from_rgb(0x232325u32, 1.0)
+            selected: ui.Color.from_rgb(0x2A2A2Du32, 1.0)
+            sheet_border: ui.Color.from_rgb(0x262628u32, 1.0)
+            border: ui.Color.from_rgb(0x262628u32, 1.0)
+            rim: ui.Color.from_rgb(0x303033u32, 1.0)
+            rim_strong: ui.Color.from_rgb(0x3F3F44u32, 1.0)
+            fg: ui.Color.from_rgb(0xF7F4EEu32, 1.0)
+            body: ui.Color.from_rgb(0xE6ECF4u32, 1.0)
+            muted: ui.Color.from_rgb(0xB7B7B7u32, 1.0)
+            faint: ui.Color.from_rgb(0x808085u32, 1.0)
+            accent: acc
+            accent_text: acc_text
+            accent_soft: acc_soft
+            accent_border: acc_border
+            accent_fg: ui.Color.from_rgb(0xFFFFFFu32, 1.0)
+            cta_bg: ui.Color.from_rgb(0xF7F4EEu32, 1.0)
+            cta_fg: ui.Color.from_rgb(0x0A0A0Au32, 1.0)
+            rec: ui.Color.from_rgb(0xE5484Du32, 1.0)
+            info: ui.Color.from_rgb(0x3B82F6u32, 1.0)
+            olive: p_olive
+            forest: p_forest
+            pumpkin: p_pumpkin
+            burnt: p_burnt
+            ok: ui.Color.from_rgb(0x16A34Au32, 1.0)
+            ok_bg: ui.Color.from_rgb(0x11281Au32, 1.0)
+            warn: ui.Color.from_rgb(0xFFB800u32, 1.0)
+            warn_bg: ui.Color.from_rgb(0x2E250Bu32, 1.0)
+            danger: ui.Color.from_rgb(0xE5484Du32, 1.0)
+            danger_bg: ui.Color.from_rgb(0x311618u32, 1.0)
+            neutral_pill_bg: ui.Color.from_rgb(0x2A2A2Du32, 1.0)
+            art_bg: ui.Color.from_rgb(0x0A0A0Au32, 1.0)
+            pad_scale
+        }
+        .Obsidian => Palette {
+            theme_kind: .Obsidian
+            theme: .Dark
+            light: false
+            canvas: ui.Color.from_rgb(0x000000u32, 1.0)
+            sheet: ui.Color.from_rgb(0x121212u32, 1.0)
+            panel_raised: ui.Color.from_rgb(0x19191Bu32, 1.0)
+            field: ui.Color.from_rgb(0x050505u32, 1.0)
+            hover: ui.Color.from_rgb(0x1D1D20u32, 1.0)
+            selected: ui.Color.from_rgb(0x252529u32, 1.0)
+            sheet_border: ui.Color.from_rgb(0x212124u32, 1.0)
+            border: ui.Color.from_rgb(0x212124u32, 1.0)
+            rim: ui.Color.from_rgb(0x2C2C30u32, 1.0)
+            rim_strong: ui.Color.from_rgb(0x3B3B40u32, 1.0)
+            fg: ui.Color.from_rgb(0xF7F4EEu32, 1.0)
+            body: ui.Color.from_rgb(0xE6ECF4u32, 1.0)
+            muted: ui.Color.from_rgb(0xB7B7B7u32, 1.0)
+            faint: ui.Color.from_rgb(0x808085u32, 1.0)
+            accent: acc
+            accent_text: acc_text
+            accent_soft: acc_soft
+            accent_border: acc_border
+            accent_fg: ui.Color.from_rgb(0xF7F4EEu32, 1.0)
+            cta_bg: ui.Color.from_rgb(0xF7F4EEu32, 1.0)
+            cta_fg: ui.Color.from_rgb(0x000000u32, 1.0)
+            rec: ui.Color.from_rgb(0xE5484Du32, 1.0)
+            info: ui.Color.from_rgb(0x3B82F6u32, 1.0)
+            olive: p_olive
+            forest: p_forest
+            pumpkin: p_pumpkin
+            burnt: p_burnt
+            ok: ui.Color.from_rgb(0x16A34Au32, 1.0)
+            ok_bg: ui.Color.from_rgb(0x0D2014u32, 1.0)
+            warn: ui.Color.from_rgb(0xFFB800u32, 1.0)
+            warn_bg: ui.Color.from_rgb(0x261E09u32, 1.0)
+            danger: ui.Color.from_rgb(0xE5484Du32, 1.0)
+            danger_bg: ui.Color.from_rgb(0x291214u32, 1.0)
+            neutral_pill_bg: ui.Color.from_rgb(0x232327u32, 1.0)
+            art_bg: ui.Color.from_rgb(0x000000u32, 1.0)
+            pad_scale
+        }
+        .Light => Palette {
+            theme_kind: .Light
+            theme: .Light
+            light: true
+            canvas: ui.Color.from_rgb(0xF7F4EEu32, 1.0)
+            sheet: ui.Color.from_rgb(0xFDFCFAu32, 1.0)
+            panel_raised: ui.Color.from_rgb(0xFFFFFFu32, 1.0)
+            field: ui.Color.from_rgb(0xECE7DEu32, 1.0)
+            hover: ui.Color.from_rgb(0xEFEAE1u32, 1.0)
+            selected: ui.Color.from_rgb(0xE6E0D5u32, 1.0)
+            sheet_border: ui.Color.from_rgb(0xDDD7CCu32, 1.0)
+            border: ui.Color.from_rgb(0xE2DDD3u32, 1.0)
+            rim: ui.Color.from_rgb(0xD4CEC2u32, 1.0)
+            rim_strong: ui.Color.from_rgb(0xC0B9ABu32, 1.0)
+            fg: ui.Color.from_rgb(0x2B251Fu32, 1.0)
+            body: ui.Color.from_rgb(0x4A433Bu32, 1.0)
+            muted: ui.Color.from_rgb(0x6E665Cu32, 1.0)
+            faint: ui.Color.from_rgb(0x857D72u32, 1.0)
+            accent: acc
+            accent_text: acc_text
+            accent_soft: acc_soft
+            accent_border: acc_border
+            accent_fg: ui.Color.from_rgb(0xFFFFFFu32, 1.0)
+            cta_bg: ui.Color.from_rgb(0x2B251Fu32, 1.0)
+            cta_fg: ui.Color.from_rgb(0xF7F4EEu32, 1.0)
+            rec: ui.Color.from_rgb(0xC81E1Eu32, 1.0)
+            info: ui.Color.from_rgb(0x2563EBu32, 1.0)
+            olive: p_olive
+            forest: p_forest
+            pumpkin: p_pumpkin
+            burnt: p_burnt
+            ok: ui.Color.from_rgb(0x15803Du32, 1.0)
+            ok_bg: ui.Color.from_rgb(0xE4F4EAu32, 1.0)
+            warn: ui.Color.from_rgb(0xA16207u32, 1.0)
+            warn_bg: ui.Color.from_rgb(0xFBF0D9u32, 1.0)
+            danger: ui.Color.from_rgb(0xC81E1Eu32, 1.0)
+            danger_bg: ui.Color.from_rgb(0xFBE7E7u32, 1.0)
+            neutral_pill_bg: ui.Color.from_rgb(0xECE7DEu32, 1.0)
+            art_bg: ui.Color.from_rgb(0xECE7DEu32, 1.0)
+            pad_scale
+        }
+    }
+}
+
+pub fn theme_from_str(s: str) -> ThemeKind {
+    if s == "light" { .Light }
+    else if s == "obsidian" { .Obsidian }
+    else { .Dark }
+}
+
+pub fn accent_from_str(s: str) -> AccentKind {
+    if s == "amber" { .Amber }
+    else if s == "emerald" { .Emerald }
+    else if s == "rose" { .Rose }
+    else { .Cobalt }
+}
+
+pub fn density_from_str(s: str) -> DensityKind {
+    if s == "compact" { .Compact }
+    else if s == "spacious" { .Spacious }
+    else { .Comfortable }
+}
+
+pub fn is_narrow(w: f32) -> bool { w < 760.0 }
+pub fn is_compact(w: f32) -> bool { w < 1080.0 }
+
+pub fn font_body(pt: f32) -> ui.Font { ui.Font.sized(pt, ui.FACE_REGULAR) }
+pub fn font_strong(pt: f32) -> ui.Font { ui.Font.sized(pt, ui.FACE_MEDIUM) }
+pub fn font_center(pt: f32, strong: bool) -> ui.Font {
+    ui.Font.aligned(pt, if strong { ui.FACE_MEDIUM } else { ui.FACE_REGULAR }, .Center)
+}
+pub fn font_mono(pt: f32) -> ui.Font {
+    let f = ui.Font.sized(pt, ui.FACE_TABULAR_MONO)
+    ui.Font { tabular_digits: true, ..f }
+}
+pub fn font_num(pt: f32, strong: bool) -> ui.Font {
+    let f = ui.Font.sized(pt, if strong { ui.FACE_MEDIUM } else { ui.FACE_REGULAR })
+    ui.Font { tabular_digits: true, ..f }
+}
+
+pub fn floating_sheet_style(p: Palette) -> ui.Style {
+    ui.Style {
+        bg: .Some(p.sheet)
+        border: .Some(p.sheet_border)
+        border_w: 1.0
+        radius: 14.0
+        clip_children: true
+        shadow_blur: if p.light { 8.0 } else { 4.0 }
+        shadow_dy: 1.0
+        shadow_alpha: if p.light { 0.06 } else { 0.28 }
+    }
+}
+
+pub fn sheet_style(p: Palette) -> ui.Style {
+    floating_sheet_style(p)
+}
+
+pub fn group_card_style(p: Palette) -> ui.Style {
+    ui.Style {
+        bg: .Some(p.panel_raised)
+        border: .Some(p.border)
+        border_w: 1.0
+        radius: 12.0
+        clip_children: true
+    }
+}
+
+pub fn surface_card(p: Palette, pad_pt: f32) -> ui.Style {
+    let pd = pad_pt * p.pad_scale
+    ui.Style {
+        bg: .Some(p.panel_raised)
+        border: .Some(p.border)
+        border_w: 1.0
+        radius: 12.0
+        pad: ui.Insets.all(pd)
+    }
+}
+
+pub fn input_well_bg(p: Palette) -> ui.Color {
+    if p.light { ui.Color.mix_srgb(p.sheet, p.field, 0.68) } else { ui.Color.mix_srgb(p.sheet, p.panel_raised, 0.78) }
+}
+
+pub fn seg_track_bg(p: Palette) -> ui.Color {
+    if p.light { ui.Color.mix_srgb(p.sheet, p.field, 0.85) } else { ui.Color.mix_srgb(p.sheet, p.canvas, 0.45) }
+}
+
+pub fn seg_track_style(p: Palette) -> ui.Style {
+    ui.Style {
+        bg: .Some(seg_track_bg(p))
+        border: .Some(p.border)
+        border_w: 1.0
+        radius: 9.0
+    }
+}
+
+pub fn surface_well(p: Palette, pad_pt: f32) -> ui.Style {
+    let pd = pad_pt * p.pad_scale
+    ui.Style {
+        bg: .Some(input_well_bg(p))
+        border: .Some(p.border)
+        border_w: 1.0
+        radius: 9.0
+        pad: ui.Insets.all(pd)
+    }
+}
+
+pub fn keycap_pill<Msg>(mut v: ui.View<Msg>, key: str, label: str, p: Palette) {
+    let cap_st = v.style(ui.Style {
+        bg: .Some(seg_track_bg(p))
+        border: .Some(p.border)
+        border_w: 1.0
+        radius: 5.0
+        pad: ui.Insets.xy(5.5, 2.0)
+    })
+    let txt_st = v.style(ui.Style {
+        color: .Some(p.muted)
+        font: font_mono(10.5)
+    })
+    v.row(key, ui.Box { w: .Hug, align: .Center, justify: .Center, style: cap_st }) { mut v =>
+        v.text("${key}_t", label, txt_st)
+    }
+}
+
+pub fn surface_inset(p: Palette, pad_pt: f32) -> ui.Style {
+    let pd = pad_pt * p.pad_scale
+    ui.Style {
+        bg: .Some(input_well_bg(p))
+        border: .Some(p.border)
+        border_w: 1.0
+        radius: 9.0
+        pad: ui.Insets.all(pd)
+    }
+}
+
+pub fn commit_btn_style(p: Palette) -> ui.Style {
+    ui.Style {
+        bg: .Some(p.cta_bg)
+        hover_bg: .Some(ui.Color.mix_srgb(p.cta_bg, p.sheet, 0.10))
+        pressed_bg: .Some(ui.Color.mix_srgb(p.cta_bg, p.sheet, 0.18))
+        color: .Some(p.cta_fg)
+        border: .Some(if p.light { p.rim_strong } else { p.cta_bg })
+        border_w: 1.0
+        radius: 9.0
+        pad: ui.Insets.xy(13.0, 6.0)
+        font: font_center(12.5, true)
+        shadow_blur: 2.0
+        shadow_dy: 1.0
+        shadow_alpha: if p.light { 0.12 } else { 0.22 }
+    }
+}
+
+pub fn subtle_btn_style(p: Palette) -> ui.Style {
+    ui.Style {
+        bg: .Some(p.panel_raised)
+        hover_bg: .Some(p.selected)
+        pressed_bg: .Some(p.selected)
+        color: .Some(p.fg)
+        border: .Some(p.rim)
+        border_w: 1.0
+        radius: 9.0
+        pad: ui.Insets.xy(12.0, 6.0)
+        font: font_center(12.5, true)
+    }
+}
+
+pub fn quiet_btn_style(p: Palette) -> ui.Style {
+    ui.Style {
+        bg: .Some(ui.Color.clear())
+        hover_bg: .Some(p.hover)
+        pressed_bg: .Some(p.selected)
+        color: .Some(p.muted)
+        radius: 9.0
+        pad: ui.Insets.xy(10.0, 6.0)
+        font: font_center(12.5, false)
+    }
+}
+
+pub fn circle_icon_btn_style(p: Palette) -> ui.Style {
+    ui.Style {
+        bg: .Some(ui.Color.clear())
+        hover_bg: .Some(p.hover)
+        pressed_bg: .Some(p.selected)
+        radius: 999.0
+    }
+}
+
+pub fn round_icon_btn_style(p: Palette) -> ui.Style {
+    ui.Style {
+        bg: .Some(p.panel_raised)
+        hover_bg: .Some(p.selected)
+        pressed_bg: .Some(p.selected)
+        border: .Some(p.border)
+        border_w: 1.0
+        radius: 999.0
+    }
+}
+
+pub fn quiet_tab_style(p: Palette, active: bool) -> ui.Style {
+    ui.Style {
+        bg: .Some(if active { p.selected } else { ui.Color.clear() })
+        hover_bg: .Some(if active { p.selected } else { p.hover })
+        pressed_bg: .Some(p.selected)
+        color: .Some(if active { p.fg } else { p.muted })
+        radius: 8.0
+        pad: ui.Insets.xy(10.0, 5.0)
+        font: font_center(12.0, active)
+    }
+}
+
+pub fn nav_item_style(p: Palette, active: bool) -> ui.Style {
+    ui.Style {
+        bg: .Some(if active { p.selected } else { ui.Color.clear() })
+        hover_bg: .Some(if active { p.selected } else { p.hover })
+        pressed_bg: .Some(p.selected)
+        color: .Some(if active { p.fg } else { p.body })
+        radius: 8.0
+        pad: ui.Insets.xy(10.0, 6.5 * p.pad_scale)
+        font: if active { font_strong(13.0) } else { font_body(13.0) }
+    }
+}
+
+pub fn settings_nav_item_style(p: Palette, active: bool) -> ui.Style {
+    ui.Style {
+        bg: .Some(if active { p.selected } else { ui.Color.clear() })
+        hover_bg: .Some(if active { p.selected } else { p.hover })
+        pressed_bg: .Some(p.selected)
+        color: .Some(if active { p.fg } else { p.body })
+        radius: 8.0
+        pad: ui.Insets.xy(10.0, 6.5 * p.pad_scale)
+        font: if active { font_strong(13.0) } else { font_body(13.0) }
+    }
+}
+
+pub fn chip_style(p: Palette, active: bool) -> ui.Style {
+    ui.Style {
+        bg: .Some(if active { p.selected } else { ui.Color.clear() })
+        hover_bg: .Some(if active { p.selected } else { p.hover })
+        pressed_bg: .Some(p.selected)
+        color: .Some(if active { p.fg } else { p.muted })
+        radius: 8.0
+        pad: ui.Insets.xy(11.0, 5.5)
+        font: font_center(12.5, active)
+    }
+}
+
+pub fn divider_h<Msg>(mut v: ui.View<Msg>, key: str, p: Palette) {
+    v.rect(key, ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(p.border) }) })
+}
+
+pub fn divider_v<Msg>(mut v: ui.View<Msg>, key: str, p: Palette) {
+    v.rect(key, ui.Box { w: .Fixed { pt: 1.0 }, h: .Fill, style: v.style(ui.Style { bg: .Some(p.border) }) })
+}
+
+// Real container-backed badge pill so background quads ALWAYS render cleanly on D3D12
+pub fn badge_pill_filled<Msg>(mut v: ui.View<Msg>, key: str, label: str, fg_col: ui.Color, bg_col: ui.Color) {
+    let pill_st = v.style(ui.Style {
+        bg: .Some(bg_col)
+        radius: 5.5
+        pad: ui.Insets.xy(6.5, 2.0)
+    })
+    let txt_st = v.style(ui.Style {
+        color: .Some(fg_col)
+        font: font_strong(10.5)
+    })
+    v.row(key, ui.Box { w: .Hug, align: .Center, style: pill_st }) { mut v =>
+        v.text("${key}_t", label, txt_st)
+    }
+}
+
+pub fn badge_pill<Msg>(mut v: ui.View<Msg>, key: str, label: str, tint: ui.Color) {
+    let bg_col = ui.Color.mix_srgb(ui.Color.from_rgb(0x161619u32, 1.0), tint, 0.16)
+    badge_pill_filled(mut v, key, label, tint, bg_col)
+}
+
+pub fn borderless_text_field<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    placeholder: str,
+    f: ui.TextField,
+    h_pt: f32,
+    font_pt: f32,
+    p: Palette,
+    send: |move ui.FieldChange| -> Msg
+) {
+    let id = v.scope_id().child(key)
+    let is_empty = f.value.len() == 0
+    let st = v.style(ui.Style {
+        bg: .Some(ui.Color.clear())
+        border: .Some(ui.Color.clear())
+        border_w: 0.0
+        pad: ui.Insets.xy(2.0, 4.0)
+        color: .Some(if is_empty { p.muted } else { p.fg })
+        caret_ink: .Some(p.fg)
+        font: font_body(font_pt)
+        focus_for: id
+    })
+    v.text_field(
+        key,
+        placeholder,
+        f,
+        ui.FieldSpec { w: .Fill, h: .Fixed { pt: h_pt }, font: .Some(font_body(font_pt)), style: st },
+        |move c| send(move c)
+    )
+}
+
+pub fn status_word<Msg>(mut v: ui.View<Msg>, key: str, label: str, dot_color: ui.Color, text_color: ui.Color) {
+    v.row(key, ui.Box { w: .Hug, align: .Center, gap: 6.0 }) { mut v =>
+        producer_studio.icons.draw_dot(mut v, "${key}_d", 6.0, dot_color)
+        v.text("${key}_t", label, v.style(ui.Style { color: .Some(text_color), font: font_strong(12.0) }))
+    }
+}
+
+pub fn inset_text_field<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    placeholder: str,
+    f: ui.TextField,
+    h_pt: f32,
+    p: Palette,
+    send: |move ui.FieldChange| -> Msg
+) {
+    let well_st = v.style(ui.Style {
+        bg: .Some(input_well_bg(p))
+        border: .Some(p.rim)
+        border_w: 1.0
+        radius: 9.0
+        pad: ui.Insets.xy(10.0, 3.0)
+    })
+    v.row("${key}_well", ui.Box { w: .Fill, align: .Center, style: well_st }) { mut v =>
+        borderless_text_field(mut v, key, placeholder, f, h_pt, 13.0, p, send)
+    }
+}
+
+pub fn inset_text_field_focused<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    placeholder: str,
+    f: ui.TextField,
+    h_pt: f32,
+    p: Palette,
+    send: |move ui.FieldChange| -> Msg
+) {
+    let well_st = v.style(ui.Style {
+        bg: .Some(input_well_bg(p))
+        border: .Some(p.accent)
+        border_w: 2.0
+        radius: 9.0
+        pad: ui.Insets.xy(11.0, 3.5)
+    })
+    v.row("${key}_well", ui.Box { w: .Fill, align: .Center, style: well_st }) { mut v =>
+        borderless_text_field(mut v, key, placeholder, f, h_pt, 13.5, p, send)
+    }
+}
+
+pub fn toggle_pill<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    checked: bool,
+    move msg: Msg,
+    p: Palette
+) {
+    let track_bg = if checked { p.accent } else { if p.light { p.rim_strong } else { p.selected } }
+    let thumb_bg = ui.Color.from_rgb(0xFFFFFFu32, 1.0)
+    let track_st = v.style(ui.Style {
+        bg: .Some(track_bg)
+        radius: 999.0
+        pad: ui.Insets.all(2.0)
+    })
+    let thumb_st = v.style(ui.Style {
+        bg: .Some(thumb_bg)
+        radius: 999.0
+    })
+    v.row(key, ui.Box { w: .Fixed { pt: 32.0 }, h: .Fixed { pt: 18.0 }, align: .Center, style: track_st }) { mut v =>
+        v.on_click(move msg)
+        if checked {
+            v.spacer("${key}_sp", .Fill, .Fixed { pt: 1.0 })
+        }
+        v.rect("${key}_th", ui.Box { w: .Fixed { pt: 14.0 }, h: .Fixed { pt: 14.0 }, style: thumb_st })
+    }
+}
+
+pub fn checkbox_inline<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    label: str,
+    checked: bool,
+    move msg: Msg,
+    p: Palette
+) {
+    let row_st = v.style(ui.Style {
+        bg: .Some(ui.Color.clear())
+        hover_bg: .Some(p.hover)
+        radius: 6.0
+        pad: ui.Insets.xy(4.0, 3.0)
+    })
+    let box_st = v.style(ui.Style {
+        bg: .Some(if checked { p.accent } else { p.field })
+        border: .Some(if checked { p.accent } else { p.rim_strong })
+        border_w: 1.0
+        radius: 4.5
+    })
+    let lbl_st = v.style(ui.Style { color: .Some(p.body), font: font_body(12.5) })
+    v.row(key, ui.Box { w: .Hug, align: .Center, gap: 7.0, style: row_st }) { mut v =>
+        v.on_click(move msg)
+        v.stack("${key}_b", ui.Box { w: .Fixed { pt: 16.0 }, h: .Fixed { pt: 16.0 }, align: .Center, justify: .Center, style: box_st }) { mut v =>
+            if checked {
+                v.canvas_static("${key}_ck", ui.Size { w: 12.0, h: 12.0 }) { mut c =>
+                    let st = ui.canvas.StrokeStyle { width: 1.8, ink: ui.Color.from_rgb(0xFFFFFFu32, 1.0) }
+                    c.line(ui.canvas.Pt { x: 2.2, y: 6.2 }, ui.canvas.Pt { x: 4.9, y: 9.0 }, st)
+                    c.line(ui.canvas.Pt { x: 4.9, y: 9.0 }, ui.canvas.Pt { x: 9.8, y: 3.4 }, st)
+                }
+            }
+        }
+        v.text("${key}_l", label, lbl_st)
+    }
+}
+
+pub fn neutral_icon_btn<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    kind: producer_studio.icons.IconKind,
+    box_pt: f32,
+    icon_pt: f32,
+    ink: ui.Color,
+    move msg: Msg,
+    st: ui.StyleId
+) {
+    v.row(key, ui.Box { w: .Fixed { pt: box_pt }, h: .Fixed { pt: box_pt }, align: .Center, justify: .Center, style: st }) { mut v =>
+        v.on_click(move msg)
+        producer_studio.icons.draw_icon(mut v, "${key}_ic", kind, icon_pt, ink)
+    }
+}
+
+pub fn segmented_pill_style(p: Palette, active: bool) -> ui.Style {
+    ui.Style {
+        bg: .Some(if active { if p.light { p.panel_raised } else { p.selected } } else { ui.Color.clear() })
+        hover_bg: .Some(if active { if p.light { p.panel_raised } else { p.selected } } else { p.hover })
+        pressed_bg: .Some(p.selected)
+        color: .Some(if active { p.fg } else { p.muted })
+        border: .Some(if active { p.rim } else { ui.Color.clear() })
+        border_w: if active { 1.0 } else { 0.0 }
+        radius: 7.0
+        pad: ui.Insets.xy(10.0, 4.5)
+        font: font_center(12.0, active)
+    }
+}
+
+pub fn accent_btn_style(p: Palette) -> ui.Style {
+    ui.Style {
+        bg: .Some(p.accent)
+        hover_bg: .Some(ui.Color.mix_srgb(p.accent, ui.Color.from_rgb(0xFFFFFFu32, 1.0), 0.14))
+        pressed_bg: .Some(ui.Color.mix_srgb(p.accent, ui.Color.from_rgb(0x000000u32, 1.0), 0.12))
+        color: .Some(ui.Color.from_rgb(0xFFFFFFu32, 1.0))
+        radius: 8.0
+        pad: ui.Insets.xy(12.0, 6.0)
+        font: font_center(12.0, true)
+    }
+}
+
+pub fn primary_btn_style(p: Palette) -> ui.Style { commit_btn_style(p) }
+pub fn ghost_btn_style(p: Palette) -> ui.Style { subtle_btn_style(p) }
+pub fn nav_tab_style(p: Palette, active: bool) -> ui.Style { quiet_tab_style(p, active) }
+
+test "thorbis_palette_contrast_dark_obsidian_light" {
+    let dark_fg = bloodshot_core.verify.wcag_contrast_ratio(247, 244, 238, 23, 23, 23)
+    let dark_body = bloodshot_core.verify.wcag_contrast_ratio(230, 236, 244, 23, 23, 23)
+    let dark_muted = bloodshot_core.verify.wcag_contrast_ratio(183, 183, 183, 23, 23, 23)
+    let dark_cta = bloodshot_core.verify.wcag_contrast_ratio(10, 10, 10, 247, 244, 238)
+    let dark_acc_tx = bloodshot_core.verify.wcag_contrast_ratio(120, 155, 246, 23, 23, 23)
+    assert dark_fg >= 15.0
+    assert dark_body >= 13.0
+    assert dark_muted >= 7.0
+    assert dark_cta >= 15.0
+    assert dark_acc_tx >= 5.5
+
+    let obs_fg = bloodshot_core.verify.wcag_contrast_ratio(247, 244, 238, 18, 18, 18)
+    let obs_cta = bloodshot_core.verify.wcag_contrast_ratio(0, 0, 0, 247, 244, 238)
+    assert obs_fg >= 15.0
+    assert obs_cta >= 18.0
+
+    let light_fg = bloodshot_core.verify.wcag_contrast_ratio(43, 37, 31, 253, 252, 250)
+    let light_body = bloodshot_core.verify.wcag_contrast_ratio(74, 67, 59, 253, 252, 250)
+    let light_muted = bloodshot_core.verify.wcag_contrast_ratio(110, 102, 92, 253, 252, 250)
+    let light_cta = bloodshot_core.verify.wcag_contrast_ratio(247, 244, 238, 43, 37, 31)
+    let light_acc = bloodshot_core.verify.wcag_contrast_ratio(50, 95, 208, 253, 252, 250)
+    assert light_fg >= 14.0
+    assert light_body >= 8.0
+    assert light_muted >= 4.5
+    assert light_cta >= 13.0
+    assert light_acc >= 5.0
+}

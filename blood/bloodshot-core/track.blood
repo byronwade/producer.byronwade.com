@@ -1,0 +1,350 @@
+// Pure-Blood coarse-to-fine 2D ROI subject tracker using zero-mean normalized
+// cross-correlation (NCC) with parabolic sub-pixel refinement.
+namespace bloodshot_core.track
+
+@derive(Copy, std.Json)
+pub struct TrackRoi {
+    pub x: f64
+    pub y: f64
+    pub w: f64
+    pub h: f64
+}
+
+@derive(Copy, std.Json)
+pub struct TrackConfig {
+    pub search_radius: i32 = 28
+    pub min_confidence: f32 = 0.45
+    pub adapt_rate: f32 = 0.08
+}
+
+pub fn TrackConfig.default() -> TrackConfig {
+    TrackConfig {
+        search_radius: 28
+        min_confidence: 0.45
+        adapt_rate: 0.08
+    }
+}
+
+@derive(Copy, std.Json)
+pub struct TrackSample {
+    pub frame: u64
+    pub x: f64
+    pub y: f64
+    pub w: f64
+    pub h: f64
+    pub cx: f64
+    pub cy: f64
+    pub confidence: f32
+    pub lost: bool
+}
+
+priv fn sample_patch(
+    frame: [u8],
+    fw: u64,
+    fh: u64,
+    ox: f64,
+    oy: f64,
+    tw: u64,
+    th: u64,
+    stride_x: f64,
+    stride_y: f64,
+    mut out: Vec<f32>
+) {
+    let max_x = if fw > 0 { (fw - 1).to_f64() } else { 0.0 }
+    let max_y = if fh > 0 { (fh - 1).to_f64() } else { 0.0 }
+    for py in 0..th {
+        let sy = std.num.clamp<f64>(oy + py.to_f64() * stride_y, 0.0, max_y)
+        let y0 = std.f64.floor(sy).to_u64()
+        let y1 = std.num.min<u64>(y0 + 1, fh - 1)
+        let fy = (sy - y0.to_f64()).to_f32()
+        for px in 0..tw {
+            let sx = std.num.clamp<f64>(ox + px.to_f64() * stride_x, 0.0, max_x)
+            let x0 = std.f64.floor(sx).to_u64()
+            let x1 = std.num.min<u64>(x0 + 1, fw - 1)
+            let fx = (sx - x0.to_f64()).to_f32()
+            let p00 = frame[y0 * fw + x0].to_f32()
+            let p10 = frame[y0 * fw + x1].to_f32()
+            let p01 = frame[y1 * fw + x0].to_f32()
+            let p11 = frame[y1 * fw + x1].to_f32()
+            let top = p00 + (p10 - p00) * fx
+            let bot = p01 + (p11 - p01) * fx
+            out[py * tw + px] = top + (bot - top) * fy
+        }
+    }
+}
+
+priv fn zero_mean_norm(buf: [f32], mut zm: Vec<f32>) -> f32 {
+    let n = buf.len()
+    if n == 0 { return 0.0 }
+    let sum: f32 = 0.0
+    for i in 0..n { sum += buf[i] }
+    let mean = sum / n.to_f32()
+    let sq: f32 = 0.0
+    for i in 0..n {
+        let d = buf[i] - mean
+        zm[i] = d
+        sq += d * d
+    }
+    std.f32.sqrt(sq)
+}
+
+priv fn eval_ncc(
+    frame: [u8],
+    fw: u64,
+    fh: u64,
+    ox: f64,
+    oy: f64,
+    tw: u64,
+    th: u64,
+    stride_x: f64,
+    stride_y: f64,
+    tpl_zm: [f32],
+    tpl_norm: f32,
+    mut scratch: Vec<f32>
+) -> f32 {
+    if tpl_norm < 0.001 { return 0.0 }
+    sample_patch(frame, fw, fh, ox, oy, tw, th, stride_x, stride_y, mut scratch)
+    let n = scratch.len()
+    let sum: f32 = 0.0
+    for i in 0..n { sum += scratch[i] }
+    let mean = sum / n.to_f32()
+    let dot: f32 = 0.0
+    let sq: f32 = 0.0
+    for i in 0..n {
+        let d = scratch[i] - mean
+        dot += d * tpl_zm[i]
+        sq += d * d
+    }
+    let norm = std.f32.sqrt(sq)
+    if norm < 0.001 { return 0.0 }
+    std.num.clamp<f32>(dot / (norm * tpl_norm), -1.0, 1.0)
+}
+
+priv fn parabolic_offset(left: f32, mid: f32, right: f32) -> f64 {
+    let denom = left - 2.0 * mid + right
+    if std.f32.abs(denom) < 0.00001 { return 0.0 }
+    std.num.clamp<f32>(0.5 * (left - right) / denom, -0.5, 0.5).to_f64()
+}
+
+pub fn track_sequence(
+    frames: [Vec<u8>],
+    width: u64,
+    height: u64,
+    start_frame: u64,
+    initial: TrackRoi,
+    cfg: TrackConfig
+) -> Vec<TrackSample> {
+    let out: Vec<TrackSample> = []
+    if frames.len() == 0 || width < 8 || height < 8 {
+        return out
+    }
+    let expected = width * height
+    if frames[0].len() < expected {
+        return out
+    }
+
+    let fw = width.to_f64()
+    let fh = height.to_f64()
+    let rw = std.num.min<f64>(std.num.max<f64>(initial.w, 8.0), fw)
+    let rh = std.num.min<f64>(std.num.max<f64>(initial.h, 8.0), fh)
+    let max_ox = std.num.max<f64>(fw - rw, 0.0)
+    let max_oy = std.num.max<f64>(fh - rh, 0.0)
+    let cur_x = std.num.clamp<f64>(initial.x, 0.0, max_ox)
+    let cur_y = std.num.clamp<f64>(initial.y, 0.0, max_oy)
+
+    let tw = std.num.clamp<u64>(std.f64.round(rw).to_u64(), 8, 64)
+    let th = std.num.clamp<u64>(std.f64.round(rh).to_u64(), 8, 64)
+    let stride_x = if tw > 1 { (rw - 1.0) / (tw - 1).to_f64() } else { 1.0 }
+    let stride_y = if th > 1 { (rh - 1.0) / (th - 1).to_f64() } else { 1.0 }
+
+    let n = tw * th
+    let tpl = Vec.filled<f32>(n, 0.0)
+    sample_patch(frames[0], width, height, cur_x, cur_y, tw, th, stride_x, stride_y, mut tpl)
+    let tpl_zm = Vec.filled<f32>(n, 0.0)
+    let tpl_norm = zero_mean_norm(tpl, mut tpl_zm)
+    let scratch = Vec.filled<f32>(n, 0.0)
+
+    let radius = std.num.clamp<i32>(cfg.search_radius, 4, 128)
+    let min_conf = std.num.clamp<f32>(cfg.min_confidence, 0.05, 0.99)
+    let adapt = std.num.clamp<f32>(cfg.adapt_rate, 0.0, 0.5)
+
+    out.push(TrackSample {
+        frame: start_frame
+        x: cur_x
+        y: cur_y
+        w: rw
+        h: rh
+        cx: cur_x + rw * 0.5
+        cy: cur_y + rh * 0.5
+        confidence: if tpl_norm >= 0.001 { 1.0 } else { 0.0 }
+        lost: tpl_norm < 0.001
+    })
+
+    for idx in 1..frames.len() {
+        let frame = frames[idx]
+        if frame.len() < expected || tpl_norm < 0.001 {
+            out.push(TrackSample {
+                frame: start_frame + idx
+                x: cur_x
+                y: cur_y
+                w: rw
+                h: rh
+                cx: cur_x + rw * 0.5
+                cy: cur_y + rh * 0.5
+                confidence: 0.0
+                lost: true
+            })
+            continue
+        }
+
+        let best_x = cur_x
+        let best_y = cur_y
+        let best_score = eval_ncc(
+            frame, width, height, cur_x, cur_y, tw, th, stride_x, stride_y, tpl_zm, tpl_norm, mut scratch
+        )
+        let base_x = std.f64.round(cur_x).to_i32()
+        let base_y = std.f64.round(cur_y).to_i32()
+        let dy: i32 = -radius
+        while dy <= radius {
+            let cy = (base_y + dy).to_f64()
+            if cy >= 0.0 && cy <= max_oy {
+                let dx: i32 = -radius
+                while dx <= radius {
+                    let cx = (base_x + dx).to_f64()
+                    if cx >= 0.0 && cx <= max_ox {
+                        let s = eval_ncc(
+                            frame, width, height, cx, cy, tw, th, stride_x, stride_y, tpl_zm, tpl_norm, mut scratch
+                        )
+                        if s > best_score {
+                            best_score = s
+                            best_x = cx
+                            best_y = cy
+                        }
+                    }
+                    dx += 2
+                }
+            }
+            dy += 2
+        }
+
+        let fx0 = std.f64.round(best_x).to_i32()
+        let fy0 = std.f64.round(best_y).to_i32()
+        for fdy in -2i32..=2i32 {
+            let cy = (fy0 + fdy).to_f64()
+            if cy < 0.0 || cy > max_oy { continue }
+            for fdx in -2i32..=2i32 {
+                let cx = (fx0 + fdx).to_f64()
+                if cx < 0.0 || cx > max_ox { continue }
+                let s = eval_ncc(
+                    frame, width, height, cx, cy, tw, th, stride_x, stride_y, tpl_zm, tpl_norm, mut scratch
+                )
+                if s > best_score {
+                    best_score = s
+                    best_x = cx
+                    best_y = cy
+                }
+            }
+        }
+
+        if best_score >= min_conf {
+            let sl = eval_ncc(frame, width, height, std.num.clamp<f64>(best_x - 1.0, 0.0, max_ox), best_y, tw, th, stride_x, stride_y, tpl_zm, tpl_norm, mut scratch)
+            let sr = eval_ncc(frame, width, height, std.num.clamp<f64>(best_x + 1.0, 0.0, max_ox), best_y, tw, th, stride_x, stride_y, tpl_zm, tpl_norm, mut scratch)
+            let su = eval_ncc(frame, width, height, best_x, std.num.clamp<f64>(best_y - 1.0, 0.0, max_oy), tw, th, stride_x, stride_y, tpl_zm, tpl_norm, mut scratch)
+            let sd = eval_ncc(frame, width, height, best_x, std.num.clamp<f64>(best_y + 1.0, 0.0, max_oy), tw, th, stride_x, stride_y, tpl_zm, tpl_norm, mut scratch)
+            cur_x = std.num.clamp<f64>(best_x + parabolic_offset(sl, best_score, sr), 0.0, max_ox)
+            cur_y = std.num.clamp<f64>(best_y + parabolic_offset(su, best_score, sd), 0.0, max_oy)
+
+            if adapt > 0.0 && best_score >= 0.72 {
+                sample_patch(frame, width, height, cur_x, cur_y, tw, th, stride_x, stride_y, mut scratch)
+                let keep = 1.0 - adapt
+                for k in 0..n {
+                    tpl[k] = tpl[k] * keep + scratch[k] * adapt
+                }
+                tpl_norm = zero_mean_norm(tpl, mut tpl_zm)
+            }
+            out.push(TrackSample {
+                frame: start_frame + idx
+                x: cur_x
+                y: cur_y
+                w: rw
+                h: rh
+                cx: cur_x + rw * 0.5
+                cy: cur_y + rh * 0.5
+                confidence: best_score
+                lost: false
+            })
+        } else {
+            out.push(TrackSample {
+                frame: start_frame + idx
+                x: cur_x
+                y: cur_y
+                w: rw
+                h: rh
+                cx: cur_x + rw * 0.5
+                cy: cur_y + rh * 0.5
+                confidence: std.num.max<f32>(best_score, 0.0)
+                lost: true
+            })
+        }
+    }
+    move out
+}
+
+priv fn draw_textured_target(w: u64, h: u64, tx: u64, ty: u64, sz: u64) -> Vec<u8> {
+    let buf = Vec.filled<u8>(w * h, 28)
+    for y in 0..sz {
+        for x in 0..sz {
+            let fx = tx + x
+            let fy = ty + y
+            if fx < w && fy < h {
+                let checker = ((x / 4) + (y / 4)) % 2
+                let grad = ((x * 160) / (if sz > 0 { sz } else { 1 })).to_u8()
+                buf[fy * w + fx] = if checker == 0 { 60 + grad } else { 235 - grad / 2 }
+            }
+        }
+    }
+    move buf
+}
+
+test "tracks_moving_textured_target_accurately" {
+    let w: u64 = 160
+    let h: u64 = 100
+    let sz: u64 = 24
+    let frames: Vec<Vec<u8>> = []
+    for i in 0..12u64 {
+        frames.push(draw_textured_target(w, h, 20 + i * 5, 30 + i * 2, sz))
+    }
+    let samples = track_sequence(frames, w, h, 0, TrackRoi { x: 20.0, y: 30.0, w: 24.0, h: 24.0 }, TrackConfig.default())
+    assert samples.len() == 12
+    for i in 0..12u64 {
+        let s = samples[i]
+        assert !s.lost
+        let ex = (20 + i * 5).to_f64()
+        let ey = (30 + i * 2).to_f64()
+        assert std.f64.abs(s.x - ex) <= 1.0 && std.f64.abs(s.y - ey) <= 1.0
+    }
+}
+
+test "marks_blank_occlusion_as_lost_and_recovers" {
+    let w: u64 = 128
+    let h: u64 = 96
+    let frames = [
+        draw_textured_target(w, h, 40, 32, 20)
+        Vec.filled<u8>(w * h, 12)
+        draw_textured_target(w, h, 44, 34, 20)
+    ]
+    let samples = track_sequence(frames, w, h, 10, TrackRoi { x: 40.0, y: 32.0, w: 20.0, h: 20.0 }, TrackConfig.default())
+    assert !samples[0].lost
+    assert samples[1].lost
+    assert !samples[2].lost
+    assert std.f64.abs(samples[2].x - 44.0) <= 1.0
+    assert std.f64.abs(samples[2].y - 34.0) <= 1.0
+}
+
+test "clamps_out_of_bounds_roi_safely" {
+    let f0 = draw_textured_target(64, 48, 40, 20, 20)
+    let samples = track_sequence([move f0], 64, 48, 0, TrackRoi { x: 100.0, y: -10.0, w: 999.0, h: 2.0 }, TrackConfig.default())
+    assert samples.len() == 1
+    assert samples[0].x >= 0.0 && samples[0].y >= 0.0
+    assert samples[0].w <= 64.0 && samples[0].h >= 8.0
+}

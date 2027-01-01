@@ -1,0 +1,536 @@
+// Crisp 1.45pt minimalist Lucide-style stroke vector icon library + exact studio-ui/logo-mark.svg.
+// Each icon stays at 2-8 GPU strokes inside v.canvas_static (well below CTX_STROKES = 256).
+namespace producer_studio.icons
+
+@derive(Copy, Eq)
+pub enum IconKind {
+    Home
+    NewChat
+    Search
+    Activity
+    Productions
+    Library
+    Team
+    Automations
+    Workspaces
+    Grid
+    ChatBubble
+    Teleprompter
+    User
+    Link
+    Sliders
+    Sidebar
+    Plus
+    Mic
+    MicOff
+    Broadcast
+    Brush
+    Film
+    Cube
+    Clapper
+    Layers
+    Doc
+    Timeline
+    Scopes
+    AudioWave
+    Monitor
+    ChevronDown
+    ChevronLeft
+    ChevronRight
+    ArrowRight
+    ArrowUp
+    MoreDots
+    Close
+    Check
+    Eye
+    EyeOff
+    Trash
+    Refresh
+    RectShape
+    CircleShape
+    TextShape
+    PathShape
+    Wrench
+    Shield
+    Folder
+    Keyboard
+    Info
+    Undo
+    Palette
+    Layout
+    Video
+    Radio
+    HardDrive
+    FileBox
+    Download
+    Copy
+    Quote
+    Branch
+    Bookmark
+    Cursor
+    Hand
+    Play
+    Sparkle
+    AlignLeft
+    AlignCenterH
+    AlignRight
+    AlignTop
+    AlignCenterV
+    AlignBottom
+    MoveDown
+}
+
+pub fn draw_dot<Msg>(mut v: ui.View<Msg>, key: str, size: f32, ink: ui.Color) {
+    v.rect(key, ui.Box { w: .Fixed { pt: size }, h: .Fixed { pt: size }, style: v.style(ui.Style { bg: .Some(ink), radius: 999.0 }) })
+}
+
+// Exact studio-ui/logo-mark.svg rendered with GPU triangles & strokes
+pub fn draw_logo_mark<Msg>(mut v: ui.View<Msg>, key: str, size: f32) {
+    let sc = size / 512.0
+    let bg_st = v.style(ui.Style {
+        bg: .Some(ui.Color.from_rgb(0x14171Eu32, 1.0))
+        border: .Some(ui.Color.from_rgb(0x2D3340u32, 1.0))
+        border_w: 1.0
+        radius: std.f32.round(size * 0.23)
+    })
+    let white = ui.Color.from_rgb(0xF4F6F9u32, 1.0)
+    let orange = ui.Color.from_rgb(0xFB923Cu32, 1.0)
+    let slate = ui.Color.from_rgb(0x64748Bu32, 1.0)
+    v.canvas_static_styled(key, ui.Size { w: size, h: size }, bg_st) { mut c =>
+        // L blade vertical bar: (130,116) -> (202,386)
+        c.tri_solid(ui.canvas.Pt { x: 130.0 * sc, y: 116.0 * sc }, ui.canvas.Pt { x: 202.0 * sc, y: 116.0 * sc }, ui.canvas.Pt { x: 202.0 * sc, y: 386.0 * sc }, white, 0u32)
+        c.tri_solid(ui.canvas.Pt { x: 130.0 * sc, y: 116.0 * sc }, ui.canvas.Pt { x: 202.0 * sc, y: 386.0 * sc }, ui.canvas.Pt { x: 130.0 * sc, y: 386.0 * sc }, white, 0u32)
+        // L blade bottom foot: (202,318) -> (346,318) -> (316,386) -> (202,386)
+        c.tri_solid(ui.canvas.Pt { x: 202.0 * sc, y: 318.0 * sc }, ui.canvas.Pt { x: 346.0 * sc, y: 318.0 * sc }, ui.canvas.Pt { x: 316.0 * sc, y: 386.0 * sc }, white, 0u32)
+        c.tri_solid(ui.canvas.Pt { x: 202.0 * sc, y: 318.0 * sc }, ui.canvas.Pt { x: 316.0 * sc, y: 386.0 * sc }, ui.canvas.Pt { x: 202.0 * sc, y: 386.0 * sc }, white, 0u32)
+        // Signal bars
+        c.line(ui.canvas.Pt { x: 254.0 * sc, y: 132.0 * sc }, ui.canvas.Pt { x: 254.0 * sc, y: 196.0 * sc }, ui.canvas.StrokeStyle { width: std.num.max<f32>(1.2, 24.0 * sc), ink: slate })
+        c.line(ui.canvas.Pt { x: 294.0 * sc, y: 158.0 * sc }, ui.canvas.Pt { x: 294.0 * sc, y: 198.0 * sc }, ui.canvas.StrokeStyle { width: std.num.max<f32>(1.2, 24.0 * sc), ink: slate })
+        // Orange diagonal slash
+        c.line(ui.canvas.Pt { x: 250.0 * sc, y: 276.0 * sc }, ui.canvas.Pt { x: 382.0 * sc, y: 144.0 * sc }, ui.canvas.StrokeStyle { width: std.num.max<f32>(2.2, 54.0 * sc), ink: orange })
+        // Orange tally dot
+        c.arc(ui.canvas.Pt { x: 378.0 * sc, y: 360.0 * sc }, 11.0 * sc, 0.0, 6.283185, ui.canvas.StrokeStyle { width: std.num.max<f32>(2.2, 26.0 * sc), ink: orange })
+    }
+}
+
+pub fn draw_model_bars<Msg>(mut v: ui.View<Msg>, key: str, ink: ui.Color) {
+    v.canvas_static(key, ui.Size { w: 16.0, h: 10.0 }) { mut c =>
+        let st = ui.canvas.StrokeStyle { width: 1.35, ink }
+        c.line(ui.canvas.Pt { x: 2.0, y: 3.5 }, ui.canvas.Pt { x: 2.0, y: 6.5 }, st)
+        c.line(ui.canvas.Pt { x: 5.0, y: 2.8 }, ui.canvas.Pt { x: 5.0, y: 7.2 }, st)
+        c.line(ui.canvas.Pt { x: 8.0, y: 3.8 }, ui.canvas.Pt { x: 8.0, y: 6.2 }, st)
+        c.line(ui.canvas.Pt { x: 11.0, y: 3.0 }, ui.canvas.Pt { x: 11.0, y: 7.0 }, st)
+        c.line(ui.canvas.Pt { x: 14.0, y: 4.2 }, ui.canvas.Pt { x: 14.0, y: 5.8 }, st)
+    }
+}
+
+priv fn rbox(mut c: ui.canvas.Ctx, x0: f32, y0: f32, x1: f32, y1: f32, st: ui.canvas.StrokeStyle) {
+    c.line(ui.canvas.Pt { x: x0, y: y0 }, ui.canvas.Pt { x: x1, y: y0 }, st)
+    c.line(ui.canvas.Pt { x: x1, y: y0 }, ui.canvas.Pt { x: x1, y: y1 }, st)
+    c.line(ui.canvas.Pt { x: x1, y: y1 }, ui.canvas.Pt { x: x0, y: y1 }, st)
+    c.line(ui.canvas.Pt { x: x0, y: y1 }, ui.canvas.Pt { x: x0, y: y0 }, st)
+}
+
+pub fn draw_icon<Msg>(mut v: ui.View<Msg>, key: str, kind: IconKind, size: f32, ink: ui.Color) {
+    let sc = size / 16.0
+    let lw = std.num.clamp<f32>(1.38 * sc, 1.15, 1.85)
+    v.canvas_static(key, ui.Size { w: size, h: size }) { mut c =>
+        let st = ui.canvas.StrokeStyle { width: lw, ink }
+        let thin = ui.canvas.StrokeStyle { width: std.num.max<f32>(1.05, lw * 0.85), ink }
+        match kind {
+            .Home => {
+                c.line(ui.canvas.Pt { x: 2.0 * sc, y: 7.5 * sc }, ui.canvas.Pt { x: 8.0 * sc, y: 2.3 * sc }, st)
+                c.line(ui.canvas.Pt { x: 8.0 * sc, y: 2.3 * sc }, ui.canvas.Pt { x: 14.0 * sc, y: 7.5 * sc }, st)
+                c.line(ui.canvas.Pt { x: 3.5 * sc, y: 6.5 * sc }, ui.canvas.Pt { x: 3.5 * sc, y: 13.5 * sc }, st)
+                c.line(ui.canvas.Pt { x: 12.5 * sc, y: 6.5 * sc }, ui.canvas.Pt { x: 12.5 * sc, y: 13.5 * sc }, st)
+                c.line(ui.canvas.Pt { x: 3.5 * sc, y: 13.5 * sc }, ui.canvas.Pt { x: 12.5 * sc, y: 13.5 * sc }, st)
+                c.line(ui.canvas.Pt { x: 6.5 * sc, y: 13.5 * sc }, ui.canvas.Pt { x: 6.5 * sc, y: 9.2 * sc }, thin)
+                c.line(ui.canvas.Pt { x: 9.5 * sc, y: 13.5 * sc }, ui.canvas.Pt { x: 9.5 * sc, y: 9.2 * sc }, thin)
+                c.line(ui.canvas.Pt { x: 6.5 * sc, y: 9.2 * sc }, ui.canvas.Pt { x: 9.5 * sc, y: 9.2 * sc }, thin)
+            }
+            .NewChat => {
+                c.line(ui.canvas.Pt { x: 3.0 * sc, y: 3.2 * sc }, ui.canvas.Pt { x: 8.8 * sc, y: 3.2 * sc }, st)
+                c.line(ui.canvas.Pt { x: 3.0 * sc, y: 3.2 * sc }, ui.canvas.Pt { x: 3.0 * sc, y: 13.0 * sc }, st)
+                c.line(ui.canvas.Pt { x: 3.0 * sc, y: 13.0 * sc }, ui.canvas.Pt { x: 12.8 * sc, y: 13.0 * sc }, st)
+                c.line(ui.canvas.Pt { x: 12.8 * sc, y: 7.2 * sc }, ui.canvas.Pt { x: 12.8 * sc, y: 13.0 * sc }, st)
+                c.line(ui.canvas.Pt { x: 7.2 * sc, y: 8.8 * sc }, ui.canvas.Pt { x: 13.3 * sc, y: 2.7 * sc }, st)
+            }
+            .Search => {
+                c.arc(ui.canvas.Pt { x: 7.0 * sc, y: 7.0 * sc }, 4.2 * sc, 0.0, 6.283185, st)
+                c.line(ui.canvas.Pt { x: 10.2 * sc, y: 10.2 * sc }, ui.canvas.Pt { x: 13.5 * sc, y: 13.5 * sc }, st)
+            }
+            .Activity => {
+                c.arc(ui.canvas.Pt { x: 8.0 * sc, y: 8.0 * sc }, 5.6 * sc, 0.0, 6.283185, st)
+                c.line(ui.canvas.Pt { x: 8.0 * sc, y: 4.8 * sc }, ui.canvas.Pt { x: 8.0 * sc, y: 8.2 * sc }, st)
+                c.line(ui.canvas.Pt { x: 8.0 * sc, y: 8.2 * sc }, ui.canvas.Pt { x: 10.6 * sc, y: 9.7 * sc }, st)
+            }
+            .Productions | .Film => {
+                rbox(mut c, 2.2 * sc, 3.0 * sc, 13.8 * sc, 13.0 * sc, st)
+                c.line(ui.canvas.Pt { x: 5.2 * sc, y: 3.0 * sc }, ui.canvas.Pt { x: 5.2 * sc, y: 13.0 * sc }, thin)
+                c.line(ui.canvas.Pt { x: 10.8 * sc, y: 3.0 * sc }, ui.canvas.Pt { x: 10.8 * sc, y: 13.0 * sc }, thin)
+                c.line(ui.canvas.Pt { x: 2.2 * sc, y: 8.0 * sc }, ui.canvas.Pt { x: 13.8 * sc, y: 8.0 * sc }, thin)
+            }
+            .Library | .Folder => {
+                c.line(ui.canvas.Pt { x: 2.0 * sc, y: 4.0 * sc }, ui.canvas.Pt { x: 6.4 * sc, y: 4.0 * sc }, st)
+                c.line(ui.canvas.Pt { x: 6.4 * sc, y: 4.0 * sc }, ui.canvas.Pt { x: 7.8 * sc, y: 5.5 * sc }, st)
+                c.line(ui.canvas.Pt { x: 7.8 * sc, y: 5.5 * sc }, ui.canvas.Pt { x: 14.0 * sc, y: 5.5 * sc }, st)
+                c.line(ui.canvas.Pt { x: 2.0 * sc, y: 4.0 * sc }, ui.canvas.Pt { x: 2.0 * sc, y: 12.6 * sc }, st)
+                c.line(ui.canvas.Pt { x: 2.0 * sc, y: 12.6 * sc }, ui.canvas.Pt { x: 14.0 * sc, y: 12.6 * sc }, st)
+                c.line(ui.canvas.Pt { x: 14.0 * sc, y: 5.5 * sc }, ui.canvas.Pt { x: 14.0 * sc, y: 12.6 * sc }, st)
+            }
+            .Team => {
+                c.arc(ui.canvas.Pt { x: 6.2 * sc, y: 5.8 * sc }, 2.2 * sc, 0.0, 6.283185, st)
+                c.arc(ui.canvas.Pt { x: 6.2 * sc, y: 13.4 * sc }, 4.2 * sc, 3.3, 6.1, st)
+                c.arc(ui.canvas.Pt { x: 11.2 * sc, y: 6.2 * sc }, 1.7 * sc, 0.0, 6.283185, thin)
+                c.arc(ui.canvas.Pt { x: 11.6 * sc, y: 13.4 * sc }, 3.1 * sc, 4.0, 6.1, thin)
+            }
+            .Automations => {
+                c.line(ui.canvas.Pt { x: 9.2 * sc, y: 2.2 * sc }, ui.canvas.Pt { x: 3.8 * sc, y: 8.8 * sc }, st)
+                c.line(ui.canvas.Pt { x: 3.8 * sc, y: 8.8 * sc }, ui.canvas.Pt { x: 8.0 * sc, y: 8.8 * sc }, st)
+                c.line(ui.canvas.Pt { x: 8.0 * sc, y: 8.8 * sc }, ui.canvas.Pt { x: 6.8 * sc, y: 13.8 * sc }, st)
+                c.line(ui.canvas.Pt { x: 6.8 * sc, y: 13.8 * sc }, ui.canvas.Pt { x: 12.2 * sc, y: 7.2 * sc }, st)
+                c.line(ui.canvas.Pt { x: 12.2 * sc, y: 7.2 * sc }, ui.canvas.Pt { x: 8.0 * sc, y: 7.2 * sc }, st)
+                c.line(ui.canvas.Pt { x: 8.0 * sc, y: 7.2 * sc }, ui.canvas.Pt { x: 9.2 * sc, y: 2.2 * sc }, st)
+            }
+            .Workspaces | .Layers => {
+                c.line(ui.canvas.Pt { x: 8.0 * sc, y: 2.6 * sc }, ui.canvas.Pt { x: 13.8 * sc, y: 5.8 * sc }, st)
+                c.line(ui.canvas.Pt { x: 13.8 * sc, y: 5.8 * sc }, ui.canvas.Pt { x: 8.0 * sc, y: 9.0 * sc }, st)
+                c.line(ui.canvas.Pt { x: 8.0 * sc, y: 9.0 * sc }, ui.canvas.Pt { x: 2.2 * sc, y: 5.8 * sc }, st)
+                c.line(ui.canvas.Pt { x: 2.2 * sc, y: 5.8 * sc }, ui.canvas.Pt { x: 8.0 * sc, y: 2.6 * sc }, st)
+                c.line(ui.canvas.Pt { x: 2.2 * sc, y: 9.8 * sc }, ui.canvas.Pt { x: 8.0 * sc, y: 13.0 * sc }, st)
+                c.line(ui.canvas.Pt { x: 8.0 * sc, y: 13.0 * sc }, ui.canvas.Pt { x: 13.8 * sc, y: 9.8 * sc }, st)
+            }
+            .Grid => {
+                rbox(mut c, 2.2 * sc, 2.2 * sc, 6.8 * sc, 6.8 * sc, st)
+                rbox(mut c, 9.2 * sc, 2.2 * sc, 13.8 * sc, 6.8 * sc, st)
+                rbox(mut c, 2.2 * sc, 9.2 * sc, 6.8 * sc, 13.8 * sc, st)
+                rbox(mut c, 9.2 * sc, 9.2 * sc, 13.8 * sc, 13.8 * sc, st)
+            }
+            .ChatBubble => {
+                // Crisp closed speech bubble contour with bottom-left pointer tail
+                c.line(ui.canvas.Pt { x: 5.0 * sc, y: 3.0 * sc }, ui.canvas.Pt { x: 11.0 * sc, y: 3.0 * sc }, st)
+                c.line(ui.canvas.Pt { x: 11.0 * sc, y: 3.0 * sc }, ui.canvas.Pt { x: 13.4 * sc, y: 5.4 * sc }, st)
+                c.line(ui.canvas.Pt { x: 13.4 * sc, y: 5.4 * sc }, ui.canvas.Pt { x: 13.4 * sc, y: 9.6 * sc }, st)
+                c.line(ui.canvas.Pt { x: 13.4 * sc, y: 9.6 * sc }, ui.canvas.Pt { x: 11.0 * sc, y: 12.0 * sc }, st)
+                c.line(ui.canvas.Pt { x: 11.0 * sc, y: 12.0 * sc }, ui.canvas.Pt { x: 6.4 * sc, y: 12.0 * sc }, st)
+                c.line(ui.canvas.Pt { x: 6.4 * sc, y: 12.0 * sc }, ui.canvas.Pt { x: 3.2 * sc, y: 13.6 * sc }, st)
+                c.line(ui.canvas.Pt { x: 3.2 * sc, y: 13.6 * sc }, ui.canvas.Pt { x: 4.2 * sc, y: 10.6 * sc }, st)
+                c.line(ui.canvas.Pt { x: 4.2 * sc, y: 10.6 * sc }, ui.canvas.Pt { x: 2.6 * sc, y: 9.0 * sc }, st)
+                c.line(ui.canvas.Pt { x: 2.6 * sc, y: 9.0 * sc }, ui.canvas.Pt { x: 2.6 * sc, y: 5.4 * sc }, st)
+                c.line(ui.canvas.Pt { x: 2.6 * sc, y: 5.4 * sc }, ui.canvas.Pt { x: 5.0 * sc, y: 3.0 * sc }, st)
+            }
+            .Teleprompter | .Monitor => {
+                rbox(mut c, 2.0 * sc, 3.0 * sc, 14.0 * sc, 10.6 * sc, st)
+                c.line(ui.canvas.Pt { x: 8.0 * sc, y: 10.6 * sc }, ui.canvas.Pt { x: 8.0 * sc, y: 13.2 * sc }, st)
+                c.line(ui.canvas.Pt { x: 5.5 * sc, y: 13.2 * sc }, ui.canvas.Pt { x: 10.5 * sc, y: 13.2 * sc }, st)
+                c.line(ui.canvas.Pt { x: 4.5 * sc, y: 6.2 * sc }, ui.canvas.Pt { x: 11.2 * sc, y: 6.2 * sc }, thin)
+                c.line(ui.canvas.Pt { x: 4.5 * sc, y: 8.4 * sc }, ui.canvas.Pt { x: 9.2 * sc, y: 8.4 * sc }, thin)
+            }
+            .User => {
+                c.arc(ui.canvas.Pt { x: 8.0 * sc, y: 5.6 * sc }, 2.6 * sc, 0.0, 6.283185, st)
+                c.arc(ui.canvas.Pt { x: 8.0 * sc, y: 14.2 * sc }, 4.6 * sc, 3.45, 5.98, st)
+            }
+            .Link => {
+                // Two clean diagonal interlocking chain links (45 deg)
+                c.arc(ui.canvas.Pt { x: 5.5 * sc, y: 10.5 * sc }, 2.7 * sc, 1.3, 4.9, st)
+                c.line(ui.canvas.Pt { x: 5.8 * sc, y: 7.8 * sc }, ui.canvas.Pt { x: 7.6 * sc, y: 6.0 * sc }, st)
+                c.line(ui.canvas.Pt { x: 7.4 * sc, y: 12.4 * sc }, ui.canvas.Pt { x: 9.2 * sc, y: 10.6 * sc }, st)
+                c.arc(ui.canvas.Pt { x: 10.5 * sc, y: 5.5 * sc }, 2.7 * sc, -1.85, 1.75, st)
+                c.line(ui.canvas.Pt { x: 8.6 * sc, y: 3.6 * sc }, ui.canvas.Pt { x: 6.8 * sc, y: 5.4 * sc }, st)
+                c.line(ui.canvas.Pt { x: 10.2 * sc, y: 8.2 * sc }, ui.canvas.Pt { x: 8.4 * sc, y: 10.0 * sc }, st)
+                c.line(ui.canvas.Pt { x: 6.6 * sc, y: 9.4 * sc }, ui.canvas.Pt { x: 9.4 * sc, y: 6.6 * sc }, thin)
+            }
+            .Sliders => {
+                c.line(ui.canvas.Pt { x: 2.5 * sc, y: 4.5 * sc }, ui.canvas.Pt { x: 13.5 * sc, y: 4.5 * sc }, thin)
+                c.line(ui.canvas.Pt { x: 2.5 * sc, y: 8.0 * sc }, ui.canvas.Pt { x: 13.5 * sc, y: 8.0 * sc }, thin)
+                c.line(ui.canvas.Pt { x: 2.5 * sc, y: 11.5 * sc }, ui.canvas.Pt { x: 13.5 * sc, y: 11.5 * sc }, thin)
+                c.line(ui.canvas.Pt { x: 5.5 * sc, y: 3.0 * sc }, ui.canvas.Pt { x: 5.5 * sc, y: 6.0 * sc }, st)
+                c.line(ui.canvas.Pt { x: 10.5 * sc, y: 6.5 * sc }, ui.canvas.Pt { x: 10.5 * sc, y: 9.5 * sc }, st)
+                c.line(ui.canvas.Pt { x: 6.8 * sc, y: 10.0 * sc }, ui.canvas.Pt { x: 6.8 * sc, y: 13.0 * sc }, st)
+            }
+            .Sidebar | .Layout => {
+                rbox(mut c, 2.2 * sc, 3.0 * sc, 13.8 * sc, 13.0 * sc, st)
+                c.line(ui.canvas.Pt { x: 6.2 * sc, y: 3.0 * sc }, ui.canvas.Pt { x: 6.2 * sc, y: 13.0 * sc }, st)
+            }
+            .Plus => {
+                c.line(ui.canvas.Pt { x: 8.0 * sc, y: 3.2 * sc }, ui.canvas.Pt { x: 8.0 * sc, y: 12.8 * sc }, st)
+                c.line(ui.canvas.Pt { x: 3.2 * sc, y: 8.0 * sc }, ui.canvas.Pt { x: 12.8 * sc, y: 8.0 * sc }, st)
+            }
+            .Mic => {
+                rbox(mut c, 6.0 * sc, 2.4 * sc, 10.0 * sc, 8.6 * sc, st)
+                c.arc(ui.canvas.Pt { x: 8.0 * sc, y: 8.0 * sc }, 4.2 * sc, 0.2, 2.94, st)
+                c.line(ui.canvas.Pt { x: 8.0 * sc, y: 12.2 * sc }, ui.canvas.Pt { x: 8.0 * sc, y: 14.0 * sc }, st)
+            }
+            .MicOff => {
+                rbox(mut c, 6.0 * sc, 2.4 * sc, 10.0 * sc, 8.6 * sc, thin)
+                c.line(ui.canvas.Pt { x: 3.0 * sc, y: 3.0 * sc }, ui.canvas.Pt { x: 13.0 * sc, y: 13.0 * sc }, st)
+                c.line(ui.canvas.Pt { x: 8.0 * sc, y: 12.0 * sc }, ui.canvas.Pt { x: 8.0 * sc, y: 14.0 * sc }, thin)
+            }
+            .Broadcast | .Radio => {
+                c.arc(ui.canvas.Pt { x: 8.0 * sc, y: 8.0 * sc }, 1.2 * sc, 0.0, 6.283185, ui.canvas.StrokeStyle { width: 2.0 * sc, ink })
+                c.arc(ui.canvas.Pt { x: 8.0 * sc, y: 8.0 * sc }, 3.4 * sc, 2.4, 3.88, thin)
+                c.arc(ui.canvas.Pt { x: 8.0 * sc, y: 8.0 * sc }, 3.4 * sc, -0.74, 0.74, thin)
+                c.arc(ui.canvas.Pt { x: 8.0 * sc, y: 8.0 * sc }, 5.6 * sc, 2.4, 3.88, thin)
+                c.arc(ui.canvas.Pt { x: 8.0 * sc, y: 8.0 * sc }, 5.6 * sc, -0.74, 0.74, thin)
+            }
+            .Brush => {
+                // Angled artist brush / stylus with ferrule and pointed nib
+                c.line(ui.canvas.Pt { x: 13.0 * sc, y: 3.0 * sc }, ui.canvas.Pt { x: 7.8 * sc, y: 8.2 * sc }, st)
+                c.line(ui.canvas.Pt { x: 8.4 * sc, y: 7.6 * sc }, ui.canvas.Pt { x: 6.4 * sc, y: 9.6 * sc }, ui.canvas.StrokeStyle { width: std.num.max<f32>(2.4, 2.5 * sc), ink })
+                c.line(ui.canvas.Pt { x: 6.4 * sc, y: 9.6 * sc }, ui.canvas.Pt { x: 3.0 * sc, y: 11.4 * sc }, st)
+                c.line(ui.canvas.Pt { x: 6.4 * sc, y: 9.6 * sc }, ui.canvas.Pt { x: 4.6 * sc, y: 13.0 * sc }, st)
+                c.line(ui.canvas.Pt { x: 3.0 * sc, y: 11.4 * sc }, ui.canvas.Pt { x: 2.6 * sc, y: 13.4 * sc }, st)
+                c.line(ui.canvas.Pt { x: 4.6 * sc, y: 13.0 * sc }, ui.canvas.Pt { x: 2.6 * sc, y: 13.4 * sc }, st)
+            }
+            .Cube => {
+                c.line(ui.canvas.Pt { x: 8.0 * sc, y: 2.2 * sc }, ui.canvas.Pt { x: 13.4 * sc, y: 5.2 * sc }, st)
+                c.line(ui.canvas.Pt { x: 13.4 * sc, y: 5.2 * sc }, ui.canvas.Pt { x: 13.4 * sc, y: 10.8 * sc }, st)
+                c.line(ui.canvas.Pt { x: 13.4 * sc, y: 10.8 * sc }, ui.canvas.Pt { x: 8.0 * sc, y: 13.8 * sc }, st)
+                c.line(ui.canvas.Pt { x: 8.0 * sc, y: 13.8 * sc }, ui.canvas.Pt { x: 2.6 * sc, y: 10.8 * sc }, st)
+                c.line(ui.canvas.Pt { x: 2.6 * sc, y: 10.8 * sc }, ui.canvas.Pt { x: 2.6 * sc, y: 5.2 * sc }, st)
+                c.line(ui.canvas.Pt { x: 2.6 * sc, y: 5.2 * sc }, ui.canvas.Pt { x: 8.0 * sc, y: 2.2 * sc }, st)
+                c.line(ui.canvas.Pt { x: 8.0 * sc, y: 8.0 * sc }, ui.canvas.Pt { x: 13.4 * sc, y: 5.2 * sc }, thin)
+                c.line(ui.canvas.Pt { x: 8.0 * sc, y: 8.0 * sc }, ui.canvas.Pt { x: 2.6 * sc, y: 5.2 * sc }, thin)
+                c.line(ui.canvas.Pt { x: 8.0 * sc, y: 8.0 * sc }, ui.canvas.Pt { x: 8.0 * sc, y: 13.8 * sc }, thin)
+            }
+            .Clapper => {
+                rbox(mut c, 2.2 * sc, 5.8 * sc, 13.8 * sc, 13.0 * sc, st)
+                c.line(ui.canvas.Pt { x: 2.2 * sc, y: 5.8 * sc }, ui.canvas.Pt { x: 13.4 * sc, y: 2.8 * sc }, st)
+                c.line(ui.canvas.Pt { x: 5.8 * sc, y: 4.8 * sc }, ui.canvas.Pt { x: 7.4 * sc, y: 2.8 * sc }, thin)
+                c.line(ui.canvas.Pt { x: 9.8 * sc, y: 3.8 * sc }, ui.canvas.Pt { x: 11.4 * sc, y: 2.4 * sc }, thin)
+            }
+            .Doc => {
+                rbox(mut c, 3.2 * sc, 2.2 * sc, 12.8 * sc, 13.8 * sc, st)
+                c.line(ui.canvas.Pt { x: 5.4 * sc, y: 6.0 * sc }, ui.canvas.Pt { x: 10.6 * sc, y: 6.0 * sc }, thin)
+                c.line(ui.canvas.Pt { x: 5.4 * sc, y: 8.6 * sc }, ui.canvas.Pt { x: 10.6 * sc, y: 8.6 * sc }, thin)
+                c.line(ui.canvas.Pt { x: 5.4 * sc, y: 11.2 * sc }, ui.canvas.Pt { x: 8.8 * sc, y: 11.2 * sc }, thin)
+            }
+            .Timeline => {
+                c.line(ui.canvas.Pt { x: 2.4 * sc, y: 4.5 * sc }, ui.canvas.Pt { x: 9.8 * sc, y: 4.5 * sc }, ui.canvas.StrokeStyle { width: 2.1 * sc, ink })
+                c.line(ui.canvas.Pt { x: 5.6 * sc, y: 8.0 * sc }, ui.canvas.Pt { x: 13.6 * sc, y: 8.0 * sc }, ui.canvas.StrokeStyle { width: 2.1 * sc, ink })
+                c.line(ui.canvas.Pt { x: 3.0 * sc, y: 11.5 * sc }, ui.canvas.Pt { x: 11.4 * sc, y: 11.5 * sc }, ui.canvas.StrokeStyle { width: 2.1 * sc, ink })
+            }
+            .Scopes | .AudioWave => {
+                c.line(ui.canvas.Pt { x: 2.4 * sc, y: 8.0 * sc }, ui.canvas.Pt { x: 2.4 * sc, y: 8.0 * sc }, st)
+                c.line(ui.canvas.Pt { x: 4.0 * sc, y: 5.5 * sc }, ui.canvas.Pt { x: 4.0 * sc, y: 10.5 * sc }, st)
+                c.line(ui.canvas.Pt { x: 6.6 * sc, y: 3.0 * sc }, ui.canvas.Pt { x: 6.6 * sc, y: 13.0 * sc }, st)
+                c.line(ui.canvas.Pt { x: 9.4 * sc, y: 4.8 * sc }, ui.canvas.Pt { x: 9.4 * sc, y: 11.2 * sc }, st)
+                c.line(ui.canvas.Pt { x: 12.0 * sc, y: 6.0 * sc }, ui.canvas.Pt { x: 12.0 * sc, y: 10.0 * sc }, st)
+            }
+            .ChevronDown => {
+                c.line(ui.canvas.Pt { x: 4.2 * sc, y: 6.2 * sc }, ui.canvas.Pt { x: 8.0 * sc, y: 10.0 * sc }, st)
+                c.line(ui.canvas.Pt { x: 8.0 * sc, y: 10.0 * sc }, ui.canvas.Pt { x: 11.8 * sc, y: 6.2 * sc }, st)
+            }
+            .ChevronLeft => {
+                c.line(ui.canvas.Pt { x: 10.0 * sc, y: 4.0 * sc }, ui.canvas.Pt { x: 6.0 * sc, y: 8.0 * sc }, st)
+                c.line(ui.canvas.Pt { x: 6.0 * sc, y: 8.0 * sc }, ui.canvas.Pt { x: 10.0 * sc, y: 12.0 * sc }, st)
+            }
+            .ChevronRight => {
+                c.line(ui.canvas.Pt { x: 6.0 * sc, y: 4.0 * sc }, ui.canvas.Pt { x: 10.0 * sc, y: 8.0 * sc }, st)
+                c.line(ui.canvas.Pt { x: 10.0 * sc, y: 8.0 * sc }, ui.canvas.Pt { x: 6.0 * sc, y: 12.0 * sc }, st)
+            }
+            .ArrowRight => {
+                c.line(ui.canvas.Pt { x: 3.0 * sc, y: 8.0 * sc }, ui.canvas.Pt { x: 13.0 * sc, y: 8.0 * sc }, st)
+                c.line(ui.canvas.Pt { x: 9.2 * sc, y: 4.2 * sc }, ui.canvas.Pt { x: 13.0 * sc, y: 8.0 * sc }, st)
+                c.line(ui.canvas.Pt { x: 13.0 * sc, y: 8.0 * sc }, ui.canvas.Pt { x: 9.2 * sc, y: 11.8 * sc }, st)
+            }
+            .ArrowUp => {
+                c.line(ui.canvas.Pt { x: 8.0 * sc, y: 12.6 * sc }, ui.canvas.Pt { x: 8.0 * sc, y: 3.4 * sc }, st)
+                c.line(ui.canvas.Pt { x: 4.2 * sc, y: 7.2 * sc }, ui.canvas.Pt { x: 8.0 * sc, y: 3.4 * sc }, st)
+                c.line(ui.canvas.Pt { x: 8.0 * sc, y: 3.4 * sc }, ui.canvas.Pt { x: 11.8 * sc, y: 7.2 * sc }, st)
+            }
+            .MoreDots => {
+                let d = ui.canvas.StrokeStyle { width: std.num.max<f32>(2.5, 2.6 * sc), ink }
+                c.line(ui.canvas.Pt { x: 3.15 * sc, y: 8.0 * sc }, ui.canvas.Pt { x: 3.85 * sc, y: 8.0 * sc }, d)
+                c.line(ui.canvas.Pt { x: 7.65 * sc, y: 8.0 * sc }, ui.canvas.Pt { x: 8.35 * sc, y: 8.0 * sc }, d)
+                c.line(ui.canvas.Pt { x: 12.15 * sc, y: 8.0 * sc }, ui.canvas.Pt { x: 12.85 * sc, y: 8.0 * sc }, d)
+            }
+            .Close => {
+                c.line(ui.canvas.Pt { x: 4.2 * sc, y: 4.2 * sc }, ui.canvas.Pt { x: 11.8 * sc, y: 11.8 * sc }, st)
+                c.line(ui.canvas.Pt { x: 11.8 * sc, y: 4.2 * sc }, ui.canvas.Pt { x: 4.2 * sc, y: 11.8 * sc }, st)
+            }
+            .Check => {
+                c.line(ui.canvas.Pt { x: 3.0 * sc, y: 8.2 * sc }, ui.canvas.Pt { x: 6.4 * sc, y: 11.6 * sc }, st)
+                c.line(ui.canvas.Pt { x: 6.4 * sc, y: 11.6 * sc }, ui.canvas.Pt { x: 13.0 * sc, y: 4.6 * sc }, st)
+            }
+            .Eye => {
+                c.arc(ui.canvas.Pt { x: 8.0 * sc, y: 8.0 * sc }, 2.1 * sc, 0.0, 6.283185, st)
+                c.quad_bezier(ui.canvas.Pt { x: 1.8 * sc, y: 8.0 * sc }, ui.canvas.Pt { x: 8.0 * sc, y: 2.0 * sc }, ui.canvas.Pt { x: 14.2 * sc, y: 8.0 * sc }, st)
+                c.quad_bezier(ui.canvas.Pt { x: 1.8 * sc, y: 8.0 * sc }, ui.canvas.Pt { x: 8.0 * sc, y: 14.0 * sc }, ui.canvas.Pt { x: 14.2 * sc, y: 8.0 * sc }, st)
+            }
+            .EyeOff => {
+                c.arc(ui.canvas.Pt { x: 8.0 * sc, y: 8.0 * sc }, 2.1 * sc, 0.0, 6.283185, thin)
+                c.line(ui.canvas.Pt { x: 2.5 * sc, y: 2.5 * sc }, ui.canvas.Pt { x: 13.5 * sc, y: 13.5 * sc }, st)
+            }
+            .Trash => {
+                c.line(ui.canvas.Pt { x: 3.2 * sc, y: 4.8 * sc }, ui.canvas.Pt { x: 12.8 * sc, y: 4.8 * sc }, st)
+                c.line(ui.canvas.Pt { x: 6.2 * sc, y: 3.0 * sc }, ui.canvas.Pt { x: 9.8 * sc, y: 3.0 * sc }, st)
+                c.line(ui.canvas.Pt { x: 4.5 * sc, y: 4.8 * sc }, ui.canvas.Pt { x: 5.0 * sc, y: 13.2 * sc }, st)
+                c.line(ui.canvas.Pt { x: 11.5 * sc, y: 4.8 * sc }, ui.canvas.Pt { x: 11.0 * sc, y: 13.2 * sc }, st)
+                c.line(ui.canvas.Pt { x: 5.0 * sc, y: 13.2 * sc }, ui.canvas.Pt { x: 11.0 * sc, y: 13.2 * sc }, st)
+            }
+            .Refresh => {
+                c.arc(ui.canvas.Pt { x: 8.0 * sc, y: 8.0 * sc }, 4.6 * sc, 0.5, 5.5, st)
+                c.line(ui.canvas.Pt { x: 10.6 * sc, y: 3.0 * sc }, ui.canvas.Pt { x: 12.6 * sc, y: 5.0 * sc }, st)
+                c.line(ui.canvas.Pt { x: 12.6 * sc, y: 5.0 * sc }, ui.canvas.Pt { x: 10.2 * sc, y: 6.0 * sc }, st)
+            }
+            .RectShape => { rbox(mut c, 2.8 * sc, 3.8 * sc, 13.2 * sc, 12.2 * sc, st) }
+            .CircleShape => { c.arc(ui.canvas.Pt { x: 8.0 * sc, y: 8.0 * sc }, 4.8 * sc, 0.0, 6.283185, st) }
+            .TextShape => {
+                c.line(ui.canvas.Pt { x: 3.6 * sc, y: 4.0 * sc }, ui.canvas.Pt { x: 12.4 * sc, y: 4.0 * sc }, st)
+                c.line(ui.canvas.Pt { x: 8.0 * sc, y: 4.0 * sc }, ui.canvas.Pt { x: 8.0 * sc, y: 13.0 * sc }, st)
+                c.line(ui.canvas.Pt { x: 6.0 * sc, y: 13.0 * sc }, ui.canvas.Pt { x: 10.0 * sc, y: 13.0 * sc }, st)
+            }
+            .PathShape => {
+                c.quad_bezier(ui.canvas.Pt { x: 3.0 * sc, y: 12.5 * sc }, ui.canvas.Pt { x: 7.0 * sc, y: 3.0 * sc }, ui.canvas.Pt { x: 13.0 * sc, y: 6.5 * sc }, st)
+                c.arc(ui.canvas.Pt { x: 3.0 * sc, y: 12.5 * sc }, 1.2 * sc, 0.0, 6.283185, thin)
+                c.arc(ui.canvas.Pt { x: 13.0 * sc, y: 6.5 * sc }, 1.2 * sc, 0.0, 6.283185, thin)
+            }
+            .Wrench => {
+                c.line(ui.canvas.Pt { x: 4.0 * sc, y: 12.0 * sc }, ui.canvas.Pt { x: 11.2 * sc, y: 4.8 * sc }, st)
+                c.arc(ui.canvas.Pt { x: 11.2 * sc, y: 4.8 * sc }, 2.6 * sc, 0.9, 5.2, st)
+            }
+            .Shield => {
+                c.line(ui.canvas.Pt { x: 8.0 * sc, y: 2.4 * sc }, ui.canvas.Pt { x: 13.0 * sc, y: 4.4 * sc }, st)
+                c.line(ui.canvas.Pt { x: 13.0 * sc, y: 4.4 * sc }, ui.canvas.Pt { x: 12.2 * sc, y: 9.8 * sc }, st)
+                c.line(ui.canvas.Pt { x: 12.2 * sc, y: 9.8 * sc }, ui.canvas.Pt { x: 8.0 * sc, y: 13.6 * sc }, st)
+                c.line(ui.canvas.Pt { x: 8.0 * sc, y: 13.6 * sc }, ui.canvas.Pt { x: 3.8 * sc, y: 9.8 * sc }, st)
+                c.line(ui.canvas.Pt { x: 3.8 * sc, y: 9.8 * sc }, ui.canvas.Pt { x: 3.0 * sc, y: 4.4 * sc }, st)
+                c.line(ui.canvas.Pt { x: 3.0 * sc, y: 4.4 * sc }, ui.canvas.Pt { x: 8.0 * sc, y: 2.4 * sc }, st)
+            }
+            .Keyboard => {
+                rbox(mut c, 2.0 * sc, 4.0 * sc, 14.0 * sc, 12.0 * sc, st)
+                c.line(ui.canvas.Pt { x: 4.6 * sc, y: 6.8 * sc }, ui.canvas.Pt { x: 11.4 * sc, y: 6.8 * sc }, thin)
+                c.line(ui.canvas.Pt { x: 5.4 * sc, y: 9.6 * sc }, ui.canvas.Pt { x: 10.6 * sc, y: 9.6 * sc }, thin)
+            }
+            .Info => {
+                c.arc(ui.canvas.Pt { x: 8.0 * sc, y: 8.0 * sc }, 5.4 * sc, 0.0, 6.283185, st)
+                c.line(ui.canvas.Pt { x: 8.0 * sc, y: 7.4 * sc }, ui.canvas.Pt { x: 8.0 * sc, y: 11.2 * sc }, st)
+                c.line(ui.canvas.Pt { x: 8.0 * sc, y: 5.0 * sc }, ui.canvas.Pt { x: 8.0 * sc, y: 5.4 * sc }, st)
+            }
+            .Undo => {
+                c.arc(ui.canvas.Pt { x: 8.4 * sc, y: 8.8 * sc }, 4.2 * sc, 3.3, 6.5, st)
+                c.line(ui.canvas.Pt { x: 4.2 * sc, y: 8.0 * sc }, ui.canvas.Pt { x: 4.2 * sc, y: 4.6 * sc }, st)
+                c.line(ui.canvas.Pt { x: 4.2 * sc, y: 8.0 * sc }, ui.canvas.Pt { x: 7.4 * sc, y: 8.0 * sc }, st)
+            }
+            .Palette => {
+                c.arc(ui.canvas.Pt { x: 8.0 * sc, y: 8.0 * sc }, 5.5 * sc, 0.35, 5.45, st)
+                c.line(ui.canvas.Pt { x: 11.7 * sc, y: 12.1 * sc }, ui.canvas.Pt { x: 9.8 * sc, y: 9.8 * sc }, thin)
+                let dot = ui.canvas.StrokeStyle { width: std.num.max<f32>(2.1, 2.3 * sc), ink }
+                c.line(ui.canvas.Pt { x: 5.5 * sc, y: 6.4 * sc }, ui.canvas.Pt { x: 6.2 * sc, y: 6.4 * sc }, dot)
+                c.line(ui.canvas.Pt { x: 8.8 * sc, y: 5.2 * sc }, ui.canvas.Pt { x: 9.5 * sc, y: 5.2 * sc }, dot)
+                c.line(ui.canvas.Pt { x: 5.2 * sc, y: 9.8 * sc }, ui.canvas.Pt { x: 5.9 * sc, y: 9.8 * sc }, dot)
+            }
+            .Video => {
+                rbox(mut c, 2.0 * sc, 4.2 * sc, 10.2 * sc, 11.8 * sc, st)
+                c.line(ui.canvas.Pt { x: 10.2 * sc, y: 7.0 * sc }, ui.canvas.Pt { x: 14.0 * sc, y: 4.8 * sc }, st)
+                c.line(ui.canvas.Pt { x: 14.0 * sc, y: 4.8 * sc }, ui.canvas.Pt { x: 14.0 * sc, y: 11.2 * sc }, st)
+                c.line(ui.canvas.Pt { x: 14.0 * sc, y: 11.2 * sc }, ui.canvas.Pt { x: 10.2 * sc, y: 9.0 * sc }, st)
+            }
+            .HardDrive => {
+                rbox(mut c, 2.2 * sc, 5.2 * sc, 13.8 * sc, 11.8 * sc, st)
+                c.line(ui.canvas.Pt { x: 2.2 * sc, y: 8.6 * sc }, ui.canvas.Pt { x: 13.8 * sc, y: 8.6 * sc }, thin)
+                c.line(ui.canvas.Pt { x: 11.2 * sc, y: 10.2 * sc }, ui.canvas.Pt { x: 11.5 * sc, y: 10.2 * sc }, st)
+            }
+            .FileBox => {
+                rbox(mut c, 2.6 * sc, 3.0 * sc, 13.4 * sc, 13.0 * sc, st)
+                c.line(ui.canvas.Pt { x: 2.6 * sc, y: 6.4 * sc }, ui.canvas.Pt { x: 13.4 * sc, y: 6.4 * sc }, thin)
+                c.line(ui.canvas.Pt { x: 6.4 * sc, y: 9.2 * sc }, ui.canvas.Pt { x: 9.6 * sc, y: 9.2 * sc }, st)
+            }
+            .Download => {
+                c.line(ui.canvas.Pt { x: 8.0 * sc, y: 2.5 * sc }, ui.canvas.Pt { x: 8.0 * sc, y: 10.2 * sc }, st)
+                c.line(ui.canvas.Pt { x: 4.8 * sc, y: 7.2 * sc }, ui.canvas.Pt { x: 8.0 * sc, y: 10.4 * sc }, st)
+                c.line(ui.canvas.Pt { x: 8.0 * sc, y: 10.4 * sc }, ui.canvas.Pt { x: 11.2 * sc, y: 7.2 * sc }, st)
+                c.line(ui.canvas.Pt { x: 2.8 * sc, y: 11.2 * sc }, ui.canvas.Pt { x: 2.8 * sc, y: 13.4 * sc }, st)
+                c.line(ui.canvas.Pt { x: 2.8 * sc, y: 13.4 * sc }, ui.canvas.Pt { x: 13.2 * sc, y: 13.4 * sc }, st)
+                c.line(ui.canvas.Pt { x: 13.2 * sc, y: 13.4 * sc }, ui.canvas.Pt { x: 13.2 * sc, y: 11.2 * sc }, st)
+            }
+            .Copy => {
+                rbox(mut c, 5.8 * sc, 5.8 * sc, 13.0 * sc, 13.4 * sc, st)
+                c.line(ui.canvas.Pt { x: 3.0 * sc, y: 10.2 * sc }, ui.canvas.Pt { x: 3.0 * sc, y: 3.0 * sc }, thin)
+                c.line(ui.canvas.Pt { x: 3.0 * sc, y: 3.0 * sc }, ui.canvas.Pt { x: 10.2 * sc, y: 3.0 * sc }, thin)
+            }
+            .Quote => {
+                rbox(mut c, 3.0 * sc, 4.4 * sc, 6.8 * sc, 8.2 * sc, st)
+                c.line(ui.canvas.Pt { x: 6.8 * sc, y: 8.2 * sc }, ui.canvas.Pt { x: 4.8 * sc, y: 12.0 * sc }, st)
+                rbox(mut c, 9.2 * sc, 4.4 * sc, 13.0 * sc, 8.2 * sc, st)
+                c.line(ui.canvas.Pt { x: 13.0 * sc, y: 8.2 * sc }, ui.canvas.Pt { x: 11.0 * sc, y: 12.0 * sc }, st)
+            }
+            .Branch => {
+                c.arc(ui.canvas.Pt { x: 4.8 * sc, y: 4.0 * sc }, 1.6 * sc, 0.0, 6.283185, thin)
+                c.arc(ui.canvas.Pt { x: 4.8 * sc, y: 12.0 * sc }, 1.6 * sc, 0.0, 6.283185, thin)
+                c.arc(ui.canvas.Pt { x: 11.6 * sc, y: 5.2 * sc }, 1.6 * sc, 0.0, 6.283185, thin)
+                c.line(ui.canvas.Pt { x: 4.8 * sc, y: 5.6 * sc }, ui.canvas.Pt { x: 4.8 * sc, y: 10.4 * sc }, st)
+                c.line(ui.canvas.Pt { x: 11.6 * sc, y: 6.8 * sc }, ui.canvas.Pt { x: 4.8 * sc, y: 10.4 * sc }, thin)
+            }
+            .Bookmark => {
+                c.line(ui.canvas.Pt { x: 4.0 * sc, y: 2.6 * sc }, ui.canvas.Pt { x: 12.0 * sc, y: 2.6 * sc }, st)
+                c.line(ui.canvas.Pt { x: 12.0 * sc, y: 2.6 * sc }, ui.canvas.Pt { x: 12.0 * sc, y: 13.4 * sc }, st)
+                c.line(ui.canvas.Pt { x: 12.0 * sc, y: 13.4 * sc }, ui.canvas.Pt { x: 8.0 * sc, y: 10.2 * sc }, st)
+                c.line(ui.canvas.Pt { x: 8.0 * sc, y: 10.2 * sc }, ui.canvas.Pt { x: 4.0 * sc, y: 13.4 * sc }, st)
+                c.line(ui.canvas.Pt { x: 4.0 * sc, y: 13.4 * sc }, ui.canvas.Pt { x: 4.0 * sc, y: 2.6 * sc }, st)
+            }
+            .Cursor => {
+                c.line(ui.canvas.Pt { x: 4.0 * sc, y: 2.4 * sc }, ui.canvas.Pt { x: 4.0 * sc, y: 12.6 * sc }, st)
+                c.line(ui.canvas.Pt { x: 4.0 * sc, y: 2.4 * sc }, ui.canvas.Pt { x: 11.8 * sc, y: 8.6 * sc }, st)
+                c.line(ui.canvas.Pt { x: 11.8 * sc, y: 8.6 * sc }, ui.canvas.Pt { x: 8.0 * sc, y: 9.2 * sc }, st)
+                c.line(ui.canvas.Pt { x: 8.0 * sc, y: 9.2 * sc }, ui.canvas.Pt { x: 4.0 * sc, y: 12.6 * sc }, st)
+                c.line(ui.canvas.Pt { x: 8.0 * sc, y: 9.2 * sc }, ui.canvas.Pt { x: 10.6 * sc, y: 13.4 * sc }, st)
+            }
+            .Hand => {
+                rbox(mut c, 5.2 * sc, 6.2 * sc, 11.4 * sc, 13.2 * sc, st)
+                c.line(ui.canvas.Pt { x: 5.2 * sc, y: 6.2 * sc }, ui.canvas.Pt { x: 5.2 * sc, y: 3.4 * sc }, st)
+                c.line(ui.canvas.Pt { x: 7.3 * sc, y: 6.2 * sc }, ui.canvas.Pt { x: 7.3 * sc, y: 2.4 * sc }, st)
+                c.line(ui.canvas.Pt { x: 9.4 * sc, y: 6.2 * sc }, ui.canvas.Pt { x: 9.4 * sc, y: 3.0 * sc }, st)
+                c.line(ui.canvas.Pt { x: 11.4 * sc, y: 6.2 * sc }, ui.canvas.Pt { x: 11.4 * sc, y: 4.2 * sc }, st)
+                c.line(ui.canvas.Pt { x: 5.2 * sc, y: 9.6 * sc }, ui.canvas.Pt { x: 3.0 * sc, y: 7.6 * sc }, st)
+            }
+            .Play => {
+                c.line(ui.canvas.Pt { x: 4.5 * sc, y: 3.0 * sc }, ui.canvas.Pt { x: 12.8 * sc, y: 8.0 * sc }, st)
+                c.line(ui.canvas.Pt { x: 12.8 * sc, y: 8.0 * sc }, ui.canvas.Pt { x: 4.5 * sc, y: 13.0 * sc }, st)
+                c.line(ui.canvas.Pt { x: 4.5 * sc, y: 13.0 * sc }, ui.canvas.Pt { x: 4.5 * sc, y: 3.0 * sc }, st)
+            }
+            .Sparkle => {
+                c.line(ui.canvas.Pt { x: 8.0 * sc, y: 2.2 * sc }, ui.canvas.Pt { x: 8.0 * sc, y: 13.8 * sc }, st)
+                c.line(ui.canvas.Pt { x: 2.2 * sc, y: 8.0 * sc }, ui.canvas.Pt { x: 13.8 * sc, y: 8.0 * sc }, st)
+                c.line(ui.canvas.Pt { x: 4.6 * sc, y: 4.6 * sc }, ui.canvas.Pt { x: 11.4 * sc, y: 11.4 * sc }, thin)
+                c.line(ui.canvas.Pt { x: 11.4 * sc, y: 4.6 * sc }, ui.canvas.Pt { x: 4.6 * sc, y: 11.4 * sc }, thin)
+            }
+            .AlignLeft => {
+                c.line(ui.canvas.Pt { x: 3.0 * sc, y: 2.4 * sc }, ui.canvas.Pt { x: 3.0 * sc, y: 13.6 * sc }, st)
+                rbox(mut c, 5.2 * sc, 4.2 * sc, 13.2 * sc, 7.0 * sc, st)
+                rbox(mut c, 5.2 * sc, 9.2 * sc, 10.6 * sc, 12.0 * sc, st)
+            }
+            .AlignCenterH => {
+                c.line(ui.canvas.Pt { x: 8.0 * sc, y: 2.2 * sc }, ui.canvas.Pt { x: 8.0 * sc, y: 13.8 * sc }, thin)
+                rbox(mut c, 3.2 * sc, 4.2 * sc, 12.8 * sc, 7.0 * sc, st)
+                rbox(mut c, 4.8 * sc, 9.2 * sc, 11.2 * sc, 12.0 * sc, st)
+            }
+            .AlignRight => {
+                c.line(ui.canvas.Pt { x: 13.0 * sc, y: 2.4 * sc }, ui.canvas.Pt { x: 13.0 * sc, y: 13.6 * sc }, st)
+                rbox(mut c, 2.8 * sc, 4.2 * sc, 10.8 * sc, 7.0 * sc, st)
+                rbox(mut c, 5.4 * sc, 9.2 * sc, 10.8 * sc, 12.0 * sc, st)
+            }
+            .AlignTop => {
+                c.line(ui.canvas.Pt { x: 2.4 * sc, y: 3.0 * sc }, ui.canvas.Pt { x: 13.6 * sc, y: 3.0 * sc }, st)
+                rbox(mut c, 4.2 * sc, 5.2 * sc, 7.0 * sc, 13.2 * sc, st)
+                rbox(mut c, 9.2 * sc, 5.2 * sc, 12.0 * sc, 10.6 * sc, st)
+            }
+            .AlignCenterV => {
+                c.line(ui.canvas.Pt { x: 2.2 * sc, y: 8.0 * sc }, ui.canvas.Pt { x: 13.8 * sc, y: 8.0 * sc }, thin)
+                rbox(mut c, 4.2 * sc, 3.2 * sc, 7.0 * sc, 12.8 * sc, st)
+                rbox(mut c, 9.2 * sc, 4.8 * sc, 12.0 * sc, 11.2 * sc, st)
+            }
+            .AlignBottom => {
+                c.line(ui.canvas.Pt { x: 2.4 * sc, y: 13.0 * sc }, ui.canvas.Pt { x: 13.6 * sc, y: 13.0 * sc }, st)
+                rbox(mut c, 4.2 * sc, 2.8 * sc, 7.0 * sc, 10.8 * sc, st)
+                rbox(mut c, 9.2 * sc, 5.4 * sc, 12.0 * sc, 10.8 * sc, st)
+            }
+            .MoveDown => {
+                c.line(ui.canvas.Pt { x: 8.0 * sc, y: 3.2 * sc }, ui.canvas.Pt { x: 8.0 * sc, y: 12.8 * sc }, st)
+                c.line(ui.canvas.Pt { x: 4.5 * sc, y: 9.2 * sc }, ui.canvas.Pt { x: 8.0 * sc, y: 12.8 * sc }, st)
+                c.line(ui.canvas.Pt { x: 8.0 * sc, y: 12.8 * sc }, ui.canvas.Pt { x: 11.5 * sc, y: 9.2 * sc }, st)
+            }
+        }
+    }
+}

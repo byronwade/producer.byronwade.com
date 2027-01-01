@@ -1,0 +1,351 @@
+// Bounded Adobe .cube 1D/3D LUT parser and trilinear/tetrahedral sampler
+// ported from crates/bloodshot-core/src/cube.rs.
+namespace bloodshot_core.cube
+
+@derive(Copy, Eq)
+pub enum Interpolation {
+    Trilinear
+    Tetrahedral
+}
+
+@derive(Copy, Eq)
+pub enum CubeIssue {
+    MissingSize
+    InvalidSize
+    DuplicateHeader
+    LateHeader
+    UnknownHeader
+    InvalidTitle
+    ColumnCount
+    InvalidNumber
+    InvalidDomain
+    TooFewRows
+    TooManyRows
+}
+
+@derive(Copy, Eq)
+pub struct CubeError {
+    pub line: u64
+    pub kind: CubeIssue
+}
+
+@derive(Copy)
+pub struct Rgb {
+    pub r: f32
+    pub g: f32
+    pub b: f32
+}
+
+pub struct CubeLut {
+    pub title: str
+    pub size: u64
+    pub plane: u64
+    pub is_3d: bool
+    pub domain_min: Rgb
+    pub domain_max: Rgb
+    pub scale_r: f64
+    pub scale_g: f64
+    pub scale_b: f64
+    pub data: Vec<Rgb>
+}
+
+priv fn split_ws(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let trimmed = s.trim()
+    let len = trimmed.len()
+    let start: u64 = 0
+    let in_tok = false
+    for i in 0..len {
+        let ch = trimmed.byte(i)
+        let ws = ch == 32 || ch == 9 || ch == 13 || ch == 10
+        if ws {
+            if in_tok {
+                out.push(trimmed[start..i].clone())
+                in_tok = false
+            }
+        } else if !in_tok {
+            start = i
+            in_tok = true
+        }
+    }
+    if in_tok {
+        out.push(trimmed[start..len].clone())
+    }
+    out
+}
+
+priv fn strip_comment(s: str) -> str {
+    let at = s.find("#") catch { NotFound => return s.trim() }
+    s[0..at].trim()
+}
+
+priv fn parse_num(token: str, line: u64) -> f32 fails { CubeError } {
+    let n = std.num.parse_f64(token) catch {
+        _ => fail CubeError { line: line, kind: .InvalidNumber }
+    }
+    let x = n.to_f32()
+    if !std.f32.is_finite(x) {
+        fail CubeError { line: line, kind: .InvalidNumber }
+    }
+    x
+}
+
+priv fn parse_triple(s: str, line: u64) -> Rgb fails { CubeError } {
+    let parts = split_ws(s)
+    if parts.len() != 3 {
+        fail CubeError { line: line, kind: .ColumnCount }
+    }
+    Rgb {
+        r: parse_num(parts[0], line)?
+        g: parse_num(parts[1], line)?
+        b: parse_num(parts[2], line)?
+    }
+}
+
+priv fn parse_size(token: str, is_3d: bool, line: u64) -> u64 fails { CubeError } {
+    let n = std.num.parse_u64(token) catch {
+        _ => fail CubeError { line: line, kind: .InvalidSize }
+    }
+    if n < 2 || n > 65536 || (is_3d && n > 256) {
+        fail CubeError { line: line, kind: .InvalidSize }
+    }
+    n
+}
+
+priv fn parse_title(s: str, line: u64) -> str fails { CubeError } {
+    if !s.starts_with("\"") {
+        fail CubeError { line: line, kind: .InvalidTitle }
+    }
+    let rest = s[1..s.len()]
+    let end = rest.find("\"") catch {
+        NotFound => fail CubeError { line: line, kind: .InvalidTitle }
+    }
+    let title = rest[0..end]
+    let after = rest[end + 1..rest.len()].trim()
+    if after.len() > 0 && !after.starts_with("#") {
+        fail CubeError { line: line, kind: .InvalidTitle }
+    }
+    title.clone()
+}
+
+priv fn is_ascii_alpha(b: u8) -> bool {
+    (b >= 65 && b <= 90) || (b >= 97 && b <= 122)
+}
+
+priv fn is_ascii_digit(b: u8) -> bool {
+    b >= 48 && b <= 57
+}
+
+priv fn is_special_float(key: str) -> bool {
+    let low = std.text.ascii_lower_str(key)
+    low == "nan" || low == "inf" || low == "infinity"
+}
+
+pub fn CubeLut.parse(source: str) -> CubeLut fails { CubeError } {
+    let title = ""
+    let has_title = false
+    let has_min = false
+    let has_max = false
+    let size: u64 = 0
+    let expected_rows: u64 = 0
+    let is_3d = false
+    let domain_min = Rgb { r: 0.0, g: 0.0, b: 0.0 }
+    let domain_max = Rgb { r: 1.0, g: 1.0, b: 1.0 }
+    let domain_line: u64 = 1
+    let data: Vec<Rgb> = []
+    let lines = source.lines()
+    let line_num: u64 = 0
+
+    for raw in lines {
+        line_num += 1
+        let s = raw.trim()
+        if s.len() == 0 || s.starts_with("#") {
+            continue
+        }
+        let b0 = s.byte(0)
+        if is_ascii_digit(b0) || b0 == 45 || b0 == 43 || b0 == 46 {
+            if size == 0 { fail CubeError { line: line_num, kind: .MissingSize } }
+            if data.len() >= expected_rows { fail CubeError { line: line_num, kind: .TooManyRows } }
+            data.push(parse_triple(strip_comment(s), line_num)?)
+            continue
+        }
+        let key_end = loop (k: u64 = 0) {
+            if k >= s.len() { break k }
+            let ch = s.byte(k)
+            if ch == 32 || ch == 9 { break k }
+            continue(k + 1)
+        }
+        let key = s[0..key_end]
+        let rest = s[key_end..s.len()].trim()
+        let is_size = key == "LUT_1D_SIZE" || key == "LUT_3D_SIZE"
+        let is_domain = key == "DOMAIN_MIN" || key == "DOMAIN_MAX"
+        if key == "TITLE" || is_size || is_domain {
+            if data.len() > 0 {
+                fail CubeError { line: line_num, kind: .LateHeader }
+            }
+            if key == "TITLE" {
+                if has_title { fail CubeError { line: line_num, kind: .DuplicateHeader } }
+                title = parse_title(rest, line_num)?
+                has_title = true
+            } else if is_size {
+                if size != 0 { fail CubeError { line: line_num, kind: .DuplicateHeader } }
+                is_3d = key == "LUT_3D_SIZE"
+                let n = parse_size(strip_comment(rest), is_3d, line_num)?
+                size = n
+                expected_rows = if is_3d { n * n * n } else { n }
+            } else {
+                domain_line = line_num
+                let clean = strip_comment(rest)
+                if key == "DOMAIN_MIN" {
+                    if has_min { fail CubeError { line: line_num, kind: .DuplicateHeader } }
+                    domain_min = parse_triple(clean, line_num)?
+                    has_min = true
+                } else {
+                    if has_max { fail CubeError { line: line_num, kind: .DuplicateHeader } }
+                    domain_max = parse_triple(clean, line_num)?
+                    has_max = true
+                }
+            }
+            continue
+        }
+        if is_ascii_alpha(b0) && !is_special_float(key) {
+            fail CubeError { line: line_num, kind: .UnknownHeader }
+        }
+        if size == 0 { fail CubeError { line: line_num, kind: .MissingSize } }
+        if data.len() >= expected_rows { fail CubeError { line: line_num, kind: .TooManyRows } }
+        data.push(parse_triple(strip_comment(s), line_num)?)
+    }
+
+    if size == 0 {
+        fail CubeError { line: if line_num > 0 { line_num } else { 1 }, kind: .MissingSize }
+    }
+    if domain_min.r >= domain_max.r || domain_min.g >= domain_max.g || domain_min.b >= domain_max.b {
+        fail CubeError { line: domain_line, kind: .InvalidDomain }
+    }
+    if data.len() != expected_rows {
+        fail CubeError { line: line_num + 1, kind: .TooFewRows }
+    }
+    let span = (size - 1).to_f64()
+    CubeLut {
+        title: title
+        size: size
+        plane: size * size
+        is_3d: is_3d
+        domain_min: domain_min
+        domain_max: domain_max
+        scale_r: span / (domain_max.r.to_f64() - domain_min.r.to_f64())
+        scale_g: span / (domain_max.g.to_f64() - domain_min.g.to_f64())
+        scale_b: span / (domain_max.b.to_f64() - domain_min.b.to_f64())
+        data: data
+    }
+}
+
+priv fn axis(x: f32, lo: f32, hi: f32, scale: f64, n_m2: u64) -> (u64, f64) {
+    if !(x > lo) { return (0, 0.0) }
+    if x >= hi { return (n_m2, 1.0) }
+    let p = (x.to_f64() - lo.to_f64()) * scale
+    let raw_i = std.f64.floor(p).to_u64()
+    let i = if raw_i > n_m2 { n_m2 } else { raw_i }
+    let t = std.f64.clamp(p - i.to_f64(), 0.0, 1.0)
+    (i, t)
+}
+
+priv fn blend(a: f32, b: f32, t: f64) -> f32 {
+    ((1.0 - t) * a.to_f64() + t * b.to_f64()).to_f32()
+}
+
+priv fn blend_rgb(a: Rgb, b: Rgb, t: f64) -> Rgb {
+    Rgb { r: blend(a.r, b.r, t), g: blend(a.g, b.g, t), b: blend(a.b, b.b, t) }
+}
+
+priv fn tetra(data: [Rgb], i: u64, j: u64, k: u64, last: u64, hi: f64, mid: f64, lo: f64) -> Rgb {
+    let a = data[i]
+    let b = data[i + j]
+    let c = data[i + k]
+    let d = data[last]
+    let u = 1.0 - hi
+    let v = hi - mid
+    let w = mid - lo
+    Rgb {
+        r: (u * a.r.to_f64() + v * b.r.to_f64() + w * c.r.to_f64() + lo * d.r.to_f64()).to_f32()
+        g: (u * a.g.to_f64() + v * b.g.to_f64() + w * c.g.to_f64() + lo * d.g.to_f64()).to_f32()
+        b: (u * a.b.to_f64() + v * b.b.to_f64() + w * c.b.to_f64() + lo * d.b.to_f64()).to_f32()
+    }
+}
+
+pub fn CubeLut.sample(lut: CubeLut, c: Rgb, mode: Interpolation) -> Rgb {
+    let n = lut.size
+    let n_m2 = n - 2
+    let (ri, rt) = axis(c.r, lut.domain_min.r, lut.domain_max.r, lut.scale_r, n_m2)
+    let (gi, gt) = axis(c.g, lut.domain_min.g, lut.domain_max.g, lut.scale_g, n_m2)
+    let (bi, bt) = axis(c.b, lut.domain_min.b, lut.domain_max.b, lut.scale_b, n_m2)
+    if !lut.is_3d {
+        return Rgb {
+            r: blend(lut.data[ri].r, lut.data[ri + 1].r, rt)
+            g: blend(lut.data[gi].g, lut.data[gi + 1].g, gt)
+            b: blend(lut.data[bi].b, lut.data[bi + 1].b, bt)
+        }
+    }
+    let plane = lut.plane
+    let i = ri + n * gi + plane * bi
+    let last = i + plane + n + 1
+    if mode == .Trilinear {
+        let rg0 = blend_rgb(blend_rgb(lut.data[i], lut.data[i + 1], rt), blend_rgb(lut.data[i + n], lut.data[i + n + 1], rt), gt)
+        let rg1 = blend_rgb(blend_rgb(lut.data[i + plane], lut.data[i + plane + 1], rt), blend_rgb(lut.data[last - 1], lut.data[last], rt), gt)
+        return blend_rgb(rg0, rg1, bt)
+    }
+    let v = lut.data.view_of()
+    if rt >= gt {
+        if gt >= bt {
+            tetra(v, i, 1, 1 + n, last, rt, gt, bt)
+        } else if rt >= bt {
+            tetra(v, i, 1, 1 + plane, last, rt, bt, gt)
+        } else {
+            tetra(v, i, plane, plane + 1, last, bt, rt, gt)
+        }
+    } else if rt >= bt {
+        tetra(v, i, n, n + 1, last, gt, rt, bt)
+    } else if gt >= bt {
+        tetra(v, i, n, n + plane, last, gt, bt, rt)
+    } else {
+        tetra(v, i, plane, plane + n, last, bt, gt, rt)
+    }
+}
+
+test "parses_1d_and_3d_cubes_and_rejects_malformed_inputs" {
+    let one_opt = CubeLut.parse("# comment\nTITLE \"Film #2\" # note\nDOMAIN_MIN -1 0 -2\nLUT_1D_SIZE 3\nDOMAIN_MAX 1 4 2\n-1 0 2\n0 2 0\n1 4 -2") catch { _ => { assert false
+        return } }
+    let one = one_opt
+    assert one.title == "Film #2"
+    assert !one.is_3d
+    let s1 = one.sample(Rgb { r: -0.5, g: 3.0, b: 1.5 }, .Trilinear)
+    assert std.f32.abs(s1.r - (-0.5)) < 0.00001
+    assert std.f32.abs(s1.g - 3.0) < 0.00001
+    assert std.f32.abs(s1.b - (-1.5)) < 0.00001
+
+    let tri = CubeLut.parse("LUT_3D_SIZE 2\n0 0 0\n0 0 0\n0 0 0\n1 0 0\n0 0 0\n0 0 1\n0 1 0\n1 1 1") catch { _ => { assert false
+        return } }
+    let tri_lin = tri.sample(Rgb { r: 0.2, g: 0.5, b: 0.8 }, .Trilinear)
+    assert std.f32.abs(tri_lin.r - 0.1) < 0.00001
+    assert std.f32.abs(tri_lin.g - 0.4) < 0.00001
+    assert std.f32.abs(tri_lin.b - 0.16) < 0.00001
+
+    let tri_tet = tri.sample(Rgb { r: 0.2, g: 0.5, b: 0.8 }, .Tetrahedral)
+    assert std.f32.abs(tri_tet.r - 0.2) < 0.00001
+    assert std.f32.abs(tri_tet.g - 0.5) < 0.00001
+    assert std.f32.abs(tri_tet.b - 0.2) < 0.00001
+
+    let bad_inputs: Vec<str> = [
+        "",
+        "LUT_3D_SIZE 257",
+        "LUT_1D_SIZE 1",
+        "LUT_1D_SIZE 2\n0 0 0",
+        "LUT_1D_SIZE 2\nNaN 0 0\n1 1 1",
+        "LUT_3D_SIZE 2\nDOMAIN_MIN 1 0 0\nDOMAIN_MAX 0 1 1",
+        "TITLE \"open\nLUT_1D_SIZE 2\n0 0 0\n1 1 1",
+    ]
+    for bad in bad_inputs {
+        let failed = (CubeLut.parse(bad) catch { _ => { continue } }).size == 999999
+        assert failed
+    }
+}

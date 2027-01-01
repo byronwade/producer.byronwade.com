@@ -243,7 +243,7 @@ const studioSidebar=(()=>{
   wasPaged=paged;
   // Home owns the entire sheet. Keeping the dock overlay active while its
   // prompt has focus collapses that sheet when resizing to the bottom nav.
-  const chatHome=root.classList.contains('harness-chat-home');
+  const chatHome=root.classList.contains('harness-chat-home')&&!paged;
   if(chatHome||now.chat||!want.chat)chatOver=false;
   // It does not go away under somebody who is typing in it.
   else if(!paged&&$('aiPanel').contains(document.activeElement))chatOver=true;

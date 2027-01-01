@@ -1,0 +1,8 @@
+Package {
+    name: "producer_core"
+    version: "0.1.0"
+    caps: [.Env, .Fs]
+    deps: [
+        Dep { name: "bloodshot_core", source: .Path { path: "../bloodshot-core" } }
+    ]
+}

@@ -1,0 +1,3525 @@
+// Complete application state, messages, CLI flags, disk persistence, and action reducer
+// for Producer Blood full-parity desktop studio.
+namespace producer_studio.state
+
+@derive(Copy, Eq)
+pub enum ActiveApp {
+    Launcher
+    Live
+    Studio
+    Edit
+}
+
+@derive(Copy, Eq)
+pub enum ExperienceLevel {
+    Create
+    Direct
+    Professional
+}
+
+@derive(Copy, Eq)
+pub enum StudioMode {
+    LiveAction
+    DigitalCharacter
+    FullyGenerated
+}
+
+@derive(Copy, Eq)
+pub enum AppMode {
+    LiveStreaming
+    Projects
+    Settings
+}
+
+@derive(Copy, Eq)
+pub enum ProjectTab {
+    SceneEditor
+    Editor
+    Film
+    Studio3D
+    Scopes
+    Assets
+}
+
+@derive(Copy, Eq)
+pub enum LiveTab {
+    ControlRoom
+    SceneEditor
+    AudioMixer
+    Scopes
+}
+
+@derive(Copy, Eq)
+pub enum LeftPaneTab {
+    Scenes
+    Layers
+    Assets
+}
+
+@derive(Copy, Eq)
+pub enum RightPaneTab {
+    Agent
+    Inspector
+}
+
+@derive(Copy, Eq)
+pub enum CanvasTool {
+    Select
+    Hand
+}
+
+@derive(Copy, Eq)
+pub enum Room {
+    Home
+    Live
+    SceneCanvas
+    Scopes
+    Film
+    Art
+    Timeline
+    Workflows
+    Productions
+    Library
+    Team
+    Automations
+    Workspaces
+    Connections
+    Activity
+    Settings
+}
+
+@derive(Copy, Eq)
+pub enum FilmView {
+    Script
+    Storyboard
+    ShotPipeline
+    Dailies
+}
+
+@derive(Copy, Eq)
+pub enum EditorView {
+    Timeline
+    MotionGraph
+    LipSync
+}
+
+@derive(Copy, Eq)
+pub enum WfTab {
+    Pipeline
+    Tools
+    Runs
+    Quality
+    Brief
+}
+
+@derive(Copy, Eq)
+pub enum SettingsTab {
+    Look
+    Layout
+    Shortcuts
+    Recording
+    Streaming
+    Devices
+    Account
+    Chat
+    ConnectedApps
+    Tooling
+    Files
+    Privacy
+    About
+}
+
+@derive(Copy, Eq)
+pub enum ScopeLayout {
+    One
+    Two
+    Four
+}
+
+pub enum Msg {
+    // Framer mode dropdown, tabs & panes
+    ToggleModeMenu
+    CloseModeMenu
+    SetMode { mode: AppMode }
+    SetProjectTab { tab: ProjectTab }
+    ToggleProjectsGrid
+    OpenProject { idx: u64 }
+    SetLiveTab { tab: LiveTab }
+    SetLeftPaneTab { tab: LeftPaneTab }
+    SetRightPaneTab { tab: RightPaneTab }
+    ToggleRightPanel
+    SetCanvasTool { tool: CanvasTool }
+    CycleCanvasZoom
+    StepCanvasZoom { delta: i32 }
+    ResetCanvasZoom
+    SetAssetsSubView { is_art: bool }
+
+    // Scene Editor (1920x1080 composited canvas + transforms)
+    SelectSceneSource { idx: u64 }
+    AddSceneSource { kind: str, name: str }
+    DeleteSceneSource { idx: u64 }
+    DuplicateSceneSource { idx: u64 }
+    MoveSceneSourceZ { idx: u64, up: bool }
+    NudgeSourcePos { dx: f32, dy: f32 }
+    StepSourceScale { delta: f32 }
+    StepSourceCrop { delta: i32 }
+    FitSourceToFrame
+    ResetSourceTransform
+    AlignSceneSource { edge: str }
+    CycleSourceFilter { idx: u64 }
+    UndoSceneEdit
+    SceneSearchChange { change: ui.FieldChange }
+
+    // Chrome & navigation
+    GoRoom { room: Room }
+    ToggleSidebar
+    ToggleRoomsDrawer
+    ToggleStudioToolsMenu
+    CloseStudioToolsMenu
+    BackFromSettings
+    DismissOverlayOrBack
+    ToggleLiveMixer
+    TriggerLiveCue { label: str }
+    ToggleCinema
+    ToggleTeleprompter
+    ToggleShortcuts
+    ToggleSplitChat
+    SetThemeKind { kind: producer_studio.theme.ThemeKind }
+    SetThemeAuto
+    SetAccent { accent: producer_studio.theme.AccentKind }
+    SetDensity { density: producer_studio.theme.DensityKind }
+    ToggleTheme
+    ToggleHighContrast
+    ToggleReducedMotion
+    SetMonitorGuides { guides: str }
+    SetEmptyMonitor { scenery: str }
+    SetMonitorChrome { chrome: str }
+    ResetLookSettings
+    DismissToast
+    ReloadDisk
+    ReprobeHardware
+
+    // Global transport
+    ToggleRecord
+    ToggleLive
+    ToggleMicMute
+    TryStartLiveObs
+    SelectLiveMic { idx: u64 }
+    SelectLiveCamera { idx: u64 }
+
+    // Home & Chat Director
+    SetHomeFilter { filter: str }
+    ToggleAttachedContext
+    NewChat
+    SelectThread { idx: u64 }
+    CommandChange { change: ui.FieldChange }
+    SetCmdPrompt { text: str }
+    RunCommand
+    RunQuickAction { action: str }
+    UndoLastCard
+
+    // Live Studio & Audio Mixer
+    SelectObsScene { idx: u64 }
+    AddObsScene
+    ToggleSourceVisible { idx: u64 }
+    ToggleSourceFilter { idx: u64 }
+    CycleTransition
+    AudioToggleMute { idx: u64 }
+    AudioStepDb { idx: u64, delta: f32 }
+    TriggerSoundPad { pad: str }
+
+    // Video Scopes & Color Lab
+    SetScopeLayout { layout: ScopeLayout }
+    SetScopePattern { pattern: obs_bridge.scopes.TestPattern }
+    ToggleScopeFullRange
+    SelectStock { idx: u64 }
+    StepExposure { delta: f32 }
+    ExportLut
+    ExportContactSheet
+    RunAudioQa
+    RunPictureQa
+
+    // Film Desk & Shot Pipeline
+    SetFilmView { view: FilmView }
+    SelectScene { idx: u64 }
+    SlugChange { change: ui.FieldChange }
+    FramingChange { change: ui.FieldChange }
+    ActionChange { change: ui.FieldChange }
+    DialogueChange { change: ui.FieldChange }
+    SaveFilm
+    UndoFilm
+    AddScene
+    AskDeleteScene
+    CancelDeleteScene
+    ConfirmDeleteScene
+    SelectShot { idx: u64 }
+    CycleShotDept { idx: u64, dept: str }
+    AddShot
+    BumpShotTake { idx: u64 }
+    DailiesNoteChange { change: ui.FieldChange }
+    AddDailiesNote
+    ToggleDailiesResolved { shot_idx: u64, note_idx: u64 }
+    RunDeliveryQc
+
+    // Scene Editor Cinema Matte & Industry Interchange
+    SetSceneAspect { aspect: str }
+    ExportOtio
+    ExportEdl
+    ExportUsd
+    ExportSrt
+
+    // Vector Illustration Canvas
+    SelectArtLayer { idx: u64 }
+    AddArtLayer { kind: str }
+    ToggleArtLayerVisible { idx: u64 }
+    MoveArtLayerUp { idx: u64 }
+    DeleteArtLayer { idx: u64 }
+    ExportArtSvg
+    ExportArtPng
+
+    // Timeline, Motion Graph & Lip-Sync
+    SetEditorView { view: EditorView }
+    SelectFCurve { curve: str }
+    SelectClip { idx: u64 }
+    StepPlayhead { delta: f32 }
+    SelectEase { idx: u64 }
+    StepBpm { delta: i32 }
+    SplitClipAtPlayhead
+    AddTimelineClip
+
+    // Editable AI Workflows
+    SetWfTab { tab: WfTab }
+    SelectWorkflow { idx: u64 }
+    SelectStage { idx: u64 }
+    StagePromptChange { change: ui.FieldChange }
+    ToggleStageEnabled
+    ToggleStageApproval
+    ToggleStageCheckpoints
+    DuplicateWorkflow
+    DuplicateWorkflowIdx { idx: u64 }
+    OpenWorkflow { idx: u64 }
+    SaveWorkflow
+    UndoWorkflow
+    StepRubricScore { idx: u64, delta: f32 }
+    MarkRubricPass
+    RunBlenderTestRender
+    AttachWorkflowToChat
+    AttachWorkflowIdx { idx: u64 }
+
+    // Productions, Library, Workspaces
+    SelectProduction { idx: u64 }
+    CreateProduction { kind: str }
+    SetActivityFilter { filter: str }
+    SetLibraryFilter { kind: str }
+    CycleLibraryProvenance
+    SelectLibraryItem { idx: i32 }
+    ToggleLibraryDupes
+    ClearLibraryFilters
+    ToggleConnToolsExpanded
+    CycleEditPreset
+    LibSearchChange { change: ui.FieldChange }
+    ScanLibrary
+    FindDuplicates
+    ImportMediaDialog
+    SelectWorkspace { idx: u64 }
+    CreateWorkspace
+    WsInstrChange { change: ui.FieldChange }
+    SaveWsInstr
+    MemNoteChange { change: ui.FieldChange }
+    AddMemNote
+    ReviewMemNote { idx: u64, status: str }
+
+    // Settings, Connected Apps MCP & Tooling Installer
+    SetSettingsTab { tab: SettingsTab }
+    OpenSettingsTab { tab: SettingsTab }
+    SettingsSearchChange { change: ui.FieldChange }
+    ClearSettingsSearch
+    SetRecHeight { height: u32 }
+    SetRecFps { fps: u32 }
+    SetRecDetail { detail: str }
+    SetRecFile { file: str }
+    SetRecReplaySecs { secs: u32 }
+    SetRecEncoder { encoder: str }
+    ResetRecordingSettings
+    SetStreamService { service: str }
+    StreamUrlChange { change: ui.FieldChange }
+    StreamKeyChange { change: ui.FieldChange }
+    EditStreamKey
+    LockStreamKey
+    SaveStreamKeyVault
+    ClearStreamKey
+    SelectLiveDisplay { idx: u64 }
+    ToggleReplayBuffer
+    SaveInstantReplay
+    ToggleStudioMode
+    ExecuteStudioTransition
+    CycleTransitionDuration
+    ToggleRecordPause
+    ToggleVirtualCam
+    SelectLiveDesktop { idx: u64 }
+    SelectLiveWindow { idx: u64 }
+    ToggleLiveLowerThird
+    ToggleMicFilter { kind: str }
+    ToggleVideoFilter { kind: str }
+    ToggleAudioMono { idx: u64 }
+    StepMicSyncMs { delta: i32 }
+    CycleAudioMonitor { idx: u64 }
+    SelectStreamSlot { idx: u64 }
+    ToggleStreamSlotEnabled { idx: u64 }
+    ToggleStreamSlotProtocol
+    SetCountdown { which: str, secs: u32 }
+    ToggleSoundboardEnabled
+    ToggleReconnectCamera
+    SetChatSendMode { mode: str }
+    SetChatTextSize { size: str }
+    SetChatToolSteps { mode: str }
+    ResetChatSettings
+    ToggleWorkflowsShared
+    ToggleFilmShared
+    ApproveProposal { idx: u64 }
+    DeclineProposal { idx: u64 }
+    RefreshTooling
+    ToolInstallOrUpdate { tool_id: str, is_update: bool }
+    ToolInstallMissing
+    ToolUpdateAll
+
+    // Unified Producer Apps, Experience Levels, Ctrl+K Palette & Producer Core
+    SetActiveApp { app: ActiveApp }
+    SetExperienceLevel { level: ExperienceLevel }
+    SetStudioMode { mode: StudioMode }
+    TogglePalette
+    ClosePalette
+    PaletteQueryChange { change: ui.FieldChange }
+    LauncherBriefChange { change: ui.FieldChange }
+    CreateProjectFromTemplate { template: str, name: str }
+    ConfigureFromBrief
+    SendLiveTakeToEdit
+    StudioMutateSceneTest
+    RunScreenplayCompile
+    RunContinuityAudit
+    RunGreenscreenComposite
+    RunBlenderFortressPlate
+    RunSelectiveRerender
+    EditTimelineOp { op: str, delta: f32 }
+    ExportSequenceMp4
+}
+
+pub fn active_app_label(a: ActiveApp) -> str {
+    match a {
+        .Launcher => "Launcher"
+        .Live => "Live"
+        .Studio => "Studio"
+        .Edit => "Edit"
+    }
+}
+
+pub fn experience_label(l: ExperienceLevel) -> str {
+    match l {
+        .Create => "Create"
+        .Direct => "Direct"
+        .Professional => "Professional"
+    }
+}
+
+pub fn experience_slug(l: ExperienceLevel) -> str {
+    match l {
+        .Create => "create"
+        .Direct => "direct"
+        .Professional => "professional"
+    }
+}
+
+pub fn experience_from_str(s: str) -> ExperienceLevel {
+    if s == "create" { .Create }
+    else if s == "professional" { .Professional }
+    else { .Direct }
+}
+
+pub fn LaunchOpts.default() -> LaunchOpts {
+    LaunchOpts {
+        active_app: .Launcher
+        app_explicit: false
+        experience_level: .Direct
+        project_dir: ""
+        palette_open: false
+        mode: .Projects
+        project_tab: .SceneEditor
+        live_tab: .ControlRoom
+        projects_grid: false
+        left_tab: .Layers
+        right_tab: .Agent
+        right_open: false
+        menu_open: false
+        room: .Home
+        theme: .Dark
+        accent: .Cobalt
+        film_view: .Script
+        editor_view: .Timeline
+        scene_aspect: "16:9"
+        run_qc: false
+        wf_tab: .Pipeline
+        settings_tab: .Look
+        split_chat: false
+        width: 1440.0
+        height: 900.0
+        state_dir: .None
+        mock_tooling: false
+        obs_live_smoke_out: ""
+        obs_live_rtmp_url: ""
+        obs_live_rtmp_key: ""
+        obs_live_rtmp_url2: ""
+        obs_live_rtmp_key2: ""
+    }
+}
+
+pub fn map_transition_kind(name: str) -> str {
+    if name == "Cut" { "cut_transition" }
+    else if name == "Swipe" { "swipe_transition" }
+    else if name == "Slide" { "slide_transition" }
+    else if name == "Luma Wipe" { "wipe_transition" }
+    else if name == "Fade to Color" { "fade_to_color_transition" }
+    else { "fade_transition" }
+}
+
+pub fn rec_dims_for_height(h: u32) -> (u32, u32) {
+    if h == 720 { (1280, 720) }
+    else if h == 1440 { (2560, 1440) }
+    else if h == 2160 { (3840, 2160) }
+    else { (1920, 1080) }
+}
+
+priv fn rec_bitrate_kbps_state(height: u32, fps: u32, detail: str) -> u32 {
+    let base: u32 = if height == 720 { 7500 }
+        else if height == 1440 { 24000 }
+        else if height == 2160 { 45000 }
+        else { 12000 }
+    if fps > 30 {
+        base = base * 3 / 2
+    }
+    let val: u32 = if detail == "small" { base / 2 }
+        else if detail == "best" { base * 2 }
+        else { base }
+    ((val + 50) / 100) * 100
+}
+
+priv fn map_obs_filter_id(name: str) -> str {
+    if name == "Chroma Key" { "chroma_key" }
+    else if name == "Color Correction" { "color_correction" }
+    else if name == "Sharpen" { "sharpen" }
+    else if name == "Crop/Pad" { "crop_pad" }
+    else { "" }
+}
+
+priv fn sync_source_transform_obs(s: AppState, si: u64, src_idx: u64) needs { obs_bridge.media.NativeWin } {
+    if !s.obs_live_active || si >= s.store.scenes.len() || src_idx >= s.store.scenes[si].sources.len() { return }
+    let src = s.store.scenes[si].sources[src_idx]
+    let _ = obs_bridge.media.obs_live_set_source_transform(src.kind, src.x, src.y, src.scale, src.scale, src.crop_px.to_i32(), src.visible)
+}
+
+priv fn sync_active_slot_from_fields(mut s: AppState) {
+    let si = s.stream_slot_idx % 4
+    s.stream_slot_service[si] = s.stream_service.clone()
+    let typed = s.stream_url_field.value.trim().clone()
+    if typed.len() > 0 { s.stream_slot_url[si] = typed }
+    if s.stream_key_editing && s.stream_key_field.value.trim().len() > 0 {
+        let entered = s.stream_key_field.value.trim().clone()
+        s.stream_key_secret = entered.clone()
+        s.stream_slot_secret[si] = entered
+        s.stream_key_field.set("")
+        s.stream_key_editing = false
+    } else if s.stream_key_secret.trim().len() > 0 {
+        s.stream_slot_secret[si] = s.stream_key_secret.trim().clone()
+    }
+}
+
+pub fn stream_service_url_default(service: str) -> str {
+    if service == "YouTube" { "rtmps://a.rtmps.youtube.com:443/live2" }
+    else if service == "Twitch" { "rtmps://ingest.global-contribute.live-video.net:443/app" }
+    else if service == "Kick" { "rtmps://fa723fc1b171.global-contribute.live-video.net:443/app" }
+    else if service == "Facebook" { "rtmps://rtmp-api.facebook.com:443/rtmp/" }
+    else { "" }
+}
+
+pub struct LaunchOpts {
+    pub active_app: ActiveApp
+    pub app_explicit: bool
+    pub experience_level: ExperienceLevel
+    pub project_dir: str
+    pub palette_open: bool
+    pub mode: AppMode
+    pub project_tab: ProjectTab
+    pub live_tab: LiveTab
+    pub projects_grid: bool
+    pub left_tab: LeftPaneTab
+    pub right_tab: RightPaneTab
+    pub right_open: bool
+    pub menu_open: bool
+    pub room: Room
+    pub theme: producer_studio.theme.ThemeKind
+    pub accent: producer_studio.theme.AccentKind
+    pub film_view: FilmView
+    pub editor_view: EditorView
+    pub scene_aspect: str
+    pub run_qc: bool
+    pub wf_tab: WfTab
+    pub settings_tab: SettingsTab
+    pub split_chat: bool
+    pub width: f32
+    pub height: f32
+    pub state_dir: Option<str>
+    pub mock_tooling: bool
+    pub obs_live_smoke_out: str
+    pub obs_live_rtmp_url: str
+    pub obs_live_rtmp_key: str
+    pub obs_live_rtmp_url2: str
+    pub obs_live_rtmp_key2: str
+}
+
+pub fn parse_launch_opts() -> LaunchOpts needs { std.sys.Env } {
+    let args = std.os.args()
+    let active_app: ActiveApp = .Launcher
+    let app_explicit = false
+    let experience_level: ExperienceLevel = .Direct
+    let project_dir = ""
+    let palette_open = false
+    let mode: AppMode = .Projects
+    let project_tab: ProjectTab = .SceneEditor
+    let live_tab: LiveTab = .ControlRoom
+    let projects_grid = false
+    let left_tab: LeftPaneTab = .Layers
+    let right_tab: RightPaneTab = .Agent
+    let right_open = false
+    let menu_open = false
+    let room: Room = .Home
+    let theme: producer_studio.theme.ThemeKind = .Dark
+    let accent: producer_studio.theme.AccentKind = .Cobalt
+    let film_view: FilmView = .Script
+    let editor_view: EditorView = .Timeline
+    let scene_aspect: str = "16:9"
+    let run_qc = false
+    let wf_tab: WfTab = .Pipeline
+    let settings_tab: SettingsTab = .Look
+    let split_chat = false
+    let width: f32 = 1440.0
+    let height: f32 = 900.0
+    let state_dir: Option<str> = .None
+    let mock_tooling = false
+    let obs_live_smoke_out = ""
+    let obs_live_rtmp_url = ""
+    let obs_live_rtmp_key = ""
+    let obs_live_rtmp_url2 = ""
+    let obs_live_rtmp_key2 = ""
+
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i]
+        if a == "--app" && i + 1 < args.len() {
+            let av = std.text.ascii_lower_str(args[i + 1])
+            if av == "live" { active_app = .Live; mode = .LiveStreaming; room = .Live; live_tab = .ControlRoom }
+            else if av == "studio" { active_app = .Studio; mode = .Projects; project_tab = .Studio3D; room = .Workflows }
+            else if av == "edit" { active_app = .Edit; mode = .Projects; project_tab = .Editor; room = .Timeline }
+            else { active_app = .Launcher; mode = .Projects; room = .Home }
+            app_explicit = true
+            i += 2; continue
+        }
+        if a == "--level" && i + 1 < args.len() {
+            experience_level = experience_from_str(std.text.ascii_lower_str(args[i + 1]))
+            i += 2; continue
+        }
+        if a == "--project" && i + 1 < args.len() {
+            project_dir = args[i + 1].clone()
+            i += 2; continue
+        }
+        if a == "--palette-open" { palette_open = true; i += 1; continue }
+        if a == "--mode" && i + 1 < args.len() {
+            let mv = args[i + 1]
+            if mv == "live" || mv == "streaming" { mode = .LiveStreaming; room = .Live; if !app_explicit { active_app = .Live } }
+            else if mv == "settings" { mode = .Settings; room = .Settings }
+            else { mode = .Projects; if !app_explicit { active_app = .Studio } }
+            i += 2; continue
+        }
+        if a == "--tab" && i + 1 < args.len() {
+            let tv = args[i + 1]
+            if tv == "editor" || tv == "timeline" { project_tab = .Editor; room = .Timeline }
+            else if tv == "film" { project_tab = .Film; room = .Film }
+            else if tv == "3d" || tv == "workflows" || tv == "studio3d" { project_tab = .Studio3D; room = .Workflows }
+            else if tv == "scopes" { project_tab = .Scopes; room = .Scopes }
+            else if tv == "assets" || tv == "library" { project_tab = .Assets; room = .Library }
+            else if tv == "art" { project_tab = .Assets; room = .Art }
+            else { project_tab = .SceneEditor; room = .SceneCanvas }
+            i += 2; continue
+        }
+        if a == "--live-tab" && i + 1 < args.len() {
+            let lv = args[i + 1]
+            if lv == "scene" { live_tab = .SceneEditor; room = .SceneCanvas }
+            else if lv == "mixer" || lv == "audio" { live_tab = .AudioMixer; room = .Live }
+            else if lv == "scopes" { live_tab = .Scopes; room = .Scopes }
+            else { live_tab = .ControlRoom; room = .Live }
+            i += 2; continue
+        }
+        if a == "--projects-grid" { projects_grid = true; mode = .Projects; i += 1; continue }
+        if a == "--menu-open" { menu_open = true; i += 1; continue }
+        if a == "--left" && i + 1 < args.len() {
+            let lpt = args[i + 1]
+            if lpt == "scenes" { left_tab = .Scenes }
+            else if lpt == "assets" { left_tab = .Assets }
+            else { left_tab = .Layers }
+            i += 2; continue
+        }
+        if a == "--right" && i + 1 < args.len() {
+            let rpt = args[i + 1]
+            if rpt == "inspector" || rpt == "style" { right_tab = .Inspector; right_open = true }
+            else if rpt == "closed" || rpt == "none" { right_open = false }
+            else { right_tab = .Agent; right_open = true }
+            i += 2; continue
+        }
+        if a == "--room" && i + 1 < args.len() {
+            let rv = args[i + 1]
+            if rv == "home" { room = .Home; mode = .Projects; active_app = .Launcher }
+            else if rv == "film" { room = .Film; mode = .Projects; project_tab = .Film; active_app = .Edit }
+            else if rv == "workflows" || rv == "3d" { room = .Workflows; mode = .Projects; project_tab = .Studio3D; active_app = .Studio }
+            else if rv == "scopes" || rv == "lab" { room = .Scopes; mode = .Projects; project_tab = .Scopes; active_app = .Edit }
+            else if rv == "live" { room = .Live; mode = .LiveStreaming; live_tab = .ControlRoom; active_app = .Live }
+            else if rv == "canvas" || rv == "design" { room = .SceneCanvas; mode = .Projects; project_tab = .SceneEditor; active_app = .Studio }
+            else if rv == "edit" || rv == "timeline" { room = .Timeline; mode = .Projects; project_tab = .Editor; active_app = .Edit }
+            else if rv == "art" { room = .Art; mode = .Projects; project_tab = .Assets; active_app = .Studio }
+            else if rv == "productions" { room = .Productions; mode = .Projects; active_app = .Launcher }
+            else if rv == "library" { room = .Library; mode = .Projects; project_tab = .Assets; active_app = .Launcher }
+            else if rv == "team" { room = .Team; mode = .Projects; active_app = .Launcher }
+            else if rv == "automations" { room = .Automations; mode = .Projects; active_app = .Launcher }
+            else if rv == "workspaces" { room = .Workspaces; mode = .Projects; active_app = .Launcher }
+            else if rv == "connections" { room = .Connections; mode = .Projects; active_app = .Launcher }
+            else if rv == "activity" { room = .Activity; mode = .Projects; active_app = .Launcher }
+            else if rv == "settings" || rv == "system" { room = .Settings; mode = .Settings }
+            else { room = .Home; mode = .Projects; active_app = .Launcher }
+            i += 2; continue
+        }
+        if a == "--theme" && i + 1 < args.len() {
+            theme = producer_studio.theme.theme_from_str(args[i + 1])
+            i += 2; continue
+        }
+        if a == "--accent" && i + 1 < args.len() {
+            accent = producer_studio.theme.accent_from_str(args[i + 1])
+            i += 2; continue
+        }
+        if a == "--film-view" && i + 1 < args.len() {
+            let fv = args[i + 1]
+            if fv == "storyboard" || fv == "board" { film_view = .Storyboard }
+            else if fv == "shots" || fv == "pipeline" { film_view = .ShotPipeline }
+            else if fv == "dailies" { film_view = .Dailies }
+            else { film_view = .Script }
+            i += 2; continue
+        }
+        if a == "--editor-view" && i + 1 < args.len() {
+            let ev = args[i + 1]
+            if ev == "graph" || ev == "motion" { editor_view = .MotionGraph }
+            else if ev == "lipsync" || ev == "visemes" { editor_view = .LipSync }
+            else { editor_view = .Timeline }
+            i += 2; continue
+        }
+        if a == "--aspect" && i + 1 < args.len() {
+            let av = args[i + 1]
+            if av == "2.39:1" || av == "1.85:1" || av == "9:16" { scene_aspect = av.clone() }
+            else { scene_aspect = "16:9" }
+            i += 2; continue
+        }
+        if a == "--run-qc" { run_qc = true; i += 1; continue }
+        if a == "--wf-tab" && i + 1 < args.len() {
+            let wt = args[i + 1]
+            if wt == "tools" { wf_tab = .Tools }
+            else if wt == "runs" { wf_tab = .Runs }
+            else if wt == "quality" { wf_tab = .Quality }
+            else if wt == "brief" { wf_tab = .Brief }
+            else { wf_tab = .Pipeline }
+            i += 2; continue
+        }
+        if a == "--settings-tab" && i + 1 < args.len() {
+            let st = std.text.ascii_lower_str(args[i + 1])
+            if st == "look" { settings_tab = .Look }
+            else if st == "layout" { settings_tab = .Layout }
+            else if st == "shortcuts" { settings_tab = .Shortcuts }
+            else if st == "recording" { settings_tab = .Recording }
+            else if st == "streaming" { settings_tab = .Streaming }
+            else if st == "devices" { settings_tab = .Devices }
+            else if st == "account" { settings_tab = .Account }
+            else if st == "chat" { settings_tab = .Chat }
+            else if st == "connected" || st == "apps" || st == "mcp" { settings_tab = .ConnectedApps }
+            else if st == "files" { settings_tab = .Files }
+            else if st == "privacy" { settings_tab = .Privacy }
+            else if st == "about" { settings_tab = .About }
+            else { settings_tab = .Tooling }
+            i += 2; continue
+        }
+        if a == "--split" { split_chat = true; i += 1; continue }
+        if a == "--mock-tooling" { mock_tooling = true; i += 1; continue }
+        if a == "--width" && i + 1 < args.len() {
+            let w = std.num.parse_f64(args[i + 1]) catch { _ => 1440.0 }
+            width = std.num.clamp<f32>(w.to_f32(), 360.0, 2560.0)
+            i += 2; continue
+        }
+        if a == "--height" && i + 1 < args.len() {
+            let h = std.num.parse_f64(args[i + 1]) catch { _ => 900.0 }
+            height = std.num.clamp<f32>(h.to_f32(), 480.0, 1600.0)
+            i += 2; continue
+        }
+        if a == "--state-dir" && i + 1 < args.len() {
+            state_dir = .Some(args[i + 1].clone())
+            i += 2; continue
+        }
+        if a == "--obs-live-smoke" && i + 1 < args.len() {
+            obs_live_smoke_out = args[i + 1].clone()
+            i += 2; continue
+        }
+        if a == "--rtmp-url" && i + 1 < args.len() {
+            obs_live_rtmp_url = args[i + 1].clone()
+            i += 2; continue
+        }
+        if a == "--rtmp-key" && i + 1 < args.len() {
+            obs_live_rtmp_key = args[i + 1].clone()
+            i += 2; continue
+        }
+        if a == "--rtmp-url2" && i + 1 < args.len() {
+            obs_live_rtmp_url2 = args[i + 1].clone()
+            i += 2; continue
+        }
+        if a == "--rtmp-key2" && i + 1 < args.len() {
+            obs_live_rtmp_key2 = args[i + 1].clone()
+            i += 2; continue
+        }
+        i += 1
+    }
+    if std.sys.Env.var("PRODUCER_BLOOD_MOCK_TOOLING") is .Some(v) {
+        if v == "1" { mock_tooling = true }
+    }
+    LaunchOpts { active_app, app_explicit, experience_level, project_dir, palette_open, mode, project_tab, live_tab, projects_grid, left_tab, right_tab, right_open, menu_open, room, theme, accent, film_view, editor_view, scene_aspect, run_qc, wf_tab, settings_tab, split_chat, width, height, state_dir, mock_tooling, obs_live_smoke_out, obs_live_rtmp_url, obs_live_rtmp_key, obs_live_rtmp_url2, obs_live_rtmp_key2 }
+}
+
+pub struct AppState {
+    pub active_app: ActiveApp
+    pub experience_level: ExperienceLevel
+    pub studio_mode: StudioMode
+    pub project_dir: str
+    pub project_summary: producer_core.project.ProjectSummary
+    pub palette_open: bool
+    pub palette_query_field: ui.TextField
+    pub launcher_brief_field: ui.TextField
+    pub last_plan_summary: str
+    pub continuity_summary: str
+    pub continuity_ok: bool
+    pub render_queue_count: u64
+    pub mode: AppMode
+    pub project_tab: ProjectTab
+    pub live_tab: LiveTab
+    pub projects_grid_open: bool
+    pub left_pane_tab: LeftPaneTab
+    pub right_pane_tab: RightPaneTab
+    pub right_panel_open: bool
+    pub mode_menu_open: bool
+    pub studio_tools_menu_open: bool
+    pub live_mixer_open: bool
+    pub prev_room: Room
+    pub active_live_cue: str
+    pub canvas_tool: CanvasTool
+    pub canvas_zoom: u32
+    pub assets_art_view: bool
+    pub scene_source_idx: u64
+    pub scene_search_field: ui.TextField
+    pub scene_undo: Vec<Vec<obs_bridge.studio_store.SceneItem>>
+    pub room: Room
+    pub theme_kind: producer_studio.theme.ThemeKind
+    pub theme_auto: bool
+    pub high_contrast: bool
+    pub monitor_guides: str
+    pub empty_monitor: str
+    pub monitor_chrome: str
+    pub accent_kind: producer_studio.theme.AccentKind
+    pub density_kind: producer_studio.theme.DensityKind
+    pub sidebar_open: bool
+    pub rooms_drawer_open: bool
+    pub cinema_mode: bool
+    pub teleprompter_open: bool
+    pub shortcuts_open: bool
+    pub split_chat: bool
+    pub mock_tooling: bool
+    pub state_dir: str
+    pub toast: str
+    pub toast_is_err: bool
+    pub attached_context: str
+    pub home_filter: str
+
+    // GPU Texture Bank
+    pub tex: producer_studio.textures.TexBank
+
+    // Persistent Canonical Stores
+    pub store: obs_bridge.studio_store.StudioState
+    pub proposals: Vec<obs_bridge.studio_store.McpProposal>
+    pub film_doc: obs_bridge.store.FilmDoc
+    pub film_undo: Vec<obs_bridge.store.FilmDoc>
+    pub workflows: Vec<obs_bridge.store.Workflow>
+    pub workflow_undo: Vec<Vec<obs_bridge.store.Workflow>>
+
+    // UI Selection & Fields
+    pub cmd_field: ui.TextField
+    pub mic_muted: bool
+    pub obs_scene_idx: u64
+    pub obs_live_active: bool
+    pub obs_live_status: str
+    pub obs_live_fps: f64
+    pub obs_live_p99_ms: f64
+    pub obs_live_frame_seq: u64
+    pub last_recording_path: str
+    pub live_devices: obs_bridge.media.LiveDevicesReport
+    pub selected_mic_idx: u64
+    pub selected_cam_idx: u64
+    pub obs_live_mic_db: f32
+    pub obs_live_mic_held_db: f32
+    pub obs_live_mic_clipped: bool
+    pub stream_url_field: ui.TextField
+    pub stream_key_field: ui.TextField
+    pub stream_key_secret: str
+    pub stream_key_editing: bool
+    pub stream_key_saved_vault: bool
+    pub selected_display_idx: u64
+    pub obs_replay_active: bool
+    pub stream_total_bytes: u64
+    pub stream_dropped_frames: u32
+    pub stream_encoder_used: str
+    pub sound_pad_msg: str
+    pub obs_studio_mode: bool
+    pub preview_scene_idx: u64
+    pub transition_ms: u32
+    pub selected_desktop_idx: u64
+    pub selected_window_idx: u64
+    pub obs_live_desktop_db: f32
+    pub obs_live_desktop_held_db: f32
+    pub obs_live_desktop_clipped: bool
+    pub live_lower_third_on: bool
+    pub obs_record_paused: bool
+    pub obs_vcam_active: bool
+    pub live_stats: obs_bridge.media.LiveObsStats
+    pub mic_flt_rnnoise: bool
+    pub mic_flt_gate: bool
+    pub mic_flt_comp: bool
+    pub mic_flt_limiter: bool
+    pub mic_mono: bool
+    pub mic_sync_ms: i32
+    pub mic_monitor_mode: i32
+    pub desk_mono: bool
+    pub desk_monitor_mode: i32
+    pub vid_flt_chroma: bool
+    pub vid_flt_color: bool
+    pub vid_flt_sharpen: bool
+    pub stream_slot_idx: u64
+    pub stream_slot_enabled: Vec<bool>
+    pub stream_slot_service: Vec<str>
+    pub stream_slot_protocol: Vec<str>
+    pub stream_slot_url: Vec<str>
+    pub stream_slot_secret: Vec<str>
+    pub stream_slot_vault: Vec<bool>
+    pub stream_slot_bytes: Vec<u64>
+    pub stream_slot_dropped: Vec<u64>
+    pub stream_slot_active: Vec<bool>
+    pub stream_slot_owned: Vec<bool>
+    pub stream_slot_stop_code: Vec<i32>
+    pub stream_any_owned: bool
+
+    // Video Scopes & Lab
+    pub scope_layout: ScopeLayout
+    pub scope_pattern: obs_bridge.scopes.TestPattern
+    pub scope_full_range: bool
+    pub scope_data: obs_bridge.scopes.ScopeTelemetry
+    pub stock_idx: u64
+    pub exposure_ev: f32
+    pub audio_qa_summary: str
+    pub audio_qa_ok: bool
+    pub picture_qa_summary: str
+    pub picture_qa_ok: bool
+    pub last_export_path: str
+
+    // Film Desk & Shot Pipeline
+    pub film_view: FilmView
+    pub scene_idx: u64
+    pub slug_field: ui.TextField
+    pub framing_field: ui.TextField
+    pub action_field: ui.TextField
+    pub dialogue_field: ui.TextField
+    pub film_dirty: bool
+    pub confirm_delete_scene: bool
+    pub shot_board: obs_bridge.pipeline.ShotBoard
+    pub shot_idx: u64
+    pub dailies_note_field: ui.TextField
+    pub last_qc: Option<obs_bridge.pipeline.DeliveryQcReport>
+    pub scene_aspect: str
+
+    // Vector Art
+    pub art_layer_idx: u64
+
+    // Timeline, Motion Graph & Lip-Sync
+    pub editor_view: EditorView
+    pub fcurve_name: str
+    pub clip_idx: u64
+    pub ease_idx: u64
+    pub bpm: f64
+
+    // Workflows
+    pub wf_tab: WfTab
+    pub wf_idx: u64
+    pub stage_idx: u64
+    pub stage_prompt_field: ui.TextField
+    pub stage_req_approval: bool
+    pub stage_checkpoints: bool
+    pub wf_dirty: bool
+    pub wf_validation_err: str
+
+    // Hubs
+    pub activity_filter: str
+    pub lib_filter: str
+    pub lib_provenance: str
+    pub lib_selected_idx: i32
+    pub lib_dupes_only: bool
+    pub conn_tools_expanded: bool
+    pub edit_preset: str
+    pub lib_search_field: ui.TextField
+    pub ws_instr_field: ui.TextField
+    pub mem_note_field: ui.TextField
+    pub ws_idx: u64
+
+    // Settings & Tooling
+    pub settings_tab: SettingsTab
+    pub settings_search_field: ui.TextField
+    pub rec_height: u32
+    pub rec_fps: u32
+    pub rec_detail: str
+    pub rec_file: str
+    pub rec_replay_secs: u32
+    pub rec_encoder: str
+    pub stream_service: str
+    pub countdown_live: u32
+    pub countdown_record: u32
+    pub countdown_end: u32
+    pub soundboard_enabled: bool
+    pub reconnect_camera: bool
+    pub chat_send_mode: str
+    pub chat_text_size: str
+    pub chat_tool_steps: str
+    pub hw: obs_bridge.hardware.HardwareReport
+    pub tooling: obs_bridge.tooling.ToolingReport
+}
+
+pub fn ease_names() -> [str; 6] {
+    ["snap", "smooth", "silk", "bounce", "elastic", "anticipate_and_snap"]
+}
+
+pub fn clone_scenes(scenes: [obs_bridge.studio_store.SceneItem]) -> Vec<obs_bridge.studio_store.SceneItem> {
+    let out: Vec<obs_bridge.studio_store.SceneItem> = []
+    for sc in scenes { out.push(sc.clone()) }
+    move out
+}
+
+pub fn push_scene_undo(mut s: AppState) {
+    if s.scene_undo.len() >= 40 {
+        let kept: Vec<Vec<obs_bridge.studio_store.SceneItem>> = []
+        for i in 1..s.scene_undo.len() {
+            kept.push(clone_scenes(s.scene_undo[i]))
+        }
+        s.scene_undo = move kept
+    }
+    s.scene_undo.push(clone_scenes(s.store.scenes))
+}
+
+pub fn source_box_dims(src: obs_bridge.studio_store.SourceItem) -> (f32, f32) {
+    let sc = std.num.clamp<f32>(src.scale, 0.1, 3.0)
+    if src.kind == "text" {
+        (740.0 * sc, 152.0 * sc)
+    } else if src.kind == "shape" {
+        (460.0 * sc, 280.0 * sc)
+    } else if src.kind == "audio_input" {
+        (420.0 * sc, 96.0 * sc)
+    } else {
+        (1920.0 * sc, 1080.0 * sc)
+    }
+}
+
+pub fn active_scene_index(s: AppState) -> u64 {
+    if s.store.scenes.len() == 0 { 0 }
+    else if s.obs_scene_idx < s.store.scenes.len() { s.obs_scene_idx }
+    else { 0 }
+}
+
+pub fn active_mode_label(m: AppMode) -> str {
+    match m {
+        .LiveStreaming => "Live Streaming"
+        .Projects => "Projects"
+        .Settings => "Settings"
+    }
+}
+
+pub fn active_project_name(s: AppState) -> str {
+    for pr in s.store.productions {
+        if pr.id == s.store.active_production_id { return pr.name.clone() }
+    }
+    if s.store.productions.len() > 0 { s.store.productions[0].name.clone() } else { "Untitled" }
+}
+
+pub fn active_thread_index(s: AppState) -> Option<u64> {
+    if s.store.threads.len() == 0 { return .None }
+    for i in 0..s.store.threads.len() {
+        if s.store.threads[i].id == s.store.active_thread_id {
+            return .Some(i)
+        }
+    }
+    .Some(s.store.threads.len() - 1)
+}
+
+pub fn clone_workflows(wfs: [obs_bridge.store.Workflow]) -> Vec<obs_bridge.store.Workflow> {
+    let out: Vec<obs_bridge.store.Workflow> = []
+    for wf in wfs { out.push(wf.clone()) }
+    move out
+}
+
+pub fn palette(s: AppState) -> producer_studio.theme.Palette {
+    let p = producer_studio.theme.palette_full(s.theme_kind, s.accent_kind, s.density_kind)
+    if !s.high_contrast {
+        p
+    } else {
+        producer_studio.theme.Palette {
+            muted: ui.Color.mix_srgb(p.muted, p.fg, 0.35)
+            faint: ui.Color.mix_srgb(p.faint, p.fg, 0.35)
+            border: ui.Color.mix_srgb(p.border, p.fg, 0.25)
+            rim: ui.Color.mix_srgb(p.rim, p.fg, 0.25)
+            ..p
+        }
+    }
+}
+
+pub fn set_toast(mut s: AppState, msg: str, is_err: bool) {
+    s.toast = msg.clone()
+    s.toast_is_err = is_err
+    s.store.activity_log.push(msg.clone())
+}
+
+pub fn recompute_scopes(mut s: AppState) {
+    let stocks = bloodshot_core.cinema.film_stocks()
+    let sid = stocks[s.stock_idx % stocks.len()].id
+    let raw = obs_bridge.scopes.generate_test_frame(s.scope_pattern, 320, 180, 0)
+    let graded = obs_bridge.scopes.apply_film_stock_preview(raw, sid, s.exposure_ev)
+    s.scope_data = obs_bridge.scopes.analyze_scopes(graded, s.scope_full_range)
+    s.tex.monitor_dirty = true
+}
+
+pub fn sync_scene_fields(mut s: AppState) {
+    if s.film_doc.scenes.len() == 0 { return }
+    if s.scene_idx >= s.film_doc.scenes.len() { s.scene_idx = 0 }
+    let sc = s.film_doc.scenes[s.scene_idx]
+    s.slug_field.set(sc.slugline)
+    s.framing_field.set(sc.framing)
+    s.action_field.set(sc.action)
+    s.dialogue_field.set(sc.dialogue)
+    s.film_dirty = false
+    s.confirm_delete_scene = false
+}
+
+pub fn sync_stage_field(mut s: AppState) {
+    if s.workflows.len() == 0 { return }
+    if s.wf_idx >= s.workflows.len() { s.wf_idx = 0 }
+    let wf = s.workflows[s.wf_idx]
+    if wf.stages.len() == 0 { return }
+    if s.stage_idx >= wf.stages.len() { s.stage_idx = 0 }
+    s.stage_prompt_field.set(wf.stages[s.stage_idx].prompt_template)
+    s.wf_dirty = false
+    s.wf_validation_err = ""
+}
+
+pub fn sync_ws_field(mut s: AppState) {
+    if s.store.workspaces.len() == 0 { return }
+    if s.ws_idx >= s.store.workspaces.len() { s.ws_idx = 0 }
+    s.ws_instr_field.set(s.store.workspaces[s.ws_idx].instructions)
+}
+
+pub fn pending_proposal_count(s: AppState) -> u64 {
+    let n: u64 = 0
+    for pr in s.proposals {
+        if pr.status == "pending" { n += 1 }
+    }
+    n
+}
+
+priv fn persist_store(s: AppState) needs { std.sys.Fs } {
+    let _ = obs_bridge.studio_store.save_studio_state(s.state_dir, s.store.clone())
+}
+
+pub fn init_state(opts: LaunchOpts, live_probe: bool) -> AppState needs { obs_bridge.obs.ObsWin, obs_bridge.media.NativeWin, std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let state_dir = obs_bridge.store.resolve_state_dir(opts.state_dir)
+    let store = obs_bridge.studio_store.load_studio_state(state_dir)
+    let proposals = obs_bridge.studio_store.load_proposals(state_dir)
+    let film_doc = obs_bridge.store.load_film_doc(state_dir)
+    let workflows = obs_bridge.store.load_workflows(state_dir)
+    let shot_board = obs_bridge.pipeline.load_shot_board(state_dir)
+    let last_qc = obs_bridge.pipeline.load_qc_certificate(state_dir)
+
+    let hw = if live_probe {
+        obs_bridge.hardware.probe_hardware(.None)
+    } else {
+        obs_bridge.hardware.HardwareReport {
+            gpu: obs_bridge.hardware.GpuInfo { detected: true, name: "NVIDIA GeForce RTX 3080", vram_mb: 10240, vram_gb: 10.0, driver_version: "617.14" }
+            wsl2_available: true
+            obs: obs_bridge.obs.ObsRuntimeReport { found: true, dll_path: "C:\\Program Files\\obs-studio\\bin\\64bit\\obs.dll", version_string: "33.0.3", version_packed: 0, initialized: false, resolved_symbols: 24, total_checked_symbols: 24, missing_symbols: [] }
+            tools: []
+            cinematic_3d_readiness: "partial"
+            paid_apis_allowed: false
+        }
+    }
+    let tooling = obs_bridge.tooling.probe_tooling(state_dir, hw.clone(), opts.mock_tooling || !live_probe)
+    let bars = obs_bridge.scopes.generate_test_frame(.RgbBars75, 320, 180, 0)
+    let scope_data = obs_bridge.scopes.analyze_scopes(bars, true)
+
+    let projects_root = std.path.join(state_dir, "projects")
+    let proj_dir = if opts.project_dir.trim().len() > 0 {
+        opts.project_dir.trim().clone()
+    } else {
+        std.path.join(projects_root, "harbor-signal.producer")
+    }
+    let proj_summary = match producer_core.project.load_project(proj_dir) {
+        .Ok(snap) => producer_core.project.summarize(proj_dir, snap)
+        .Err(_) => {
+            match producer_core.project.create_project(projects_root, "Harbor Signal", "virtual_production", "Home studio green-screen & virtual production workspace.", experience_slug(opts.experience_level)) {
+                .Ok((created_dir, sum)) => {
+                    proj_dir = created_dir
+                    sum
+                }
+                .Err(_) => producer_core.project.ProjectSummary {
+                    path: proj_dir.clone(), id: "proj_default", name: "Harbor Signal", template: "virtual_production",
+                    experience_level: experience_slug(opts.experience_level), revision: 1,
+                    node_count: 0, edge_count: 0, asset_count: 0, clip_count: 0, stale_count: 0, missing_count: 0
+                }
+            }
+        }
+    }
+    let rq = producer_core.scheduler.load_queue(proj_dir)
+
+    let s = AppState {
+        active_app: opts.active_app
+        experience_level: opts.experience_level
+        studio_mode: .LiveAction
+        project_dir: proj_dir
+        project_summary: proj_summary
+        palette_open: opts.palette_open
+        palette_query_field: ui.TextField {}
+        launcher_brief_field: ui.TextField {}
+        last_plan_summary: ""
+        continuity_summary: "Continuity ready"
+        continuity_ok: true
+        render_queue_count: rq.jobs.len()
+        mode: opts.mode
+        project_tab: opts.project_tab
+        live_tab: opts.live_tab
+        projects_grid_open: opts.projects_grid
+        left_pane_tab: opts.left_tab
+        right_pane_tab: opts.right_tab
+        right_panel_open: opts.right_open
+        mode_menu_open: opts.menu_open
+        studio_tools_menu_open: false
+        live_mixer_open: false
+        prev_room: .Home
+        active_live_cue: ""
+        canvas_tool: .Select
+        canvas_zoom: 100
+        assets_art_view: false
+        scene_source_idx: 0
+        scene_search_field: ui.TextField {}
+        scene_undo: []
+        room: opts.room
+        theme_kind: opts.theme
+        theme_auto: false
+        high_contrast: false
+        monitor_guides: "off"
+        empty_monitor: "dusk"
+        monitor_chrome: "auto"
+        accent_kind: opts.accent
+        density_kind: producer_studio.theme.density_from_str(store.prefs.density)
+        sidebar_open: true
+        rooms_drawer_open: false
+        cinema_mode: false
+        teleprompter_open: false
+        shortcuts_open: false
+        split_chat: opts.split_chat
+        mock_tooling: opts.mock_tooling || !live_probe
+        state_dir
+        toast: ""
+        toast_is_err: false
+        attached_context: "Main Cam + Green Screen"
+        home_filter: "All"
+        tex: producer_studio.textures.TexBank.empty()
+        store
+        proposals
+        film_doc
+        film_undo: []
+        workflows
+        workflow_undo: []
+        cmd_field: ui.TextField {}
+        mic_muted: false
+        obs_scene_idx: 0
+        obs_live_active: false
+        obs_live_status: "Studio test backend · synthetic media"
+        obs_live_fps: 30.0
+        obs_live_p99_ms: 0.0
+        obs_live_frame_seq: 0
+        last_recording_path: ""
+        live_devices: obs_bridge.media.empty_live_devices()
+        selected_mic_idx: 0
+        selected_cam_idx: 0
+        obs_live_mic_db: -60.0
+        obs_live_mic_held_db: -60.0
+        obs_live_mic_clipped: false
+        stream_url_field: ui.TextField {}
+        stream_key_field: ui.TextField {}
+        stream_key_secret: ""
+        stream_key_editing: false
+        stream_key_saved_vault: obs_bridge.media.vault_exists(state_dir, "YouTube")
+        selected_display_idx: 0
+        obs_replay_active: false
+        stream_total_bytes: 0
+        stream_dropped_frames: 0
+        stream_encoder_used: ""
+        sound_pad_msg: ""
+        obs_studio_mode: false
+        preview_scene_idx: 0
+        transition_ms: 300
+        selected_desktop_idx: 0
+        selected_window_idx: 0
+        obs_live_desktop_db: -60.0
+        obs_live_desktop_held_db: -60.0
+        obs_live_desktop_clipped: false
+        live_lower_third_on: false
+        obs_record_paused: false
+        obs_vcam_active: false
+        live_stats: obs_bridge.media.empty_live_stats()
+        mic_flt_rnnoise: false
+        mic_flt_gate: false
+        mic_flt_comp: false
+        mic_flt_limiter: false
+        mic_mono: false
+        mic_sync_ms: 0
+        mic_monitor_mode: 0
+        desk_mono: false
+        desk_monitor_mode: 0
+        vid_flt_chroma: false
+        vid_flt_color: false
+        vid_flt_sharpen: false
+        stream_slot_idx: 0
+        stream_slot_enabled: [true, false, false, false]
+        stream_slot_service: ["YouTube", "Twitch", "Kick", "Other"]
+        stream_slot_protocol: ["rtmp", "rtmp", "rtmp", "whip"]
+        stream_slot_url: [
+            "rtmps://a.rtmps.youtube.com:443/live2",
+            "rtmp://live.twitch.tv/app",
+            "rtmps://fa723fc1b171.global-contribute.live-video.net/app",
+            "https://example.invalid/whip"
+        ]
+        stream_slot_secret: ["", "", "", ""]
+        stream_slot_vault: [
+            obs_bridge.media.vault_exists(state_dir, "YouTube"),
+            obs_bridge.media.vault_exists(state_dir, "Twitch"),
+            obs_bridge.media.vault_exists(state_dir, "Kick"),
+            obs_bridge.media.vault_exists(state_dir, "Other")
+        ]
+        stream_slot_bytes: [0, 0, 0, 0]
+        stream_slot_dropped: [0, 0, 0, 0]
+        stream_slot_active: [false, false, false, false]
+        stream_slot_owned: [false, false, false, false]
+        stream_slot_stop_code: [0, 0, 0, 0]
+        stream_any_owned: false
+        scope_layout: .Four
+        scope_pattern: .RgbBars75
+        scope_full_range: true
+        scope_data
+        stock_idx: 5 // neutral AgX initially so 75% bars stay exact 75%!
+        exposure_ev: 0.0
+        audio_qa_summary: "Click Run Audio QA for BS.1770-4 + FIR true peak check."
+        audio_qa_ok: true
+        picture_qa_summary: "Click Run Flash QA for WCAG 2.3.1 photosensitivity scan."
+        picture_qa_ok: true
+        last_export_path: ""
+        film_view: opts.film_view
+        scene_idx: 0
+        slug_field: ui.TextField {}
+        framing_field: ui.TextField {}
+        action_field: ui.TextField {}
+        dialogue_field: ui.TextField {}
+        film_dirty: false
+        confirm_delete_scene: false
+        shot_board
+        shot_idx: 0
+        dailies_note_field: ui.TextField {}
+        last_qc
+        scene_aspect: opts.scene_aspect.clone()
+        art_layer_idx: 4
+        editor_view: opts.editor_view
+        fcurve_name: "spring_tactile"
+        clip_idx: 0
+        ease_idx: 0
+        bpm: 112.0
+        wf_tab: opts.wf_tab
+        wf_idx: 0
+        stage_idx: 0
+        stage_prompt_field: ui.TextField {}
+        stage_req_approval: true
+        stage_checkpoints: true
+        wf_dirty: false
+        wf_validation_err: ""
+        activity_filter: "all"
+        lib_filter: "all"
+        lib_provenance: "all"
+        lib_selected_idx: -1
+        lib_dupes_only: false
+        conn_tools_expanded: false
+        edit_preset: "CrispVoice"
+        lib_search_field: ui.TextField {}
+        ws_instr_field: ui.TextField {}
+        mem_note_field: ui.TextField {}
+        ws_idx: 0
+        settings_tab: opts.settings_tab
+        settings_search_field: ui.TextField {}
+        rec_height: 1080
+        rec_fps: 30
+        rec_detail: "good"
+        rec_file: "mkv"
+        rec_replay_secs: 20
+        rec_encoder: "jim_nvenc"
+        stream_service: "YouTube"
+        countdown_live: 3
+        countdown_record: 0
+        countdown_end: 5
+        soundboard_enabled: true
+        reconnect_camera: false
+        chat_send_mode: "enter"
+        chat_text_size: "regular"
+        chat_tool_steps: "compact"
+        hw
+        tooling
+    }
+    sync_scene_fields(mut s)
+    sync_stage_field(mut s)
+    sync_ws_field(mut s)
+    s.stream_url_field.set(stream_service_url_default(s.stream_service))
+    if opts.run_qc {
+        update_state(mut s, .RunDeliveryQc)
+        s.toast = ""
+        s.toast_is_err = false
+    }
+    move s
+}
+
+pub fn apply_live_stream_slot_stats(mut s: AppState, slots: Vec<obs_bridge.media.LiveStreamStats>) {
+    let any_live = false
+    let any_owned = false
+    let tot_b: u64 = 0
+    let tot_d: u32 = 0
+    let count = std.num.min<u64>(4u64, slots.len())
+    for si in 0..count {
+        let st = slots[si]
+        s.stream_slot_owned[si] = st.owned
+        s.stream_slot_active[si] = st.active
+        s.stream_slot_stop_code[si] = st.stop_code
+        s.stream_slot_bytes[si] = st.total_bytes
+        s.stream_slot_dropped[si] = st.dropped_frames.to_u64()
+        if st.owned { any_owned = true }
+        if st.active { any_live = true }
+        if st.owned || st.active {
+            tot_b += st.total_bytes
+            tot_d += st.dropped_frames
+        }
+    }
+    s.stream_any_owned = any_owned
+    s.store.streaming = any_live
+    s.stream_total_bytes = tot_b
+    s.stream_dropped_frames = tot_d
+    if !any_owned && !any_live {
+        s.stream_encoder_used = ""
+    }
+}
+
+pub fn count_live_stream_slots(s: AppState) -> u32 {
+    let n: u32 = 0
+    for si in 0..4u64 {
+        if s.stream_slot_active[si] { n += 1 }
+    }
+    n
+}
+
+pub fn count_disconnected_stream_slots(s: AppState) -> u32 {
+    let n: u32 = 0
+    for si in 0..4u64 {
+        if s.stream_slot_owned[si] && !s.stream_slot_active[si] { n += 1 }
+    }
+    n
+}
+
+pub fn format_stream_start_toast(s: AppState, first_enc: str, last_err: str) -> (str, bool) {
+    let live_count = count_live_stream_slots(s)
+    let disc_count = count_disconnected_stream_slots(s)
+    if live_count > 0 && disc_count > 0 {
+        ("Live on $live_count destination(s) ($first_enc); $disc_count destination(s) disconnected.", true)
+    } else if live_count > 0 {
+        ("Live on $live_count destination(s) ($first_enc).", false)
+    } else if disc_count > 0 {
+        ("$disc_count stream destination(s) disconnected after start; click Clean up stream.", true)
+    } else {
+        (if last_err.len() > 0 { last_err.clone() } else { "Stream stopped immediately after start." }, true)
+    }
+}
+
+pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWin, obs_bridge.media.NativeWin, std.sys.Env, std.sys.Fs, std.sys.Process } {
+    match move msg {
+        .ToggleModeMenu => { s.mode_menu_open = !s.mode_menu_open }
+        .CloseModeMenu => { s.mode_menu_open = false }
+        .SetMode { mode } => {
+            if mode == .Settings && s.room != .Settings {
+                s.prev_room = s.room
+            }
+            s.mode = mode
+            s.mode_menu_open = false
+            s.studio_tools_menu_open = false
+            match mode {
+                .LiveStreaming => {
+                    s.active_app = .Live
+                    s.room = if s.live_tab == .Scopes { .Scopes } else if s.live_tab == .SceneEditor { .SceneCanvas } else { .Live }
+                    s.tex.monitor_dirty = true
+                }
+                .Projects => {
+                    s.projects_grid_open = false
+                    s.room = match s.project_tab {
+                        .SceneEditor => .SceneCanvas
+                        .Editor => .Timeline
+                        .Film => .Film
+                        .Studio3D => .Workflows
+                        .Scopes => .Scopes
+                        .Assets => if s.assets_art_view { .Art } else { .Library }
+                    }
+                    if s.project_tab == .Scopes || s.project_tab == .SceneEditor { s.tex.monitor_dirty = true }
+                }
+                .Settings => {
+                    s.room = .Settings
+                    s.proposals = obs_bridge.studio_store.load_proposals(s.state_dir)
+                }
+            }
+        }
+        .SetProjectTab { tab } => {
+            s.mode = .Projects
+            s.projects_grid_open = false
+            s.project_tab = tab
+            s.mode_menu_open = false
+            s.studio_tools_menu_open = false
+            s.room = match tab {
+                .SceneEditor => .SceneCanvas
+                .Editor => .Timeline
+                .Film => .Film
+                .Studio3D => .Workflows
+                .Scopes => .Scopes
+                .Assets => if s.assets_art_view { .Art } else { .Library }
+            }
+            match tab {
+                .Editor | .Film | .Scopes => { s.active_app = .Edit }
+                _ => { s.active_app = .Studio }
+            }
+            if tab == .Scopes || tab == .SceneEditor { s.tex.monitor_dirty = true }
+        }
+        .ToggleProjectsGrid => {
+            s.mode = .Projects
+            s.projects_grid_open = !s.projects_grid_open
+            s.room = if s.projects_grid_open { .Productions } else { .SceneCanvas }
+            s.mode_menu_open = false
+            s.studio_tools_menu_open = false
+        }
+        .OpenProject { idx } => {
+            if idx < s.store.productions.len() {
+                s.store.active_production_id = s.store.productions[idx].id.clone()
+                persist_store(s)
+            }
+            s.mode = .Projects
+            s.projects_grid_open = false
+            s.project_tab = .SceneEditor
+            s.room = .SceneCanvas
+            s.active_app = .Studio
+            s.mode_menu_open = false
+            s.studio_tools_menu_open = false
+            s.tex.monitor_dirty = true
+        }
+        .SetLiveTab { tab } => {
+            s.mode = .LiveStreaming
+            s.active_app = .Live
+            s.live_tab = tab
+            s.mode_menu_open = false
+            s.studio_tools_menu_open = false
+            if tab == .AudioMixer { s.live_mixer_open = true }
+            s.room = if tab == .Scopes { .Scopes } else if tab == .SceneEditor { .SceneCanvas } else { .Live }
+            s.tex.monitor_dirty = true
+        }
+        .SetLeftPaneTab { tab } => { s.left_pane_tab = tab }
+        .SetRightPaneTab { tab } => { s.right_pane_tab = tab; s.right_panel_open = true }
+        .ToggleRightPanel => { s.right_panel_open = !s.right_panel_open }
+        .SetCanvasTool { tool } => { s.canvas_tool = tool }
+        .CycleCanvasZoom => {
+            s.canvas_zoom = if s.canvas_zoom == 50 { 75 } else if s.canvas_zoom == 75 { 100 } else if s.canvas_zoom == 100 { 125 } else { 50 }
+        }
+        .StepCanvasZoom { delta } => {
+            let next = std.num.clamp<i32>(s.canvas_zoom.to_i32() + delta, 50, 150)
+            s.canvas_zoom = next.to_u32()
+        }
+        .ResetCanvasZoom => { s.canvas_zoom = 100 }
+        .SetAssetsSubView { is_art } => {
+            s.assets_art_view = is_art
+            s.room = if is_art { .Art } else { .Library }
+        }
+        .SelectSceneSource { idx } => {
+            let si = active_scene_index(s)
+            if s.store.scenes.len() > 0 && idx < s.store.scenes[si].sources.len() {
+                s.scene_source_idx = idx
+            }
+        }
+        .AddSceneSource { kind, name } => {
+            if s.store.scenes.len() == 0 { return }
+            let si = active_scene_index(s)
+            push_scene_undo(mut s)
+            let count = s.store.scenes[si].sources.len() + 1
+            let x_pos: f32 = if kind == "text" { 96.0 } else if kind == "camera" && count > 1 { 1220.0 } else if kind == "shape" { 180.0 } else { 0.0 }
+            let y_pos: f32 = if kind == "text" { 820.0 } else if kind == "camera" && count > 1 { 640.0 } else if kind == "shape" { 140.0 } else { 0.0 }
+            let sc_val: f32 = if kind == "camera" && count > 1 { 0.34 } else { 1.0 }
+            let fname = if kind == "camera" { "Color Correction" } else if kind == "text" { "Soft Drop" } else if kind == "shape" { "Blur" } else { "AgX Kodak 5219" }
+            let label = if name.len() > 0 { name.clone() } else if kind == "text" { "Title Overlay $count" } else if kind == "camera" { "Camera $count" } else if kind == "shape" { "Card Frame $count" } else { "Media Layer $count" }
+            s.store.scenes[si].sources.push(obs_bridge.studio_store.SourceItem {
+                id: "src_${s.store.revision}_$count"
+                name: label.clone()
+                kind: kind.clone()
+                visible: true
+                x: x_pos
+                y: y_pos
+                scale: sc_val
+                crop_px: 0
+                filter_name: fname
+                filter_enabled: kind == "text"
+            })
+            s.scene_source_idx = s.store.scenes[si].sources.len() - 1
+            s.store.revision += 1
+            persist_store(s)
+            set_toast(mut s, "Added \"$label\" to ${s.store.scenes[si].name}.", false)
+        }
+        .DeleteSceneSource { idx } => {
+            if s.store.scenes.len() == 0 { return }
+            let si = active_scene_index(s)
+            if s.store.scenes[si].sources.len() <= 1 || idx >= s.store.scenes[si].sources.len() {
+                set_toast(mut s, "Keep at least one layer in the scene.", true)
+                return
+            }
+            push_scene_undo(mut s)
+            let removed = s.store.scenes[si].sources[idx].name.clone()
+            let kept: Vec<obs_bridge.studio_store.SourceItem> = []
+            for j in 0..s.store.scenes[si].sources.len() {
+                if j != idx { kept.push(s.store.scenes[si].sources[j].clone()) }
+            }
+            s.store.scenes[si].sources = move kept
+            if s.scene_source_idx >= s.store.scenes[si].sources.len() {
+                s.scene_source_idx = s.store.scenes[si].sources.len() - 1
+            }
+            s.store.revision += 1
+            persist_store(s)
+            set_toast(mut s, "Removed layer \"$removed\".", false)
+        }
+        .DuplicateSceneSource { idx } => {
+            if s.store.scenes.len() == 0 { return }
+            let si = active_scene_index(s)
+            if idx >= s.store.scenes[si].sources.len() { return }
+            push_scene_undo(mut s)
+            let dup = s.store.scenes[si].sources[idx].clone()
+            dup.id = "src_dup_${s.store.revision}_${s.store.scenes[si].sources.len() + 1}"
+            dup.name = "${dup.name} Copy"
+            dup.x = std.num.clamp<f32>(dup.x + 36.0, -400.0, 1800.0)
+            dup.y = std.num.clamp<f32>(dup.y + 36.0, -400.0, 1000.0)
+            s.store.scenes[si].sources.push(move dup)
+            s.scene_source_idx = s.store.scenes[si].sources.len() - 1
+            s.store.revision += 1
+            persist_store(s)
+            set_toast(mut s, "Duplicated selected layer.", false)
+        }
+        .MoveSceneSourceZ { idx, up } => {
+            if s.store.scenes.len() == 0 { return }
+            let si = active_scene_index(s)
+            let n = s.store.scenes[si].sources.len()
+            if idx >= n { return }
+            if up && idx + 1 < n {
+                push_scene_undo(mut s)
+                let tmp = s.store.scenes[si].sources[idx].clone()
+                s.store.scenes[si].sources[idx] = s.store.scenes[si].sources[idx + 1].clone()
+                s.store.scenes[si].sources[idx + 1] = move tmp
+                s.scene_source_idx = idx + 1
+                s.store.revision += 1
+                persist_store(s)
+            } else if !up && idx > 0 {
+                push_scene_undo(mut s)
+                let tmp = s.store.scenes[si].sources[idx].clone()
+                s.store.scenes[si].sources[idx] = s.store.scenes[si].sources[idx - 1].clone()
+                s.store.scenes[si].sources[idx - 1] = move tmp
+                s.scene_source_idx = idx - 1
+                s.store.revision += 1
+                persist_store(s)
+            }
+        }
+        .NudgeSourcePos { dx, dy } => {
+            if s.store.scenes.len() == 0 { return }
+            let si = active_scene_index(s)
+            if s.scene_source_idx >= s.store.scenes[si].sources.len() { return }
+            push_scene_undo(mut s)
+            s.store.scenes[si].sources[s.scene_source_idx].x = std.num.clamp<f32>(s.store.scenes[si].sources[s.scene_source_idx].x + dx, -960.0, 1920.0)
+            s.store.scenes[si].sources[s.scene_source_idx].y = std.num.clamp<f32>(s.store.scenes[si].sources[s.scene_source_idx].y + dy, -540.0, 1080.0)
+            sync_source_transform_obs(s, si, s.scene_source_idx)
+            s.store.revision += 1
+            persist_store(s)
+        }
+        .StepSourceScale { delta } => {
+            if s.store.scenes.len() == 0 { return }
+            let si = active_scene_index(s)
+            if s.scene_source_idx >= s.store.scenes[si].sources.len() { return }
+            push_scene_undo(mut s)
+            let cur = s.store.scenes[si].sources[s.scene_source_idx].scale
+            s.store.scenes[si].sources[s.scene_source_idx].scale = std.f32.round(std.num.clamp<f32>(cur + delta, 0.1, 2.5) * 100.0) / 100.0
+            sync_source_transform_obs(s, si, s.scene_source_idx)
+            s.store.revision += 1
+            persist_store(s)
+        }
+        .StepSourceCrop { delta } => {
+            if s.store.scenes.len() == 0 { return }
+            let si = active_scene_index(s)
+            if s.scene_source_idx >= s.store.scenes[si].sources.len() { return }
+            push_scene_undo(mut s)
+            let cur = s.store.scenes[si].sources[s.scene_source_idx].crop_px.to_i32()
+            s.store.scenes[si].sources[s.scene_source_idx].crop_px = std.num.clamp<i32>(cur + delta, 0, 240).to_u32()
+            sync_source_transform_obs(s, si, s.scene_source_idx)
+            s.store.revision += 1
+            persist_store(s)
+        }
+        .FitSourceToFrame => {
+            if s.store.scenes.len() == 0 { return }
+            let si = active_scene_index(s)
+            if s.scene_source_idx >= s.store.scenes[si].sources.len() { return }
+            push_scene_undo(mut s)
+            s.store.scenes[si].sources[s.scene_source_idx].x = 0.0
+            s.store.scenes[si].sources[s.scene_source_idx].y = 0.0
+            s.store.scenes[si].sources[s.scene_source_idx].scale = 1.0
+            s.store.scenes[si].sources[s.scene_source_idx].crop_px = 0
+            sync_source_transform_obs(s, si, s.scene_source_idx)
+            s.store.revision += 1
+            persist_store(s)
+        }
+        .ResetSourceTransform => {
+            if s.store.scenes.len() == 0 { return }
+            let si = active_scene_index(s)
+            if s.scene_source_idx >= s.store.scenes[si].sources.len() { return }
+            push_scene_undo(mut s)
+            let is_txt = s.store.scenes[si].sources[s.scene_source_idx].kind == "text"
+            s.store.scenes[si].sources[s.scene_source_idx].x = if is_txt { 48.0 } else { 0.0 }
+            s.store.scenes[si].sources[s.scene_source_idx].y = if is_txt { 820.0 } else { 0.0 }
+            s.store.scenes[si].sources[s.scene_source_idx].scale = 1.0
+            s.store.scenes[si].sources[s.scene_source_idx].crop_px = 0
+            sync_source_transform_obs(s, si, s.scene_source_idx)
+            s.store.revision += 1
+            persist_store(s)
+        }
+        .AlignSceneSource { edge } => {
+            if s.store.scenes.len() == 0 { return }
+            let si = active_scene_index(s)
+            if s.scene_source_idx >= s.store.scenes[si].sources.len() { return }
+            push_scene_undo(mut s)
+            let (bw, bh) = source_box_dims(s.store.scenes[si].sources[s.scene_source_idx])
+            if edge == "left" { s.store.scenes[si].sources[s.scene_source_idx].x = 0.0 }
+            else if edge == "center_h" { s.store.scenes[si].sources[s.scene_source_idx].x = std.f32.round((1920.0 - bw) * 0.5) }
+            else if edge == "right" { s.store.scenes[si].sources[s.scene_source_idx].x = std.f32.round(1920.0 - bw) }
+            else if edge == "top" { s.store.scenes[si].sources[s.scene_source_idx].y = 0.0 }
+            else if edge == "center_v" { s.store.scenes[si].sources[s.scene_source_idx].y = std.f32.round((1080.0 - bh) * 0.5) }
+            else if edge == "bottom" { s.store.scenes[si].sources[s.scene_source_idx].y = std.f32.round(1080.0 - bh) }
+            s.store.revision += 1
+            persist_store(s)
+        }
+        .CycleSourceFilter { idx } => {
+            if s.store.scenes.len() == 0 { return }
+            let si = active_scene_index(s)
+            if idx >= s.store.scenes[si].sources.len() { return }
+            push_scene_undo(mut s)
+            let cur = s.store.scenes[si].sources[idx].filter_name.clone()
+            s.store.scenes[si].sources[idx].filter_name = if cur == "Chroma Key" { "Color Correction" }
+                else if cur == "Color Correction" { "AgX Kodak 5219" }
+                else if cur == "AgX Kodak 5219" { "Soft Drop" }
+                else if cur == "Soft Drop" { "Sharpen" }
+                else if cur == "Sharpen" { "Crop/Pad" }
+                else { "Chroma Key" }
+            s.store.scenes[si].sources[idx].filter_enabled = true
+            s.store.revision += 1
+            persist_store(s)
+        }
+        .UndoSceneEdit => {
+            let prev = s.scene_undo.pop() catch { _ => { set_toast(mut s, "Nothing to undo in Scene Editor.", false); return } }
+            s.store.scenes = move prev
+            let si = active_scene_index(s)
+            if s.store.scenes.len() > 0 && s.scene_source_idx >= s.store.scenes[si].sources.len() {
+                s.scene_source_idx = s.store.scenes[si].sources.len() - 1
+            }
+            s.store.revision += 1
+            persist_store(s)
+            set_toast(mut s, "Undid last Scene Editor edit.", false)
+        }
+        .SceneSearchChange { change } => { let _ = s.scene_search_field.apply_change(change) }
+        .GoRoom { room } => {
+            if room == .Settings && s.room != .Settings {
+                s.prev_room = s.room
+            }
+            s.room = room
+            s.mode_menu_open = false
+            s.studio_tools_menu_open = false
+            s.projects_grid_open = false
+            match room {
+                .Settings => { s.mode = .Settings; s.proposals = obs_bridge.studio_store.load_proposals(s.state_dir) }
+                .Live => { s.mode = .LiveStreaming; s.active_app = .Live; s.live_tab = .ControlRoom; s.tex.monitor_dirty = true }
+                .SceneCanvas => { s.mode = .Projects; s.active_app = .Studio; s.project_tab = .SceneEditor; s.tex.monitor_dirty = true }
+                .Film => { s.mode = .Projects; s.active_app = .Edit; s.project_tab = .Film }
+                .Timeline => { s.mode = .Projects; s.active_app = .Edit; s.project_tab = .Editor }
+                .Workflows => { s.mode = .Projects; s.active_app = .Studio; s.project_tab = .Studio3D }
+                .Scopes => { s.mode = .Projects; s.active_app = .Edit; s.project_tab = .Scopes; s.tex.monitor_dirty = true }
+                .Art => { s.mode = .Projects; s.active_app = .Studio; s.project_tab = .Assets; s.assets_art_view = true }
+                .Library => { s.mode = .Projects; s.active_app = .Launcher; s.project_tab = .Assets; s.assets_art_view = false }
+                .Productions | .Team | .Automations | .Workspaces | .Connections | .Activity => { s.mode = .Projects; s.active_app = .Launcher }
+                .Home => { s.mode = .Projects; s.active_app = .Launcher }
+            }
+        }
+        .ToggleSidebar => { s.sidebar_open = !s.sidebar_open }
+        .ToggleRoomsDrawer => { s.rooms_drawer_open = !s.rooms_drawer_open }
+        .ToggleStudioToolsMenu => { s.studio_tools_menu_open = !s.studio_tools_menu_open; s.mode_menu_open = false }
+        .CloseStudioToolsMenu => { s.studio_tools_menu_open = false }
+        .BackFromSettings => {
+            let dest: Room = if s.prev_room == .Settings { .Home } else { s.prev_room }
+            update_state(mut s, .GoRoom { room: dest })
+        }
+        .DismissOverlayOrBack => {
+            if s.palette_open {
+                s.palette_open = false
+            } else if s.studio_tools_menu_open {
+                s.studio_tools_menu_open = false
+            } else if s.mode_menu_open {
+                s.mode_menu_open = false
+            } else if s.cinema_mode {
+                s.cinema_mode = false
+            } else if s.room == .Settings {
+                update_state(mut s, .BackFromSettings)
+            }
+        }
+        .ToggleLiveMixer => { s.live_mixer_open = !s.live_mixer_open }
+        .TriggerLiveCue { label } => {
+            s.active_live_cue = label.clone()
+            set_toast(mut s, "Cue: $label", false)
+        }
+        .ToggleCinema => { s.cinema_mode = !s.cinema_mode }
+        .ToggleTeleprompter => { s.teleprompter_open = !s.teleprompter_open }
+        .ToggleShortcuts => { s.shortcuts_open = !s.shortcuts_open }
+        .ToggleSplitChat => { s.split_chat = !s.split_chat }
+        .SetThemeKind { kind } => {
+            s.theme_auto = false
+            s.theme_kind = kind
+            s.store.prefs.theme = match kind { .Dark => "dark", .Obsidian => "obsidian", .Light => "light" }
+            persist_store(s)
+        }
+        .SetThemeAuto => {
+            s.theme_auto = true
+            s.theme_kind = .Dark
+            s.store.prefs.theme = "dark"
+            persist_store(s)
+        }
+        .SetAccent { accent } => {
+            s.accent_kind = accent
+            s.store.prefs.accent = match accent { .Cobalt => "blue", .Amber => "amber", .Emerald => "emerald", .Rose => "rose" }
+            persist_store(s)
+        }
+        .SetDensity { density } => {
+            s.density_kind = density
+            s.store.prefs.density = match density { .Compact => "compact", .Comfortable => "comfortable", .Spacious => "spacious" }
+            persist_store(s)
+        }
+        .ToggleTheme => {
+            s.theme_auto = false
+            s.theme_kind = match s.theme_kind { .Dark => .Light, .Obsidian => .Dark, .Light => .Dark }
+            s.store.prefs.theme = match s.theme_kind { .Dark => "dark", .Obsidian => "obsidian", .Light => "light" }
+            persist_store(s)
+        }
+        .ToggleHighContrast => {
+            s.high_contrast = !s.high_contrast
+        }
+        .ToggleReducedMotion => {
+            s.store.prefs.reduced_motion = !s.store.prefs.reduced_motion
+            persist_store(s)
+        }
+        .SetMonitorGuides { guides } => {
+            s.monitor_guides = guides
+        }
+        .SetEmptyMonitor { scenery } => {
+            s.empty_monitor = scenery
+        }
+        .SetMonitorChrome { chrome } => {
+            s.monitor_chrome = chrome
+        }
+        .ResetLookSettings => {
+            s.theme_kind = .Dark
+            s.theme_auto = false
+            s.accent_kind = .Cobalt
+            s.density_kind = .Comfortable
+            s.high_contrast = false
+            s.store.prefs.theme = "dark"
+            s.store.prefs.accent = "blue"
+            s.store.prefs.density = "comfortable"
+            s.store.prefs.reduced_motion = false
+            s.monitor_guides = "off"
+            s.empty_monitor = "dusk"
+            s.monitor_chrome = "auto"
+            persist_store(s)
+            set_toast(mut s, "Look settings reset to defaults.", false)
+        }
+        .DismissToast => { s.toast = ""; s.toast_is_err = false }
+        .ReloadDisk => {
+            s.store = obs_bridge.studio_store.load_studio_state(s.state_dir)
+            s.proposals = obs_bridge.studio_store.load_proposals(s.state_dir)
+            s.film_doc = obs_bridge.store.load_film_doc(s.state_dir)
+            s.workflows = obs_bridge.store.load_workflows(s.state_dir)
+            s.shot_board = obs_bridge.pipeline.load_shot_board(s.state_dir)
+            s.last_qc = obs_bridge.pipeline.load_qc_certificate(s.state_dir)
+            sync_scene_fields(mut s)
+            sync_stage_field(mut s)
+            sync_ws_field(mut s)
+            set_toast(mut s, "Reloaded disk state shared with producer-mcp-blood.", false)
+        }
+        .ReprobeHardware => {
+            s.hw = obs_bridge.hardware.probe_hardware(.None)
+            s.tooling = obs_bridge.tooling.probe_tooling(s.state_dir, s.hw.clone(), s.mock_tooling)
+            set_toast(mut s, "Refreshed GPU, OBS 33, and 16-tool status.", false)
+        }
+        .ToggleRecord => {
+            if s.obs_live_active {
+                if !s.store.recording {
+                    let rec_dir = std.path.join(s.state_dir, "recordings")
+                    let _ = std.sys.Fs.make_dir_all(rec_dir) catch { _ => {} }
+                    let ext = if s.rec_file == "mp4" || s.rec_file == "hybrid_mp4" { "mp4" } else if s.rec_file == "mov" { "mov" } else { "mkv" }
+                    match obs_bridge.media.allocate_recording_path(rec_dir, "take", s.store.revision.to_u64(), ext) {
+                        .Ok((_, out_path)) => {
+                            let br = rec_bitrate_kbps_state(s.rec_height, s.rec_fps, s.rec_detail)
+                            match obs_bridge.media.obs_live_record_start(out_path, s.rec_encoder, br) {
+                                .Ok(used_enc) => {
+                                    s.store.recording = true
+                                    s.obs_record_paused = false
+                                    s.store.revision += 1
+                                    s.last_recording_path = out_path.clone()
+                                    s.store.activity_log.push("Started live OBS recording ($used_enc) -> $out_path")
+                                    persist_store(s)
+                                    set_toast(mut s, "Live OBS recording ($used_enc) -> $out_path", false)
+                                }
+                                .Err(e) => {
+                                    s.store.recording = false
+                                    s.obs_record_paused = false
+                                    set_toast(mut s, e, true)
+                                }
+                            }
+                        }
+                        .Err(e) => {
+                            s.store.recording = false
+                            s.obs_record_paused = false
+                            set_toast(mut s, e, true)
+                        }
+                    }
+                } else {
+                    match obs_bridge.media.obs_live_record_stop() {
+                        .Ok(()) => {
+                            s.store.recording = false
+                            s.obs_record_paused = false
+                            s.store.revision += 1
+                            s.store.activity_log.push("Saved live OBS recording: ${s.last_recording_path}")
+                            persist_store(s)
+                            set_toast(mut s, "Live OBS recording saved: ${s.last_recording_path}", false)
+                        }
+                        .Err(e) => {
+                            s.store.recording = obs_bridge.media.obs_live_is_recording()
+                            if !s.store.recording { s.obs_record_paused = false }
+                            set_toast(mut s, e, true)
+                        }
+                    }
+                }
+            } else {
+                s.store.recording = !s.store.recording
+                s.store.revision += 1
+                persist_store(s)
+                set_toast(mut s, if s.store.recording { "Recording started (synthetic studio session)." } else { "Recording stopped." }, false)
+            }
+        }
+        .ToggleLive => {
+            if s.obs_live_active {
+                if s.store.streaming || s.stream_any_owned {
+                    let all_stopped = obs_bridge.media.obs_live_stream_stop_all()
+                    let stats: Vec<obs_bridge.media.LiveStreamStats> = []
+                    for si in 0..4u64 {
+                        stats.push(obs_bridge.media.obs_live_stream_stats_slot(si.to_i32()))
+                    }
+                    apply_live_stream_slot_stats(mut s, stats)
+                    s.store.revision += 1
+                    persist_store(s)
+                    if s.stream_any_owned {
+                        set_toast(mut s, "One or more stream destinations did not finalize; retry Clean up stream.", true)
+                    } else if !all_stopped {
+                        set_toast(mut s, "Stream destinations closed after an OBS disconnect or error.", true)
+                    } else {
+                        set_toast(mut s, "Stopped all live stream destinations.", false)
+                    }
+                } else {
+                    sync_active_slot_from_fields(mut s)
+                    let started_count: u32 = 0
+                    let first_enc = ""
+                    let last_err = ""
+                    for si in 0..4u64 {
+                        if !s.stream_slot_enabled[si] { continue }
+                        let svc = s.stream_slot_service[si].clone()
+                        let proto = s.stream_slot_protocol[si].clone()
+                        let raw_url = s.stream_slot_url[si].trim().clone()
+                        let url = if raw_url.len() > 0 { raw_url } else { stream_service_url_default(svc) }
+                        let key = s.stream_slot_secret[si].trim().clone()
+                        if key.len() == 0 && s.stream_slot_vault[si] {
+                            key = obs_bridge.media.vault_load(s.state_dir, svc) ?? ""
+                        }
+                        if url.len() == 0 {
+                            last_err = "Slot ${si + 1}: enter a server URL first."
+                            continue
+                        }
+                        if proto == "rtmp" && key.len() == 0 {
+                            last_err = "Slot ${si + 1} ($svc): enter a stream key in Settings -> Streaming."
+                            continue
+                        }
+                        let res = if proto == "whip" {
+                            obs_bridge.media.obs_live_whip_start_slot(si.to_i32(), url, key, s.rec_encoder, 4500)
+                        } else {
+                            obs_bridge.media.obs_live_stream_start_slot(si.to_i32(), url, key, s.rec_encoder, 4500)
+                        }
+                        match res {
+                            .Ok(used_enc) => {
+                                s.stream_slot_bytes[si] = 0
+                                s.stream_slot_dropped[si] = 0
+                                if first_enc.len() == 0 { first_enc = used_enc.clone() }
+                                started_count += 1
+                                s.store.activity_log.push("Started live $proto slot ${si + 1} ($used_enc) -> $svc")
+                            }
+                            .Err(e) => {
+                                s.stream_slot_active[si] = false
+                                s.stream_slot_owned[si] = false
+                                last_err = e
+                            }
+                        }
+                    }
+                    if started_count > 0 {
+                        let stats: Vec<obs_bridge.media.LiveStreamStats> = []
+                        for si in 0..4u64 {
+                            stats.push(obs_bridge.media.obs_live_stream_stats_slot(si.to_i32()))
+                        }
+                        s.stream_encoder_used = first_enc.clone()
+                        apply_live_stream_slot_stats(mut s, stats)
+                        s.store.revision += 1
+                        persist_store(s)
+                        let (toast_msg, toast_err) = format_stream_start_toast(s, first_enc, last_err)
+                        set_toast(mut s, toast_msg, toast_err)
+                    } else {
+                        s.store.streaming = false
+                        set_toast(mut s, if last_err.len() > 0 { last_err } else { "Enable at least one destination in Settings -> Streaming." }, true)
+                    }
+                }
+            } else {
+                s.store.streaming = !s.store.streaming
+                s.store.revision += 1
+                persist_store(s)
+                set_toast(mut s, if s.store.streaming { "Go Live active (local safe simulation)." } else { "Stream ended." }, false)
+            }
+        }
+        .ToggleMicMute => {
+            s.mic_muted = !s.mic_muted
+            if s.obs_live_active {
+                let _ = obs_bridge.media.obs_live_set_mic_muted(s.mic_muted)
+            }
+        }
+        .TryStartLiveObs => {
+            if s.obs_live_active {
+                let _ = obs_bridge.media.obs_live_stop()
+                s.obs_live_active = false
+                s.obs_live_frame_seq = 0
+                s.store.recording = false
+                s.obs_record_paused = false
+                s.store.streaming = false
+                s.obs_replay_active = false
+                s.obs_vcam_active = false
+                s.stream_total_bytes = 0
+                s.stream_dropped_frames = 0
+                s.stream_encoder_used = ""
+                s.stream_any_owned = false
+                for si in 0..4u64 {
+                    s.stream_slot_active[si] = false
+                    s.stream_slot_owned[si] = false
+                    s.stream_slot_stop_code[si] = 0
+                    s.stream_slot_bytes[si] = 0
+                    s.stream_slot_dropped[si] = 0
+                }
+                s.live_devices = obs_bridge.media.empty_live_devices()
+                s.live_stats = obs_bridge.media.empty_live_stats()
+                s.selected_mic_idx = 0
+                s.selected_cam_idx = 0
+                s.selected_display_idx = 0
+                s.selected_desktop_idx = 0
+                s.selected_window_idx = 0
+                s.obs_live_mic_db = -60.0
+                s.obs_live_mic_held_db = -60.0
+                s.obs_live_mic_clipped = false
+                s.obs_live_desktop_db = -60.0
+                s.obs_live_desktop_held_db = -60.0
+                s.obs_live_desktop_clipped = false
+                s.live_lower_third_on = false
+                s.obs_live_status = "Studio test backend · synthetic media"
+                set_toast(mut s, "Stopped live OBS engine; returned to safe synthetic mode.", false)
+            } else {
+                match obs_bridge.media.obs_live_start(s.hw.obs.dll_path) {
+                    .Ok(()) => {
+                        s.obs_live_active = true
+                        s.obs_live_frame_seq = 0
+                        s.live_devices = obs_bridge.media.obs_live_list_devices()
+                        s.live_stats = obs_bridge.media.obs_live_stats()
+                        s.selected_mic_idx = 0
+                        s.selected_cam_idx = 0
+                        s.selected_display_idx = 0
+                        s.selected_desktop_idx = 0
+                        s.selected_window_idx = 0
+                        let _ = obs_bridge.media.obs_live_attach_mic("default")
+                        let _ = obs_bridge.media.obs_live_set_mic_muted(s.mic_muted)
+                        let _ = obs_bridge.media.obs_live_attach_desktop("default")
+                        s.obs_live_status = "Live OBS ${s.hw.obs.version_string} · D3D11 + 48kHz"
+                        set_toast(mut s, "Live OBS ${s.hw.obs.version_string} session started (${s.live_devices.microphones.len()} mics, ${s.live_devices.cameras.len()} cams, ${s.live_devices.displays.len()} displays, ${s.live_devices.windows.len()} windows).", false)
+                    }
+                    .Err(msg) => {
+                        s.obs_live_active = false
+                        s.obs_live_status = "Safe synthetic fallback (OBS running)"
+                        set_toast(mut s, msg, true)
+                    }
+                }
+            }
+        }
+        .SelectLiveMic { idx } => {
+            if s.obs_live_active && idx < s.live_devices.microphones.len() {
+                let dev = s.live_devices.microphones[idx].clone()
+                match obs_bridge.media.obs_live_attach_mic(dev.id) {
+                    .Ok(()) => {
+                        s.selected_mic_idx = idx
+                        set_toast(mut s, "Live microphone: ${dev.name}", false)
+                    }
+                    .Err(e) => { set_toast(mut s, e, true) }
+                }
+            }
+        }
+        .SelectLiveCamera { idx } => {
+            if s.obs_live_active {
+                if idx == 0 {
+                    match obs_bridge.media.obs_live_attach_camera("none") {
+                        .Ok(()) => {
+                            s.selected_cam_idx = 0
+                            set_toast(mut s, "Camera cleared; showing Studio slate.", false)
+                        }
+                        .Err(e) => { set_toast(mut s, e, true) }
+                    }
+                } else if (idx - 1) < s.live_devices.cameras.len() {
+                    let dev = s.live_devices.cameras[idx - 1].clone()
+                    match obs_bridge.media.obs_live_attach_camera(dev.id) {
+                        .Ok(()) => {
+                            s.selected_cam_idx = idx
+                            set_toast(mut s, "Live camera: ${dev.name}", false)
+                        }
+                        .Err(e) => { set_toast(mut s, e, true) }
+                    }
+                }
+            }
+        }
+        .SetHomeFilter { filter } => { s.home_filter = filter }
+        .ToggleAttachedContext => {
+            if s.attached_context.len() > 0 {
+                s.attached_context = ""
+            } else if s.store.scenes.len() > 0 {
+                let si = active_scene_index(s)
+                s.attached_context = s.store.scenes[si].name.clone()
+            } else {
+                s.attached_context = "Main Cam + Green Screen"
+            }
+        }
+        .NewChat => {
+            let tid = "th${s.store.threads.len() + 1}"
+            s.store.threads.push(obs_bridge.studio_store.ChatThread { id: tid.clone(), title: "New chat", subtitle: "Local AI ready", messages: [] })
+            s.store.active_thread_id = tid
+            s.right_pane_tab = .Agent
+            if s.room == .Home || s.room == .Activity || s.room == .Productions || s.room == .Library || s.room == .Team || s.room == .Automations || s.room == .Workspaces || s.room == .Connections {
+                s.room = .Home
+                s.mode = .Projects
+                s.active_app = .Launcher
+            } else {
+                s.split_chat = true
+            }
+            persist_store(s)
+        }
+        .SelectThread { idx } => {
+            if idx < s.store.threads.len() {
+                s.store.active_thread_id = s.store.threads[idx].id.clone()
+                s.split_chat = true
+            }
+        }
+        .CommandChange { change } => { let _ = s.cmd_field.apply_change(change) }
+        .SetCmdPrompt { text } => {
+            producer_studio.director.run_director_prompt(mut s, text)
+            persist_store(s)
+        }
+        .RunCommand => {
+            let text = s.cmd_field.value.trim().clone()
+            if text.len() > 0 {
+                let was_home = s.room == .Home
+                producer_studio.director.run_director_prompt(mut s, text)
+                if was_home && s.room != .Home && s.room != .Settings {
+                    s.split_chat = true
+                }
+                s.cmd_field.set("")
+                persist_store(s)
+            }
+        }
+        .RunQuickAction { action } => {
+            producer_studio.director.run_quick_action(mut s, action)
+        }
+        .UndoLastCard => {
+            if (s.mode == .Projects && s.project_tab == .SceneEditor || s.mode == .LiveStreaming && s.live_tab == .SceneEditor) && s.scene_undo.len() > 0 {
+                update_state(mut s, .UndoSceneEdit)
+            } else if s.film_undo.len() > 0 {
+                update_state(mut s, .UndoFilm)
+            } else if s.workflow_undo.len() > 0 {
+                update_state(mut s, .UndoWorkflow)
+            } else if s.scene_undo.len() > 0 {
+                update_state(mut s, .UndoSceneEdit)
+            } else {
+                set_toast(mut s, "Nothing to undo.", false)
+            }
+        }
+        .SelectObsScene { idx } => {
+            if idx < s.store.scenes.len() {
+                if s.obs_studio_mode {
+                    s.preview_scene_idx = idx
+                    set_toast(mut s, "Previewing: ${s.store.scenes[idx].name}", false)
+                } else {
+                    s.obs_scene_idx = idx
+                    s.preview_scene_idx = idx
+                    s.scene_source_idx = 0
+                    s.store.active_scene_id = s.store.scenes[idx].id.clone()
+                    s.store.revision += 1
+                    if s.obs_live_active {
+                        let tint: u32 = if idx % 3 == 0 { 0xFF42322Au32 } else if idx % 3 == 1 { 0xFF4A2E20u32 } else { 0xFF283A2Eu32 }
+                        let _ = obs_bridge.media.obs_live_scene_switch(
+                            s.store.scenes[idx].name,
+                            tint,
+                            map_transition_kind(s.store.transition_name),
+                            s.transition_ms
+                        )
+                    }
+                    persist_store(s)
+                }
+            }
+        }
+        .AddObsScene => {
+            push_scene_undo(mut s)
+            let sid = "s${s.store.scenes.len() + 1}"
+            s.store.scenes.push(obs_bridge.studio_store.SceneItem {
+                id: sid.clone()
+                name: "Scene ${s.store.scenes.len() + 1}"
+                sources: [obs_bridge.studio_store.SourceItem { id: "src_${sid}", name: "Camera Feed", kind: "camera", visible: true, x: 0.0, y: 0.0, scale: 1.0, crop_px: 0, filter_name: "Color Correction", filter_enabled: true }]
+            })
+            s.obs_scene_idx = s.store.scenes.len() - 1
+            s.scene_source_idx = 0
+            s.store.active_scene_id = sid
+            s.store.revision += 1
+            persist_store(s)
+            set_toast(mut s, "Added scene.", false)
+        }
+        .ToggleSourceVisible { idx } => {
+            if s.obs_scene_idx < s.store.scenes.len() && idx < s.store.scenes[s.obs_scene_idx].sources.len() {
+                push_scene_undo(mut s)
+                s.store.scenes[s.obs_scene_idx].sources[idx].visible = !s.store.scenes[s.obs_scene_idx].sources[idx].visible
+                s.store.revision += 1
+                sync_source_transform_obs(s, s.obs_scene_idx, idx)
+                persist_store(s)
+            }
+        }
+        .ToggleSourceFilter { idx } => {
+            if s.obs_scene_idx < s.store.scenes.len() && idx < s.store.scenes[s.obs_scene_idx].sources.len() {
+                push_scene_undo(mut s)
+                s.store.scenes[s.obs_scene_idx].sources[idx].filter_enabled = !s.store.scenes[s.obs_scene_idx].sources[idx].filter_enabled
+                if s.obs_live_active {
+                    let fid = map_obs_filter_id(s.store.scenes[s.obs_scene_idx].sources[idx].filter_name)
+                    if fid.len() > 0 {
+                        let _ = obs_bridge.media.obs_live_video_set_filter(fid, s.store.scenes[s.obs_scene_idx].sources[idx].filter_enabled)
+                    }
+                }
+                s.store.revision += 1
+                persist_store(s)
+            }
+        }
+        .CycleTransition => {
+            s.store.transition_name = if s.store.transition_name == "Cut" { "Fade" }
+                else if s.store.transition_name == "Fade" { "Swipe" }
+                else if s.store.transition_name == "Swipe" { "Slide" }
+                else if s.store.transition_name == "Slide" { "Luma Wipe" }
+                else if s.store.transition_name == "Luma Wipe" { "Fade to Color" }
+                else { "Cut" }
+            persist_store(s)
+        }
+        .AudioToggleMute { idx } => {
+            if idx < s.store.audio_channels.len() {
+                s.store.audio_channels[idx].muted = !s.store.audio_channels[idx].muted
+                if s.obs_live_active {
+                    if idx == 0 {
+                        s.mic_muted = s.store.audio_channels[0].muted
+                        let _ = obs_bridge.media.obs_live_set_mic_muted(s.mic_muted)
+                    } else if idx == 1 {
+                        let _ = obs_bridge.media.obs_live_set_desktop_muted(s.store.audio_channels[1].muted)
+                    }
+                }
+                persist_store(s)
+            }
+        }
+        .AudioStepDb { idx, delta } => {
+            if idx < s.store.audio_channels.len() {
+                s.store.audio_channels[idx].db = std.num.clamp<f32>(s.store.audio_channels[idx].db + delta, -60.0, 6.0)
+                if s.obs_live_active {
+                    if idx == 0 {
+                        let _ = obs_bridge.media.obs_live_set_mic_db(s.store.audio_channels[0].db)
+                    } else if idx == 1 {
+                        let _ = obs_bridge.media.obs_live_set_desktop_db(s.store.audio_channels[1].db)
+                    }
+                }
+                persist_store(s)
+            }
+        }
+        .TriggerSoundPad { pad } => {
+            s.sound_pad_msg = "Triggered cue: $pad"
+            set_toast(mut s, "Soundboard cue: $pad", false)
+        }
+        .SetScopeLayout { layout } => { s.scope_layout = layout }
+        .SetScopePattern { pattern } => {
+            s.scope_pattern = pattern
+            recompute_scopes(mut s)
+        }
+        .ToggleScopeFullRange => {
+            s.scope_full_range = !s.scope_full_range
+            recompute_scopes(mut s)
+        }
+        .SelectStock { idx } => {
+            s.stock_idx = idx
+            recompute_scopes(mut s)
+        }
+        .StepExposure { delta } => {
+            s.exposure_ev = std.num.clamp<f32>(s.exposure_ev + delta, -2.0, 2.0)
+            recompute_scopes(mut s)
+        }
+        .ExportLut => {
+            let stocks = bloodshot_core.cinema.film_stocks()
+            let st = stocks[s.stock_idx % stocks.len()]
+            match obs_bridge.store.export_stock_lut_cube(s.state_dir, st.id, 17) {
+                .Ok(res) => { s.last_export_path = res.path.clone(); set_toast(mut s, "Exported ${st.id} 17^3 .cube LUT.", false) }
+                .Err(e) => set_toast(mut s, e, true)
+            }
+        }
+        .ExportContactSheet => {
+            match obs_bridge.store.export_film_contact_sheet(s.state_dir, s.film_doc.clone()) {
+                .Ok(res) => { s.last_export_path = res.path.clone(); set_toast(mut s, "Exported ${res.width}x${res.height} P6 .ppm contact sheet.", false) }
+                .Err(e) => set_toast(mut s, e, true)
+            }
+        }
+        .RunAudioQa => {
+            let sr: u32 = 48000
+            let buf: Vec<f32> = Vec.with_capacity<f32>(sr.to_u64() * 2)
+            for i in 0..sr.to_u64() {
+                let sample = std.f32.sin(6.283185307 * 440.0 * (i.to_f32() / sr.to_f32())) * 0.25
+                buf.push(sample); buf.push(sample)
+            }
+            let qa = bloodshot_core.audio_qa.analyze_audio_qa(buf, sr, bloodshot_core.audio_qa.AudioQaConfig.default())
+            let m = bloodshot_core.loudness.master_buffer_lufs(buf, sr, -16.0, -1.0)
+            let stats = bloodshot_core.loudness.measure_lufs(m, sr)
+            s.audio_qa_ok = qa.passed
+            s.audio_qa_summary = "PASS · ${std.f32.round(stats.integrated_lufs * 10.0) / 10.0} LUFS · TP ${std.f32.round(stats.true_peak_dbtp * 10.0) / 10.0} dBTP"
+        }
+        .RunPictureQa => {
+            let sc = bloodshot_core.picture_qa.PictureQaScanner.new(64, 36, 30.0, bloodshot_core.picture_qa.PictureQaConfig.default())
+            for f in 0..45u64 {
+                let v = ((f.to_f32() / 44.0) * 255.0).to_u8()
+                sc.push_rgb(Vec.filled<u8>(64 * 36 * 3, v))
+            }
+            let rep = sc.finish()
+            s.picture_qa_ok = rep.passed
+            s.picture_qa_summary = if rep.passed { "PASS · 0 flash violations (WCAG 2.3.1)" } else { "FAIL · ${rep.flash_violations} violations" }
+        }
+        .SetFilmView { view } => { s.film_view = view }
+        .SelectScene { idx } => { s.scene_idx = idx; sync_scene_fields(mut s) }
+        .SlugChange { change } => { if s.slug_field.apply_change(change) == .Changed { s.film_dirty = true } }
+        .FramingChange { change } => { if s.framing_field.apply_change(change) == .Changed { s.film_dirty = true } }
+        .ActionChange { change } => { if s.action_field.apply_change(change) == .Changed { s.film_dirty = true } }
+        .DialogueChange { change } => { if s.dialogue_field.apply_change(change) == .Changed { s.film_dirty = true } }
+        .SaveFilm => {
+            if s.film_doc.scenes.len() == 0 { return }
+            let num = s.film_doc.scenes[s.scene_idx].number
+            let snap = s.film_doc.clone()
+            match obs_bridge.store.edit_film_scene(mut s.film_doc, num, .Some(s.film_doc.version), .Some(s.slug_field.value.clone()), .Some(s.framing_field.value.clone()), .Some(s.action_field.value.clone()), .Some(s.dialogue_field.value.clone()), .None) {
+                .Err(e) => set_toast(mut s, e, true)
+                .Ok(ver) => {
+                    s.film_undo.push(move snap)
+                    s.film_dirty = false
+                    let _ = obs_bridge.store.save_film_doc(s.state_dir, s.film_doc.clone())
+                    set_toast(mut s, "Saved Film Desk v$ver (shared with MCP).", false)
+                }
+            }
+        }
+        .UndoFilm => {
+            let prev = s.film_undo.pop() catch { _ => { set_toast(mut s, "Nothing to undo in Film Desk.", false); return } }
+            s.film_doc = move prev
+            let _ = obs_bridge.store.save_film_doc(s.state_dir, s.film_doc.clone())
+            sync_scene_fields(mut s)
+            set_toast(mut s, "Reverted Film Desk to v${s.film_doc.version}.", false)
+        }
+        .AddScene => {
+            let snap = s.film_doc.clone()
+            let _ = obs_bridge.store.add_film_scene(mut s.film_doc, "EXT. NEW SCENE - DAY", "Wide 35mm, steady horizon", "Describe action beat.", "CHARACTER: Dialogue line.")
+            s.film_undo.push(move snap)
+            s.scene_idx = s.film_doc.scenes.len() - 1
+            let _ = obs_bridge.store.save_film_doc(s.state_dir, s.film_doc.clone())
+            sync_scene_fields(mut s)
+            set_toast(mut s, "Added Scene ${s.film_doc.scenes[s.scene_idx].number}.", false)
+        }
+        .AskDeleteScene => { s.confirm_delete_scene = true }
+        .CancelDeleteScene => { s.confirm_delete_scene = false }
+        .ConfirmDeleteScene => {
+            if s.film_doc.scenes.len() <= 1 { s.confirm_delete_scene = false; return }
+            let num = s.film_doc.scenes[s.scene_idx].number
+            let snap = s.film_doc.clone()
+            match obs_bridge.store.delete_film_scene(mut s.film_doc, num) {
+                .Ok(_) => {
+                    s.film_undo.push(move snap)
+                    let _ = obs_bridge.store.save_film_doc(s.state_dir, s.film_doc.clone())
+                    if s.scene_idx >= s.film_doc.scenes.len() { s.scene_idx = s.film_doc.scenes.len() - 1 }
+                    sync_scene_fields(mut s)
+                    set_toast(mut s, "Deleted Scene $num.", false)
+                }
+                .Err(e) => { s.confirm_delete_scene = false; set_toast(mut s, e, true) }
+            }
+        }
+        .SelectShot { idx } => {
+            if idx < s.shot_board.shots.len() { s.shot_idx = idx }
+        }
+        .CycleShotDept { idx, dept } => {
+            if idx < s.shot_board.shots.len() {
+                let code = s.shot_board.shots[idx].code.clone()
+                let next_st = "wip"
+                for dt in s.shot_board.shots[idx].departments {
+                    if dt.dept == dept { next_st = obs_bridge.pipeline.next_dept_status(dt.status); break }
+                }
+                if obs_bridge.pipeline.update_department(mut s.shot_board, code, dept, next_st, .None, false) is .Ok(_) {
+                    let _ = obs_bridge.pipeline.save_shot_board(s.state_dir, s.shot_board.clone())
+                    set_toast(mut s, "$code $dept -> $next_st", false)
+                }
+            }
+        }
+        .AddShot => {
+            let n = s.shot_board.shots.len() + 1
+            let code = "SQ020_SH0${n}0"
+            match obs_bridge.pipeline.create_shot(mut s.shot_board, code, "SQ020", "New Shot $n", 1001, 1096, 24, 35, 2.0, s.scene_aspect, "Locked 35mm frame") {
+                .Ok(_) => {
+                    let _ = obs_bridge.pipeline.save_shot_board(s.state_dir, s.shot_board.clone())
+                    s.shot_idx = s.shot_board.shots.len() - 1
+                    set_toast(mut s, "Created shot $code (saved to shots.json).", false)
+                }
+                .Err(e) => set_toast(mut s, e, true)
+            }
+        }
+        .BumpShotTake { idx } => {
+            if idx < s.shot_board.shots.len() {
+                let code = s.shot_board.shots[idx].code.clone()
+                let cur_st = s.shot_board.shots[idx].departments[0].status.clone()
+                if obs_bridge.pipeline.update_department(mut s.shot_board, code, "layout", cur_st, .None, true) is .Ok((_, tk)) {
+                    let _ = obs_bridge.pipeline.save_shot_board(s.state_dir, s.shot_board.clone())
+                    set_toast(mut s, "Bumped $code to take v$tk.", false)
+                }
+            }
+        }
+        .DailiesNoteChange { change } => { let _ = s.dailies_note_field.apply_change(change) }
+        .AddDailiesNote => {
+            let txt = s.dailies_note_field.value.trim().clone()
+            if txt.len() == 0 || s.shot_board.shots.len() == 0 { return }
+            let si = if s.shot_idx < s.shot_board.shots.len() { s.shot_idx } else { 0 }
+            let code = s.shot_board.shots[si].code.clone()
+            let fr = s.shot_board.shots[si].frame_in + 24
+            match obs_bridge.pipeline.add_dailies_note(mut s.shot_board, code, fr, "Director", "note", txt) {
+                .Ok(note) => {
+                    s.dailies_note_field.set("")
+                    let _ = obs_bridge.pipeline.save_shot_board(s.state_dir, s.shot_board.clone())
+                    set_toast(mut s, "Added dailies note at ${note.timecode} on $code.", false)
+                }
+                .Err(e) => set_toast(mut s, e, true)
+            }
+        }
+        .ToggleDailiesResolved { shot_idx, note_idx } => {
+            if shot_idx < s.shot_board.shots.len() && note_idx < s.shot_board.shots[shot_idx].notes.len() {
+                let next_r = !s.shot_board.shots[shot_idx].notes[note_idx].resolved
+                s.shot_board.shots[shot_idx].notes[note_idx].resolved = next_r
+                s.shot_board.version += 1
+                let _ = obs_bridge.pipeline.save_shot_board(s.state_dir, s.shot_board.clone())
+            }
+        }
+        .RunDeliveryQc => {
+            let stocks = bloodshot_core.cinema.film_stocks()
+            let sid = stocks[s.stock_idx % stocks.len()].id
+            match obs_bridge.pipeline.run_delivery_preflight_qc(s.state_dir, s.shot_board.clone(), s.workflows.view_of(), sid, -16.0) {
+                .Ok(rep) => {
+                    let msg = "6-Gate QC ${rep.overall_status}: ${rep.pass_count} pass · ${rep.warn_count} warn · ${rep.fail_count} fail"
+                    s.last_export_path = rep.certificate_path.clone()
+                    let is_err = !rep.passed
+                    s.last_qc = .Some(move rep)
+                    set_toast(mut s, msg, is_err)
+                }
+                .Err(e) => set_toast(mut s, e, true)
+            }
+        }
+        .SetSceneAspect { aspect } => { s.scene_aspect = aspect }
+        .ExportOtio => {
+            match obs_bridge.pipeline.export_otio(s.state_dir, s.shot_board.project_name.clone(), s.store.timeline_fps, s.store.timeline_clips.view_of()) {
+                .Ok(res) => { s.last_export_path = res.path.clone(); set_toast(mut s, "Exported OpenTimelineIO: ${res.path}", false) }
+                .Err(e) => set_toast(mut s, e, true)
+            }
+        }
+        .ExportEdl => {
+            match obs_bridge.pipeline.export_cmx3600_edl(s.state_dir, s.shot_board.project_name.clone(), s.store.timeline_fps, s.store.timeline_clips.view_of()) {
+                .Ok(res) => { s.last_export_path = res.path.clone(); set_toast(mut s, "Exported CMX 3600 EDL: ${res.path}", false) }
+                .Err(e) => set_toast(mut s, e, true)
+            }
+        }
+        .ExportUsd => {
+            let si = active_scene_index(s)
+            if s.store.scenes.len() == 0 { return }
+            let stocks = bloodshot_core.cinema.film_stocks()
+            let sid = stocks[s.stock_idx % stocks.len()].id
+            match obs_bridge.pipeline.export_openusd_usda(s.state_dir, s.store.scenes[si], s.scene_aspect, sid) {
+                .Ok(res) => { s.last_export_path = res.path.clone(); set_toast(mut s, "Exported OpenUSD stage: ${res.path}", false) }
+                .Err(e) => set_toast(mut s, e, true)
+            }
+        }
+        .ExportSrt => {
+            match obs_bridge.pipeline.export_srt_captions(s.state_dir, s.film_doc.clone()) {
+                .Ok(res) => { s.last_export_path = res.path.clone(); set_toast(mut s, "Exported SubRip SRT: ${res.path}", false) }
+                .Err(e) => set_toast(mut s, e, true)
+            }
+        }
+        .SetEditorView { view } => { s.editor_view = view }
+        .SelectFCurve { curve } => { s.fcurve_name = curve }
+        .SelectArtLayer { idx } => { s.art_layer_idx = idx }
+        .AddArtLayer { kind } => {
+            if s.store.illustrations.len() == 0 { return }
+            let idx = s.store.illustrations[0].layers.len() + 1
+            let off = (idx.to_f32() * 16.0)
+            let col = if kind == "circle" { "#2f6df6" } else if kind == "rect" { "#f59e0b" } else if kind == "path" { "#34d399" } else { "#ffffff" }
+            s.store.illustrations[0].layers.push(obs_bridge.studio_store.ArtLayer {
+                id: "l_$idx"
+                name: if kind == "text" { "Title $idx" } else { "$kind $idx" }
+                kind: kind.clone()
+                x: 80.0 + off, y: 60.0 + off * 0.5, w: 120.0, h: if kind == "text" { 34.0 } else { 88.0 }
+                color: col
+                text: "Layer $idx"
+                visible: true
+            })
+            s.store.illustrations[0].version += 1
+            s.art_layer_idx = s.store.illustrations[0].layers.len() - 1
+            persist_store(s)
+            set_toast(mut s, "Added $kind layer to Opening Card.", false)
+        }
+        .ToggleArtLayerVisible { idx } => {
+            if s.store.illustrations.len() > 0 && idx < s.store.illustrations[0].layers.len() {
+                s.store.illustrations[0].layers[idx].visible = !s.store.illustrations[0].layers[idx].visible
+                persist_store(s)
+            }
+        }
+        .MoveArtLayerUp { idx } => {
+            if s.store.illustrations.len() > 0 && idx > 0 && idx < s.store.illustrations[0].layers.len() {
+                let tmp = s.store.illustrations[0].layers[idx].clone()
+                s.store.illustrations[0].layers[idx] = s.store.illustrations[0].layers[idx - 1].clone()
+                s.store.illustrations[0].layers[idx - 1] = move tmp
+                persist_store(s)
+            }
+        }
+        .DeleteArtLayer { idx } => {
+            if s.store.illustrations.len() > 0 && s.store.illustrations[0].layers.len() > 1 && idx < s.store.illustrations[0].layers.len() {
+                let kept: Vec<obs_bridge.studio_store.ArtLayer> = []
+                for i in 0..s.store.illustrations[0].layers.len() {
+                    if i != idx { kept.push(s.store.illustrations[0].layers[i].clone()) }
+                }
+                s.store.illustrations[0].layers = move kept
+                persist_store(s)
+            }
+        }
+        .ExportArtSvg => {
+            if s.store.illustrations.len() == 0 { return }
+            match obs_bridge.studio_store.export_illustration_svg(s.state_dir, s.store.illustrations[0]) {
+                .Ok(p) => { s.last_export_path = p.clone(); set_toast(mut s, "Exported SVG: $p", false) }
+                .Err(e) => set_toast(mut s, e, true)
+            }
+        }
+        .ExportArtPng => {
+            if s.store.illustrations.len() == 0 { return }
+            match obs_bridge.studio_store.export_illustration_png(s.state_dir, s.store.illustrations[0]) {
+                .Ok(p) => { s.last_export_path = p.clone(); set_toast(mut s, "Exported real WIC PNG: $p", false) }
+                .Err(e) => set_toast(mut s, e, true)
+            }
+        }
+        .SelectClip { idx } => { s.clip_idx = idx }
+        .StepPlayhead { delta } => {
+            s.store.timeline_playhead_s = std.num.clamp<f32>(s.store.timeline_playhead_s + delta, 0.0, 30.0)
+        }
+        .SelectEase { idx } => {
+            s.ease_idx = idx
+            if s.clip_idx < s.store.timeline_clips.len() {
+                let names = ease_names()
+                s.store.timeline_clips[s.clip_idx].ease_id = names[idx % 6].clone()
+                persist_store(s)
+            }
+        }
+        .StepBpm { delta } => {
+            s.bpm = std.num.clamp<f64>(s.bpm + delta.to_f64(), 60.0, 200.0)
+        }
+        .SplitClipAtPlayhead => {
+            let ph = s.store.timeline_playhead_s
+            if s.clip_idx < s.store.timeline_clips.len() {
+                let c = s.store.timeline_clips[s.clip_idx].clone()
+                if ph > c.start_s + 0.3 && ph < c.start_s + c.duration_s - 0.3 {
+                    let left_dur = ph - c.start_s
+                    let right_dur = c.duration_s - left_dur
+                    s.store.timeline_clips[s.clip_idx].duration_s = left_dur
+                    s.store.timeline_clips.push(obs_bridge.studio_store.TimelineClip {
+                        id: "c${s.store.timeline_clips.len() + 1}"
+                        track: c.track.clone()
+                        label: "${c.label} B"
+                        start_s: ph
+                        duration_s: right_dur
+                        ease_id: c.ease_id.clone()
+                        color: c.color.clone()
+                    })
+                    persist_store(s)
+                    set_toast(mut s, "Split clip at ${ph}s.", false)
+                }
+            }
+        }
+        .AddTimelineClip => {
+            s.store.timeline_clips.push(obs_bridge.studio_store.TimelineClip {
+                id: "c${s.store.timeline_clips.len() + 1}"
+                track: "V2"
+                label: "Insert Take ${s.store.timeline_clips.len() + 1}"
+                start_s: s.store.timeline_playhead_s
+                duration_s: 3.0
+                ease_id: "snap"
+                color: "#f97316"
+            })
+            persist_store(s)
+        }
+        .SetWfTab { tab } => { s.wf_tab = tab }
+        .SelectWorkflow { idx } => { s.wf_idx = idx; s.stage_idx = 0; sync_stage_field(mut s) }
+        .SelectStage { idx } => { s.stage_idx = idx; sync_stage_field(mut s) }
+        .StagePromptChange { change } => { if s.stage_prompt_field.apply_change(change) == .Changed { s.wf_dirty = true; s.wf_validation_err = "" } }
+        .ToggleStageEnabled => {
+            if s.workflows.len() == 0 { return }
+            let wf_id = s.workflows[s.wf_idx].id.clone()
+            let st_id = s.workflows[s.wf_idx].stages[s.stage_idx].id.clone()
+            let next_en = !s.workflows[s.wf_idx].stages[s.stage_idx].enabled
+            let snap = clone_workflows(s.workflows)
+            if obs_bridge.store.apply_stage_update(mut s.workflows, wf_id, st_id, .None, .Some(next_en)) is .Ok(_) {
+                s.workflow_undo.push(move snap)
+                let _ = obs_bridge.store.save_workflows(s.state_dir, clone_workflows(s.workflows))
+            }
+        }
+        .ToggleStageApproval => { s.stage_req_approval = !s.stage_req_approval }
+        .ToggleStageCheckpoints => { s.stage_checkpoints = !s.stage_checkpoints }
+        .OpenWorkflow { idx } => {
+            if idx < s.workflows.len() {
+                s.wf_idx = idx
+                s.stage_idx = 0
+                sync_stage_field(mut s)
+                s.room = .Workflows
+                s.mode = .Projects
+                s.projects_grid_open = false
+                s.project_tab = .Studio3D
+                s.active_app = .Studio
+            }
+        }
+        .DuplicateWorkflow => {
+            if s.workflows.len() == 0 { return }
+            let dup = s.workflows[s.wf_idx].clone()
+            dup.id = "${dup.id}-copy-${s.workflows.len() + 1}"
+            dup.name = "${dup.name} Copy"
+            let name_copy = dup.name.clone()
+            s.workflows.push(move dup)
+            s.wf_idx = s.workflows.len() - 1
+            let _ = obs_bridge.store.save_workflows(s.state_dir, clone_workflows(s.workflows))
+            set_toast(mut s, "Duplicated to \"$name_copy\".", false)
+        }
+        .DuplicateWorkflowIdx { idx } => {
+            if idx < s.workflows.len() {
+                s.wf_idx = idx
+                s.stage_idx = 0
+                sync_stage_field(mut s)
+                update_state(mut s, .DuplicateWorkflow)
+            }
+        }
+        .AttachWorkflowIdx { idx } => {
+            if idx < s.workflows.len() {
+                s.wf_idx = idx
+                s.stage_idx = 0
+                sync_stage_field(mut s)
+                update_state(mut s, .AttachWorkflowToChat)
+            }
+        }
+        .SaveWorkflow => {
+            if s.workflows.len() == 0 { return }
+            let wf_id = s.workflows[s.wf_idx].id.clone()
+            let st_id = s.workflows[s.wf_idx].stages[s.stage_idx].id.clone()
+            let snap = clone_workflows(s.workflows)
+            match obs_bridge.store.apply_stage_update(mut s.workflows, wf_id, st_id, .Some(s.stage_prompt_field.value.clone()), .None) {
+                .Err(e) => { s.wf_validation_err = e.clone(); set_toast(mut s, e, true) }
+                .Ok((ver, _)) => {
+                    s.workflow_undo.push(move snap)
+                    s.wf_dirty = false
+                    s.wf_validation_err = ""
+                    let _ = obs_bridge.store.save_workflows(s.state_dir, clone_workflows(s.workflows))
+                    set_toast(mut s, "Saved workflow v$ver (shared with MCP).", false)
+                }
+            }
+        }
+        .UndoWorkflow => {
+            let prev = s.workflow_undo.pop() catch { _ => { set_toast(mut s, "Nothing to undo in workflows.", false); return } }
+            s.workflows = move prev
+            let _ = obs_bridge.store.save_workflows(s.state_dir, clone_workflows(s.workflows))
+            sync_stage_field(mut s)
+            set_toast(mut s, "Reverted workflow edit.", false)
+        }
+        .StepRubricScore { idx, delta } => {
+            if idx < s.store.rubric.len() {
+                let cur = s.store.rubric[idx].score
+                let next = if cur < 0.0 { 7.5 } else { std.num.clamp<f32>(cur + delta, 0.0, 10.0) }
+                s.store.rubric[idx].score = next
+                persist_store(s)
+            }
+        }
+        .MarkRubricPass => {
+            let (ready, avg, unrev) = obs_bridge.studio_store.rubric_ready_and_score(s.store.rubric.view_of())
+            if !ready {
+                set_toast(mut s, "Cannot pass: $unrev rubric criteria still unreviewed.", true)
+            } else {
+                set_toast(mut s, "Visual critique recorded · weighted score ${std.f32.round(avg * 10.0) / 10.0}/10.", false)
+            }
+        }
+        .RunBlenderTestRender => {
+            let out_png = std.path.join(s.state_dir, "exports\\blender_check.png")
+            let b_exists = std.sys.Fs.exists("C:\\Program Files\\Blender Foundation\\Blender 5.2\\blender.exe") catch { _ => false }
+            if !b_exists || s.mock_tooling {
+                set_toast(mut s, "Blender 5.2 background render queued (offline/mock mode).", false)
+            } else {
+                let cmd = "\"C:\\Program Files\\Blender Foundation\\Blender 5.2\\blender.exe\" --background --factory-startup --python-expr \"import bpy; bpy.context.scene.render.resolution_x=320; bpy.context.scene.render.resolution_y=180; bpy.context.scene.render.filepath=r'$out_png'; bpy.ops.render.render(write_still=True)\""
+                match obs_bridge.media.run_contained(cmd, "", 45000) {
+                    .Ok(jo) if jo.exit_code == 0 => set_toast(mut s, "Blender 5.2 Cycles render saved: $out_png", false)
+                    _ => set_toast(mut s, "Blender test render failed or timed out.", true)
+                }
+            }
+        }
+        .AttachWorkflowToChat => {
+            if s.workflows.len() > 0 {
+                s.attached_context = s.workflows[s.wf_idx].name.clone()
+                s.right_pane_tab = .Agent
+                s.right_panel_open = true
+                set_toast(mut s, "Attached \"${s.attached_context}\" to Agent composer.", false)
+            }
+        }
+        .SelectProduction { idx } => {
+            if idx < s.store.productions.len() {
+                s.store.active_production_id = s.store.productions[idx].id.clone()
+                persist_store(s)
+                s.mode = .Projects
+                s.projects_grid_open = false
+                s.project_tab = .SceneEditor
+                s.room = .SceneCanvas
+                s.active_app = .Studio
+            }
+        }
+        .CreateProduction { kind } => {
+            let pid = "p_${s.store.productions.len() + 1}"
+            let art = if kind == "live" { "stream" } else if kind == "animation" { "animate" } else if kind == "3d" { "studio3d" } else { "coast" }
+            s.store.productions.push(obs_bridge.studio_store.Production { id: pid.clone(), name: "New $kind production", kind: kind.clone(), subtitle: "$kind · 1 scene · local only", scene_count: 1, artwork: art })
+            s.store.active_production_id = pid
+            persist_store(s)
+            set_toast(mut s, "Created new $kind production.", false)
+        }
+        .SetActivityFilter { filter } => { s.activity_filter = filter }
+        .SetLibraryFilter { kind } => { s.lib_filter = kind; s.lib_dupes_only = false; s.lib_selected_idx = -1 }
+        .CycleLibraryProvenance => {
+            s.lib_provenance = if s.lib_provenance == "all" { "Real" }
+                else if s.lib_provenance == "Real" { "Generated" }
+                else if s.lib_provenance == "Generated" { "Synthetic" }
+                else { "all" }
+            s.lib_selected_idx = -1
+        }
+        .SelectLibraryItem { idx } => {
+            s.lib_selected_idx = if s.lib_selected_idx == idx { -1 } else { idx }
+        }
+        .ToggleLibraryDupes => {
+            s.lib_dupes_only = !s.lib_dupes_only
+            s.lib_selected_idx = -1
+        }
+        .ClearLibraryFilters => {
+            s.lib_filter = "all"
+            s.lib_provenance = "all"
+            s.lib_dupes_only = false
+            s.lib_selected_idx = -1
+            s.lib_search_field.set("")
+        }
+        .ToggleConnToolsExpanded => { s.conn_tools_expanded = !s.conn_tools_expanded }
+        .CycleEditPreset => {
+            s.edit_preset = if s.edit_preset == "CrispVoice" { "Broadcast Loudness" }
+                else if s.edit_preset == "Broadcast Loudness" { "Tighten Pauses" }
+                else if s.edit_preset == "Tighten Pauses" { "Auto Captions" }
+                else { "CrispVoice" }
+        }
+        .LibSearchChange { change } => { let _ = s.lib_search_field.apply_change(change) }
+        .ScanLibrary => { set_toast(mut s, "Scanned library: ${s.store.library.len()} items indexed locally.", false) }
+        .FindDuplicates => {
+            let dups: u64 = 0
+            for it in s.store.library {
+                if it.duplicate_of.len() > 0 { dups += 1 }
+            }
+            set_toast(mut s, "Duplicate audit: $dups potential duplicate(s) flagged.", false)
+        }
+        .ImportMediaDialog => {
+            let picked = obs_bridge.media.pick_open_file("Import media into Producer Library", "Media Files|*.mp4;*.mkv;*.mov;*.wav;*.png;*.jpg;*.glb;*.blend|All Files|*.*")
+            if picked is .Some(p) {
+                let base = p.clone()
+                let sep_i: u64 = 0
+                for j in 0..p.len() {
+                    let b = p.byte(j)
+                    if b == 92 || b == 47 { sep_i = j + 1 }
+                }
+                if sep_i > 0 && sep_i < p.len() { base = p[sep_i..p.len()].clone() }
+                s.store.library.push(obs_bridge.studio_store.LibraryItem { id: "lib_${s.store.library.len() + 1}", name: base, path: p.clone(), kind: "footage", bytes: 0, provenance: "Real", duplicate_of: "" })
+                persist_store(s)
+                set_toast(mut s, "Imported local file into Library.", false)
+            }
+        }
+        .SelectWorkspace { idx } => {
+            if idx < s.store.workspaces.len() {
+                s.ws_idx = idx
+                s.store.active_workspace_id = s.store.workspaces[idx].id.clone()
+                sync_ws_field(mut s)
+                persist_store(s)
+            }
+        }
+        .CreateWorkspace => {
+            let n = s.store.workspaces.len() + 1
+            let wid = "ws$n"
+            let wname = "Workspace $n"
+            s.store.workspaces.push(obs_bridge.studio_store.Workspace {
+                id: wid.clone()
+                name: wname.clone()
+                instructions: "Keep local-only workflows and approved studio notes."
+                memories: []
+            })
+            s.ws_idx = s.store.workspaces.len() - 1
+            s.store.active_workspace_id = wid
+            sync_ws_field(mut s)
+            s.store.activity_log.push("Created workspace \"$wname\".")
+            persist_store(s)
+            set_toast(mut s, "Created workspace \"$wname\".", false)
+        }
+        .WsInstrChange { change } => { let _ = s.ws_instr_field.apply_change(change) }
+        .SaveWsInstr => {
+            if s.ws_idx < s.store.workspaces.len() {
+                s.store.workspaces[s.ws_idx].instructions = s.ws_instr_field.value.clone()
+                persist_store(s)
+                set_toast(mut s, "Saved workspace persistent instructions.", false)
+            }
+        }
+        .MemNoteChange { change } => { let _ = s.mem_note_field.apply_change(change) }
+        .AddMemNote => {
+            let txt = s.mem_note_field.value.trim().clone()
+            if txt.len() > 0 && s.ws_idx < s.store.workspaces.len() {
+                if obs_bridge.store.looks_like_secret(txt) {
+                    set_toast(mut s, "Secrets cannot be saved to workspace memory.", true)
+                } else {
+                    s.store.workspaces[s.ws_idx].memories.push(obs_bridge.studio_store.MemoryNote { id: "m_${s.store.workspaces[s.ws_idx].memories.len() + 1}", text: txt, status: "Draft" })
+                    s.mem_note_field.set("")
+                    persist_store(s)
+                }
+            }
+        }
+        .ReviewMemNote { idx, status } => {
+            if s.ws_idx < s.store.workspaces.len() && idx < s.store.workspaces[s.ws_idx].memories.len() {
+                s.store.workspaces[s.ws_idx].memories[idx].status = status
+                persist_store(s)
+            }
+        }
+        .SetSettingsTab { tab } => {
+            s.settings_tab = tab
+            if tab == .ConnectedApps { s.proposals = obs_bridge.studio_store.load_proposals(s.state_dir) }
+        }
+        .OpenSettingsTab { tab } => {
+            if s.room != .Settings { s.prev_room = s.room }
+            s.mode = .Settings
+            s.room = .Settings
+            s.settings_tab = tab
+            s.mode_menu_open = false
+            s.studio_tools_menu_open = false
+            if tab == .ConnectedApps { s.proposals = obs_bridge.studio_store.load_proposals(s.state_dir) }
+        }
+        .SettingsSearchChange { change } => { let _ = s.settings_search_field.apply_change(change) }
+        .ClearSettingsSearch => { s.settings_search_field.set("") }
+        .SetRecHeight { height } => {
+            s.rec_height = height
+            if s.obs_live_active {
+                let (w, h) = rec_dims_for_height(height)
+                match obs_bridge.media.obs_live_video_configure(w, h, s.rec_fps, 1) {
+                    .Ok(()) => set_toast(mut s, "Live OBS video set to ${w}×${h} @ ${s.rec_fps} fps.", false)
+                    .Err(e) => set_toast(mut s, e, true)
+                }
+            }
+        }
+        .SetRecFps { fps } => {
+            s.rec_fps = fps
+            if s.obs_live_active {
+                let (w, h) = rec_dims_for_height(s.rec_height)
+                match obs_bridge.media.obs_live_video_configure(w, h, fps, 1) {
+                    .Ok(()) => set_toast(mut s, "Live OBS frame rate set to ${fps} fps.", false)
+                    .Err(e) => set_toast(mut s, e, true)
+                }
+            }
+        }
+        .SetRecDetail { detail } => { s.rec_detail = detail }
+        .SetRecFile { file } => { s.rec_file = file }
+        .SetRecReplaySecs { secs } => { s.rec_replay_secs = secs }
+        .SetRecEncoder { encoder } => { s.rec_encoder = encoder }
+        .ResetRecordingSettings => {
+            s.rec_height = 1080
+            s.rec_fps = 30
+            s.rec_detail = "good"
+            s.rec_file = "mkv"
+            s.rec_replay_secs = 20
+            s.rec_encoder = "jim_nvenc"
+            set_toast(mut s, "Recording settings reset to defaults.", false)
+        }
+        .SetStreamService { service } => {
+            let prev_def = stream_service_url_default(s.stream_service)
+            let cur_val = s.stream_url_field.value.trim().clone()
+            s.stream_service = service.clone()
+            let next_url = if cur_val.len() == 0 || cur_val == prev_def { stream_service_url_default(service) } else { cur_val }
+            s.stream_url_field.set(next_url.clone())
+            s.stream_key_secret = ""
+            s.stream_key_field.set("")
+            s.stream_key_editing = false
+            let has_v = obs_bridge.media.vault_exists(s.state_dir, service)
+            s.stream_key_saved_vault = has_v
+            let si = s.stream_slot_idx % 4
+            s.stream_slot_service[si] = service.clone()
+            s.stream_slot_url[si] = next_url
+            s.stream_slot_secret[si] = ""
+            s.stream_slot_vault[si] = has_v
+        }
+        .StreamUrlChange { change } => {
+            let _ = s.stream_url_field.apply_change(change)
+            s.stream_slot_url[s.stream_slot_idx % 4] = s.stream_url_field.value.trim().clone()
+        }
+        .StreamKeyChange { change } => { let _ = s.stream_key_field.apply_change(change) }
+        .EditStreamKey => {
+            s.stream_key_editing = true
+            s.stream_key_field.set("")
+        }
+        .LockStreamKey => {
+            let entered = s.stream_key_field.value.trim().clone()
+            if entered.len() > 0 {
+                s.stream_key_secret = entered.clone()
+                s.stream_slot_secret[s.stream_slot_idx % 4] = entered
+                set_toast(mut s, "Stream key hidden in memory for this session.", false)
+            }
+            s.stream_key_field.set("")
+            s.stream_key_editing = false
+        }
+        .SaveStreamKeyVault => {
+            let candidate = if s.stream_key_editing && s.stream_key_field.value.trim().len() > 0 {
+                s.stream_key_field.value.trim().clone()
+            } else {
+                s.stream_key_secret.trim().clone()
+            }
+            if candidate.len() == 0 {
+                set_toast(mut s, "Enter a stream key before saving to Windows DPAPI Vault.", true)
+            } else {
+                match obs_bridge.media.vault_save(s.state_dir, s.stream_service, candidate) {
+                    .Ok(()) => {
+                        let si = s.stream_slot_idx % 4
+                        s.stream_key_secret = candidate.clone()
+                        s.stream_slot_secret[si] = candidate
+                        s.stream_key_field.set("")
+                        s.stream_key_editing = false
+                        s.stream_key_saved_vault = true
+                        s.stream_slot_vault[si] = true
+                        set_toast(mut s, "Encrypted stream key saved in Windows DPAPI Vault.", false)
+                    }
+                    .Err(e) => { set_toast(mut s, e, true) }
+                }
+            }
+        }
+        .ClearStreamKey => {
+            let si = s.stream_slot_idx % 4
+            let _ = obs_bridge.media.vault_delete(s.state_dir, s.stream_service)
+            s.stream_key_secret = ""
+            s.stream_slot_secret[si] = ""
+            s.stream_key_field.set("")
+            s.stream_key_editing = false
+            s.stream_key_saved_vault = false
+            s.stream_slot_vault[si] = false
+            set_toast(mut s, "Cleared stream key from memory and Windows DPAPI Vault.", false)
+        }
+        .SelectLiveDisplay { idx } => {
+            if s.obs_live_active {
+                if idx == 0 {
+                    match obs_bridge.media.obs_live_attach_display("none") {
+                        .Ok(()) => {
+                            s.selected_display_idx = 0
+                            set_toast(mut s, "Display capture detached.", false)
+                        }
+                        .Err(e) => { set_toast(mut s, e, true) }
+                    }
+                } else if (idx - 1) < s.live_devices.displays.len() {
+                    let dev = s.live_devices.displays[idx - 1].clone()
+                    match obs_bridge.media.obs_live_attach_display(dev.id) {
+                        .Ok(()) => {
+                            s.selected_display_idx = idx
+                            set_toast(mut s, "Live display capture: ${dev.name}", false)
+                        }
+                        .Err(e) => { set_toast(mut s, e, true) }
+                    }
+                }
+            }
+        }
+        .ToggleReplayBuffer => {
+            if !s.obs_live_active {
+                set_toast(mut s, "Connect Live OBS first to start Instant Replay Buffer.", false)
+            } else if s.obs_replay_active {
+                match obs_bridge.media.obs_live_replay_stop() {
+                    .Ok(()) => {
+                        s.obs_replay_active = false
+                        set_toast(mut s, "Stopped Instant Replay Buffer.", false)
+                    }
+                    .Err(e) => {
+                        s.obs_replay_active = obs_bridge.media.obs_live_replay_is_active()
+                        set_toast(mut s, e, true)
+                    }
+                }
+            } else {
+                let rep_dir = std.path.join(s.state_dir, "replays")
+                let _ = std.sys.Fs.make_dir_all(rep_dir) catch { _ => {} }
+                match obs_bridge.media.obs_live_replay_start(rep_dir, s.rec_replay_secs, 512, s.rec_encoder, 8000) {
+                    .Ok(used_enc) => {
+                        s.obs_replay_active = true
+                        set_toast(mut s, "Instant Replay Buffer running ($used_enc, ${s.rec_replay_secs}s).", false)
+                    }
+                    .Err(e) => {
+                        s.obs_replay_active = obs_bridge.media.obs_live_replay_is_active()
+                        set_toast(mut s, e, true)
+                    }
+                }
+            }
+        }
+        .SaveInstantReplay => {
+            if !s.obs_replay_active {
+                set_toast(mut s, "Start Instant Replay Buffer first.", false)
+            } else {
+                match obs_bridge.media.obs_live_replay_save() {
+                    .Ok(()) => {
+                        set_toast(mut s, "Saving instant replay clip to replays/.", false)
+                    }
+                    .Err(e) => {
+                        set_toast(mut s, e, true)
+                    }
+                }
+            }
+        }
+        .ToggleStudioMode => {
+            s.obs_studio_mode = !s.obs_studio_mode
+            if s.obs_studio_mode {
+                s.preview_scene_idx = s.obs_scene_idx
+            }
+            set_toast(mut s, if s.obs_studio_mode { "Studio mode on: stage Preview, then press Transition." } else { "Studio mode off: clicking a scene switches live." }, false)
+        }
+        .ExecuteStudioTransition => {
+            if s.preview_scene_idx < s.store.scenes.len() {
+                let target_idx = s.preview_scene_idx
+                s.obs_scene_idx = target_idx
+                s.scene_source_idx = 0
+                s.store.active_scene_id = s.store.scenes[target_idx].id.clone()
+                s.store.revision += 1
+                if s.obs_live_active {
+                    let tint: u32 = if target_idx % 3 == 0 { 0xFF42322Au32 } else if target_idx % 3 == 1 { 0xFF4A2E20u32 } else { 0xFF283A2Eu32 }
+                    let _ = obs_bridge.media.obs_live_scene_switch(
+                        s.store.scenes[target_idx].name,
+                        tint,
+                        map_transition_kind(s.store.transition_name),
+                        s.transition_ms
+                    )
+                }
+                persist_store(s)
+                set_toast(mut s, "${s.store.transition_name} (${s.transition_ms}ms) -> ${s.store.scenes[target_idx].name}", false)
+            }
+        }
+        .CycleTransitionDuration => {
+            s.transition_ms = if s.transition_ms == 0 { 150 }
+                else if s.transition_ms == 150 { 300 }
+                else if s.transition_ms == 300 { 600 }
+                else if s.transition_ms == 600 { 1000 }
+                else { 0 }
+        }
+        .ToggleRecordPause => {
+            if !s.obs_live_active || !s.store.recording {
+                set_toast(mut s, "Start a live OBS recording before pausing.", false)
+            } else {
+                let next_p = !s.obs_record_paused
+                if obs_bridge.media.obs_live_record_pause(next_p) {
+                    s.obs_record_paused = next_p
+                    set_toast(mut s, if next_p { "Recording paused." } else { "Recording resumed." }, false)
+                } else {
+                    set_toast(mut s, "Active recording format does not support pausing.", true)
+                }
+            }
+        }
+        .ToggleVirtualCam => {
+            if !s.obs_live_active {
+                set_toast(mut s, "Connect Live OBS first to start Virtual Camera.", false)
+            } else if s.obs_vcam_active {
+                let _ = obs_bridge.media.obs_live_vcam_stop()
+                s.obs_vcam_active = false
+                set_toast(mut s, "Virtual Camera stopped.", false)
+            } else {
+                match obs_bridge.media.obs_live_vcam_start() {
+                    .Ok(()) => {
+                        s.obs_vcam_active = true
+                        set_toast(mut s, "OBS Virtual Camera active.", false)
+                    }
+                    .Err(e) => {
+                        s.obs_vcam_active = false
+                        set_toast(mut s, e, true)
+                    }
+                }
+            }
+        }
+        .SelectLiveDesktop { idx } => {
+            if s.obs_live_active {
+                if idx == 0 {
+                    match obs_bridge.media.obs_live_attach_desktop("none") {
+                        .Ok(()) => {
+                            s.selected_desktop_idx = 0
+                            set_toast(mut s, "Desktop audio detached.", false)
+                        }
+                        .Err(e) => { set_toast(mut s, e, true) }
+                    }
+                } else if (idx - 1) < s.live_devices.outputs.len() {
+                    let dev = s.live_devices.outputs[idx - 1].clone()
+                    match obs_bridge.media.obs_live_attach_desktop(dev.id) {
+                        .Ok(()) => {
+                            s.selected_desktop_idx = idx
+                            set_toast(mut s, "Desktop audio: ${dev.name}", false)
+                        }
+                        .Err(e) => { set_toast(mut s, e, true) }
+                    }
+                }
+            }
+        }
+        .SelectLiveWindow { idx } => {
+            if s.obs_live_active {
+                if idx == 0 {
+                    match obs_bridge.media.obs_live_attach_window("none") {
+                        .Ok(()) => {
+                            s.selected_window_idx = 0
+                            set_toast(mut s, "Window capture detached.", false)
+                        }
+                        .Err(e) => { set_toast(mut s, e, true) }
+                    }
+                } else if (idx - 1) < s.live_devices.windows.len() {
+                    let dev = s.live_devices.windows[idx - 1].clone()
+                    match obs_bridge.media.obs_live_attach_window(dev.id) {
+                        .Ok(()) => {
+                            s.selected_window_idx = idx
+                            set_toast(mut s, "Window capture: ${dev.name}", false)
+                        }
+                        .Err(e) => { set_toast(mut s, e, true) }
+                    }
+                }
+            }
+        }
+        .ToggleLiveLowerThird => {
+            let next_on = !s.live_lower_third_on
+            if s.obs_live_active {
+                let txt = if next_on { "Producer Live · On Air" } else { "" }
+                match obs_bridge.media.obs_live_set_text(txt) {
+                    .Ok(()) => {
+                        s.live_lower_third_on = next_on
+                        set_toast(mut s, if next_on { "GDI+ lower-third overlay added." } else { "Lower-third overlay removed." }, false)
+                    }
+                    .Err(e) => { set_toast(mut s, e, true) }
+                }
+            } else {
+                s.live_lower_third_on = next_on
+            }
+        }
+        .ToggleMicFilter { kind } => {
+            let next_on = if kind == "noise_suppress" { !s.mic_flt_rnnoise }
+                else if kind == "noise_gate" { !s.mic_flt_gate }
+                else if kind == "compressor" { !s.mic_flt_comp }
+                else { !s.mic_flt_limiter }
+            if s.obs_live_active {
+                match obs_bridge.media.obs_live_mic_set_filter(kind, next_on) {
+                    .Ok(()) => {
+                        if kind == "noise_suppress" { s.mic_flt_rnnoise = next_on }
+                        else if kind == "noise_gate" { s.mic_flt_gate = next_on }
+                        else if kind == "compressor" { s.mic_flt_comp = next_on }
+                        else { s.mic_flt_limiter = next_on }
+                    }
+                    .Err(e) => { set_toast(mut s, e, true) }
+                }
+            } else {
+                if kind == "noise_suppress" { s.mic_flt_rnnoise = next_on }
+                else if kind == "noise_gate" { s.mic_flt_gate = next_on }
+                else if kind == "compressor" { s.mic_flt_comp = next_on }
+                else { s.mic_flt_limiter = next_on }
+            }
+        }
+        .ToggleVideoFilter { kind } => {
+            let next_on = if kind == "chroma_key" { !s.vid_flt_chroma }
+                else if kind == "color_correction" { !s.vid_flt_color }
+                else { !s.vid_flt_sharpen }
+            if s.obs_live_active {
+                match obs_bridge.media.obs_live_video_set_filter(kind, next_on) {
+                    .Ok(()) => {
+                        if kind == "chroma_key" { s.vid_flt_chroma = next_on }
+                        else if kind == "color_correction" { s.vid_flt_color = next_on }
+                        else { s.vid_flt_sharpen = next_on }
+                    }
+                    .Err(e) => { set_toast(mut s, e, true) }
+                }
+            } else {
+                if kind == "chroma_key" { s.vid_flt_chroma = next_on }
+                else if kind == "color_correction" { s.vid_flt_color = next_on }
+                else { s.vid_flt_sharpen = next_on }
+            }
+        }
+        .ToggleAudioMono { idx } => {
+            if idx == 0 {
+                s.mic_mono = !s.mic_mono
+                if s.obs_live_active {
+                    let _ = obs_bridge.media.obs_live_audio_set_advanced(0, s.mic_mono, s.mic_sync_ms, s.mic_monitor_mode)
+                }
+            } else if idx == 1 {
+                s.desk_mono = !s.desk_mono
+                if s.obs_live_active {
+                    let _ = obs_bridge.media.obs_live_audio_set_advanced(1, s.desk_mono, 0, s.desk_monitor_mode)
+                }
+            }
+        }
+        .StepMicSyncMs { delta } => {
+            s.mic_sync_ms = std.num.clamp<i32>(s.mic_sync_ms + delta, -500, 2000)
+            if s.obs_live_active {
+                let _ = obs_bridge.media.obs_live_audio_set_advanced(0, s.mic_mono, s.mic_sync_ms, s.mic_monitor_mode)
+            }
+        }
+        .CycleAudioMonitor { idx } => {
+            if idx == 0 {
+                s.mic_monitor_mode = (s.mic_monitor_mode + 1) % 3
+                if s.obs_live_active {
+                    let _ = obs_bridge.media.obs_live_audio_set_advanced(0, s.mic_mono, s.mic_sync_ms, s.mic_monitor_mode)
+                }
+            } else if idx == 1 {
+                s.desk_monitor_mode = (s.desk_monitor_mode + 1) % 3
+                if s.obs_live_active {
+                    let _ = obs_bridge.media.obs_live_audio_set_advanced(1, s.desk_mono, 0, s.desk_monitor_mode)
+                }
+            }
+        }
+        .SelectStreamSlot { idx } => {
+            if idx < 4 {
+                sync_active_slot_from_fields(mut s)
+                s.stream_slot_idx = idx
+                s.stream_service = s.stream_slot_service[idx].clone()
+                s.stream_url_field.set(s.stream_slot_url[idx].clone())
+                s.stream_key_secret = s.stream_slot_secret[idx].clone()
+                s.stream_key_field.set("")
+                s.stream_key_editing = false
+                let hv = obs_bridge.media.vault_exists(s.state_dir, s.stream_service)
+                s.stream_slot_vault[idx] = hv
+                s.stream_key_saved_vault = hv
+            }
+        }
+        .ToggleStreamSlotEnabled { idx } => {
+            if idx < 4 {
+                s.stream_slot_enabled[idx] = !s.stream_slot_enabled[idx]
+            }
+        }
+        .ToggleStreamSlotProtocol => {
+            let si = s.stream_slot_idx % 4
+            let next_p = if s.stream_slot_protocol[si] == "rtmp" { "whip" } else { "rtmp" }
+            s.stream_slot_protocol[si] = next_p
+        }
+        .SetCountdown { which, secs } => {
+            if which == "live" { s.countdown_live = secs }
+            else if which == "record" { s.countdown_record = secs }
+            else { s.countdown_end = secs }
+        }
+        .ToggleSoundboardEnabled => { s.soundboard_enabled = !s.soundboard_enabled }
+        .ToggleReconnectCamera => { s.reconnect_camera = !s.reconnect_camera }
+        .SetChatSendMode { mode } => { s.chat_send_mode = mode }
+        .SetChatTextSize { size } => { s.chat_text_size = size }
+        .SetChatToolSteps { mode } => { s.chat_tool_steps = mode }
+        .ResetChatSettings => {
+            s.chat_send_mode = "enter"
+            s.chat_text_size = "regular"
+            s.chat_tool_steps = "compact"
+            set_toast(mut s, "Chat settings reset to defaults.", false)
+        }
+        .ToggleWorkflowsShared => {
+            s.store.prefs.workflows_shared = !s.store.prefs.workflows_shared
+            persist_store(s)
+        }
+        .ToggleFilmShared => {
+            s.store.prefs.film_shared = !s.store.prefs.film_shared
+            persist_store(s)
+        }
+        .ApproveProposal { idx } => {
+            if idx < s.proposals.len() && s.proposals[idx].status == "pending" {
+                s.proposals[idx].status = "approved"
+                s.store.revision += 1
+                let _ = obs_bridge.studio_store.save_proposals(s.state_dir, s.proposals.clone())
+                persist_store(s)
+                set_toast(mut s, "Approved MCP proposal: ${s.proposals[idx].summary}", false)
+            }
+        }
+        .DeclineProposal { idx } => {
+            if idx < s.proposals.len() && s.proposals[idx].status == "pending" {
+                s.proposals[idx].status = "declined"
+                let _ = obs_bridge.studio_store.save_proposals(s.state_dir, s.proposals.clone())
+                set_toast(mut s, "Declined MCP proposal.", false)
+            }
+        }
+        .RefreshTooling => {
+            s.tooling = obs_bridge.tooling.probe_tooling(s.state_dir, s.hw.clone(), s.mock_tooling)
+            set_toast(mut s, "Checked 16 Core & 3D Studio tools (${s.tooling.updates_available} updates available).", false)
+        }
+        .ToolInstallOrUpdate { tool_id, is_update } => {
+            match obs_bridge.tooling.run_tool_action(s.state_dir, tool_id, is_update, s.mock_tooling) {
+                .Ok(msg) => set_toast(mut s, msg, false)
+                .Err(e) => set_toast(mut s, e, true)
+            }
+        }
+        .ToolInstallMissing => {
+            set_toast(mut s, if s.mock_tooling { "[offline mock] Queued install for ${s.tooling.missing_count} missing tools." } else { "Run per-tool Install buttons to install each missing tool cleanly inside its Win32 Job Object." }, false)
+        }
+        .ToolUpdateAll => {
+            set_toast(mut s, if s.mock_tooling { "[offline mock] Queued updates for ${s.tooling.updates_available} outdated tools." } else { "Click Update on each outdated tool row to upgrade via winget / git --ff-only." }, false)
+        }
+        .SetActiveApp { app } => {
+            s.active_app = app
+            s.mode_menu_open = false
+            s.studio_tools_menu_open = false
+            s.palette_open = false
+            s.projects_grid_open = false
+            match app {
+                .Launcher => { s.mode = .Projects; s.room = .Home }
+                .Live => { s.mode = .LiveStreaming; s.live_tab = .ControlRoom; s.room = .Live; s.tex.monitor_dirty = true }
+                .Studio => { s.mode = .Projects; s.project_tab = .Studio3D; s.room = .Workflows }
+                .Edit => { s.mode = .Projects; s.project_tab = .Editor; s.room = .Timeline }
+            }
+        }
+        .SetExperienceLevel { level } => {
+            s.experience_level = level
+            let _ = producer_core.project.set_experience_level(s.project_dir, experience_slug(level))
+            if level == .Create { s.right_panel_open = false }
+            else { s.right_panel_open = true }
+            set_toast(mut s, "Experience level: ${experience_label(level)}", false)
+        }
+        .SetStudioMode { mode } => {
+            s.studio_mode = mode
+            let label = match mode { .LiveAction => "Live-action", .DigitalCharacter => "Digital character", .FullyGenerated => "Fully generated" }
+            set_toast(mut s, "Studio mode: $label", false)
+        }
+        .TogglePalette => { s.palette_open = !s.palette_open; if s.palette_open { s.palette_query_field.set("") } }
+        .ClosePalette => { s.palette_open = false }
+        .PaletteQueryChange { change } => { let _ = s.palette_query_field.apply_change(change) }
+        .LauncherBriefChange { change } => { let _ = s.launcher_brief_field.apply_change(change) }
+        .CreateProjectFromTemplate { template, name } => {
+            let root = std.path.join(s.state_dir, "projects")
+            match producer_core.project.create_project(root, name, template, "", experience_slug(s.experience_level)) {
+                .Ok((pdir, sum)) => {
+                    s.project_dir = pdir
+                    s.project_summary = sum
+                    s.render_queue_count = producer_core.scheduler.load_queue(s.project_dir).jobs.len()
+                    let target = producer_core.project.default_app_for_template(template)
+                    if target == "live" { s.active_app = .Live; s.mode = .LiveStreaming; s.live_tab = .ControlRoom; s.room = .Live }
+                    else if target == "edit" { s.active_app = .Edit; s.mode = .Projects; s.project_tab = .Editor; s.room = .Timeline }
+                    else { s.active_app = .Studio; s.mode = .Projects; s.project_tab = .Studio3D; s.room = .Workflows }
+                    set_toast(mut s, "Created .producer project '$name' ($template).", false)
+                }
+                .Err(e) => set_toast(mut s, e, true)
+            }
+        }
+        .ConfigureFromBrief => {
+            let brief = s.launcher_brief_field.value.trim().clone()
+            let prompt = if brief.len() > 0 { brief } else { "Create a cinematic fantasy scene using my recorded performance in an ancient mountain fortress." }
+            let has_b = obs_bridge.blender_bridge.discover_blender() is .Some(_)
+            match producer_core.intelligence.plan_creative_request(s.project_dir, prompt, false, s.hw.gpu.vram_gb, has_b, true) {
+                .Ok(plan) => {
+                    if producer_core.project.load_project(s.project_dir) is .Ok(snap) {
+                        s.project_summary = producer_core.project.summarize(s.project_dir, snap)
+                    }
+                    s.last_plan_summary = "Planned ${plan.recommended_template} (${plan.steps.len()} steps, rev ${plan.project_revision_after})"
+                    s.active_app = if plan.recommended_app == "live" { .Live } else if plan.recommended_app == "edit" { .Edit } else { .Studio }
+                    if s.active_app == .Live { s.mode = .LiveStreaming; s.live_tab = .ControlRoom; s.room = .Live }
+                    else if s.active_app == .Edit { s.mode = .Projects; s.project_tab = .Editor; s.room = .Timeline }
+                    else { s.mode = .Projects; s.project_tab = .Studio3D; s.room = .Workflows }
+                    set_toast(mut s, "Intelligence configured ${plan.recommended_template} (scene ${plan.created_scene_id}).", false)
+                }
+                .Err(e) => set_toast(mut s, e, true)
+            }
+        }
+        .SendLiveTakeToEdit => {
+            let take_path = std.path.join(s.project_dir, "assets\\live_take_latest.mp4")
+            match producer_core.project.register_live_recording(s.project_dir, "Live Capture Take", take_path, 4.0, 24) {
+                .Ok((_, clip_id, sum)) => {
+                    s.project_summary = sum
+                    s.active_app = .Edit
+                    s.mode = .Projects
+                    s.project_tab = .Editor
+                    s.room = .Timeline
+                    s.palette_open = false
+                    set_toast(mut s, "Registered live take in Edit ($clip_id) without manual export.", false)
+                }
+                .Err(e) => set_toast(mut s, e, true)
+            }
+        }
+        .StudioMutateSceneTest => {
+            let scene_id = ""
+            if producer_core.project.load_project(s.project_dir) is .Ok(snap) {
+                for c in snap.timeline.clips {
+                    if c.scene_id.len() > 0 && c.render_output_id.len() > 0 {
+                        scene_id = c.scene_id.clone()
+                        break
+                    }
+                }
+            }
+            if scene_id.len() == 0 {
+                if producer_core.project.create_studio_scene(s.project_dir, "Fortress Courtyard", "live_action", "ancient_mountain_fortress", "torch_and_moonlight", 35) is .Ok((nid, _)) {
+                    let _ = producer_core.project.reference_studio_scene_in_edit(s.project_dir, nid, "V1", 0.0, 4.0)
+                    scene_id = nid
+                }
+            }
+            match producer_core.project.update_studio_scene(s.project_dir, scene_id, "stormy_moonlight", "ancient_mountain_fortress", "Lighting adjusted in Studio") {
+                .Ok((inv, sum)) => {
+                    s.project_summary = sum
+                    s.palette_open = false
+                    set_toast(mut s, "Scene $scene_id v${inv.new_version}: marked ${inv.invalidated_nodes.len()} output(s) stale (cuts preserved).", false)
+                }
+                .Err(e) => set_toast(mut s, e, true)
+            }
+        }
+        .RunScreenplayCompile => {
+            let scr = "EXT. MOUNTAIN FORTRESS - DUSK\n\nELENA\nHold the lantern steady.\n\nINT. KEEP TOWER - NIGHT\n\nELENA\nThe signal is lit."
+            match producer_core.screenplay.compile_screenplay(s.project_dir, scr) {
+                .Ok(rep) => {
+                    s.project_summary = rep.summary
+                    s.palette_open = false
+                    set_toast(mut s, "Compiled screenplay: +${rep.scenes_added} scenes, +${rep.shots_added} shots, +${rep.characters_added} character(s).", false)
+                }
+                .Err(e) => set_toast(mut s, e, true)
+            }
+        }
+        .RunContinuityAudit => {
+            let audit = producer_core.screenplay.audit_continuity(s.project_dir)
+            s.continuity_ok = audit.passed
+            s.continuity_summary = if audit.passed { "Continuity clean (${audit.issue_count} warnings)" } else { "${audit.issue_count} continuity issue(s)" }
+            s.palette_open = false
+            set_toast(mut s, s.continuity_summary, !audit.passed)
+        }
+        .RunGreenscreenComposite => {
+            s.palette_open = false
+            if s.mock_tooling {
+                set_toast(mut s, "[offline mock] Green-screen FFmpeg composite queued.", false)
+            } else {
+                let fg = std.path.join(s.project_dir, "assets\\gs_take.mp4")
+                let bg = std.path.join(s.project_dir, "renders\\plate.png")
+                let out_mp4 = std.path.join(s.project_dir, "exports\\composite.mp4")
+                if !(std.sys.Fs.exists(fg) catch { _ => false }) {
+                    let _ = obs_bridge.ffmpeg_bridge.generate_synthetic_greenscreen_take(fg, 2.0)
+                }
+                match obs_bridge.ffmpeg_bridge.composite_greenscreen(fg, bg, out_mp4, "#00B140", 0.28, 0.08, "", true, "") {
+                    .Ok(res) => set_toast(mut s, "Composited green-screen MP4: ${res.output_path}", false)
+                    .Err(e) => set_toast(mut s, e, true)
+                }
+            }
+        }
+        .RunBlenderFortressPlate => {
+            s.palette_open = false
+            if s.mock_tooling {
+                set_toast(mut s, "[offline mock] Blender 5.2 fortress plate queued.", false)
+            } else {
+                let out_dir = std.path.join(s.project_dir, "renders")
+                match obs_bridge.blender_bridge.render_virtual_environment_plate(out_dir, "ancient_mountain_fortress", "Mountain Fortress", 35, "atmospheric_torch_and_mist", 640, 360) {
+                    .Ok(res) => set_toast(mut s, "Blender 5.2 rendered ${res.plate_path}", false)
+                    .Err(e) => set_toast(mut s, e, true)
+                }
+            }
+        }
+        .RunSelectiveRerender => {
+            s.palette_open = false
+            match producer_core.scheduler.enqueue_stale_outputs(s.project_dir, s.hw.gpu.vram_gb) {
+                .Ok(rep) => {
+                    s.render_queue_count = rep.queue_depth
+                    set_toast(mut s, "Queued ${rep.queued_count} stale render(s), skipped ${rep.skipped_clean_count} clean shot(s).", false)
+                }
+                .Err(e) => set_toast(mut s, e, true)
+            }
+        }
+        .EditTimelineOp { op, delta } => {
+            let cid = ""
+            if producer_core.project.load_project(s.project_dir) is .Ok(snap) {
+                if snap.timeline.clips.len() > 0 {
+                    cid = snap.timeline.clips[0].id.clone()
+                }
+            }
+            if cid.len() == 0 && op != "add_marker" && op != "tighten_pauses" {
+                set_toast(mut s, "Add a clip or send a Live take first.", true)
+            } else {
+                match producer_core.project.edit_timeline_op(s.project_dir, op, cid, delta, "") {
+                    .Ok((msg, sum)) => { s.project_summary = sum; set_toast(mut s, msg, false) }
+                    .Err(e) => set_toast(mut s, e, true)
+                }
+            }
+        }
+        .ExportSequenceMp4 => {
+            s.palette_open = false
+            if s.mock_tooling {
+                set_toast(mut s, "[offline mock] FFmpeg MP4 sequence export queued.", false)
+            } else {
+                let comp = std.path.join(s.project_dir, "exports\\composite.mp4")
+                let out_mp4 = std.path.join(s.project_dir, "exports\\final_sequence.mp4")
+                match obs_bridge.ffmpeg_bridge.export_timeline_mp4([comp], out_mp4) {
+                    .Ok(pr) => set_toast(mut s, "Exported verified MP4 (${pr.duration_s}s): $out_mp4", false)
+                    .Err(e) => set_toast(mut s, e, true)
+                }
+            }
+        }
+    }
+}

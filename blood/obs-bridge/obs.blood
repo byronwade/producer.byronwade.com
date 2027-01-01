@@ -1,0 +1,144 @@
+// Read-only OBS 33.0.3 runtime discovery & dynamic DLL symbol verification.
+// Never invokes obs_startup / obs_shutdown or touches any running obs64.exe process.
+namespace obs_bridge.obs
+
+pub extern service ObsWin {
+    fn probe(
+        path: [u8],
+        mut out_version: u32,
+        mut out_initialized: i32,
+        mut out_resolved: u32,
+        mut out_total: u32,
+        mut ver_buf: [u8],
+        mut out_ver_len: u32,
+        mut miss_buf: [u8],
+        mut out_miss_len: u32
+    ) -> i32 = "producer_obs_probe"
+}
+
+@derive(std.Json)
+pub struct ObsRuntimeReport {
+    pub found: bool
+    pub dll_path: str
+    pub version_string: str
+    pub version_packed: u32
+    pub initialized: bool
+    pub resolved_symbols: u32
+    pub total_checked_symbols: u32
+    pub missing_symbols: Vec<str>
+}
+
+pub fn discover_obs_dll_path() -> str needs { std.sys.Env, std.sys.Fs } {
+    let explicit = std.sys.Env.var("OBS_DLL_PATH")
+    if explicit is .Some(p) {
+        let trimmed = p.trim()
+        if trimmed.len() > 0 { return trimmed.clone() }
+    }
+    let root = std.sys.Env.var("OBS_ROOT")
+    if root is .Some(r) {
+        let trimmed = r.trim()
+        if trimmed.len() > 0 {
+            return std.path.join(std.path.join(trimmed, "bin"), "64bit\\obs.dll")
+        }
+    }
+    let default_path = "C:\\Program Files\\obs-studio\\bin\\64bit\\obs.dll"
+    let ok = std.sys.Fs.exists(default_path) catch { _ => false }
+    if ok {
+        return default_path
+    }
+    default_path
+}
+
+priv fn split_csv(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if s.len() == 0 { return move out }
+    let parts = s.split(",")
+    for p in parts {
+        let t = p.trim()
+        if t.len() > 0 {
+            out.push(t.clone())
+        }
+    }
+    move out
+}
+
+pub fn probe_obs_runtime(path_override: Option<str>) -> ObsRuntimeReport needs { ObsWin, std.sys.Env, std.sys.Fs } {
+    let dll_path = match path_override {
+        .Some(p) => p.clone()
+        .None => discover_obs_dll_path()
+    }
+    let path_bytes = std.bytes.of_str(dll_path)
+    let ver_packed: u32 = 0
+    let init_flag: i32 = 0
+    let resolved: u32 = 0
+    let total: u32 = 24
+    let ver_buf = Vec.filled<u8>(128, 0)
+    let ver_len: u32 = 0
+    let miss_buf = Vec.filled<u8>(1024, 0)
+    let miss_len: u32 = 0
+
+    let rc = ObsWin.probe(
+        path_bytes.view_of(),
+        mut ver_packed,
+        mut init_flag,
+        mut resolved,
+        mut total,
+        mut ver_buf.items.slice_mut(0, 128),
+        mut ver_len,
+        mut miss_buf.items.slice_mut(0, 1024),
+        mut miss_len
+    )
+
+    if rc != 1 {
+        return ObsRuntimeReport {
+            found: false
+            dll_path
+            version_string: ""
+            version_packed: 0
+            initialized: false
+            resolved_symbols: 0
+            total_checked_symbols: total
+            missing_symbols: []
+        }
+    }
+
+    let vl = std.num.min<u64>(ver_len.to_u64(), 128)
+    let ml = std.num.min<u64>(miss_len.to_u64(), 1024)
+    let ver_str = std.text.from_utf8_slice(ver_buf.slice(0, vl).view_of()) catch { _ => "" }
+    let miss_str = std.text.from_utf8_slice(miss_buf.slice(0, ml).view_of()) catch { _ => "" }
+
+    ObsRuntimeReport {
+        found: true
+        dll_path
+        version_string: ver_str
+        version_packed: ver_packed
+        initialized: init_flag != 0
+        resolved_symbols: resolved
+        total_checked_symbols: total
+        missing_symbols: split_csv(miss_str)
+    }
+}
+
+test "missing_explicit_obs_dll_reports_not_found" {
+    provide { std.Unsafe, ObsWin, std.sys.Host } {
+        let rep = probe_obs_runtime(.Some("C:\\definitely-missing-producer-blood\\obs.dll"))
+        assert !rep.found
+        assert rep.resolved_symbols == 0
+        assert rep.total_checked_symbols == 24
+        assert !rep.initialized
+    }
+}
+
+test "installed_obs_runtime_resolves_24_symbols_without_starting" {
+    provide { std.Unsafe, ObsWin, std.sys.Host } {
+        let rep = probe_obs_runtime(.None)
+        let present = std.sys.Fs.exists("C:\\Program Files\\obs-studio\\bin\\64bit\\obs.dll") catch { _ => false }
+        if present {
+            assert rep.found
+            assert rep.resolved_symbols == 24
+            assert rep.missing_symbols.len() == 0
+            assert !rep.initialized
+            assert rep.version_string.len() > 0
+        }
+    }
+}

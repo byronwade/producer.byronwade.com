@@ -1,0 +1,135 @@
+// BeatGrid tempo clock and frame snapping ported from crates/bloodshot-core/src/rhythm.rs.
+namespace bloodshot_core.rhythm
+
+pub const DEPTH_BACKGROUND: f32 = 0.35
+pub const DEPTH_HERO: f32 = 1.0
+pub const DEPTH_FOREGROUND: f32 = 1.35
+
+@derive(Copy, Eq)
+pub struct BeatGrid {
+    pub bpm: f64
+    pub phase_s: f64 = 0.0
+}
+
+pub fn BeatGrid.new(bpm: f64) -> BeatGrid {
+    BeatGrid { bpm: bpm, phase_s: 0.0 }
+}
+
+pub fn BeatGrid.with_phase(bpm: f64, phase_s: f64) -> BeatGrid {
+    BeatGrid { bpm: bpm, phase_s: phase_s }
+}
+
+pub fn BeatGrid.period_s(g: BeatGrid) -> f64 {
+    if g.bpm > 0.0 && std.f64.is_finite(g.bpm) {
+        60.0 / g.bpm
+    } else {
+        0.5
+    }
+}
+
+pub fn BeatGrid.beat_s(g: BeatGrid, n: u64) -> f64 {
+    g.phase_s + n.to_f64() * g.period_s()
+}
+
+pub fn BeatGrid.beat_ns(g: BeatGrid, n: u64) -> u64 {
+    let s = g.beat_s(n)
+    if !(s > 0.0) || !std.f64.is_finite(s) {
+        return 0
+    }
+    let ns = s * 1_000_000_000.0
+    if ns >= std.u64.MAX.to_f64() {
+        std.u64.MAX
+    } else {
+        std.f64.round(ns).to_u64()
+    }
+}
+
+pub fn BeatGrid.beat_frame(g: BeatGrid, n: u64, fps: f64) -> u32 {
+    let safe_s = std.f64.max(g.beat_s(n), 0.0)
+    let safe_fps = std.f64.max(fps, 1.0)
+    std.f64.round(safe_s * safe_fps).to_u32()
+}
+
+pub fn BeatGrid.beat_index(g: BeatGrid, t_s: f64) -> u64 {
+    if !std.f64.is_finite(g.phase_s) || !(t_s > g.phase_s) {
+        return 0
+    }
+    if !std.f64.is_finite(t_s) {
+        return std.u64.MAX
+    }
+    let period = g.period_s()
+    let b = (t_s - g.phase_s) / period
+    let r = std.f64.round(b)
+    let k = if t_s < g.phase_s + r * period { r - 1.0 } else { r }
+    if k >= std.u64.MAX.to_f64() {
+        std.u64.MAX
+    } else {
+        std.f64.max(k, 0.0).to_u64()
+    }
+}
+
+pub fn BeatGrid.beat_phase(g: BeatGrid, t_s: f64) -> f32 {
+    if !std.f64.is_finite(t_s) || !std.f64.is_finite(g.phase_s) || t_s <= g.phase_s {
+        return 0.0
+    }
+    let period = g.period_s()
+    let b = (t_s - g.phase_s) / period
+    if !(b > 0.0) || !std.f64.is_finite(b) {
+        return 0.0
+    }
+    if t_s == g.phase_s + std.f64.round(b) * period {
+        return 0.0
+    }
+    let p = (b - std.f64.floor(b)).to_f32()
+    if !(p > 0.0) || p >= 1.0 { 0.0 } else { p }
+}
+
+pub fn BeatGrid.on_beat(g: BeatGrid, t_s: f64, n: u64, dur_s: f64) -> f32 {
+    let dt = t_s - g.beat_s(n)
+    if !(dt > 0.0) {
+        return 0.0
+    }
+    if !(dur_s > 0.0) || dt >= dur_s {
+        return 1.0
+    }
+    (dt / dur_s).to_f32()
+}
+
+pub fn BeatGrid.pulse(g: BeatGrid, t_s: f64, sharpness: f32) -> f32 {
+    if !std.f64.is_finite(t_s) || !std.f64.is_finite(g.phase_s) || t_s < g.phase_s {
+        return 0.0
+    }
+    let k: f32 = if std.f32.is_finite(sharpness) && sharpness > 0.0 { sharpness } else { 1.0 }
+    std.f32.pow(1.0 - g.beat_phase(t_s), k)
+}
+
+pub fn BeatGrid.snap_frame_to_beat(g: BeatGrid, frame: u32, fps: f64, subdivision: u32) -> u32 {
+    let safe_fps = std.f64.max(fps, 1.0)
+    let sub: u32 = if subdivision < 1 { 1 } else { subdivision }
+    let step = g.period_s() / sub.to_f64()
+    let t = frame.to_f64() / safe_fps
+    let beats = std.f64.max(std.f64.round((t - g.phase_s) / step), 0.0)
+    let snapped = std.f64.max(g.phase_s + beats * step, 0.0)
+    std.f64.round(snapped * safe_fps).to_u32()
+}
+
+test "beat_grid_120bpm_matches_rust_timing" {
+    let g = BeatGrid.new(120.0)
+    assert g.period_s() == 0.5
+    assert g.beat_ns(3) == 1_500_000_000
+    assert g.beat_frame(3, 60.0) == 90
+    assert g.beat_index(1.5) == 3
+    assert g.beat_index(1.499) == 2
+    assert g.beat_phase(1.5) == 0.0
+    assert std.f32.abs(g.beat_phase(1.75) - 0.5) < 0.000001
+    assert g.snap_frame_to_beat(14, 30.0, 1) == 15
+    assert g.snap_frame_to_beat(17, 30.0, 1) == 15
+    assert g.snap_frame_to_beat(8, 30.0, 2) == 8
+    assert g.on_beat(1.25, 2, 0.5) == 0.5
+    assert std.f32.abs(g.pulse(1.75, 2.0) - 0.25) < 0.000001
+}
+
+test "non_positive_bpm_falls_back_to_120" {
+    assert BeatGrid.new(0.0).period_s() == 0.5
+    assert BeatGrid.new(std.f64.NAN).period_s() == 0.5
+}

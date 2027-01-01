@@ -20,6 +20,49 @@ pub(crate) fn locate_blender(storage: &Path) -> Option<PathBuf> {
 pub(crate) fn blender_capabilities(storage: &Path) -> Value {
     companion::capabilities(storage)
 }
+pub(crate) const fn blender_pinned_version() -> &'static str {
+    companion::PINNED_VERSION
+}
+pub(crate) fn blender_companion_available() -> bool {
+    companion::companion_available()
+}
+pub(crate) fn owned_blender(storage: &Path) -> Option<PathBuf> {
+    companion::owned_blender(storage)
+}
+pub(crate) fn install_blender_companion(
+    storage: &Path,
+    work_dir: &Path,
+    cancel: Arc<AtomicBool>,
+    allow_upgrade_over_older_system: bool,
+    on_progress: &mut dyn FnMut(&str, u8),
+) -> Result<()> {
+    let mut guard = ACTIVE.lock().map_err(|_| STORAGE)?;
+    if guard.is_some() || rig::scanning() || preview::capturing() {
+        return Err("Finish or cancel the current animation first.".into());
+    }
+    let id = Uuid::new_v4();
+    *guard = Some((id, cancel.clone()));
+    drop(guard);
+
+    struct ClearGuard(Uuid);
+    impl Drop for ClearGuard {
+        fn drop(&mut self) {
+            if let Ok(mut slot) = ACTIVE.lock() {
+                if slot.as_ref().is_some_and(|(k, _)| *k == self.0) {
+                    *slot = None;
+                }
+            }
+        }
+    }
+    let _clear = ClearGuard(id);
+    companion::download_with_progress(
+        storage,
+        work_dir,
+        &cancel,
+        allow_upgrade_over_older_system,
+        on_progress,
+    )
+}
 
 use crate::{process_job::ProcessJob, Phase6, StudioResult as Result};
 use serde_json::{json, Value};

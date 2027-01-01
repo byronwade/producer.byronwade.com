@@ -112,25 +112,36 @@ fn mock_mode() -> bool {
         || std::env::args().any(|a| a == "--verify-ui")
 }
 
+pub(crate) fn invalidate_env_cache() {
+    if let Ok(mut guard) = ENV_CACHE.lock() {
+        *guard = None;
+    }
+}
+
 /// Detects local GPU/VRAM/WSL2/Blender/Python availability without exposing OS
 /// usernames or full paths. Cached for 60 s unless `refresh` is true.
 pub fn detect_local_environment(base: &Path, refresh: bool) -> HardwareSnapshot {
     if mock_mode() {
+        let (detected_tools, outdated) = crate::tooling::detected_tool_map(base);
+        let mut notes = vec![
+            "Offline/mock mode active; run Hardware check in the live desktop app to probe your GPU."
+                .into(),
+        ];
+        if outdated > 0 {
+            notes.push(format!("{outdated} installed Producer tool(s) have updates available."));
+        }
         return HardwareSnapshot {
             probe_mode: "offline_mock".into(),
             os: std::env::consts::OS.into(),
             gpu_name: None,
             vram_gb: None,
             cuda_available: false,
-            wsl2_available: false,
+            wsl2_available: detected_tools.get("wsl2").copied().unwrap_or(false),
             python_version: None,
-            blender_detected: false,
+            blender_detected: detected_tools.get("blender").copied().unwrap_or(false),
             blender_label: None,
-            detected_tools: BTreeMap::new(),
-            notes: vec![
-                "Offline/mock mode active; run Hardware check in the live desktop app to probe your GPU."
-                    .into(),
-            ],
+            detected_tools,
+            notes,
         };
     }
 
@@ -207,6 +218,15 @@ pub fn detect_local_environment(base: &Path, refresh: bool) -> HardwareSnapshot 
         if present {
             detected_tools.insert(tool_id.into(), true);
         }
+    }
+    let (managed_tools, outdated_count) = crate::tooling::detected_tool_map(base);
+    for (id, present) in managed_tools {
+        if present {
+            detected_tools.insert(id, true);
+        }
+    }
+    if outdated_count > 0 {
+        notes.push(format!("{outdated_count} installed Producer tool(s) have updates available."));
     }
 
     let snap = HardwareSnapshot {
@@ -364,6 +384,7 @@ pub(crate) fn handle(base: &Path, action: &str, args: &Value) -> StudioResult<Va
                 }
                 Ok(out)
             }
+            "tooling" => Ok(crate::tooling::read_only_snapshot(base)),
             "export_prompt" => {
                 let id = args["id"]
                     .as_str()

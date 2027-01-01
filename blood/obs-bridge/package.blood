@@ -1,0 +1,84 @@
+Package {
+    name: "obs_bridge"
+    version: "0.2.0"
+    caps: [.Env, .Fs, .Process, .Stdio]
+    deps: [
+        Dep { name: "bloodshot_core", source: .Path { path: "../bloodshot-core" } }
+        Dep { name: "producer_core", source: .Path { path: "../producer-core" }, caps: [.Env, .Fs] }
+    ]
+    ffi: Ffi {
+        symbols: [
+            "producer_obs_probe",
+            "producer_obs_live_start",
+            "producer_obs_live_stop",
+            "producer_obs_live_is_active",
+            "producer_obs_live_copy_frame",
+            "producer_obs_live_frame_seq",
+            "producer_obs_live_set_color",
+            "producer_obs_record_start",
+            "producer_obs_record_stop",
+            "producer_obs_record_is_active",
+            "producer_obs_stop_should_release",
+            "producer_obs_stream_slot_is_owned",
+            "producer_obs_stream_slot_is_active",
+            "producer_obs_stream_slot_owned",
+            "producer_obs_selftest_stream_shutdown",
+            "producer_obs_live_config_dir",
+            "producer_obs_stream_start",
+            "producer_obs_stream_stop",
+            "producer_obs_stream_stats",
+            "producer_obs_stream_start_slot",
+            "producer_obs_stream_stop_slot",
+            "producer_obs_stream_stats_slot",
+            "producer_obs_stream_stop_all",
+            "producer_obs_replay_start",
+            "producer_obs_replay_save",
+            "producer_obs_replay_stop",
+            "producer_obs_replay_is_active",
+            "producer_obs_live_attach_display",
+            "producer_obs_live_set_mic_db",
+            "producer_obs_scene_switch",
+            "producer_obs_live_attach_desktop",
+            "producer_obs_live_set_desktop_muted",
+            "producer_obs_live_set_desktop_db",
+            "producer_obs_live_desktop_db",
+            "producer_obs_live_attach_window",
+            "producer_obs_live_set_image",
+            "producer_obs_live_set_media",
+            "producer_obs_live_set_text",
+            "producer_obs_live_set_source_transform",
+            "producer_obs_mic_set_filter",
+            "producer_obs_audio_set_advanced",
+            "producer_obs_video_set_filter",
+            "producer_obs_record_pause",
+            "producer_obs_record_is_paused",
+            "producer_obs_video_configure",
+            "producer_obs_vcam_start",
+            "producer_obs_vcam_stop",
+            "producer_obs_vcam_is_active",
+            "producer_obs_whip_start_slot",
+            "producer_obs_live_stats",
+            "producer_vault_save",
+            "producer_vault_load",
+            "producer_vault_delete",
+            "producer_vault_exists",
+            "producer_sleep_ms",
+            "producer_obs_meter_step",
+            "producer_obs_live_list_devices",
+            "producer_obs_live_attach_mic",
+            "producer_obs_live_attach_camera",
+            "producer_obs_live_set_mic_muted",
+            "producer_obs_live_mic_db",
+            "producer_process_running",
+            "producer_wic_decode_rgba",
+            "producer_wic_encode_png",
+            "producer_job_run",
+            "producer_dialog_open_file",
+            "producer_dialog_save_file"
+        ]
+        windows: Link {
+            c_sources: ["obs_probe.c", "obs_native.c", "wic_media.c"]
+            libs: ["kernel32", "user32", "ole32", "windowscodecs", "comdlg32"]
+        }
+    }
+}

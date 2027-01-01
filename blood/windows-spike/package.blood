@@ -1,0 +1,20 @@
+Package {
+    name: "windows_spike"
+    version: "0.1.0"
+    entry: "windows_spike.main"
+    caps: [.Stdio]
+    deps: [
+        Dep { name: "bloodshot_core", source: .Path { path: "../bloodshot-core" } }
+    ]
+    ffi: Ffi {
+        symbols: [
+            "producer_win_pid"
+            "producer_win_load_kernel32"
+            "producer_win_tick_ms"
+        ]
+        windows: Link {
+            c_sources: ["win_probe.c"]
+            libs: ["kernel32"]
+        }
+    }
+}
