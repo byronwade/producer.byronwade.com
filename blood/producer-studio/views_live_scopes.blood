@@ -471,16 +471,15 @@ priv fn live_cue_card(
         hover_bg: .Some(p.hover)
         border: .Some(if active { p.rim_strong } else { p.border })
         border_w: 1.0
-        radius: 10.0
-        pad: ui.Insets.xy(12.0, 9.0)
+        radius: 9.0
+        pad: ui.Insets.xy(11.0, 0.0)
     })
-    v.row(key, ui.Box { w: .Fill, align: .Center, gap: 9.0, style: st }) { mut v =>
+    v.row(key, ui.Box { w: .Fill, h: .Fixed { pt: 36.0 }, align: .Center, gap: 8.0, style: st }) { mut v =>
         v.on_click(.TriggerLiveCue { label: title.clone() })
-        producer_studio.icons.draw_icon(mut v, "${key}_i", icon, 14.0, if active { p.fg } else { p.muted })
-        v.col("${key}_tx", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
-            v.text("${key}_t", title, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.0) }))
-            v.text("${key}_k", shortcut, v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_mono(10.5) }))
-        }
+        producer_studio.icons.draw_icon(mut v, "${key}_i", icon, 13.5, if active { p.fg } else { p.muted })
+        v.text("${key}_t", title, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.0) }))
+        v.spacer("${key}_sp", .Fill, .Fixed { pt: 1.0 })
+        producer_studio.theme.keycap_pill(mut v, "${key}_kc", shortcut, p)
     }
 }
 
@@ -590,14 +589,15 @@ pub fn draw_live(
     let subtle = v.style(producer_studio.theme.subtle_btn_style(p))
     let quiet_btn = v.style(producer_studio.theme.quiet_btn_style(p))
     let mat_st = v.style(ui.Style {
-        bg: .Some(ui.Color.from_rgb(0x040406u32, 1.0))
+        bg: .Some(if p.light { p.art_bg } else { p.canvas })
         border: .Some(p.border)
         border_w: 1.0
         radius: 0.0
         clip_children: true
     })
-    let mon_w = std.num.clamp<f32>(vw - (if narrow { 24.0 } else { 20.0 }), 280.0, 1140.0)
-    let mon_h = std.num.clamp<f32>(std.f32.round(mon_w * 0.50), 220.0, if s.live_mixer_open { 360.0 } else { 540.0 })
+    let seg_st = v.style(producer_studio.theme.seg_track_style(p))
+    let mon_w = std.num.clamp<f32>(vw - (if narrow { 32.0 } else { 52.0 }), 280.0, 1100.0)
+    let mon_h = std.num.clamp<f32>(std.f32.round(mon_w * 0.48), 210.0, if s.live_mixer_open { 330.0 } else { 490.0 })
     // Show serene dusk mountain horizon matching 08-live-dark.png in synthetic mode
     let mon_img = if s.obs_live_active && !s.tex.monitor.is_none() { s.tex.monitor }
         else if !s.tex.film.is_none() { s.tex.film }
@@ -605,14 +605,16 @@ pub fn draw_live(
 
     v.scroll("lv_sc", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         v.col("lv_wrap", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
-            // Compact horizontal scene-pill bar + Studio Mode toggle
+            // Compact horizontal scene-pill bar inside Framer segmented track + Studio Mode toggle
             let act_si = producer_studio.state.active_scene_index(s)
-            v.row("lv_top_bar", ui.Box { w: .Fill, h: .Fixed { pt: 40.0 }, align: .Center, gap: 6.0, pad: ui.Insets.xy(14.0, 0.0) }) { mut v =>
-                v.text("lvt_lbl", "Scenes", v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_strong(11.0) }))
-                for i in 0..s.store.scenes.len() {
-                    let sc = s.store.scenes[i]
-                    let is_sel = if s.obs_studio_mode { i == s.preview_scene_idx } else { i == act_si }
-                    v.button_box("lvtp_$i", sc.name, .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, is_sel)), .SelectObsScene { idx: i })
+            let act_scene_name = if act_si < s.store.scenes.len() { s.store.scenes[act_si].name.clone() } else { "Program" }
+            v.row("lv_top_bar", ui.Box { w: .Fill, h: .Fixed { pt: 40.0 }, align: .Center, gap: 8.0, pad: ui.Insets.xy(16.0, 0.0) }) { mut v =>
+                v.row("lv_sc_seg", ui.Box { w: .Hug, align: .Center, gap: 2.0, pad: ui.Insets.all(2.0), style: seg_st }) { mut v =>
+                    for i in 0..s.store.scenes.len() {
+                        let sc = s.store.scenes[i]
+                        let is_sel = if s.obs_studio_mode { i == s.preview_scene_idx } else { i == act_si }
+                        v.button_box("lvtp_$i", sc.name, .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, is_sel)), .SelectObsScene { idx: i })
+                    }
                 }
                 v.button_box("lvtp_add", "+ Scene", .Hug, .Hug, quiet_btn, .AddObsScene)
                 v.spacer("lvtp_sp", .Fill, .Fixed { pt: 1.0 })
@@ -664,13 +666,36 @@ pub fn draw_live(
             } else {
             v.col("lv_stage", ui.Box {
                 w: .Fill
-                h: .Fixed { pt: mon_h + 24.0 }
+                h: .Fixed { pt: mon_h + 52.0 }
                 align: .Center
                 justify: .Center
+                pad: ui.Insets.xy(16.0, 10.0)
                 style: mat_st
             }) { mut v =>
                 let iw = mon_w
-                v.stack("lm_stack", ui.Box { w: .Fixed { pt: iw }, h: .Fixed { pt: mon_h }, style: v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x050507u32, 1.0)), clip_children: true }) }) { mut v =>
+                let bezel_st = v.style(ui.Style {
+                    bg: .Some(ui.Color.from_rgb(0x050507u32, 1.0))
+                    border: .Some(p.border)
+                    border_w: 1.0
+                    radius: 10.0
+                    clip_children: true
+                })
+                v.col("lm_bezel", ui.Box { w: .Fixed { pt: iw }, style: bezel_st }) { mut v =>
+                    v.row("lm_hdr", ui.Box {
+                        w: .Fill
+                        h: .Fixed { pt: 30.0 }
+                        align: .Center
+                        gap: 8.0
+                        pad: ui.Insets.xy(12.0, 0.0)
+                        style: v.style(ui.Style { bg: .Some(p.panel_raised) })
+                    }) { mut v =>
+                        producer_studio.icons.draw_dot(mut v, "lm_hdot", 6.0, if s.store.streaming || s.store.recording { p.rec } else if s.obs_live_active { p.ok } else { p.muted })
+                        v.text("lm_hnm", act_scene_name, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.0) }))
+                        v.spacer("lm_hsp", .Fill, .Fixed { pt: 1.0 })
+                        v.text("lm_hres", "1080p · ${s.rec_fps} fps", mono)
+                    }
+                    producer_studio.theme.divider_h(mut v, "lm_hdv", p)
+                    v.stack("lm_stack", ui.Box { w: .Fixed { pt: iw }, h: .Fixed { pt: mon_h }, style: v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x050507u32, 1.0)), clip_children: true }) }) { mut v =>
                     if s.obs_live_active && !s.tex.monitor.is_none() {
                         v.image_styled("lm_img", ui.Size { w: iw, h: mon_h }, s.tex.monitor, v.style(ui.Style { radius: 0.0 }))
                     } else if s.empty_monitor == "black" {
@@ -701,37 +726,40 @@ pub fn draw_live(
                         }
                     }
                 }
+                }
             }
             }
 
-            // Cue strip matching 08-live-dark.png
-            v.col("lv_dock", ui.Box { w: .Fill, gap: 10.0, pad: ui.Insets.xy(14.0, 12.0) }) { mut v =>
+            // Cue strip with compact keycap badges matching Framer quick action cards
+            v.col("lv_dock", ui.Box { w: .Fill, gap: 10.0, pad: ui.Insets.xy(16.0, 12.0) }) { mut v =>
                 if narrow {
                     v.col("lv_cues_n", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
-                        live_cue_card("lc1", .Activity, "Starting soon", "Ctrl+Shift+1", s.active_live_cue == "Starting soon", p, mut v)
-                        live_cue_card("lc2", .Layout, "Be right back", "Ctrl+Shift+B", s.active_live_cue == "Be right back", p, mut v)
-                        live_cue_card("lc3", .Bookmark, "Stream ending", "Ctrl+Shift+2", s.active_live_cue == "Stream ending", p, mut v)
-                        live_cue_card("lc4", .Sparkle, "Mark this moment", "Ctrl+Shift+H", s.active_live_cue == "Mark this moment", p, mut v)
+                        live_cue_card("lc1", .Activity, "Starting soon", "^⇧1", s.active_live_cue == "Starting soon", p, mut v)
+                        live_cue_card("lc2", .Layout, "Be right back", "^⇧B", s.active_live_cue == "Be right back", p, mut v)
+                        live_cue_card("lc3", .Bookmark, "Stream ending", "^⇧2", s.active_live_cue == "Stream ending", p, mut v)
+                        live_cue_card("lc4", .Sparkle, "Mark this moment", "^⇧H", s.active_live_cue == "Mark this moment", p, mut v)
                     }
                 } else {
                     v.row("lv_cues", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
-                        live_cue_card("lc1", .Activity, "Starting soon", "Ctrl+Shift+1", s.active_live_cue == "Starting soon", p, mut v)
-                        live_cue_card("lc2", .Layout, "Be right back", "Ctrl+Shift+B", s.active_live_cue == "Be right back", p, mut v)
-                        live_cue_card("lc3", .Bookmark, "Stream ending", "Ctrl+Shift+2", s.active_live_cue == "Stream ending", p, mut v)
-                        live_cue_card("lc4", .Sparkle, "Mark this moment", "Ctrl+Shift+H", s.active_live_cue == "Mark this moment", p, mut v)
+                        live_cue_card("lc1", .Activity, "Starting soon", "^⇧1", s.active_live_cue == "Starting soon", p, mut v)
+                        live_cue_card("lc2", .Layout, "Be right back", "^⇧B", s.active_live_cue == "Be right back", p, mut v)
+                        live_cue_card("lc3", .Bookmark, "Stream ending", "^⇧2", s.active_live_cue == "Stream ending", p, mut v)
+                        live_cue_card("lc4", .Sparkle, "Mark this moment", "^⇧H", s.active_live_cue == "Mark this moment", p, mut v)
                         producer_studio.theme.neutral_icon_btn(mut v, "lc_add", .Plus, 32.0, 14.0, p.muted, .TriggerSoundPad { pad: "Custom cue" }, v.style(producer_studio.theme.circle_icon_btn_style(p)))
                     }
                 }
 
-                // Bottom transport row matching 08-live-dark.png
+                // Bottom transport row with grouped hairline transition strip
                 v.row("lv_trans", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
-                    v.row("lt_nxt", ui.Box { w: .Hug, align: .Center, gap: 5.0, style: quiet_btn }) { mut v =>
-                        v.on_click(.CycleTransition)
-                        producer_studio.icons.draw_icon(mut v, "ltn_i", .Play, 11.5, p.muted)
-                        v.text("ltn_t", "Next", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.0) }))
+                    v.row("lv_tr_grp", ui.Box { w: .Hug, align: .Center, gap: 2.0, pad: ui.Insets.all(2.0), style: seg_st }) { mut v =>
+                        v.row("lt_nxt", ui.Box { w: .Hug, align: .Center, gap: 5.0, style: v.style(producer_studio.theme.segmented_pill_style(p, false)) }) { mut v =>
+                            v.on_click(.CycleTransition)
+                            producer_studio.icons.draw_icon(mut v, "ltn_i", .Play, 11.0, p.muted)
+                            v.text("ltn_t", "Next", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(11.5) }))
+                        }
+                        v.button_box("lv_tr", "${s.store.transition_name} ⌄", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, true)), .CycleTransition)
+                        v.button_box("lv_tdur", "${s.transition_ms}ms", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, false)), .CycleTransitionDuration)
                     }
-                    v.button_box("lv_tr", "${s.store.transition_name}  ⌄", .Hug, .Hug, subtle, .CycleTransition)
-                    v.button_box("lv_tdur", "${s.transition_ms}ms", .Hug, .Hug, quiet_btn, .CycleTransitionDuration)
                     v.spacer("lv_tsp", .Fill, .Fixed { pt: 1.0 })
                     if s.obs_live_active && s.store.streaming {
                         let kb = s.stream_total_bytes / 1024u64

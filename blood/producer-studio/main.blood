@@ -24,12 +24,12 @@ priv fn dock_pill_btn(
     let st = v.style(ui.Style {
         bg: .Some(if active { p.selected } else { ui.Color.clear() })
         hover_bg: .Some(if active { p.selected } else { p.hover })
-        radius: 10.0
+        radius: 8.0
     })
     let ink = if active { p.fg } else { p.muted }
-    v.row(key, ui.Box { w: .Fixed { pt: 34.0 }, h: .Fixed { pt: 34.0 }, align: .Center, justify: .Center, style: st }) { mut v =>
+    v.row(key, ui.Box { w: .Fixed { pt: 32.0 }, h: .Fixed { pt: 32.0 }, align: .Center, justify: .Center, style: st }) { mut v =>
         v.on_click(move msg)
-        producer_studio.icons.draw_icon(mut v, "${key}_ic", icon, 16.0, ink)
+        producer_studio.icons.draw_icon(mut v, "${key}_ic", icon, 15.0, ink)
     }
 }
 
@@ -42,8 +42,8 @@ priv fn draw_floating_left_dock(
         bg: .Some(p.sheet)
         border: .Some(p.sheet_border)
         border_w: 1.0
-        radius: 14.0
-        pad: ui.Insets.xy(4.0, 5.0)
+        radius: 12.0
+        pad: ui.Insets.xy(4.0, 4.0)
         shadow_blur: if p.light { 8.0 } else { 4.0 }
         shadow_dy: 1.0
         shadow_alpha: if p.light { 0.06 } else { 0.28 }
@@ -51,7 +51,7 @@ priv fn draw_floating_left_dock(
     let badge_st = v.style(ui.Style {
         bg: .Some(if s.room == .Home { p.selected } else { ui.Color.clear() })
         hover_bg: .Some(if s.room == .Home { p.selected } else { p.hover })
-        radius: 10.0
+        radius: 8.0
     })
     let circle_st = v.style(ui.Style {
         bg: .Some(if s.room == .Settings { p.selected } else { p.sheet })
@@ -69,16 +69,16 @@ priv fn draw_floating_left_dock(
     })
 
     v.col("flt_left_gutter", ui.Box {
-        w: .Fixed { pt: 64.0 }
+        w: .Fixed { pt: 56.0 }
         h: .Fill
         align: .Center
-        pad: ui.Insets { top: 6.0, right: 0.0, bottom: 16.0, left: 4.0 }
+        pad: ui.Insets { top: 4.0, right: 0.0, bottom: 14.0, left: 4.0 }
     }) { mut v =>
-        v.col("flt_dock_pill", ui.Box { w: .Fixed { pt: 42.0 }, align: .Center, gap: 4.0, style: pill_st }) { mut v =>
+        v.col("flt_dock_pill", ui.Box { w: .Fixed { pt: 40.0 }, align: .Center, gap: 3.0, style: pill_st }) { mut v =>
             dock_pill_btn("fd_hub", .Grid, s.studio_tools_menu_open, .ToggleStudioToolsMenu, p, mut v)
-            v.row("fd_hm", ui.Box { w: .Fixed { pt: 34.0 }, h: .Fixed { pt: 34.0 }, align: .Center, justify: .Center, style: badge_st }) { mut v =>
+            v.row("fd_hm", ui.Box { w: .Fixed { pt: 32.0 }, h: .Fixed { pt: 32.0 }, align: .Center, justify: .Center, style: badge_st }) { mut v =>
                 v.on_click(.GoRoom { room: .Home })
-                producer_studio.icons.draw_icon(mut v, "fd_hmi", .Home, 16.0, if s.room == .Home { p.fg } else { p.muted })
+                producer_studio.icons.draw_icon(mut v, "fd_hmi", .Home, 15.0, if s.room == .Home { p.fg } else { p.muted })
             }
             dock_pill_btn("fd_nc", .NewChat, false, .NewChat, p, mut v)
             dock_pill_btn("fd_cr", .Sparkle, s.sidebar_open && (s.room == .Home || s.room == .Activity), .ToggleSidebar, p, mut v)
@@ -86,9 +86,9 @@ priv fn draw_floating_left_dock(
 
         v.spacer("flt_left_sp", .Fixed { pt: 1.0 }, .Fill)
 
-        v.col("flt_left_foot", ui.Box { w: .Fixed { pt: 42.0 }, align: .Center, gap: 8.0 }) { mut v =>
-            producer_studio.theme.neutral_icon_btn(mut v, "fd_set", .Sliders, 34.0, 15.0, if s.room == .Settings { p.fg } else { p.muted }, .SetMode { mode: .Settings }, circle_st)
-            producer_studio.theme.neutral_icon_btn(mut v, "fd_conn", .User, 34.0, 15.0, if s.room == .Connections { p.fg } else { p.muted }, .GoRoom { room: .Connections }, avatar_st)
+        v.col("flt_left_foot", ui.Box { w: .Fixed { pt: 40.0 }, align: .Center, gap: 7.0 }) { mut v =>
+            producer_studio.theme.neutral_icon_btn(mut v, "fd_set", .Sliders, 32.0, 14.5, if s.room == .Settings { p.fg } else { p.muted }, .SetMode { mode: .Settings }, circle_st)
+            producer_studio.theme.neutral_icon_btn(mut v, "fd_conn", .User, 32.0, 14.5, if s.room == .Connections { p.fg } else { p.muted }, .GoRoom { room: .Connections }, avatar_st)
         }
     }
 }
@@ -135,19 +135,19 @@ priv fn crew_member_row(
     v.row(key, ui.Box { w: .Fill, align: .Center, gap: 9.0, style: st }) { mut v =>
         v.on_click(.GoRoom { room: target })
         v.row("${key}_av", ui.Box {
-            w: .Fixed { pt: 26.0 }
-            h: .Fixed { pt: 26.0 }
+            w: .Fixed { pt: 24.0 }
+            h: .Fixed { pt: 24.0 }
             align: .Center
             justify: .Center
-            style: v.style(ui.Style { bg: .Some(p.panel_raised), border: .Some(p.rim), border_w: 1.0, radius: 7.0 })
+            style: v.style(ui.Style { bg: .Some(p.panel_raised), border: .Some(p.border), border_w: 1.0, radius: 6.5 })
         }) { mut v =>
-            producer_studio.icons.draw_icon(mut v, "${key}_ic", icon, 13.0, icon_ink)
+            producer_studio.icons.draw_icon(mut v, "${key}_ic", icon, 12.5, icon_ink)
         }
         v.col("${key}_tx", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
             v.text("${key}_n", name, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.0) }))
-            v.text("${key}_s", role_sub, v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_body(11.0) }))
+            v.text("${key}_s", role_sub, v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_body(10.5) }))
         }
-        v.text("${key}_st", status_txt, v.style(ui.Style { color: .Some(status_ink), font: producer_studio.theme.font_strong(11.0) }))
+        v.text("${key}_st", status_txt, v.style(ui.Style { color: .Some(status_ink), font: producer_studio.theme.font_strong(10.5) }))
     }
 }
 
@@ -163,8 +163,8 @@ priv fn draw_floating_right_cards(
         bg: .Some(p.sheet)
         border: .Some(p.sheet_border)
         border_w: 1.0
-        radius: 14.0
-        pad: ui.Insets.all(10.0)
+        radius: 13.0
+        pad: ui.Insets.all(9.0)
         shadow_blur: if p.light { 8.0 } else { 4.0 }
         shadow_dy: 1.0
         shadow_alpha: if p.light { 0.06 } else { 0.28 }
@@ -178,10 +178,10 @@ priv fn draw_floating_right_cards(
     let micro_ic = v.style(producer_studio.theme.circle_icon_btn_style(p))
 
     v.col("flt_right_col", ui.Box {
-        w: .Fixed { pt: 286.0 }
+        w: .Fixed { pt: 272.0 }
         h: .Fill
-        gap: 10.0
-        pad: ui.Insets { top: 6.0, right: 16.0, bottom: 16.0, left: 6.0 }
+        gap: 9.0
+        pad: ui.Insets { top: 4.0, right: 14.0, bottom: 14.0, left: 6.0 }
     }) { mut v =>
         v.col("rc_proj", ui.Box { w: .Fill, gap: 3.0, style: card_st }) { mut v =>
             v.row("rcp_host", ui.Box { w: .Fill, align: .Center, gap: 8.0, pad: ui.Insets.xy(8.0, 4.0) }) { mut v =>
@@ -257,23 +257,15 @@ priv fn docbar_tab(
     p: producer_studio.theme.Palette,
     mut v: ui.View<producer_studio.state.Msg>
 ) {
-    let st = v.style(ui.Style {
-        bg: .Some(if active { p.selected } else { ui.Color.clear() })
-        hover_bg: .Some(if active { p.selected } else { p.hover })
-        radius: 8.0
-        pad: ui.Insets.xy(10.0, 5.0)
-    })
+    let st = v.style(producer_studio.theme.segmented_pill_style(p, active))
     let ink = if active { p.accent_text } else { p.muted }
-    v.row(key, ui.Box { w: .Hug, h: .Fixed { pt: 28.0 }, align: .Center, gap: 6.0, style: st }) { mut v =>
+    v.row(key, ui.Box { w: .Hug, h: .Fixed { pt: 24.0 }, align: .Center, gap: 5.5, style: st }) { mut v =>
         v.on_click(.GoRoom { room: target })
-        producer_studio.icons.draw_icon(mut v, "${key}_ic", icon, 13.0, ink)
+        producer_studio.icons.draw_icon(mut v, "${key}_ic", icon, 12.5, ink)
         v.text("${key}_t", label, v.style(ui.Style {
             color: .Some(if active { p.fg } else { p.muted })
-            font: if active { producer_studio.theme.font_strong(12.0) } else { producer_studio.theme.font_body(12.0) }
+            font: if active { producer_studio.theme.font_strong(11.5) } else { producer_studio.theme.font_body(11.5) }
         }))
-        if active {
-            producer_studio.icons.draw_icon(mut v, "${key}_x", .Close, 10.0, p.faint)
-        }
     }
 }
 
@@ -286,60 +278,57 @@ priv fn draw_docbar(
     if narrow || s.room == .Settings || is_hub_or_home(s.room) { return }
     let bar_st = v.style(ui.Style {
         bg: .Some(p.sheet)
-        pad: ui.Insets.xy(12.0, 0.0)
+        pad: ui.Insets.xy(10.0, 0.0)
     })
+    let seg_st = v.style(producer_studio.theme.seg_track_style(p))
     let quiet_btn = v.style(producer_studio.theme.quiet_btn_style(p))
     let subtle_btn = v.style(producer_studio.theme.subtle_btn_style(p))
     let commit_btn = v.style(producer_studio.theme.commit_btn_style(p))
     let ic_st = v.style(producer_studio.theme.circle_icon_btn_style(p))
 
     v.col("db_wrap", ui.Box { w: .Fill }) { mut v =>
-        v.row("docbar", ui.Box { w: .Fill, h: .Fixed { pt: 40.0 }, align: .Center, gap: 4.0, style: bar_st }) { mut v =>
-            // Left: Rust-parity open document tabs
-            docbar_tab("dt_lv", .Broadcast, "Record & live", s.room == .Live, .Live, p, mut v)
-            docbar_tab("dt_cv", .Layers, "Canvas", s.room == .SceneCanvas, .SceneCanvas, p, mut v)
-            docbar_tab("dt_ed", .Timeline, "Edit", s.room == .Timeline, .Timeline, p, mut v)
-            if s.room == .Workflows {
-                docbar_tab("dt_3d", .Cube, "3D Studio", true, .Workflows, p, mut v)
+        v.row("docbar", ui.Box { w: .Fill, h: .Fixed { pt: 38.0 }, align: .Center, gap: 6.0, style: bar_st }) { mut v =>
+            // Left: Framer-style segmented workspace switcher
+            v.row("dt_seg", ui.Box { w: .Hug, align: .Center, gap: 2.0, pad: ui.Insets.all(2.0), style: seg_st }) { mut v =>
+                docbar_tab("dt_lv", .Broadcast, "Record & live", s.room == .Live, .Live, p, mut v)
+                docbar_tab("dt_cv", .Layers, "Canvas", s.room == .SceneCanvas, .SceneCanvas, p, mut v)
+                docbar_tab("dt_ed", .Timeline, "Edit", s.room == .Timeline, .Timeline, p, mut v)
+                if s.room == .Workflows {
+                    docbar_tab("dt_3d", .Cube, "3D Studio", true, .Workflows, p, mut v)
+                }
+                if s.room == .Film {
+                    docbar_tab("dt_fm", .Film, "Film", true, .Film, p, mut v)
+                }
+                if s.room == .Scopes {
+                    docbar_tab("dt_sc", .Scopes, "Video scopes", true, .Scopes, p, mut v)
+                }
+                if s.room == .Art {
+                    docbar_tab("dt_ar", .Brush, "Vector art", true, .Art, p, mut v)
+                }
             }
-            if s.room == .Film {
-                docbar_tab("dt_fm", .Film, "Film", true, .Film, p, mut v)
-            }
-            if s.room == .Scopes {
-                docbar_tab("dt_sc", .Scopes, "Video scopes", true, .Scopes, p, mut v)
-            }
-            if s.room == .Art {
-                docbar_tab("dt_ar", .Brush, "Vector art", true, .Art, p, mut v)
-            }
-            producer_studio.theme.neutral_icon_btn(mut v, "dt_add", .Plus, 26.0, 13.5, p.muted, .ToggleStudioToolsMenu, ic_st)
+            producer_studio.theme.neutral_icon_btn(mut v, "dt_add", .Plus, 26.0, 13.0, p.muted, .ToggleStudioToolsMenu, ic_st)
 
             v.spacer("dt_sp", .Fill, .Fixed { pt: 1.0 })
 
-            // Right: Contextual workspace tools + Split / Layout / Full
+            // Right: Focused contextual actions (max 2-3) + Split / Layout / Full
             match s.room {
                 .Live => {
-                    v.button_box("dl_add", "+ Add", .Hug, .Hug, quiet_btn, .AddObsScene)
                     v.button_box("dl_ed", "Edit scene", .Hug, .Hug, quiet_btn, .GoRoom { room: .SceneCanvas })
-                    v.button_box("dl_ch", "Live chat", .Hug, .Hug, quiet_btn, .ToggleSplitChat)
-                    v.button_box("dl_wh", "Where to stream", .Hug, .Hug, quiet_btn, .OpenSettingsTab { tab: .Streaming })
+                    v.button_box("dl_wh", "Streaming", .Hug, .Hug, quiet_btn, .OpenSettingsTab { tab: .Streaming })
                 }
                 .SceneCanvas => {
-                    v.button_box("dc_add", "+ Add", .Hug, .Hug, quiet_btn, .AddSceneSource { kind: "text", name: "Lower Third Title" })
                     v.button_box("dc_dv", "Devices", .Hug, .Hug, quiet_btn, .OpenSettingsTab { tab: .Devices })
                     v.button_box("dc_ins", "Inspector", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.right_panel_open)), .ToggleRightPanel)
                 }
                 .Timeline => {
-                    v.button_box("de_cl", "+ Clip", .Hug, .Hug, quiet_btn, .AddTimelineClip)
-                    v.button_box("de_sp", "Split clip", .Hug, .Hug, quiet_btn, .SplitClipAtPlayhead)
                     v.button_box("de_sc", "Scopes", .Hug, .Hug, quiet_btn, .GoRoom { room: .Scopes })
                     if s.project_summary.stale_count > 0 {
                         v.button_box("de_rr", "Rerender stale", .Hug, .Hug, subtle_btn, .RunSelectiveRerender)
                     }
-                    v.button_box("de_ex", "Export", .Hug, .Hug, subtle_btn, .ExportSequenceMp4)
+                    v.button_box("de_ex", "Export MP4", .Hug, .Hug, commit_btn, .ExportSequenceMp4)
                 }
                 .Workflows => {
                     v.button_box("dw_sc", "Compile", .Hug, .Hug, quiet_btn, .RunScreenplayCompile)
-                    v.button_box("dw_gs", "Green screen", .Hug, .Hug, quiet_btn, .RunGreenscreenComposite)
                     v.button_box("dw_bl", "Blender", .Hug, .Hug, quiet_btn, .RunBlenderFortressPlate)
                     v.button_box("dw_up", "Update scene", .Hug, .Hug, subtle_btn, .StudioMutateSceneTest)
                 }
@@ -349,9 +338,10 @@ priv fn draw_docbar(
                 _ => {}
             }
 
+            v.col("dt_sepw", ui.Box { h: .Fixed { pt: 16.0 }, pad: ui.Insets.xy(2.0, 0.0) }) { mut v => producer_studio.theme.divider_v(mut v, "dt_sep", p) }
             v.button_box("dt_spl", "Split", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.split_chat)), .ToggleSplitChat)
             v.button_box("dt_lay", "Layout", .Hug, .Hug, quiet_btn, .OpenSettingsTab { tab: .Layout })
-            v.button_box("dt_ful", "Full", .Hug, .Hug, quiet_btn, .ToggleCinema)
+            producer_studio.theme.neutral_icon_btn(mut v, "dt_ful", .Layout, 26.0, 13.0, p.muted, .ToggleCinema, ic_st)
         }
         producer_studio.theme.divider_h(mut v, "db_dv", p)
     }
@@ -394,8 +384,8 @@ pub fn draw(s: producer_studio.state.AppState, mut v: ui.View<producer_studio.st
     let show_right_cards = !narrow && !s.cinema_mode && s.sidebar_open && (s.room == .Home || s.room == .Activity)
     let show_split_chat = s.split_chat && !narrow && !s.cinema_mode && s.room != .Home && s.room != .Settings && !show_right_cards
     let show_inspector = !narrow && !s.cinema_mode && s.room == .SceneCanvas && s.right_panel_open && !show_split_chat
-    let dock_w: f32 = if show_left_dock { 64.0 } else { 0.0 }
-    let right_w: f32 = if show_right_cards { 286.0 } else if show_split_chat { 320.0 } else if show_inspector { 300.0 } else { 0.0 }
+    let dock_w: f32 = if show_left_dock { 56.0 } else { 0.0 }
+    let right_w: f32 = if show_right_cards { 272.0 } else if show_split_chat { 320.0 } else if show_inspector { 300.0 } else { 0.0 }
     let pad_r: f32 = if narrow { 12.0 } else if right_w > 0.0 { 0.0 } else { 20.0 }
     let sheet_w = std.num.max<f32>(320.0, vw - dock_w - right_w - pad_r)
     let canvas_st = v.style(ui.Style { bg: .Some(p.canvas) })

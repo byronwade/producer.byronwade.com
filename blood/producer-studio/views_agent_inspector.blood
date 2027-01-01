@@ -17,7 +17,7 @@ priv fn step_well(
     mut v: ui.View<producer_studio.state.Msg>
 ) {
     let box_st = v.style(ui.Style {
-        bg: .Some(p.field)
+        bg: .Some(producer_studio.theme.input_well_bg(p))
         border: .Some(p.border)
         border_w: 1.0
         radius: 7.0
@@ -63,7 +63,7 @@ priv fn prompt_chip(
     mut v: ui.View<producer_studio.state.Msg>
 ) {
     let st = v.style(ui.Style {
-        bg: .Some(p.field)
+        bg: .Some(producer_studio.theme.input_well_bg(p))
         hover_bg: .Some(p.hover)
         border: .Some(p.border)
         border_w: 1.0
@@ -114,7 +114,7 @@ priv fn draw_agent_pane(
         pad: ui.Insets.all(10.0)
     })
     let tool_card_st = v.style(ui.Style {
-        bg: .Some(p.field)
+        bg: .Some(producer_studio.theme.input_well_bg(p))
         border: .Some(p.border)
         border_w: 1.0
         radius: 8.0
@@ -138,12 +138,12 @@ priv fn draw_agent_pane(
     v.col("ag_pane", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         // Thread selector header row
         v.row("ag_thbar", ui.Box { w: .Fill, h: .Fixed { pt: 38.0 }, align: .Center, gap: 6.0, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
-            v.row("ag_thp", ui.Box { w: .Fill, align: .Center, gap: 6.0, pad: ui.Insets.xy(8.0, 4.5), style: v.style(ui.Style { bg: .Some(p.field), border: .Some(p.border), border_w: 1.0, radius: 7.0 }) }) { mut v =>
+            v.row("ag_thp", ui.Box { w: .Fill, align: .Center, gap: 6.0, pad: ui.Insets.xy(8.0, 4.5), style: v.style(ui.Style { bg: .Some(producer_studio.theme.input_well_bg(p)), border: .Some(p.border), border_w: 1.0, radius: 7.0 }) }) { mut v =>
                 v.text("ag_tht", thread_title, v.style(ui.Style { color: .Some(p.body), font: producer_studio.theme.font_strong(11.5) }))
                 v.spacer("ag_thsp", .Fill, .Fixed { pt: 1.0 })
                 producer_studio.icons.draw_icon(mut v, "ag_thc", .ChevronDown, 10.5, p.faint)
             }
-            producer_studio.theme.neutral_icon_btn(mut v, "ag_new", .Plus, 26.0, 13.0, p.muted, .NewChat, v.style(ui.Style { bg: .Some(p.field), hover_bg: .Some(p.hover), border: .Some(p.border), border_w: 1.0, radius: 7.0 }))
+            producer_studio.theme.neutral_icon_btn(mut v, "ag_new", .Plus, 26.0, 13.0, p.muted, .NewChat, v.style(ui.Style { bg: .Some(producer_studio.theme.input_well_bg(p)), hover_bg: .Some(p.hover), border: .Some(p.border), border_w: 1.0, radius: 7.0 }))
         }
         producer_studio.theme.divider_h(mut v, "ag_d1", p)
 
@@ -192,12 +192,12 @@ priv fn draw_agent_pane(
             let undo_lbl = if undo_count == 1 { "1 step" } else { "$undo_count steps" }
             v.text("ag_chgn", undo_lbl, v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_num(10.5, false) }))
             v.spacer("ag_chgsp", .Fill, .Fixed { pt: 1.0 })
-            v.button_box("ag_undo", "Undo", .Hug, .Hug, v.style(ui.Style { bg: .Some(p.field), hover_bg: .Some(p.hover), border: .Some(p.border), border_w: 1.0, color: .Some(p.body), radius: 6.0, pad: ui.Insets.xy(8.0, 3.0), font: producer_studio.theme.font_center(10.5, true) }), .UndoLastCard)
+            v.button_box("ag_undo", "Undo", .Hug, .Hug, v.style(ui.Style { bg: .Some(producer_studio.theme.input_well_bg(p)), hover_bg: .Some(p.hover), border: .Some(p.border), border_w: 1.0, color: .Some(p.body), radius: 6.0, pad: ui.Insets.xy(8.0, 3.0), font: producer_studio.theme.font_center(10.5, true) }), .UndoLastCard)
         }
 
         // Bottom recessed composer well
         v.col("ag_comp_w", ui.Box { w: .Fill, pad: ui.Insets { top: 2.0, right: 10.0, bottom: 10.0, left: 10.0 } }) { mut v =>
-            v.col("ag_comp", ui.Box { w: .Fill, gap: 8.0, style: v.style(ui.Style { bg: .Some(p.field), border: .Some(p.rim), border_w: 1.0, radius: 10.0, pad: ui.Insets.all(10.0) }) }) { mut v =>
+            v.col("ag_comp", ui.Box { w: .Fill, gap: 8.0, style: v.style(ui.Style { bg: .Some(producer_studio.theme.input_well_bg(p)), border: .Some(p.border), border_w: 1.0, radius: 10.0, pad: ui.Insets.all(10.0) }) }) { mut v =>
                 producer_studio.theme.borderless_text_field(
                     mut v,
                     "ag_in",
@@ -242,7 +242,7 @@ priv fn draw_scene_inspector(
     let src = s.store.scenes[si].sources[idx]
     let subtle = v.style(producer_studio.theme.subtle_btn_style(p))
     let quiet = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(11.0) })
-    let seg_wrap = v.style(ui.Style { bg: .Some(p.field), border: .Some(p.border), border_w: 1.0, radius: 7.0, pad: ui.Insets.all(2.0) })
+    let seg_wrap = v.style(producer_studio.theme.seg_track_style(p))
     let scale_pct = std.f32.round(src.scale * 100.0).to_i32()
     let x_i = std.f32.round(src.x).to_i32()
     let y_i = std.f32.round(src.y).to_i32()
@@ -454,10 +454,12 @@ pub fn draw_right_panel(
     v.row("rp_outer", ui.Box { w: .Fixed { pt: 320.0 }, h: .Fill }) { mut v =>
         producer_studio.theme.divider_v(mut v, "rp_ldiv", p)
         v.col("rp_col", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(p.sheet) }) }) { mut v =>
-            // Thorbis Inspector header (36pt, aligned flush with sheet View Bar)
-            v.row("rp_hdr", ui.Box { w: .Fill, h: .Fixed { pt: 36.0 }, align: .Center, gap: 4.0, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
-                v.button_box("rpt_ag", "Agent", .Fill, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.right_pane_tab == .Agent)), .SetRightPaneTab { tab: .Agent })
-                v.button_box("rpt_in", "Inspector", .Fill, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.right_pane_tab == .Inspector)), .SetRightPaneTab { tab: .Inspector })
+            // Framer Inspector header switcher inside recessed segmented track
+            v.row("rp_hdr", ui.Box { w: .Fill, h: .Fixed { pt: 38.0 }, align: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
+                v.row("rp_seg", ui.Box { w: .Fill, align: .Center, gap: 2.0, pad: ui.Insets.all(2.0), style: v.style(producer_studio.theme.seg_track_style(p)) }) { mut v =>
+                    v.button_box("rpt_ag", "Agent", .Fill, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.right_pane_tab == .Agent)), .SetRightPaneTab { tab: .Agent })
+                    v.button_box("rpt_in", "Inspector", .Fill, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.right_pane_tab == .Inspector)), .SetRightPaneTab { tab: .Inspector })
+                }
             }
             producer_studio.theme.divider_h(mut v, "rp_hdiv", p)
             if s.right_pane_tab == .Agent {

@@ -61,20 +61,20 @@ priv fn menu_item_row(
     let st = v.style(ui.Style {
         bg: .Some(if active { p.selected } else { ui.Color.clear() })
         hover_bg: .Some(if active { p.selected } else { p.hover })
-        radius: 8.0
-        pad: ui.Insets.xy(10.0, 7.5)
+        radius: 7.0
+        pad: ui.Insets.xy(9.0, 5.5)
     })
     let ink = if active { p.accent_text } else { p.muted }
     v.row(key, ui.Box { w: .Fill, align: .Center, gap: 9.0, style: st }) { mut v =>
         v.on_click(move msg)
-        producer_studio.icons.draw_icon(mut v, "${key}_ic", icon, 14.0, ink)
+        producer_studio.icons.draw_icon(mut v, "${key}_ic", icon, 13.5, ink)
         v.text("${key}_tx", label, v.style(ui.Style {
             color: .Some(if active { p.fg } else { p.body })
-            font: if active { producer_studio.theme.font_strong(12.5) } else { producer_studio.theme.font_body(12.5) }
+            font: if active { producer_studio.theme.font_strong(12.0) } else { producer_studio.theme.font_body(12.0) }
         }))
         v.spacer("${key}_sp", .Fill, .Fixed { pt: 1.0 })
         if active {
-            producer_studio.icons.draw_icon(mut v, "${key}_ck", .Check, 12.5, p.fg)
+            producer_studio.icons.draw_icon(mut v, "${key}_ck", .Check, 12.0, p.fg)
         }
     }
 }
@@ -92,18 +92,18 @@ pub fn draw_framer_topbar(
     })
     let cap_st = v.style(ui.Style {
         bg: .Some(p.sheet)
-        border: .Some(p.sheet_border)
+        border: .Some(p.border)
         border_w: 1.0
         radius: 999.0
-        pad: ui.Insets.xy(4.0, 2.0)
+        pad: ui.Insets.xy(3.0, 2.0)
     })
     let trig_st = v.style(ui.Style {
-        bg: .Some(if s.mode_menu_open { p.selected } else { p.sheet })
+        bg: .Some(if s.mode_menu_open { p.selected } else { ui.Color.clear() })
         hover_bg: .Some(p.hover)
-        border: .Some(p.sheet_border)
-        border_w: 1.0
-        radius: 999.0
-        pad: ui.Insets.xy(11.0, 4.5)
+        border: .Some(ui.Color.clear())
+        border_w: 0.0
+        radius: 8.0
+        pad: ui.Insets.xy(9.0, 4.0)
     })
     let quiet_icon_st = v.style(producer_studio.theme.circle_icon_btn_style(p))
     let cards_on = s.sidebar_open && (s.room == .Home || s.room == .Activity)
@@ -161,12 +161,12 @@ pub fn draw_framer_topbar(
             producer_studio.theme.neutral_icon_btn(mut v, "tb_mliv", .Broadcast, 28.0, 14.5, if live_on { p.ok } else { p.muted }, .GoRoom { room: .Live }, quiet_icon_st)
         } else {
             // Left: back/forward capsule matching top-left of reference image
-            v.row("tb_nav_cap", ui.Box { w: .Hug, h: .Fixed { pt: 30.0 }, align: .Center, gap: 2.0, style: cap_st }) { mut v =>
-                producer_studio.theme.neutral_icon_btn(mut v, "tb_bk", .ChevronLeft, 26.0, 13.0, if s.room == .Home { p.faint } else { p.fg }, if s.room == .Settings { .BackFromSettings } else if s.room != .Home { .GoRoom { room: .Home } } else { .DismissOverlayOrBack }, quiet_icon_st)
-                producer_studio.theme.neutral_icon_btn(mut v, "tb_fw", .ChevronRight, 26.0, 13.0, p.muted, .ToggleStudioToolsMenu, quiet_icon_st)
+            v.row("tb_nav_cap", ui.Box { w: .Hug, h: .Fixed { pt: 28.0 }, align: .Center, gap: 2.0, style: cap_st }) { mut v =>
+                producer_studio.theme.neutral_icon_btn(mut v, "tb_bk", .ChevronLeft, 24.0, 12.5, if s.room == .Home { p.faint } else { p.fg }, if s.room == .Settings { .BackFromSettings } else if s.room != .Home { .GoRoom { room: .Home } } else { .DismissOverlayOrBack }, quiet_icon_st)
+                producer_studio.theme.neutral_icon_btn(mut v, "tb_fw", .ChevronRight, 24.0, 12.5, p.muted, .ToggleStudioToolsMenu, quiet_icon_st)
             }
             if s.room != .Home {
-                v.row("mode_trig", ui.Box { w: .Hug, h: .Fixed { pt: 30.0 }, align: .Center, gap: 6.0, style: trig_st }) { mut v =>
+                v.row("mode_trig", ui.Box { w: .Hug, h: .Fixed { pt: 28.0 }, align: .Center, gap: 6.0, style: trig_st }) { mut v =>
                     v.on_click(.ToggleModeMenu)
                     v.text("tb_proj", "Producer", v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.0) }))
                     v.text("tb_sl", "/", v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_body(11.5) }))
@@ -178,21 +178,22 @@ pub fn draw_framer_topbar(
             v.spacer("tb_fill", .Fill, .Fixed { pt: 1.0 })
 
             // Right: quiet icon-only utility cluster matching top-right of reference image
+            producer_studio.theme.neutral_icon_btn(mut v, "tb_srch", .Search, 28.0, 13.5, p.muted, .TogglePalette, quiet_icon_st)
             if s.store.recording {
-                v.row("tb_rec", ui.Box { w: .Hug, h: .Fixed { pt: 28.0 }, align: .Center, justify: .Center, gap: 6.0, style: rec_pill_st }) { mut v =>
+                v.row("tb_rec", ui.Box { w: .Hug, h: .Fixed { pt: 26.0 }, align: .Center, justify: .Center, gap: 6.0, style: rec_pill_st }) { mut v =>
                     v.on_click(.ToggleRecord)
-                    producer_studio.icons.draw_dot(mut v, "tb_rdot", 7.0, ui.Color.from_rgb(0xFFFFFFu32, 1.0))
+                    producer_studio.icons.draw_dot(mut v, "tb_rdot", 6.5, ui.Color.from_rgb(0xFFFFFFu32, 1.0))
                     v.text("tb_rtx", "Stop", v.style(ui.Style { color: .Some(ui.Color.from_rgb(0xFFFFFFu32, 1.0)), font: producer_studio.theme.font_strong(11.5) }))
                 }
             } else {
-                v.row("tb_rec", ui.Box { w: .Fixed { pt: 30.0 }, h: .Fixed { pt: 30.0 }, align: .Center, justify: .Center, style: quiet_icon_st }) { mut v =>
+                v.row("tb_rec", ui.Box { w: .Fixed { pt: 28.0 }, h: .Fixed { pt: 28.0 }, align: .Center, justify: .Center, style: quiet_icon_st }) { mut v =>
                     v.on_click(.ToggleRecord)
-                    producer_studio.icons.draw_dot(mut v, "tb_rdot", 8.0, p.rec)
+                    producer_studio.icons.draw_dot(mut v, "tb_rdot", 7.5, p.rec)
                 }
             }
-            producer_studio.theme.neutral_icon_btn(mut v, "tb_live", .Broadcast, 30.0, 14.5, if live_on { p.ok } else { p.muted }, .GoRoom { room: .Live }, quiet_icon_st)
-            producer_studio.theme.neutral_icon_btn(mut v, "tb_grid", .Grid, 30.0, 14.5, if s.studio_tools_menu_open { p.fg } else { p.muted }, .ToggleStudioToolsMenu, quiet_icon_st)
-            producer_studio.theme.neutral_icon_btn(mut v, "tb_cards", .Sidebar, 30.0, 14.5, if cards_on { p.fg } else { p.muted }, .ToggleSidebar, cards_st)
+            producer_studio.theme.neutral_icon_btn(mut v, "tb_live", .Broadcast, 28.0, 14.0, if live_on { p.ok } else { p.muted }, .GoRoom { room: .Live }, quiet_icon_st)
+            producer_studio.theme.neutral_icon_btn(mut v, "tb_grid", .Grid, 28.0, 14.0, if s.studio_tools_menu_open { p.fg } else { p.muted }, .ToggleStudioToolsMenu, quiet_icon_st)
+            producer_studio.theme.neutral_icon_btn(mut v, "tb_cards", .Sidebar, 28.0, 14.0, if cards_on { p.fg } else { p.muted }, .ToggleSidebar, cards_st)
         }
     }
 }
@@ -204,15 +205,15 @@ pub fn draw_mode_dropdown_overlay(
 ) {
     let menu_st = v.style(ui.Style {
         bg: .Some(if p.light { ui.Color.from_rgb(0xFFFFFFu32, 1.0) } else { p.panel_raised })
-        border: .Some(p.rim_strong)
+        border: .Some(p.border)
         border_w: 1.0
-        radius: 12.0
-        pad: ui.Insets.all(6.0)
+        radius: 10.0
+        pad: ui.Insets.all(5.0)
         shadow_blur: 24.0
         shadow_dy: 10.0
         shadow_alpha: if p.light { 0.14 } else { 0.56 }
     })
-    v.col("mode_backdrop", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { top: 48.0, right: 0.0, bottom: 0.0, left: 66.0 } }) { mut v =>
+    v.col("mode_backdrop", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { top: 48.0, right: 0.0, bottom: 0.0, left: 60.0 } }) { mut v =>
         v.on_click(.CloseModeMenu)
         v.col("mode_menu", ui.Box { w: .Fixed { pt: 220.0 }, gap: 2.0, style: menu_st }) { mut v =>
             menu_item_row("mm_home", .Home, "Home feed", s.room == .Home, .GoRoom { room: .Home }, p, mut v)
@@ -230,15 +231,15 @@ pub fn draw_studio_tools_overlay(
 ) {
     let menu_st = v.style(ui.Style {
         bg: .Some(if p.light { ui.Color.from_rgb(0xFFFFFFu32, 1.0) } else { p.panel_raised })
-        border: .Some(p.rim_strong)
+        border: .Some(p.border)
         border_w: 1.0
-        radius: 12.0
-        pad: ui.Insets.all(6.0)
+        radius: 10.0
+        pad: ui.Insets.all(5.0)
         shadow_blur: 24.0
         shadow_dy: 10.0
         shadow_alpha: if p.light { 0.14 } else { 0.56 }
     })
-    v.col("st_backdrop", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { top: 48.0, right: 0.0, bottom: 0.0, left: 66.0 } }) { mut v =>
+    v.col("st_backdrop", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { top: 48.0, right: 0.0, bottom: 0.0, left: 60.0 } }) { mut v =>
         v.on_click(.CloseStudioToolsMenu)
         v.col("st_menu", ui.Box { w: .Fixed { pt: 252.0 }, gap: 2.0, style: menu_st }) { mut v =>
             v.row("stm_h", ui.Box { w: .Fill, pad: ui.Insets.xy(10.0, 4.0) }) { mut v =>

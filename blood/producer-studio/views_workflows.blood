@@ -113,51 +113,65 @@ pub fn draw_workflows(
     let wf = s.workflows[if s.wf_idx < s.workflows.len() { s.wf_idx } else { 0 }]
     let st_idx = if s.stage_idx < wf.stages.len() { s.stage_idx } else { 0 }
     let st_item = wf.stages[st_idx]
+    let seg_st = v.style(producer_studio.theme.seg_track_style(p))
 
     v.scroll("wf_sc", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-        v.col("wf_wrap", ui.Box {
-            w: .Fill
-            pad: ui.Insets { top: 18.0, right: if narrow { 16.0 } else { 28.0 }, bottom: 32.0, left: if narrow { 16.0 } else { 28.0 } }
-            gap: 14.0
-        }) { mut v =>
-            // Top bar: dropdown workflow selector + v1 • Local only  ...  Use in chat | Duplicate | Undo | ...
-            v.row("wf_top", ui.Box { w: .Fill, align: .Center, gap: 10.0 }) { mut v =>
-                let next_wf_idx = (s.wf_idx + 1) % s.workflows.len()
-                v.row("wf_sel", ui.Box { w: .Hug, align: .Center, gap: 8.0, style: v.style(ui.Style { bg: .Some(p.panel_raised), hover_bg: .Some(p.hover), border: .Some(p.rim), border_w: 1.0, radius: 9.0, pad: ui.Insets.xy(12.0, 6.0) }) }) { mut v =>
-                    v.on_click(.SelectWorkflow { idx: next_wf_idx })
-                    v.text("wf_title", wf.name, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(15.0) }))
-                    producer_studio.icons.draw_icon(mut v, "wf_ch", .ChevronDown, 12.5, p.muted)
+        v.row("wf_ctr", ui.Box { w: .Fill }) { mut v =>
+            if !narrow { v.spacer("wf_cl", .Fill, .Fixed { pt: 1.0 }) }
+            v.col("wf_wrap", ui.Box {
+                w: if narrow { .Fill } else { .Fixed { pt: std.num.clamp<f32>(vw - 48.0, 680.0, 900.0) } }
+                pad: ui.Insets { top: 18.0, right: if narrow { 16.0 } else { 20.0 }, bottom: 32.0, left: if narrow { 16.0 } else { 20.0 } }
+                gap: 14.0
+            }) { mut v =>
+                // Top bar: dropdown workflow selector + v1 • Local only  ...  Use in chat | Duplicate | Undo
+                v.row("wf_top", ui.Box { w: .Fill, align: .Center, gap: 10.0 }) { mut v =>
+                    let next_wf_idx = (s.wf_idx + 1) % s.workflows.len()
+                    v.row("wf_sel", ui.Box { w: .Hug, align: .Center, gap: 8.0, style: v.style(ui.Style { bg: .Some(producer_studio.theme.input_well_bg(p)), hover_bg: .Some(p.hover), border: .Some(p.border), border_w: 1.0, radius: 8.0, pad: ui.Insets.xy(11.0, 5.5) }) }) { mut v =>
+                        v.on_click(.SelectWorkflow { idx: next_wf_idx })
+                        v.text("wf_title", wf.name, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(14.5) }))
+                        producer_studio.icons.draw_icon(mut v, "wf_ch", .ChevronDown, 12.0, p.muted)
+                    }
+                    v.text("wf_ver", "v${wf.version}", quiet)
+                    v.row("wf_loc", ui.Box { w: .Hug, align: .Center, gap: 5.0 }) { mut v =>
+                        producer_studio.icons.draw_dot(mut v, "wf_ldot", 5.5, p.ok)
+                        v.text("wf_lt", "Local only", v.style(ui.Style { color: .Some(p.ok), font: producer_studio.theme.font_body(12.0) }))
+                    }
+                    v.spacer("wf_tsp", .Fill, .Fixed { pt: 1.0 })
+                    if !narrow {
+                        v.button_box("wf_use", "Use in chat", .Hug, .Hug, subtle, .AttachWorkflowToChat)
+                        v.button_box("wf_dup", "Duplicate", .Hug, .Hug, quiet_btn, .DuplicateWorkflow)
+                        v.button_box("wf_un", "Undo", .Hug, .Hug, quiet_btn, .UndoWorkflow)
+                    }
                 }
-                v.text("wf_ver", "v${wf.version}", quiet)
-                v.row("wf_loc", ui.Box { w: .Hug, align: .Center, gap: 5.0 }) { mut v =>
-                    producer_studio.icons.draw_dot(mut v, "wf_ldot", 5.5, p.ok)
-                    v.text("wf_lt", "Local only", v.style(ui.Style { color: .Some(p.ok), font: producer_studio.theme.font_body(12.0) }))
-                }
-                v.spacer("wf_tsp", .Fill, .Fixed { pt: 1.0 })
-                if !narrow {
-                    v.button_box("wf_use", "Use in chat", .Hug, .Hug, subtle, .AttachWorkflowToChat)
-                    v.button_box("wf_dup", "Duplicate", .Hug, .Hug, quiet_btn, .DuplicateWorkflow)
-                    v.button_box("wf_un", "Undo", .Hug, .Hug, quiet_btn, .UndoWorkflow)
-                    producer_studio.theme.neutral_icon_btn(mut v, "wf_more", .MoreDots, 28.0, 15.0, p.muted, .ToggleRoomsDrawer, v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(p.hover), radius: 7.0 }))
-                }
-            }
 
-            // Quiet borderless sub-tabs matching pipeline-dark-1440.png & rubric-1440.png
-            v.row("wf_tabs", ui.Box { gap: 4.0 }) { mut v =>
-                wf_subtab("wt_p", "Pipeline", s.wf_tab == .Pipeline, p, .Pipeline, mut v)
-                wf_subtab("wt_t", "Tools", s.wf_tab == .Tools, p, .Tools, mut v)
-                wf_subtab("wt_r", "Runs", s.wf_tab == .Runs, p, .Runs, mut v)
-                wf_subtab("wt_q", "Quality", s.wf_tab == .Quality, p, .Quality, mut v)
-                wf_subtab("wt_b", "Brief", s.wf_tab == .Brief, p, .Brief, mut v)
-            }
-            // Compact horizontal stage selector bar (replaces inner 250pt Stages sidebar)
-            v.row("wf_stage_bar", ui.Box { w: .Fill, align: .Center, gap: 4.0 }) { mut v =>
-                v.text("wfsb_l", "Stages", faint)
-                for si in 0..wf.stages.len() {
-                    let st = wf.stages[si]
-                    v.button_box("wfsb_$si", "${st.order}", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, st_idx == si)), .SelectStage { idx: si })
+                // Framer segmented sub-tabs + compact stage selector strip
+                v.row("wf_nav_row", ui.Box { w: .Fill, align: .Center, gap: 10.0 }) { mut v =>
+                    v.row("wf_tabs", ui.Box { w: .Hug, gap: 2.0, pad: ui.Insets.all(2.0), style: seg_st }) { mut v =>
+                        v.button_box("wt_p", "Pipeline", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.wf_tab == .Pipeline)), .SetWfTab { tab: .Pipeline })
+                        v.button_box("wt_t", "Tools", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.wf_tab == .Tools)), .SetWfTab { tab: .Tools })
+                        v.button_box("wt_r", "Runs", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.wf_tab == .Runs)), .SetWfTab { tab: .Runs })
+                        v.button_box("wt_q", "Quality", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.wf_tab == .Quality)), .SetWfTab { tab: .Quality })
+                        v.button_box("wt_b", "Brief", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.wf_tab == .Brief)), .SetWfTab { tab: .Brief })
+                    }
+                    v.spacer("wf_nsp", .Fill, .Fixed { pt: 1.0 })
+                    if !narrow {
+                        v.row("wf_stage_bar", ui.Box { w: .Hug, align: .Center, gap: 2.0, pad: ui.Insets.all(2.0), style: seg_st }) { mut v =>
+                            for si in 0..wf.stages.len() {
+                                let st = wf.stages[si]
+                                v.button_box("wfsb_$si", "${st.order}", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, st_idx == si)), .SelectStage { idx: si })
+                            }
+                        }
+                    }
                 }
-            }
+                if narrow {
+                    v.row("wf_stage_bar_n", ui.Box { w: .Hug, align: .Center, gap: 2.0, pad: ui.Insets.all(2.0), style: seg_st }) { mut v =>
+                        for si in 0..wf.stages.len() {
+                            let st = wf.stages[si]
+                            v.button_box("wfsb_$si", "${st.order}", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, st_idx == si)), .SelectStage { idx: si })
+                        }
+                    }
+                }
+                producer_studio.theme.divider_h(mut v, "wf_ndv", p)
 
             match s.wf_tab {
                 .Pipeline => {
@@ -426,5 +440,7 @@ pub fn draw_workflows(
                 }
             }
         }
+        if !narrow { v.spacer("wf_cr", .Fill, .Fixed { pt: 1.0 }) }
     }
+}
 }

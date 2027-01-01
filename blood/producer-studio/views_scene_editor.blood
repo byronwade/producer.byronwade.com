@@ -221,8 +221,7 @@ pub fn draw_scene_canvas(
         else if s.monitor_guides == "safe" { "both" }
         else { "off" }
 
-    let stage_bg = v.style(ui.Style { bg: .Some(p.art_bg), clip_children: true })
-    let dot_ink = if p.light { ui.Color.from_rgb(0x2B251Fu32, 0.14) } else { ui.Color.from_rgb(0x8892B0u32, 0.24) }
+    let stage_bg = v.style(ui.Style { bg: .Some(if p.light { p.art_bg } else { p.canvas }), clip_children: true })
     let board_bg_col = if s.empty_monitor == "black" {
         ui.Color.from_rgb(0x050507u32, 1.0)
     } else if s.empty_monitor == "night" {
@@ -230,56 +229,65 @@ pub fn draw_scene_canvas(
     } else {
         ui.Color.from_rgb(0x0B0C10u32, 1.0)
     }
+    let fhdr_st = v.style(ui.Style {
+        bg: .Some(p.panel_raised)
+        border: .Some(p.border)
+        border_w: 1.0
+        radius: 7.0
+        pad: ui.Insets.xy(10.0, 0.0)
+    })
     let board_st = v.style(ui.Style {
         bg: .Some(board_bg_col)
-        border: .Some(p.rim_strong)
+        border: .Some(p.rim)
         border_w: 1.0
-        radius: 4.0
+        radius: 6.0
         clip_children: true
-        shadow_blur: if p.light { 24.0 } else { 32.0 }
-        shadow_dy: 10.0
-        shadow_alpha: if p.light { 0.14 } else { 0.55 }
+        shadow_blur: if p.light { 20.0 } else { 28.0 }
+        shadow_dy: 8.0
+        shadow_alpha: if p.light { 0.12 } else { 0.48 }
     })
     let pill_st = v.style(ui.Style {
         bg: .Some(p.panel_raised)
-        border: .Some(p.rim_strong)
+        border: .Some(p.border)
         border_w: 1.0
-        radius: 12.0
-        pad: ui.Insets.xy(8.0, 6.0)
-        shadow_blur: 20.0
+        radius: 11.0
+        pad: ui.Insets.xy(6.0, 4.0)
+        shadow_blur: 18.0
         shadow_dy: 6.0
-        shadow_alpha: if p.light { 0.12 } else { 0.45 }
+        shadow_alpha: if p.light { 0.10 } else { 0.42 }
     })
     let tool_ic_st = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(p.hover), radius: 7.0 })
 
     v.stack("se_stage_wrap", ui.Box { w: .Fill, h: .Fill, style: stage_bg }) { mut v =>
-        // Subtle dotted canvas grid behind the artboard (matching 09-design-dark.png)
-        v.col("se_dot_col", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-            draw_dot_grid_band("se_dg0", stage_w, 200.0, dot_ink, mut v)
-            draw_dot_grid_band("se_dg1", stage_w, 200.0, dot_ink, mut v)
-            draw_dot_grid_band("se_dg2", stage_w, 200.0, dot_ink, mut v)
-            draw_dot_grid_band("se_dg3", stage_w, 200.0, dot_ink, mut v)
-        }
-
-        v.col("se_stage", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 10.0, pad: ui.Insets.xy(16.0, 16.0) }) { mut v =>
-            // Compact horizontal layer-toggle strip (replaces inner 250pt Scenes rail)
-            if has_sc {
-                let sc_cur = s.store.scenes[si]
-                v.row("se_layer_bar", ui.Box { w: .Fixed { pt: cw }, align: .Center, gap: 6.0, pad: ui.Insets.xy(2.0, 0.0) }) { mut v =>
+        v.col("se_stage", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 8.0, pad: ui.Insets.xy(16.0, 14.0) }) { mut v =>
+            // Single Framer-style attached 28px Frame Header Bar (matching 1fd04a0a & 275489ba)
+            v.row("se_fhdr", ui.Box { w: .Fixed { pt: cw }, h: .Fixed { pt: 28.0 }, align: .Center, gap: 6.0, style: fhdr_st }) { mut v =>
+                producer_studio.icons.draw_icon(mut v, "se_fh_ic", .Play, 11.0, p.accent_text)
+                if has_sc {
+                    let sc_cur = s.store.scenes[si]
                     v.text("selb_l", sc_cur.name, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.0) }))
+                    v.text("se_fhr", "1920 × 1080", v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_mono(10.5) }))
+                    v.spacer("selb_sp", .Fill, .Fixed { pt: 1.0 })
                     for li in 0..sc_cur.sources.len() {
                         let lsrc = sc_cur.sources[li]
-                        v.button_box("selb_$li", if lsrc.visible { "● ${lsrc.name}" } else { "○ ${lsrc.name}" }, .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, li == sel_idx)), .ToggleSourceVisible { idx: li })
+                        let l_short = if lsrc.name.len() > 22 { "${lsrc.name[0..21]}…" } else { lsrc.name.clone() }
+                        let l_act = li == sel_idx
+                        let l_st = v.style(ui.Style {
+                            bg: .Some(if l_act { p.selected } else { ui.Color.clear() })
+                            hover_bg: .Some(if l_act { p.selected } else { p.hover })
+                            color: .Some(if l_act { p.fg } else { p.muted })
+                            radius: 6.5
+                            pad: ui.Insets.xy(7.0, 3.0)
+                            font: producer_studio.theme.font_center(11.5, l_act)
+                        })
+                        v.button_box("selb_$li", if lsrc.visible { "● $l_short" } else { "○ $l_short" }, .Hug, .Hug, l_st, .ToggleSourceVisible { idx: li })
                     }
-                    v.spacer("selb_sp", .Fill, .Fixed { pt: 1.0 })
-                    v.button_box("selb_add", "+ Text", .Hug, .Hug, v.style(producer_studio.theme.quiet_btn_style(p)), .AddSceneSource { kind: "text", name: "Lower Third Title" })
+                    producer_studio.theme.neutral_icon_btn(mut v, "selb_add", .Plus, 22.0, 12.5, p.muted, .AddSceneSource { kind: "text", name: "Lower Third Title" }, tool_ic_st)
+                } else {
+                    v.text("se_fhr", "1920 × 1080", v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_mono(10.5) }))
+                    v.spacer("se_fhsp", .Fill, .Fixed { pt: 1.0 })
+                    v.text("se_fhn", if s.obs_live_active { "Live OBS" } else { "Test session" }, v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_body(11.0) }))
                 }
-            }
-            // Quiet Rust-parity canvas captions above the 16:9 artboard matching 09-design-dark.png
-            v.row("se_fhdr", ui.Box { w: .Fixed { pt: cw }, align: .Center, gap: 8.0, pad: ui.Insets.xy(2.0, 0.0) }) { mut v =>
-                v.text("se_fhr", "1920 × 1080", v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_mono(11.0) }))
-                v.spacer("se_fhsp", .Fill, .Fixed { pt: 1.0 })
-                v.text("se_fhn", if s.obs_live_active { "Live OBS" } else { "Test session" }, v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_body(11.5) }))
             }
 
             // Composited 16:9 Artboard (clean dusk/night/black horizon matching 09-design-dark.png + added overlays)
@@ -426,26 +434,26 @@ pub fn draw_scene_canvas(
                 }
             }
 
-            // Quiet floating bottom canvas toolbar pill matching 09-design-dark.png
-            v.row("se_pill", ui.Box { w: .Hug, align: .Center, gap: 4.0, style: pill_st }) { mut v =>
+            // Ultra-compact Framer floating bottom canvas dock (matching 1fd04a0a)
+            v.row("se_pill", ui.Box { w: .Hug, h: .Fixed { pt: 36.0 }, align: .Center, gap: 2.0, style: pill_st }) { mut v =>
                 let sel_st = v.style(ui.Style { bg: .Some(if s.canvas_tool == .Select { p.selected } else { ui.Color.clear() }), hover_bg: .Some(p.hover), radius: 7.0 })
                 let hand_st = v.style(ui.Style { bg: .Some(if s.canvas_tool == .Hand { p.selected } else { ui.Color.clear() }), hover_bg: .Some(p.hover), radius: 7.0 })
                 let g_act = s.monitor_guides != "off"
-                let g_st = v.style(ui.Style { bg: .Some(if g_act { p.selected } else { ui.Color.clear() }), hover_bg: .Some(p.hover), color: .Some(if g_act { p.fg } else { p.muted }), radius: 7.0, pad: ui.Insets.xy(9.0, 5.5), font: producer_studio.theme.font_center(12.0, g_act) })
+                let g_st = v.style(ui.Style { bg: .Some(if g_act { p.selected } else { ui.Color.clear() }), hover_bg: .Some(p.hover), color: .Some(if g_act { p.fg } else { p.muted }), radius: 6.5, pad: ui.Insets.xy(8.0, 4.0), font: producer_studio.theme.font_center(11.5, g_act) })
                 producer_studio.theme.neutral_icon_btn(mut v, "pt_cur", .Cursor, 28.0, 14.0, if s.canvas_tool == .Select { p.fg } else { p.muted }, .SetCanvasTool { tool: .Select }, sel_st)
                 producer_studio.theme.neutral_icon_btn(mut v, "pt_hnd", .Hand, 28.0, 14.0, if s.canvas_tool == .Hand { p.fg } else { p.muted }, .SetCanvasTool { tool: .Hand }, hand_st)
-                v.col("pp_s1w", ui.Box { h: .Fixed { pt: 18.0 }, pad: ui.Insets.xy(3.0, 0.0) }) { mut v => producer_studio.theme.divider_v(mut v, "pp_s1", p) }
+                v.col("pp_s1w", ui.Box { h: .Fixed { pt: 16.0 }, pad: ui.Insets.xy(3.0, 0.0) }) { mut v => producer_studio.theme.divider_v(mut v, "pp_s1", p) }
                 producer_studio.theme.neutral_icon_btn(mut v, "pt_acm", .Video, 28.0, 14.0, p.muted, .AddSceneSource { kind: "camera", name: "Guest PiP Cam" }, tool_ic_st)
                 producer_studio.theme.neutral_icon_btn(mut v, "pt_atx", .TextShape, 28.0, 14.0, p.muted, .AddSceneSource { kind: "text", name: "Lower Third Title" }, tool_ic_st)
                 producer_studio.theme.neutral_icon_btn(mut v, "pt_ash", .RectShape, 28.0, 14.0, p.muted, .AddSceneSource { kind: "shape", name: "Callout Frame" }, tool_ic_st)
-                v.col("pp_s2w", ui.Box { h: .Fixed { pt: 18.0 }, pad: ui.Insets.xy(3.0, 0.0) }) { mut v => producer_studio.theme.divider_v(mut v, "pp_s2", p) }
+                v.col("pp_s2w", ui.Box { h: .Fixed { pt: 16.0 }, pad: ui.Insets.xy(3.0, 0.0) }) { mut v => producer_studio.theme.divider_v(mut v, "pp_s2", p) }
                 v.button_box("pt_gd", "Guides", .Hug, .Hug, g_st, .SetMonitorGuides { guides: next_guides })
                 v.button_box("pt_zm_m", "−", .Hug, .Hug, v.style(producer_studio.theme.quiet_btn_style(p)), .StepCanvasZoom { delta: -25 })
                 v.button_box("pt_zm", if s.canvas_zoom == 100 { "Fit" } else { "${s.canvas_zoom}%" }, .Hug, .Hug, v.style(producer_studio.theme.quiet_btn_style(p)), .ResetCanvasZoom)
                 v.button_box("pt_zm_p", "+", .Hug, .Hug, v.style(producer_studio.theme.quiet_btn_style(p)), .StepCanvasZoom { delta: 25 })
-                v.col("pp_s3w", ui.Box { h: .Fixed { pt: 18.0 }, pad: ui.Insets.xy(3.0, 0.0) }) { mut v => producer_studio.theme.divider_v(mut v, "pp_s3", p) }
+                v.col("pp_s3w", ui.Box { h: .Fixed { pt: 16.0 }, pad: ui.Insets.xy(3.0, 0.0) }) { mut v => producer_studio.theme.divider_v(mut v, "pp_s3", p) }
                 producer_studio.theme.neutral_icon_btn(mut v, "pt_un", .Undo, 28.0, 13.5, p.muted, .UndoSceneEdit, tool_ic_st)
-                v.button_box("pt_usd", "USD", .Hug, .Hug, v.style(producer_studio.theme.subtle_btn_style(p)), .ExportUsd)
+                v.button_box("pt_usd", "USD", .Hug, .Hug, v.style(producer_studio.theme.quiet_btn_style(p)), .ExportUsd)
                 v.button_box("pt_ins", "Inspector", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.right_panel_open)), .ToggleRightPanel)
             }
         }

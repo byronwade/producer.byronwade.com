@@ -376,51 +376,78 @@ pub fn draw_film(
     let group_st = v.style(producer_studio.theme.group_card_style(p))
 
     v.scroll("film_sc", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-        v.col("film_wrap", ui.Box { w: .Fill, pad: ui.Insets.xy(24.0, 20.0), gap: 16.0 }) { mut v =>
-            v.col("f_top_w", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
-                v.row("f_top", ui.Box { w: .Fill, align: .Center, gap: 10.0 }) { mut v =>
-                    v.text("f_h", "${s.film_doc.title}  ·  v${s.film_doc.version}", h1)
-                    v.spacer("f_tsp", .Fill, .Fixed { pt: 1.0 })
-                    v.button_box("fv_add", "+ Add scene", .Hug, .Hug, pri, .AddScene)
-                }
-                v.row("f_sub_r", ui.Box { w: .Fill, align: .Center, gap: 10.0 }) { mut v =>
-                    v.text("f_sub", "Script, Storyboard, Shot Pipeline & Dailies.", quiet)
-                    v.spacer("f_ssp", .Fill, .Fixed { pt: 1.0 })
-                    v.row("f_views", ui.Box { w: .Hug, gap: 4.0 }) { mut v =>
-                        v.button_box("fv_sc", "Script", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.film_view == .Script)), .SetFilmView { view: .Script })
-                        v.button_box("fv_bd", "Storyboard", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.film_view == .Storyboard)), .SetFilmView { view: .Storyboard })
-                        v.button_box("fv_sh", "Shot Pipeline", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.film_view == .ShotPipeline)), .SetFilmView { view: .ShotPipeline })
-                        v.button_box("fv_dl", "Dailies", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.film_view == .Dailies)), .SetFilmView { view: .Dailies })
+        v.row("film_ctr", ui.Box { w: .Fill }) { mut v =>
+            if !narrow { v.spacer("fm_cl", .Fill, .Fixed { pt: 1.0 }) }
+            v.col("film_wrap", ui.Box { w: if narrow { .Fill } else { .Fixed { pt: std.num.clamp<f32>(vw - 48.0, 640.0, 840.0) } }, pad: ui.Insets.xy(if narrow { 16.0 } else { 20.0 }, 20.0), gap: 14.0 }) { mut v =>
+                let seg_st = v.style(producer_studio.theme.seg_track_style(p))
+                v.col("f_top_w", ui.Box { w: .Fill, gap: 10.0 }) { mut v =>
+                    v.row("f_top", ui.Box { w: .Fill, align: .Center, gap: 10.0 }) { mut v =>
+                        v.text("f_h", "${s.film_doc.title}", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(20.0) }))
+                        v.text("f_ver", "v${s.film_doc.version}", mono)
+                        v.spacer("f_tsp", .Fill, .Fixed { pt: 1.0 })
+                        v.button_box("fv_add", "+ Add scene", .Hug, .Hug, pri, .AddScene)
+                    }
+                    v.row("f_sub_r", ui.Box { w: .Fill, align: .Center, gap: 10.0 }) { mut v =>
+                        v.row("f_views", ui.Box { w: .Hug, gap: 2.0, pad: ui.Insets.all(2.0), style: seg_st }) { mut v =>
+                            v.button_box("fv_sc", "Script", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.film_view == .Script)), .SetFilmView { view: .Script })
+                            v.button_box("fv_bd", "Storyboard", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.film_view == .Storyboard)), .SetFilmView { view: .Storyboard })
+                            v.button_box("fv_sh", "Shot Pipeline", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.film_view == .ShotPipeline)), .SetFilmView { view: .ShotPipeline })
+                            v.button_box("fv_dl", "Dailies", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.film_view == .Dailies)), .SetFilmView { view: .Dailies })
+                        }
+                        v.spacer("f_ssp", .Fill, .Fixed { pt: 1.0 })
+                        v.row("f_scenes_bar", ui.Box { w: .Hug, align: .Center, gap: 3.0 }) { mut v =>
+                            v.text("fsb_l", "Scenes", faint)
+                            for sci in 0..s.film_doc.scenes.len() {
+                                let scn = s.film_doc.scenes[sci]
+                                v.button_box("fsb_$sci", "SC ${scn.number}", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.scene_idx == sci)), .SelectScene { idx: sci })
+                            }
+                        }
                     }
                 }
-                v.row("f_scenes_bar", ui.Box { w: .Fill, align: .Center, gap: 4.0 }) { mut v =>
-                    v.text("fsb_l", "Scenes", faint)
-                    for sci in 0..s.film_doc.scenes.len() {
-                        let scn = s.film_doc.scenes[sci]
-                        v.button_box("fsb_$sci", "SC ${scn.number}", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.scene_idx == sci)), .SelectScene { idx: sci })
-                    }
-                }
-            }
-            producer_studio.theme.divider_h(mut v, "f_div", p)
+                producer_studio.theme.divider_h(mut v, "f_div", p)
 
-            match s.film_view {
-                .Script => {
-                    v.row("f_body", ui.Box { w: .Fill, gap: 20.0 }) { mut v =>
-                        v.col("f_ed", ui.Box { w: .Fill, max_w: 760.0, gap: 12.0 }) { mut v =>
-                            v.text("fe_h", "Slugline", lbl)
-                            producer_studio.theme.inset_text_field(mut v, "in_slug", "EXT. LOCATION - TIME", s.slug_field, 32.0, p, |move change| .SlugChange { change })
-                            v.text("fe_f", "Framing & camera", lbl)
-                            producer_studio.theme.inset_text_field(mut v, "in_frame", "Lens and camera direction", s.framing_field, 32.0, p, |move change| .FramingChange { change })
-                            v.text("fe_a", "Action", lbl)
-                            producer_studio.theme.inset_text_field(mut v, "in_act", "Visual action beat", s.action_field, 48.0, p, |move change| .ActionChange { change })
-                            v.text("fe_d", "Dialogue", lbl)
-                            producer_studio.theme.inset_text_field(mut v, "in_dial", "Character dialogue", s.dialogue_field, 48.0, p, |move change| .DialogueChange { change })
+                match s.film_view {
+                    .Script => {
+                        v.col("f_ed", ui.Box { w: .Fill, gap: 14.0 }) { mut v =>
+                            if narrow {
+                                v.col("fe_pair_n", ui.Box { w: .Fill, gap: 10.0 }) { mut v =>
+                                    v.col("fe_sl_n", ui.Box { w: .Fill, gap: 5.0 }) { mut v =>
+                                        v.text("fe_h", "Slugline", lbl)
+                                        producer_studio.theme.inset_text_field(mut v, "in_slug", "EXT. LOCATION - TIME", s.slug_field, 32.0, p, |move change| .SlugChange { change })
+                                    }
+                                    v.col("fe_fr_n", ui.Box { w: .Fill, gap: 5.0 }) { mut v =>
+                                        v.text("fe_f", "Framing & camera", lbl)
+                                        producer_studio.theme.inset_text_field(mut v, "in_frame", "Lens and camera direction", s.framing_field, 32.0, p, |move change| .FramingChange { change })
+                                    }
+                                }
+                            } else {
+                                v.row("fe_pair", ui.Box { w: .Fill, gap: 14.0 }) { mut v =>
+                                    v.col("fe_sl", ui.Box { w: .Fill, gap: 5.0 }) { mut v =>
+                                        v.text("fe_h", "Slugline", lbl)
+                                        producer_studio.theme.inset_text_field(mut v, "in_slug", "EXT. LOCATION - TIME", s.slug_field, 32.0, p, |move change| .SlugChange { change })
+                                    }
+                                    v.col("fe_fr", ui.Box { w: .Fill, gap: 5.0 }) { mut v =>
+                                        v.text("fe_f", "Framing & camera", lbl)
+                                        producer_studio.theme.inset_text_field(mut v, "in_frame", "Lens and camera direction", s.framing_field, 32.0, p, |move change| .FramingChange { change })
+                                    }
+                                }
+                            }
+                            v.col("fe_ac_w", ui.Box { w: .Fill, gap: 5.0 }) { mut v =>
+                                v.text("fe_a", "Action", lbl)
+                                producer_studio.theme.inset_text_field(mut v, "in_act", "Visual action beat", s.action_field, 52.0, p, |move change| .ActionChange { change })
+                            }
+                            v.col("fe_dl_w", ui.Box { w: .Fill, gap: 5.0 }) { mut v =>
+                                v.text("fe_d", "Dialogue", lbl)
+                                producer_studio.theme.inset_text_field(mut v, "in_dial", "Character dialogue", s.dialogue_field, 52.0, p, |move change| .DialogueChange { change })
+                            }
+                            producer_studio.theme.divider_h(mut v, "fe_dv", p)
                             v.row("fe_btns", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
                                 v.button_box("f_save", if s.film_dirty { "Save *" } else { "Save scene" }, .Hug, .Hug, pri, .SaveFilm)
                                 v.button_box("f_undo", "Undo", .Hug, .Hug, subtle, .UndoFilm)
                                 v.button_box("f_ppm", "Export .ppm", .Hug, .Hug, subtle, .ExportContactSheet)
+                                v.spacer("fe_bsp", .Fill, .Fixed { pt: 1.0 })
                                 if s.confirm_delete_scene {
-                                    v.button_box("f_del_y", "Confirm delete", .Hug, .Hug, v.style(ui.Style { bg: .Some(p.rec), color: .Some(ui.Color.from_rgb(0xFFFFFFu32, 1.0)), radius: 8.0, pad: ui.Insets.xy(12.0, 6.5), font: producer_studio.theme.font_center(12.0, true) }), .ConfirmDeleteScene)
+                                    v.button_box("f_del_y", "Confirm delete", .Hug, .Hug, v.style(ui.Style { bg: .Some(p.rec), color: .Some(ui.Color.from_rgb(0xFFFFFFu32, 1.0)), radius: 8.0, pad: ui.Insets.xy(12.0, 5.5), font: producer_studio.theme.font_center(12.0, true) }), .ConfirmDeleteScene)
                                     v.button_box("f_del_n", "Cancel", .Hug, .Hug, subtle, .CancelDeleteScene)
                                 } else {
                                     v.button_box("f_del", "Delete scene", .Hug, .Hug, v.style(producer_studio.theme.quiet_btn_style(p)), .AskDeleteScene)
@@ -428,31 +455,32 @@ pub fn draw_film(
                             }
                         }
                     }
-                }
-                .Storyboard => {
-                    let avail = if narrow { vw - 40.0 } else { vw - 48.0 }
-                    let cw = if narrow { avail } else { std.num.max<f32>(220.0, (avail - 16.0) * 0.5) }
-                    let n = s.film_doc.scenes.len()
-                    let i: u64 = 0
-                    while i < n {
-                        v.row("sbr_$i", ui.Box { w: .Fill, gap: 16.0 }) { mut v =>
-                            draw_storyboard_card(i, s.film_doc.scenes[i], i == s.scene_idx, scene_preview_img(s, i), cw, p, mut v)
-                            if !narrow && i + 1 < n {
-                                draw_storyboard_card(i + 1, s.film_doc.scenes[i + 1], (i + 1) == s.scene_idx, scene_preview_img(s, i + 1), cw, p, mut v)
-                            } else if !narrow {
-                                v.spacer("sb_pad_$i", .Fill, .Fixed { pt: 1.0 })
+                    .Storyboard => {
+                        let avail = if narrow { vw - 36.0 } else { std.num.clamp<f32>(vw - 88.0, 600.0, 800.0) }
+                        let cw = if narrow { avail } else { std.num.max<f32>(220.0, (avail - 16.0) * 0.5) }
+                        let n = s.film_doc.scenes.len()
+                        let i: u64 = 0
+                        while i < n {
+                            v.row("sbr_$i", ui.Box { w: .Fill, gap: 16.0 }) { mut v =>
+                                draw_storyboard_card(i, s.film_doc.scenes[i], i == s.scene_idx, scene_preview_img(s, i), cw, p, mut v)
+                                if !narrow && i + 1 < n {
+                                    draw_storyboard_card(i + 1, s.film_doc.scenes[i + 1], (i + 1) == s.scene_idx, scene_preview_img(s, i + 1), cw, p, mut v)
+                                } else if !narrow {
+                                    v.spacer("sb_pad_$i", .Fill, .Fixed { pt: 1.0 })
+                                }
                             }
+                            i += if narrow { 1u64 } else { 2u64 }
                         }
-                        i += if narrow { 1u64 } else { 2u64 }
+                    }
+                    .ShotPipeline => {
+                        producer_studio.views_pipeline.draw_shot_pipeline(s, p, vw, mut v)
+                    }
+                    .Dailies => {
+                        producer_studio.views_pipeline.draw_dailies_review(s, p, vw, mut v)
                     }
                 }
-                .ShotPipeline => {
-                    producer_studio.views_pipeline.draw_shot_pipeline(s, p, vw, mut v)
-                }
-                .Dailies => {
-                    producer_studio.views_pipeline.draw_dailies_review(s, p, vw, mut v)
-                }
             }
+            if !narrow { v.spacer("fm_cr", .Fill, .Fixed { pt: 1.0 }) }
         }
     }
 }
@@ -520,6 +548,18 @@ priv fn draw_night_silhouette(mut c: ui.canvas.Ctx, w: f32, h: f32) {
     cv_fill_rect(mut c, 0.0, h * 0.84, w, h * 0.16, ui.Color.from_rgb(0x080C15u32, 1.0))
 }
 
+priv fn timeline_clip_palette(track: str, raw_hex: str, p: producer_studio.theme.Palette) -> (ui.Color, ui.Color, ui.Color, ui.Color) {
+    if track == "Captions" {
+        let fill = ui.Color.mix_srgb(p.panel_raised, p.muted, if p.light { 0.20 } else { 0.16 })
+        return (fill, p.rim_strong, p.muted, p.fg)
+    }
+    let hue = hex_to_color(raw_hex)
+    let base = if p.light { p.sheet } else { p.panel_raised }
+    let fill = ui.Color.mix_srgb(base, hue, if p.light { 0.20 } else { 0.26 })
+    let border = ui.Color.mix_srgb(base, hue, if p.light { 0.72 } else { 0.85 })
+    (fill, border, hue, p.fg)
+}
+
 pub fn draw_timeline(
     s: producer_studio.state.AppState,
     p: producer_studio.theme.Palette,
@@ -527,12 +567,14 @@ pub fn draw_timeline(
     mut v: ui.View<producer_studio.state.Msg>
 ) {
     let narrow = producer_studio.theme.is_narrow(vw)
-    let h1 = v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(20.0) })
+    let h1 = v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(18.0) })
     let quiet = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.0) })
+    let quiet_btn = v.style(producer_studio.theme.quiet_btn_style(p))
     let faint = v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_num(10.5, false) })
     let mono = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_mono(11.0) })
     let subtle = v.style(producer_studio.theme.subtle_btn_style(p))
     let pri = v.style(producer_studio.theme.commit_btn_style(p))
+    let seg_st = v.style(producer_studio.theme.seg_track_style(p))
     let group_st = v.style(producer_studio.theme.group_card_style(p))
     let tw = std.num.clamp<f32>(vw - (if narrow { 134.0 } else { 156.0 }), 176.0, 820.0)
     let mw = std.num.clamp<f32>(vw - (if narrow { 40.0 } else { 88.0 }), 260.0, 362.0)
@@ -546,48 +588,42 @@ pub fn draw_timeline(
     let smpte_now = format_smpte(s.store.timeline_playhead_s, s.store.timeline_fps)
 
     v.scroll("tl_sc", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-        v.col("tl_wrap", ui.Box { w: .Fill, pad: ui.Insets.xy(if narrow { 14.0 } else { 28.0 }, 16.0), gap: 12.0 }) { mut v =>
-            v.col("tl_top_w", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
-                // Compact horizontal media preset strip (replaces inner 250pt Media sidebar)
-                v.row("ed_preset_bar", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
-                    v.text("edpb_l", "Preset", v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_strong(11.0) }))
-                    v.button_box("edpb_c", "${s.edit_preset} ▾", .Hug, .Hug, subtle, .CycleEditPreset)
-                    v.button_box("edpb_q", "Queue", .Hug, .Hug, subtle, .RunSelectiveRerender)
-                    v.spacer("edpb_sp", .Fill, .Fixed { pt: 1.0 })
-                    v.text("edpb_m", "21 connected media tools ready", v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_body(11.0) }))
-                }
-                if narrow {
-                    v.col("tl_top_n", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
-                        v.col("tl_hl", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
-                            v.text("tl_h", "Editor  ·  ${s.store.timeline_fps} fps", h1)
-                            v.text("tl_s", "${s.store.timeline_clips.len()} clips · BPM ${s.bpm}", quiet)
-                        }
-                        v.row("tl_views", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
-                            v.button_box("ev_tl", "Timeline", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.editor_view == .Timeline)), .SetEditorView { view: .Timeline })
-                            v.button_box("ev_mg", "Motion Graph", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.editor_view == .MotionGraph)), .SetEditorView { view: .MotionGraph })
-                            v.button_box("ev_ls", "Lip-Sync", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.editor_view == .LipSync)), .SetEditorView { view: .LipSync })
-                        }
-                        v.row("tl_ex_n", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
-                            v.button_box("ex_otio", ".otio", .Hug, .Hug, subtle, .ExportOtio)
-                            v.button_box("ex_edl", ".edl", .Hug, .Hug, subtle, .ExportEdl)
-                            v.button_box("ex_srt", ".srt", .Hug, .Hug, subtle, .ExportSrt)
-                            v.button_box("ex_mp4", "Export MP4", .Hug, .Hug, pri, .ExportSequenceMp4)
-                        }
-                    }
-                } else {
-                    v.row("tl_top", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
+        v.col("tl_wrap", ui.Box { w: .Fill, pad: ui.Insets.xy(if narrow { 14.0 } else { 24.0 }, 14.0), gap: 12.0 }) { mut v =>
+            // Single merged Framer Editor header row
+            if narrow {
+                v.col("tl_top_n", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
+                    v.col("tl_hl", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
                         v.text("tl_h", "Editor  ·  ${s.store.timeline_fps} fps", h1)
-                        v.row("tl_views", ui.Box { w: .Hug, gap: 4.0, pad: ui.Insets { top: 0.0, right: 0.0, bottom: 0.0, left: 8.0 } }) { mut v =>
-                            v.button_box("ev_tl", "Timeline", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.editor_view == .Timeline)), .SetEditorView { view: .Timeline })
-                            v.button_box("ev_mg", "Motion Graph", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.editor_view == .MotionGraph)), .SetEditorView { view: .MotionGraph })
-                            v.button_box("ev_ls", "Lip-Sync", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.editor_view == .LipSync)), .SetEditorView { view: .LipSync })
-                        }
-                        v.spacer("tl_tsp", .Fill, .Fixed { pt: 1.0 })
-                        v.button_box("ex_otio", ".otio", .Hug, .Hug, subtle, .ExportOtio)
-                        v.button_box("ex_edl", ".edl", .Hug, .Hug, subtle, .ExportEdl)
-                        v.button_box("ex_srt", ".srt", .Hug, .Hug, subtle, .ExportSrt)
+                        v.text("tl_s", "${s.store.timeline_clips.len()} clips · BPM ${s.bpm}", quiet)
+                    }
+                    v.row("tl_views", ui.Box { w: .Hug, gap: 2.0, pad: ui.Insets.all(2.0), style: seg_st }) { mut v =>
+                        v.button_box("ev_tl", "Timeline", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.editor_view == .Timeline)), .SetEditorView { view: .Timeline })
+                        v.button_box("ev_mg", "Motion Graph", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.editor_view == .MotionGraph)), .SetEditorView { view: .MotionGraph })
+                        v.button_box("ev_ls", "Lip-Sync", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.editor_view == .LipSync)), .SetEditorView { view: .LipSync })
+                    }
+                    v.row("tl_ex_n", ui.Box { w: .Fill, gap: 5.0 }) { mut v =>
+                        v.button_box("ex_otio", ".otio", .Hug, .Hug, quiet_btn, .ExportOtio)
+                        v.button_box("ex_edl", ".edl", .Hug, .Hug, quiet_btn, .ExportEdl)
+                        v.button_box("ex_srt", ".srt", .Hug, .Hug, quiet_btn, .ExportSrt)
                         v.button_box("ex_mp4", "Export MP4", .Hug, .Hug, pri, .ExportSequenceMp4)
                     }
+                }
+            } else {
+                v.row("tl_top", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
+                    v.text("tl_h", "Editor", h1)
+                    v.text("tl_fps", "${s.store.timeline_fps} fps", mono)
+                    v.row("tl_views", ui.Box { w: .Hug, gap: 2.0, pad: ui.Insets.all(2.0), style: seg_st }) { mut v =>
+                        v.button_box("ev_tl", "Timeline", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.editor_view == .Timeline)), .SetEditorView { view: .Timeline })
+                        v.button_box("ev_mg", "Motion Graph", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.editor_view == .MotionGraph)), .SetEditorView { view: .MotionGraph })
+                        v.button_box("ev_ls", "Lip-Sync", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.editor_view == .LipSync)), .SetEditorView { view: .LipSync })
+                    }
+                    v.spacer("tl_tsp", .Fill, .Fixed { pt: 1.0 })
+                    v.button_box("edpb_c", "${s.edit_preset} ▾", .Hug, .Hug, subtle, .CycleEditPreset)
+                    v.button_box("edpb_q", "Queue", .Hug, .Hug, quiet_btn, .RunSelectiveRerender)
+                    v.col("tl_ex_sw", ui.Box { h: .Fixed { pt: 16.0 }, pad: ui.Insets.xy(2.0, 0.0) }) { mut v => producer_studio.theme.divider_v(mut v, "tl_ex_s", p) }
+                    v.button_box("ex_otio", ".otio", .Hug, .Hug, quiet_btn, .ExportOtio)
+                    v.button_box("ex_edl", ".edl", .Hug, .Hug, quiet_btn, .ExportEdl)
+                    v.button_box("ex_srt", ".srt", .Hug, .Hug, quiet_btn, .ExportSrt)
                 }
             }
             if s.editor_view == .MotionGraph {
@@ -599,16 +635,16 @@ pub fn draw_timeline(
                 return
             }
 
-            // 16:9 Program Video Monitor + SMPTE Timecode & Editorial Bar
+            // 16:9 Program Video Monitor + SMPTE Timecode & Grouped Transport Bar
             v.col("ed_mon_card", ui.Box { w: .Fill, style: group_st }) { mut v =>
                 v.col("ed_mon_mat", ui.Box {
                     w: .Fill
                     align: .Center
                     justify: .Center
-                    pad: ui.Insets.xy(12.0, 8.0)
-                    style: v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x040406u32, 1.0)) })
+                    pad: ui.Insets.xy(14.0, 10.0)
+                    style: v.style(ui.Style { bg: .Some(if p.light { p.art_bg } else { p.canvas }) })
                 }) { mut v =>
-                    v.stack("ed_mon_st", ui.Box { w: .Fixed { pt: mw }, h: .Fixed { pt: mh }, style: v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x050507u32, 1.0)), clip_children: true }) }) { mut v =>
+                    v.stack("ed_mon_st", ui.Box { w: .Fixed { pt: mw }, h: .Fixed { pt: mh }, style: v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x050507u32, 1.0)), border: .Some(p.border), border_w: 1.0, radius: 8.0, clip_children: true }) }) { mut v =>
                         if s.empty_monitor == "black" {
                             v.rect("ed_mon_blk", ui.Box { w: .Fixed { pt: mw }, h: .Fixed { pt: mh }, style: v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x050507u32, 1.0)) }) })
                         } else if s.empty_monitor == "night" {
@@ -636,16 +672,16 @@ pub fn draw_timeline(
                 if narrow {
                     v.col("ed_mon_bar_n", ui.Box { w: .Fill, gap: 6.0, pad: ui.Insets.xy(12.0, 8.0) }) { mut v =>
                         v.row("ed_mb_l", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
-                            producer_studio.icons.draw_dot(mut v, "ed_mdot", 7.0, act_col)
+                            producer_studio.icons.draw_dot(mut v, "ed_mdot", 6.5, act_col)
                             v.text("ed_mclip", "$act_track · $act_label", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.0) }))
                             v.spacer("ed_mlsp", .Fill, .Fixed { pt: 1.0 })
                             v.text("ed_mtc", "$smpte_now", mono)
                         }
-                        v.row("ed_mb_r", ui.Box { w: .Fill, align: .Center, gap: 5.0 }) { mut v =>
-                            v.button_box("ph_m1", "−1s", .Hug, .Hug, subtle, .StepPlayhead { delta: -1.0 })
-                            v.button_box("ph_l", "−0.5s", .Hug, .Hug, subtle, .StepPlayhead { delta: -0.5 })
-                            v.button_box("ph_r", "+0.5s", .Hug, .Hug, subtle, .StepPlayhead { delta: 0.5 })
-                            v.button_box("ph_p1", "+1s", .Hug, .Hug, subtle, .StepPlayhead { delta: 1.0 })
+                        v.row("ed_mb_r", ui.Box { w: .Hug, align: .Center, gap: 2.0, pad: ui.Insets.all(2.0), style: seg_st }) { mut v =>
+                            v.button_box("ph_m1", "−1s", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, false)), .StepPlayhead { delta: -1.0 })
+                            v.button_box("ph_l", "−0.5s", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, false)), .StepPlayhead { delta: -0.5 })
+                            v.button_box("ph_r", "+0.5s", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, false)), .StepPlayhead { delta: 0.5 })
+                            v.button_box("ph_p1", "+1s", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, false)), .StepPlayhead { delta: 1.0 })
                         }
                         v.row("ed_mb_r2", ui.Box { w: .Fill, align: .Center, gap: 5.0 }) { mut v =>
                             v.button_box("tl_sp", "Split", .Hug, .Hug, subtle, .SplitClipAtPlayhead)
@@ -656,15 +692,17 @@ pub fn draw_timeline(
                     }
                 } else {
                     v.row("ed_mon_bar", ui.Box { w: .Fill, align: .Center, gap: 8.0, pad: ui.Insets.xy(14.0, 8.0) }) { mut v =>
-                        producer_studio.icons.draw_dot(mut v, "ed_mdot", 7.0, act_col)
+                        producer_studio.icons.draw_dot(mut v, "ed_mdot", 6.5, act_col)
                         v.text("ed_mclip", "$act_track · $act_label", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.0) }))
                         v.text("ed_mtc", "$smpte_now / 00:00:20:00", mono)
                         v.spacer("ed_mb_sp", .Fill, .Fixed { pt: 1.0 })
+                        v.row("ed_mb_sc", ui.Box { w: .Hug, align: .Center, gap: 2.0, pad: ui.Insets.all(2.0), style: seg_st }) { mut v =>
+                            v.button_box("ph_m1", "−1s", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, false)), .StepPlayhead { delta: -1.0 })
+                            v.button_box("ph_l", "−0.5s", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, false)), .StepPlayhead { delta: -0.5 })
+                            v.button_box("ph_r", "+0.5s", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, false)), .StepPlayhead { delta: 0.5 })
+                            v.button_box("ph_p1", "+1s", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, false)), .StepPlayhead { delta: 1.0 })
+                        }
                         v.row("ed_mb_r", ui.Box { w: .Hug, align: .Center, gap: 5.0 }) { mut v =>
-                            v.button_box("ph_m1", "−1s", .Hug, .Hug, subtle, .StepPlayhead { delta: -1.0 })
-                            v.button_box("ph_l", "−0.5s", .Hug, .Hug, subtle, .StepPlayhead { delta: -0.5 })
-                            v.button_box("ph_r", "+0.5s", .Hug, .Hug, subtle, .StepPlayhead { delta: 0.5 })
-                            v.button_box("ph_p1", "+1s", .Hug, .Hug, subtle, .StepPlayhead { delta: 1.0 })
                             v.button_box("tl_sp", "Split", .Hug, .Hug, subtle, .SplitClipAtPlayhead)
                             v.button_box("tl_rip", "Ripple", .Hug, .Hug, subtle, .EditTimelineOp { op: "ripple", delta: -0.5 })
                             v.button_box("tl_spd", "Speed", .Hug, .Hug, subtle, .EditTimelineOp { op: "speed", delta: 1.25 })
@@ -676,7 +714,7 @@ pub fn draw_timeline(
 
             // Timecode ruler + track headers + GPU canvas
             v.col("tl_deck", ui.Box { w: .Fill, style: group_st }) { mut v =>
-                v.row("tl_ruler", ui.Box { w: .Fill, align: .Center, pad: ui.Insets.xy(12.0, 6.0), style: v.style(ui.Style { bg: .Some(p.field) }) }) { mut v =>
+                v.row("tl_ruler", ui.Box { w: .Fill, align: .Center, pad: ui.Insets.xy(12.0, 6.0), style: v.style(ui.Style { bg: .Some(producer_studio.theme.seg_track_bg(p)) }) }) { mut v =>
                     v.spacer("tlr_l", .Fixed { pt: 62.0 }, .Fixed { pt: 1.0 })
                     v.row("tlr_tc", ui.Box { w: .Fixed { pt: tw }, align: .Center }) { mut v =>
                         if narrow {
@@ -705,12 +743,14 @@ pub fn draw_timeline(
                         v.spacer("ths3", .Fixed { pt: 1.0 }, .Fill)
                         v.text("th_cp", "Captions", v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_strong(11.5) }))
                     }
-                    let tl_bg = v.style(ui.Style { bg: .Some(p.field), border: .Some(p.border), border_w: 1.0, radius: 8.0 })
+                    let track_bg = producer_studio.theme.seg_track_bg(p)
+                    let tl_bg = v.style(ui.Style { bg: .Some(track_bg), border: .Some(p.border), border_w: 1.0, radius: 8.0 })
                     let total_s: f32 = 20.0
                     let sec_w = tw / total_s
                     v.stack("tl_cv_stack", ui.Box { w: .Fixed { pt: tw }, h: .Fixed { pt: 192.0 } }) { mut v =>
                         v.canvas_static_styled("tl_cv", ui.Size { w: tw, h: 192.0 }, tl_bg) { mut c =>
-                            let grid_st = ui.canvas.StrokeStyle { width: 1.0, ink: p.border }
+                            let grid_col = ui.Color.mix_srgb(track_bg, p.border, 0.70)
+                            let grid_st = ui.canvas.StrokeStyle { width: 1.0, ink: grid_col }
                             let bs: f32 = 0.0
                             while bs <= total_s {
                                 let gx = bs * sec_w
@@ -721,30 +761,33 @@ pub fn draw_timeline(
                                 let ly = 18.0 + li.to_f32() * 42.0
                                 c.line(ui.canvas.Pt { x: 0.0, y: ly + 34.0 }, ui.canvas.Pt { x: tw, y: ly + 34.0 }, grid_st)
                             }
-                            let wave_st = ui.canvas.StrokeStyle { width: 1.6, ink: ui.Color.from_rgb(0x0B2E18u32, 0.72) }
+                            let base_wave = if p.light { p.sheet } else { p.panel_raised }
                             for ci in 0..s.store.timeline_clips.len() {
                                 let cl = s.store.timeline_clips[ci]
                                 let lane: f32 = if cl.track == "V1" { 0.0 } else if cl.track == "V2" { 1.0 } else if cl.track == "A1" { 2.0 } else { 3.0 }
                                 let cx = cl.start_s * sec_w
                                 let cw = std.num.max<f32>(16.0, cl.duration_s * sec_w)
                                 let cy = 20.0 + lane * 42.0
-                                let col = if cl.track == "Captions" && p.light { ui.Color.from_rgb(0x4A433Bu32, 1.0) } else { hex_to_color(cl.color) }
-                                cv_fill_rect(mut c, cx, cy, cw, 28.0, col)
+                                let (fill_col, rim_col, bar_col, _txt) = timeline_clip_palette(cl.track, cl.color, p)
+                                cv_fill_rect(mut c, cx, cy, cw, 28.0, fill_col)
                                 if cl.track == "A1" && cw > 16.0 {
-                                    let bars: u64 = 32
-                                    let inner_w = cw - 8.0
+                                    let wave_st = ui.canvas.StrokeStyle { width: 1.4, ink: ui.Color.mix_srgb(base_wave, bar_col, 0.55) }
+                                    let inner_w = cw - 10.0
+                                    let bars = std.num.clamp<u64>(std.f32.floor(inner_w / 4.5).to_u64(), 12u64, 120u64)
                                     let step_x = inner_w / bars.to_f32()
                                     let mid_y = cy + 14.0
                                     for bi in 0..bars {
                                         let t = bi.to_f32() * 0.45
                                         let raw = 0.25 + 0.40 * std.f32.abs(std.f32.sin(t * 1.7 + 0.3)) + 0.35 * std.f32.abs(std.f32.cos(t * 3.1))
-                                        let amp = std.num.clamp<f32>(raw * 11.0, 2.0, 11.0)
-                                        let bx = cx + 4.0 + (bi.to_f32() + 0.5) * step_x
+                                        let amp = std.num.clamp<f32>(raw * 10.0, 2.0, 10.0)
+                                        let bx = cx + 6.0 + (bi.to_f32() + 0.5) * step_x
                                         c.line(ui.canvas.Pt { x: bx, y: mid_y - amp }, ui.canvas.Pt { x: bx, y: mid_y + amp }, wave_st)
                                     }
                                 }
+                                cv_stroke_rect(mut c, cx, cy, cw, 28.0, 1.1, rim_col)
+                                cv_fill_rect(mut c, cx, cy, 3.0, 28.0, bar_col)
                                 if ci == s.clip_idx {
-                                    cv_stroke_rect(mut c, cx, cy, cw, 28.0, 1.5, p.fg)
+                                    cv_stroke_rect(mut c, cx, cy, cw, 28.0, 1.6, p.fg)
                                 }
                             }
                             let phx = s.store.timeline_playhead_s * sec_w
@@ -758,31 +801,22 @@ pub fn draw_timeline(
                             let cw = std.num.max<f32>(16.0, cl.duration_s * sec_w)
                             if cw < 42.0 { continue }
                             let cy = 20.0 + lane * 42.0
-                            let raw_max = std.f32.floor((cw - 14.0) / 6.2).to_u64()
+                            let raw_max = std.f32.floor((cw - 16.0) / 6.2).to_u64()
                             let max_chars: u64 = if raw_max < 4 { 4 } else { raw_max }
                             let lbl_txt = if cl.label.len() > max_chars { "${cl.label[0..(max_chars - 1)]}…" } else { cl.label.clone() }
-                            let txt_ink = if cl.track == "Captions" && !p.light {
-                                ui.Color.from_rgb(0x14161Bu32, 1.0)
-                            } else {
-                                ui.Color.from_rgb(0xFFFFFFu32, 1.0)
-                            }
-                            let label_w = std.num.max<f32>(20.0, cw - 10.0)
-                            let pill_bg = if cl.track == "A1" {
-                                ui.Color.from_rgb(0x0B2E18u32, 0.56)
-                            } else {
-                                ui.Color.clear()
-                            }
+                            let (_f, _r, _b, txt_ink) = timeline_clip_palette(cl.track, cl.color, p)
+                            let label_w = std.num.max<f32>(20.0, cw - 12.0)
                             v.col("tl_cl_pos_$ci", ui.Box {
                                 w: .Fixed { pt: tw }
                                 h: .Fixed { pt: 192.0 }
-                                pad: ui.Insets { top: cy + 5.0, left: cx + 5.0, right: 0.0, bottom: 0.0 }
+                                pad: ui.Insets { top: cy + 5.0, left: cx + 7.0, right: 0.0, bottom: 0.0 }
                             }) { mut v =>
                                 v.row("tl_cl_hit_$ci", ui.Box {
                                     w: .Fixed { pt: label_w }
                                     h: .Fixed { pt: 18.0 }
                                     align: .Center
-                                    pad: ui.Insets.xy(if cl.track == "A1" { 4.0 } else { 2.0 }, 0.0)
-                                    style: v.style(ui.Style { bg: .Some(pill_bg), radius: 3.0 })
+                                    pad: ui.Insets.xy(2.0, 0.0)
+                                    style: v.style(ui.Style { bg: .Some(ui.Color.clear()), radius: 3.0 })
                                 }) { mut v =>
                                     v.on_click(.SelectClip { idx: ci })
                                     v.text("tl_cl_tx_$ci", lbl_txt, v.style(ui.Style { color: .Some(txt_ink), font: producer_studio.theme.font_strong(10.5) }))
@@ -796,14 +830,16 @@ pub fn draw_timeline(
             if narrow {
                 v.col("tl_ease_n", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
                     v.row("tl_en1", ui.Box { w: .Fill, align: .Center, gap: 6.0 }) { mut v =>
-                        v.text("e_lbl", "Ease:", quiet)
-                        for i in 0..3u64 {
-                            v.button_box("ez_$i", eases[i], .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, i == s.ease_idx)), .SelectEase { idx: i })
+                        v.text("e_lbl", "Ease", quiet)
+                        v.row("tl_eseg1", ui.Box { w: .Hug, align: .Center, gap: 2.0, pad: ui.Insets.all(2.0), style: seg_st }) { mut v =>
+                            for i in 0..3u64 {
+                                v.button_box("ez_$i", eases[i], .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, i == s.ease_idx)), .SelectEase { idx: i })
+                            }
                         }
                     }
-                    v.row("tl_en2", ui.Box { w: .Fill, align: .Center, gap: 6.0 }) { mut v =>
+                    v.row("tl_en2", ui.Box { w: .Hug, align: .Center, gap: 2.0, pad: ui.Insets.all(2.0), style: seg_st }) { mut v =>
                         for i in 3..6u64 {
-                            v.button_box("ez_$i", eases[i], .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, i == s.ease_idx)), .SelectEase { idx: i })
+                            v.button_box("ez_$i", eases[i], .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, i == s.ease_idx)), .SelectEase { idx: i })
                         }
                     }
                     v.row("tl_en3", ui.Box { w: .Fill, align: .Center, gap: 6.0 }) { mut v =>
@@ -814,10 +850,12 @@ pub fn draw_timeline(
                     }
                 }
             } else {
-                v.row("tl_ease_row", ui.Box { w: .Fill, align: .Center, gap: 6.0 }) { mut v =>
-                    v.text("e_lbl", "Ease:", quiet)
-                    for i in 0..6u64 {
-                        v.button_box("ez_$i", eases[i], .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, i == s.ease_idx)), .SelectEase { idx: i })
+                v.row("tl_ease_row", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
+                    v.text("e_lbl", "Ease", quiet)
+                    v.row("tl_eseg", ui.Box { w: .Hug, align: .Center, gap: 2.0, pad: ui.Insets.all(2.0), style: seg_st }) { mut v =>
+                        for i in 0..6u64 {
+                            v.button_box("ez_$i", eases[i], .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, i == s.ease_idx)), .SelectEase { idx: i })
+                        }
                     }
                     v.spacer("bpm_sp", .Fill, .Fixed { pt: 1.0 })
                     v.text("bpm_t", "${s.bpm} BPM", mono)

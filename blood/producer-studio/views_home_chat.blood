@@ -296,10 +296,13 @@ priv fn report_link(
     p: producer_studio.theme.Palette,
     mut v: ui.View<producer_studio.state.Msg>
 ) {
-    v.col(key, ui.Box { w: .Hug, gap: 1.0, style: v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(p.hover), radius: 4.0, pad: ui.Insets.xy(2.0, 1.0) }) }) { mut v =>
+    v.row(key, ui.Box {
+        w: .Hug
+        align: .Center
+        style: v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(p.hover), radius: 6.0, pad: ui.Insets.xy(6.0, 3.0) })
+    }) { mut v =>
         v.on_click(.GoRoom { room: target })
-        v.text("${key}_t", "$label ↗", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.5) }))
-        v.rect("${key}_u", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(p.muted) }) })
+        v.text("${key}_t", "$label ↗", v.style(ui.Style { color: .Some(p.accent_text), font: producer_studio.theme.font_strong(12.0) }))
     }
 }
 
@@ -321,16 +324,16 @@ pub fn draw_home(
     let ctx_pill_st = v.style(ui.Style {
         bg: .Some(p.panel_raised)
         hover_bg: .Some(p.hover)
-        border: .Some(p.rim)
+        border: .Some(p.border)
         border_w: 1.0
         radius: 999.0
-        pad: ui.Insets.xy(12.0, 5.0)
+        pad: ui.Insets.xy(10.0, 4.0)
     })
     let comp_st = v.style(ui.Style {
         bg: .Some(p.field)
-        border: .Some(p.rim)
+        border: .Some(if p.light { p.rim } else { p.border })
         border_w: 1.0
-        radius: 12.0
+        radius: 13.0
         pad: ui.Insets { top: 8.0, right: 10.0, bottom: 8.0, left: 10.0 }
     })
     let quiet_icon_st = v.style(producer_studio.theme.circle_icon_btn_style(p))
@@ -357,28 +360,28 @@ pub fn draw_home(
 
     v.col("home_root", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { top: 6.0, right: 0.0, bottom: if narrow { 8.0 } else { 14.0 }, left: 0.0 } }) { mut v =>
         // Centered Producer identity emblem + context pill inside the floating work sheet
-        v.col("home_id_wrap", ui.Box { w: .Fill, align: .Center, gap: 10.0, pad: ui.Insets { top: if narrow { 4.0 } else { 8.0 }, right: 0.0, bottom: 10.0, left: 0.0 } }) { mut v =>
+        v.col("home_id_wrap", ui.Box { w: .Fill, align: .Center, gap: 9.0, pad: ui.Insets { top: if narrow { 4.0 } else { 8.0 }, right: 0.0, bottom: 10.0, left: 0.0 } }) { mut v =>
             v.row("home_emblem_bg", ui.Box {
-                w: .Fixed { pt: 46.0 }
-                h: .Fixed { pt: 46.0 }
+                w: .Fixed { pt: 40.0 }
+                h: .Fixed { pt: 40.0 }
                 align: .Center
                 justify: .Center
                 style: v.style(ui.Style {
                     bg: .Some(p.panel_raised)
                     border: .Some(p.border)
                     border_w: 1.0
-                    radius: 999.0
+                    radius: 12.0
                 })
             }) { mut v =>
-                producer_studio.icons.draw_logo_mark(mut v, "home_logo", 30.0)
+                producer_studio.icons.draw_logo_mark(mut v, "home_logo", 24.0)
             }
             v.row("home_ctx_row", ui.Box { w: .Hug, align: .Center, gap: 6.0 }) { mut v =>
                 v.row("home_ctx_pill", ui.Box { w: .Hug, align: .Center, gap: 7.0, style: ctx_pill_st }) { mut v =>
                     v.on_click(.GoRoom { room: .Productions })
-                    producer_studio.icons.draw_logo_mark(mut v, "hcp_lm", 15.0)
-                    v.text("hcp_b", "Producer", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.5) }))
-                    v.text("hcp_p", prod_name, v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.5) }))
-                    producer_studio.icons.draw_icon(mut v, "hcp_ch", .ChevronDown, 11.0, p.faint)
+                    producer_studio.icons.draw_logo_mark(mut v, "hcp_lm", 14.0)
+                    v.text("hcp_b", "Producer", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.0) }))
+                    v.text("hcp_p", prod_name, v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.0) }))
+                    producer_studio.icons.draw_icon(mut v, "hcp_ch", .ChevronDown, 10.5, p.faint)
                 }
                 producer_studio.theme.neutral_icon_btn(mut v, "hc_cv", .Brush, 28.0, 13.5, p.muted, .GoRoom { room: .SceneCanvas }, quiet_icon_st)
                 producer_studio.theme.neutral_icon_btn(mut v, "hc_lv", .Broadcast, 28.0, 13.5, if s.obs_live_active { p.ok } else { p.muted }, .GoRoom { room: .Live }, quiet_icon_st)
@@ -391,10 +394,11 @@ pub fn draw_home(
                 v.spacer("hl", .Fill, .Fixed { pt: 1.0 })
                 v.row("home_feed_row", ui.Box { w: .Fixed { pt: feed_w }, gap: if narrow { 0.0 } else { 18.0 } }) { mut v =>
                     if !narrow {
-                        v.canvas_static("home_ticks", ui.Size { w: 12.0, h: 420.0 }) { mut c =>
-                            let tick_st = ui.canvas.StrokeStyle { width: 1.0, ink: p.border }
+                        let tick_col = ui.Color.mix_srgb(p.sheet, p.border, 0.72)
+                        v.canvas_static("home_ticks", ui.Size { w: 12.0, h: 340.0 }) { mut c =>
+                            let tick_st = ui.canvas.StrokeStyle { width: 1.0, ink: tick_col }
                             let ty: f32 = 8.0
-                            while ty < 410.0 {
+                            while ty < 332.0 {
                                 let w_t: f32 = if (ty.to_i32() % 40) == 8 { 7.0 } else { 4.0 }
                                 c.line(ui.canvas.Pt { x: 0.0, y: ty }, ui.canvas.Pt { x: w_t, y: ty }, tick_st)
                                 ty += 8.0
@@ -402,7 +406,7 @@ pub fn draw_home(
                         }
                     }
 
-                    v.col("home_stream", ui.Box { w: .Fill, gap: 22.0 }) { mut v =>
+                    v.col("home_stream", ui.Box { w: .Fill, gap: 18.0 }) { mut v =>
                         if has_msgs {
                             let idx = th_idx ?? 0u64
                             let th = s.store.threads[idx]
@@ -436,28 +440,32 @@ pub fn draw_home(
                                 } else {
                                     "The capture room is primed in safe synthetic mode. Passive OBS ${s.hw.obs.version_string} probe stays read-only until you press Connect Live OBS."
                                 }, body_st)
-                                v.row("r1_ls", ui.Box { w: .Hug, gap: 14.0 }) { mut v =>
+                                v.row("r1_ls", ui.Box { w: .Hug, gap: 6.0 }) { mut v =>
                                     report_link("r1_lk1", "Open Record & live", .Live, p, mut v)
                                     report_link("r1_lk2", "Devices", .Settings, p, mut v)
                                 }
                             }
 
+                            producer_studio.theme.divider_h(mut v, "rep_d1", p)
+
                             // Report block 2: Cinematographer / Scene Canvas & Film Desk
                             v.col("rep_2", ui.Box { w: .Fill, gap: 7.0 }) { mut v =>
                                 report_header_row("r2_h", .Layers, p.pumpkin, if narrow { "Cinematographer" } else { "Cinematographer reported back" }, "${s.film_doc.title} · ${s.store.scenes.len()} scenes", "Ready", narrow, .SceneCanvas, p, mut v)
                                 v.text("r2_p", "Dusk and Moonlight horizons, camera framing guides, and 16:9 cinema matte are loaded. Every script change stays synced across Storyboard, Shot Pipeline, and Dailies.", body_st)
-                                v.row("r2_ls", ui.Box { w: .Hug, gap: 14.0 }) { mut v =>
+                                v.row("r2_ls", ui.Box { w: .Hug, gap: 6.0 }) { mut v =>
                                     report_link("r2_lk1", "Scene canvas", .SceneCanvas, p, mut v)
                                     report_link("r2_lk2", "Film desk", .Film, p, mut v)
                                     report_link("r2_lk3", "Vector art", .Art, p, mut v)
                                 }
                             }
 
+                            producer_studio.theme.divider_h(mut v, "rep_d2", p)
+
                             // Report block 3: Editor / Timeline & 3D Studio
                             v.col("rep_3", ui.Box { w: .Fill, gap: 7.0 }) { mut v =>
                                 report_header_row("r3_h", .Cube, p.forest, if narrow { "Editor" } else { "Editor reported back" }, "Timeline & 3D Studio · ${s.workflows.len()} workflows", "Ready", narrow, .Timeline, p, mut v)
                                 v.text("r3_p", "Delivered 21 connected media tools, frame-accurate OTIO/EDL/SRT export, 8-stage Blender 5.2 virtual sets, and 89 local MCP tools with zero paid API calls.", body_st)
-                                v.row("r3_ls", ui.Box { w: .Hug, gap: 14.0 }) { mut v =>
+                                v.row("r3_ls", ui.Box { w: .Hug, gap: 6.0 }) { mut v =>
                                     report_link("r3_lk1", "Edit timeline", .Timeline, p, mut v)
                                     report_link("r3_lk2", "3D Studio", .Workflows, p, mut v)
                                     report_link("r3_lk3", "Video scopes", .Scopes, p, mut v)
@@ -497,9 +505,7 @@ pub fn draw_home(
                         }
                     }
                     producer_studio.theme.neutral_icon_btn(mut v, "comp_mic", if s.mic_muted { .MicOff } else { .Mic }, 28.0, 14.0, if s.mic_muted { p.danger } else { p.muted }, .ToggleMicMute, quiet_icon_st)
-                    if has_text {
-                        producer_studio.theme.neutral_icon_btn(mut v, "comp_send", .ArrowUp, 28.0, 14.0, p.cta_fg, .RunCommand, send_st)
-                    }
+                    producer_studio.theme.neutral_icon_btn(mut v, "comp_send", .ArrowUp, 28.0, 14.0, if has_text { p.cta_fg } else { p.muted }, .RunCommand, send_st)
                 }
 
                 // Quiet micro-footer strip underneath composer
