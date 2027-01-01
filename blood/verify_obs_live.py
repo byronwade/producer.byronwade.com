@@ -159,18 +159,35 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="producer-obs-live-") as raw_td:
         root = Path(raw_td)
         out_mkv = root / "live_smoke.mkv"
-        out_flv = root / "stream_loopback.flv"
-        port = free_loopback_port()
-        canary_key = "PRODUCER_SECRET_CANARY_KEY_987654"
-        rtmp_url = f"rtmp://127.0.0.1:{port}/live"
-        sink_cmd = [
-            "ffmpeg", "-y", "-v", "error",
-            "-listen", "1", "-timeout", "20",
-            "-f", "flv", "-i", f"{rtmp_url}/{canary_key}",
-            "-c", "copy", str(out_flv),
-        ]
-        sink = subprocess.Popen(
-            sink_cmd,
+        out_flv_a = root / "stream_loopback_a.flv"
+        out_flv_b = root / "stream_loopback_b.flv"
+        port_a = free_loopback_port()
+        port_b = free_loopback_port()
+        while port_b == port_a:
+            port_b = free_loopback_port()
+        canary_a = "PRODUCER_SECRET_CANARY_KEY_A_987654"
+        canary_b = "PRODUCER_SECRET_CANARY_KEY_B_123456"
+        rtmp_url_a = f"rtmp://127.0.0.1:{port_a}/live"
+        rtmp_url_b = f"rtmp://127.0.0.1:{port_b}/live"
+        sink_a = subprocess.Popen(
+            [
+                "ffmpeg", "-y", "-v", "error",
+                "-listen", "1", "-timeout", "20",
+                "-f", "flv", "-i", f"{rtmp_url_a}/{canary_a}",
+                "-c", "copy", str(out_flv_a),
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        sink_b = subprocess.Popen(
+            [
+                "ffmpeg", "-y", "-v", "error",
+                "-listen", "1", "-timeout", "20",
+                "-f", "flv", "-i", f"{rtmp_url_b}/{canary_b}",
+                "-c", "copy", str(out_flv_b),
+            ],
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
@@ -182,15 +199,18 @@ def main() -> int:
                 [
                     str(APP_EXE),
                     "--obs-live-smoke", str(out_mkv),
-                    "--rtmp-url", rtmp_url,
-                    "--rtmp-key", canary_key,
+                    "--rtmp-url", rtmp_url_a,
+                    "--rtmp-key", canary_a,
+                    "--rtmp-url2", rtmp_url_b,
+                    "--rtmp-key2", canary_b,
                 ],
                 capture_output=True,
                 text=True,
                 timeout=60,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
-            assert canary_key not in proc.stdout and canary_key not in proc.stderr, "Canary stream key leaked in process output!"
+            assert canary_a not in proc.stdout and canary_a not in proc.stderr, "Canary key A leaked!"
+            assert canary_b not in proc.stdout and canary_b not in proc.stderr, "Canary key B leaked!"
             stdout_lines = [ln.strip() for ln in proc.stdout.splitlines() if ln.strip().startswith("{")]
             if not stdout_lines:
                 raise RuntimeError(
@@ -201,26 +221,36 @@ def main() -> int:
             if proc.returncode != 0 or not report.get("passed"):
                 raise RuntimeError(f"OBS live smoke failed (rc={proc.returncode}): {report}")
 
-            sink_out, sink_err = sink.communicate(timeout=15)
-            if sink.returncode != 0:
-                raise RuntimeError(f"FFmpeg RTMP loopback sink failed (rc={sink.returncode}): {sink_out!r} {sink_err!r}")
+            sa_out, sa_err = sink_a.communicate(timeout=15)
+            sb_out, sb_err = sink_b.communicate(timeout=15)
+            if sink_a.returncode != 0:
+                raise RuntimeError(f"FFmpeg RTMP sink A failed (rc={sink_a.returncode}): {sa_out!r} {sa_err!r}")
+            if sink_b.returncode != 0:
+                raise RuntimeError(f"FFmpeg RTMP sink B failed (rc={sink_b.returncode}): {sb_out!r} {sb_err!r}")
         finally:
-            if sink.poll() is None:
-                sink.kill()
-                sink.wait(timeout=5)
+            for sink in (sink_a, sink_b):
+                if sink.poll() is None:
+                    sink.kill()
+                    sink.wait(timeout=5)
 
         assert report["frames_received"] >= 10, report
         assert report["non_black_pixels"] > 10000, report
         assert report["measured_fps"] > 10.0, report
         assert isinstance(report.get("encoders"), list) and len(report["encoders"]) >= 1, report
         assert report.get("mic_count", -1) >= 0 and report.get("camera_count", -1) >= 0 and report.get("output_count", -1) >= 0, report
+        assert report.get("display_count", -1) >= 1, report
         assert out_mkv.is_file() and out_mkv.stat().st_size > 4096, (out_mkv, out_mkv.exists())
         app_ffprobe = ffprobe_media(out_mkv, 0.5)
 
         assert report.get("stream_passed") is True, report
         assert int(report.get("stream_bytes", 0)) > 10000, report
-        assert out_flv.is_file() and out_flv.stat().st_size > 4096, (out_flv, out_flv.exists())
-        stream_ffprobe = ffprobe_media(out_flv, 0.5)
+        assert out_flv_a.is_file() and out_flv_a.stat().st_size > 4096, out_flv_a
+        stream_ffprobe_a = ffprobe_media(out_flv_a, 0.5)
+
+        assert report.get("stream2_passed") is True, report
+        assert int(report.get("stream2_bytes", 0)) > 10000, report
+        assert out_flv_b.is_file() and out_flv_b.stat().st_size > 4096, out_flv_b
+        stream_ffprobe_b = ffprobe_media(out_flv_b, 0.5)
 
         assert report.get("replay_passed") is True, report
         replay_dir = Path(report["replay_dir"])
@@ -232,6 +262,8 @@ def main() -> int:
 
     assert not (HERE.parent / "rtmp-services").exists(), "Unexpected rtmp-services dir created in repo root!"
     assert not (HERE / "rtmp-services").exists(), "Unexpected rtmp-services dir created in blood/!"
+    assert not (HERE.parent / "win-capture").exists(), "Unexpected win-capture dir created in repo root!"
+    assert not (HERE / "win-capture").exists(), "Unexpected win-capture dir created in blood/!"
     exes = sorted(p.name for p in HERE.glob("*.exe"))
     assert exes == ["producer-blood.exe", "producer-mcp-blood.exe"], f"Unexpected exe files in blood/: {exes}"
 
@@ -240,10 +272,12 @@ def main() -> int:
         "skipped": False,
         "smoke": report,
         "ffprobe": app_ffprobe,
-        "stream_loopback_ffprobe": stream_ffprobe,
+        "stream_loopback_a_ffprobe": stream_ffprobe_a,
+        "stream_loopback_b_ffprobe": stream_ffprobe_b,
         "replay_ffprobe": replay_ffprobe,
-        "canary_key_leaked": False,
+        "canary_keys_leaked": False,
         "rtmp_services_dir_absent": True,
+        "win_capture_dir_absent": True,
         "mcp_live": mcp_result,
         "blood_exes": exes,
     }, indent=2))

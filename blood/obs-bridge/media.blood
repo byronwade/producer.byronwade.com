@@ -90,6 +90,32 @@ pub extern service NativeWin {
         mut out_congestion: f32,
         mut out_stop_code: i32
     ) -> i32 = "producer_obs_stream_stats"
+    fn obs_stream_start_slot(
+        slot: i32,
+        url: [u8],
+        key: [u8],
+        enc: [u8],
+        bitrate_kbps: u32,
+        mut used_enc_buf: [u8],
+        mut out_used_enc_len: u32,
+        mut err_buf: [u8],
+        mut out_err_len: u32
+    ) -> i32 = "producer_obs_stream_start_slot"
+    fn obs_stream_stop_slot(
+        slot: i32,
+        mut err_buf: [u8],
+        mut out_err_len: u32
+    ) -> i32 = "producer_obs_stream_stop_slot"
+    fn obs_stream_stats_slot(
+        slot: i32,
+        mut out_active: i32,
+        mut out_bytes: u64,
+        mut out_frames: u32,
+        mut out_dropped: i32,
+        mut out_congestion: f32,
+        mut out_stop_code: i32
+    ) -> i32 = "producer_obs_stream_stats_slot"
+    fn obs_stream_stop_all() -> i32 = "producer_obs_stream_stop_all"
     fn obs_replay_start(
         dir: [u8],
         max_secs: u32,
@@ -137,6 +163,33 @@ pub extern service NativeWin {
         mut out_held_db: f32,
         mut out_clipped: i32
     ) -> i32 = "producer_obs_live_mic_db"
+    fn obs_live_attach_display(
+        dev_id: [u8],
+        mut err_buf: [u8],
+        mut out_err_len: u32
+    ) -> i32 = "producer_obs_live_attach_display"
+    fn obs_live_set_mic_db(db: f32) -> i32 = "producer_obs_live_set_mic_db"
+    fn vault_save(
+        state_dir: [u8],
+        name: [u8],
+        secret: [u8],
+        mut err_buf: [u8],
+        mut out_err_len: u32
+    ) -> i32 = "producer_vault_save"
+    fn vault_load(
+        state_dir: [u8],
+        name: [u8],
+        mut out_buf: [u8],
+        mut out_len: u32
+    ) -> i32 = "producer_vault_load"
+    fn vault_delete(
+        state_dir: [u8],
+        name: [u8]
+    ) -> i32 = "producer_vault_delete"
+    fn vault_exists(
+        state_dir: [u8],
+        name: [u8]
+    ) -> i32 = "producer_vault_exists"
 }
 
 @derive(std.Json)
@@ -150,6 +203,7 @@ pub struct LiveDevicesReport {
     pub cameras: Vec<LiveDevice>
     pub microphones: Vec<LiveDevice>
     pub outputs: Vec<LiveDevice>
+    pub displays: Vec<LiveDevice>
     pub encoders: Vec<str>
 }
 
@@ -164,7 +218,7 @@ pub struct LiveStreamStats {
 }
 
 pub fn empty_live_devices() -> LiveDevicesReport {
-    LiveDevicesReport { cameras: [], microphones: [], outputs: [], encoders: [] }
+    LiveDevicesReport { cameras: [], microphones: [], outputs: [], displays: [], encoders: [] }
 }
 
 pub struct RgbaImage {
@@ -404,13 +458,56 @@ pub fn obs_live_stream_stop() -> Result<(), str> needs { NativeWin } {
 }
 
 pub fn obs_live_stream_stats() -> LiveStreamStats needs { NativeWin } {
+    obs_live_stream_stats_slot(0)
+}
+
+pub fn obs_live_stream_start_slot(slot: i32, server_url: str, stream_key: str, encoder_id: str, bitrate_kbps: u32) -> Result<str, str> needs { NativeWin } {
+    let ub = std.bytes.of_str(server_url)
+    let kb = std.bytes.of_str(stream_key)
+    let eb = std.bytes.of_str(encoder_id)
+    let used_buf = Vec.filled<u8>(64, 0)
+    let used_len: u32 = 0
+    let err_buf = Vec.filled<u8>(512, 0)
+    let err_len: u32 = 0
+    let rc = NativeWin.obs_stream_start_slot(
+        slot,
+        ub.view_of(),
+        kb.view_of(),
+        eb.view_of(),
+        bitrate_kbps,
+        mut used_buf.items.slice_mut(0, 64),
+        mut used_len,
+        mut err_buf.items.slice_mut(0, 512),
+        mut err_len
+    )
+    if rc == 1 {
+        let un = std.num.min<u64>(used_len.to_u64(), 64)
+        let enc_str = std.text.from_utf8_slice(used_buf.slice(0, un).view_of()) catch { _ => encoder_id.clone() }
+        return .Ok(enc_str)
+    }
+    let en = std.num.min<u64>(err_len.to_u64(), 512)
+    let msg = std.text.from_utf8_slice(err_buf.slice(0, en).view_of()) catch { _ => "OBS stream failed to start." }
+    .Err(if msg.len() > 0 { msg } else { "OBS stream failed to start." })
+}
+
+pub fn obs_live_stream_stop_slot(slot: i32) -> Result<(), str> needs { NativeWin } {
+    let err_buf = Vec.filled<u8>(512, 0)
+    let err_len: u32 = 0
+    let rc = NativeWin.obs_stream_stop_slot(slot, mut err_buf.items.slice_mut(0, 512), mut err_len)
+    if rc == 1 { return .Ok(()) }
+    let en = std.num.min<u64>(err_len.to_u64(), 512)
+    let msg = std.text.from_utf8_slice(err_buf.slice(0, en).view_of()) catch { _ => "OBS stream stop failed." }
+    .Err(if msg.len() > 0 { msg } else { "OBS stream stop failed." })
+}
+
+pub fn obs_live_stream_stats_slot(slot: i32) -> LiveStreamStats needs { NativeWin } {
     let active: i32 = 0
     let bytes: u64 = 0
     let frames: u32 = 0
     let dropped: i32 = 0
     let cong: f32 = 0.0
     let code: i32 = 0
-    let _ = NativeWin.obs_stream_stats(mut active, mut bytes, mut frames, mut dropped, mut cong, mut code)
+    let _ = NativeWin.obs_stream_stats_slot(slot, mut active, mut bytes, mut frames, mut dropped, mut cong, mut code)
     LiveStreamStats {
         active: active != 0
         total_bytes: bytes
@@ -419,6 +516,10 @@ pub fn obs_live_stream_stats() -> LiveStreamStats needs { NativeWin } {
         congestion: cong
         stop_code: code
     }
+}
+
+pub fn obs_live_stream_stop_all() -> bool needs { NativeWin } {
+    NativeWin.obs_stream_stop_all() != 0
 }
 
 pub fn obs_live_replay_start(dir: str, max_secs: u32, max_mb: u32, encoder_id: str, bitrate_kbps: u32) -> Result<str, str> needs { NativeWin } {
@@ -534,6 +635,58 @@ pub fn obs_live_mic_db() -> Option<(f32, f32, bool)> needs { NativeWin } {
     .Some((smooth, held, clipped != 0))
 }
 
+pub fn obs_live_attach_display(device_id: str) -> Result<(), str> needs { NativeWin } {
+    let db = std.bytes.of_str(device_id)
+    let err_buf = Vec.filled<u8>(512, 0)
+    let err_len: u32 = 0
+    let rc = NativeWin.obs_live_attach_display(db.view_of(), mut err_buf.items.slice_mut(0, 512), mut err_len)
+    if rc == 1 { return .Ok(()) }
+    let en = std.num.min<u64>(err_len.to_u64(), 512)
+    let msg = std.text.from_utf8_slice(err_buf.slice(0, en).view_of()) catch { _ => "Failed to attach display capture." }
+    .Err(if msg.len() > 0 { msg } else { "Failed to attach display capture." })
+}
+
+pub fn obs_live_set_mic_db(db: f32) -> bool needs { NativeWin } {
+    NativeWin.obs_live_set_mic_db(db) != 0
+}
+
+pub fn vault_save(state_dir: str, name: str, secret: str) -> Result<(), str> needs { NativeWin } {
+    let db = std.bytes.of_str(state_dir)
+    let nb = std.bytes.of_str(name)
+    let sb = std.bytes.of_str(secret)
+    let err_buf = Vec.filled<u8>(512, 0)
+    let err_len: u32 = 0
+    let rc = NativeWin.vault_save(db.view_of(), nb.view_of(), sb.view_of(), mut err_buf.items.slice_mut(0, 512), mut err_len)
+    if rc == 1 { return .Ok(()) }
+    let en = std.num.min<u64>(err_len.to_u64(), 512)
+    let msg = std.text.from_utf8_slice(err_buf.slice(0, en).view_of()) catch { _ => "Windows DPAPI vault save failed." }
+    .Err(if msg.len() > 0 { msg } else { "Windows DPAPI vault save failed." })
+}
+
+pub fn vault_load(state_dir: str, name: str) -> Option<str> needs { NativeWin } {
+    let db = std.bytes.of_str(state_dir)
+    let nb = std.bytes.of_str(name)
+    let out_buf = Vec.filled<u8>(2048, 0)
+    let out_len: u32 = 0
+    let rc = NativeWin.vault_load(db.view_of(), nb.view_of(), mut out_buf.items.slice_mut(0, 2048), mut out_len)
+    if rc != 1 || out_len == 0 { return .None }
+    let n = std.num.min<u64>(out_len.to_u64(), 2048)
+    let s = std.text.from_utf8_slice(out_buf.slice(0, n).view_of()) catch { _ => return .None }
+    if s.len() > 0 { .Some(s) } else { .None }
+}
+
+pub fn vault_delete(state_dir: str, name: str) -> bool needs { NativeWin } {
+    let db = std.bytes.of_str(state_dir)
+    let nb = std.bytes.of_str(name)
+    NativeWin.vault_delete(db.view_of(), nb.view_of()) != 0
+}
+
+pub fn vault_exists(state_dir: str, name: str) -> bool needs { NativeWin } {
+    let db = std.bytes.of_str(state_dir)
+    let nb = std.bytes.of_str(name)
+    NativeWin.vault_exists(db.view_of(), nb.view_of()) != 0
+}
+
 pub fn crop_rgba(img: RgbaImage, x0: u32, y0: u32, cw: u32, ch: u32) -> RgbaImage {
     if img.w == 0 || img.h == 0 || x0 >= img.w || y0 >= img.h || cw == 0 || ch == 0 {
         let px = Vec.filled<u8>(4, 0)
@@ -642,4 +795,54 @@ test "crop_rgba_extracts_exact_quadrant" {
     let clamped = crop_rgba(img, 24, 12, 40, 40)
     assert clamped.w == 8 && clamped.h == 6
     assert clamped.rgba.len() == 8 * 6 * 4
+}
+
+test "vault_dpapi_roundtrip_and_zero_plaintext_on_disk" {
+    provide { std.Unsafe, NativeWin, std.sys.Host } {
+        let td = std.r#test.TempDir.with_prefix("producer-vault-test-") catch { _ => {
+            assert false
+            return
+        } }
+        defer { td.close() catch { _ => {} } }
+        let dir = td.path().clone()
+        let canary = "DPAPI_CANARY_STREAM_KEY_448822"
+        assert !vault_exists(dir, "YouTube")
+        let saved = vault_save(dir, "YouTube", canary)
+        assert saved.is_ok()
+        assert vault_exists(dir, "YouTube")
+        let blob_path = std.path.join(std.path.join(dir, "vault"), "youtube.dpapi")
+        let raw_opt = std.sys.Fs.read(blob_path) catch { _ => {
+            assert false
+            return
+        } }
+        assert raw_opt.len() > 16
+        let needle = std.bytes.of_str(canary)
+        let found_plain = false
+        if raw_opt.len() >= needle.len() {
+            let max_i = raw_opt.len() - needle.len()
+            let i = 0u64
+            while i <= max_i {
+                let ok = true
+                let j = 0u64
+                while j < needle.len() {
+                    if raw_opt[i + j] != needle[j] {
+                        ok = false
+                        break
+                    }
+                    j = j + 1u64
+                }
+                if ok {
+                    found_plain = true
+                    break
+                }
+                i = i + 1u64
+            }
+        }
+        assert !found_plain
+        let loaded = vault_load(dir, "YouTube")
+        assert loaded is .Some(v) && v == canary
+        assert vault_delete(dir, "YouTube")
+        assert !vault_exists(dir, "YouTube")
+        assert vault_load(dir, "YouTube").is_none()
+    }
 }

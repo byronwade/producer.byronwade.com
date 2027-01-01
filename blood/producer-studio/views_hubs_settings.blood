@@ -2011,9 +2011,11 @@ pub fn draw_settings(
                                 v.row("sr_eph", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
                                     v.text("sr_ept", "Live RTMP endpoint", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.5) }))
                                     v.spacer("sr_epsp", .Fill, .Fixed { pt: 1.0 })
-                                    producer_studio.theme.badge_pill_filled(mut v, "sr_epb", "In memory only · never saved to disk", p.muted, p.neutral_pill_bg)
-                                    let has_key = s.stream_key_field.value.trim().len() > 0
-                                    producer_studio.theme.badge_pill_filled(mut v, "sr_kstat", if has_key { "Key set" } else { "Empty" }, if has_key { p.ok } else { p.muted }, if has_key { p.ok_bg } else { p.neutral_pill_bg })
+                                    let has_mem_key = s.stream_key_secret.trim().len() > 0
+                                    let has_any_key = has_mem_key || s.stream_key_saved_vault || (s.stream_key_editing && s.stream_key_field.value.trim().len() > 0)
+                                    let vault_badge = if s.stream_key_saved_vault { "Windows DPAPI Vault" } else if has_mem_key { "In memory" } else { "Empty" }
+                                    producer_studio.theme.badge_pill_filled(mut v, "sr_epb", "Encrypted at rest · never plaintext", p.muted, p.neutral_pill_bg)
+                                    producer_studio.theme.badge_pill_filled(mut v, "sr_kstat", vault_badge, if has_any_key { p.ok } else { p.muted }, if has_any_key { p.ok_bg } else { p.neutral_pill_bg })
                                 }
                                 v.col("sr_u_wrap", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
                                     v.text("sr_ul", "Server URL", lbl)
@@ -2021,7 +2023,27 @@ pub fn draw_settings(
                                 }
                                 v.col("sr_k_wrap", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
                                     v.text("sr_kl", "Stream key", lbl)
-                                    producer_studio.theme.inset_text_field(mut v, "sr_kin", "Paste key for this session only", s.stream_key_field, 30.0, p, |move change| .StreamKeyChange { change })
+                                    let has_mem_key = s.stream_key_secret.trim().len() > 0
+                                    let has_any_key = has_mem_key || s.stream_key_saved_vault
+                                    if s.stream_key_editing {
+                                        producer_studio.theme.inset_text_field(mut v, "sr_kin", "Paste key, then Lock or Save to Vault", s.stream_key_field, 30.0, p, |move change| .StreamKeyChange { change })
+                                        v.row("sr_ke_btns", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
+                                            v.button_box("sr_klck", "Lock & hide", .Hug, .Hug, subtle, .LockStreamKey)
+                                            v.button_box("sr_ksv", "Save to Vault", .Hug, .Hug, pri, .SaveStreamKeyVault)
+                                        }
+                                    } else {
+                                        v.row("sr_kmask", ui.Box { w: .Fill, h: .Fixed { pt: 38.0 }, align: .Center, gap: 10.0, style: v.style(ui.Style { bg: .Some(p.field), border: .Some(p.rim), border_w: 1.0, radius: 10.0, pad: ui.Insets.xy(12.0, 0.0) }) }) { mut v =>
+                                            v.text("sr_kdots", if has_any_key { "••••••••••••••••" } else { "No stream key set" }, v.style(ui.Style { color: .Some(if has_any_key { p.fg } else { p.muted }), font: producer_studio.theme.font_mono(13.0) }))
+                                            v.spacer("sr_ksp", .Fill, .Fixed { pt: 1.0 })
+                                            v.button_box("sr_ked", if has_any_key { "Replace key" } else { "Enter key" }, .Hug, .Hug, subtle, .EditStreamKey)
+                                            if has_mem_key && !s.stream_key_saved_vault {
+                                                v.button_box("sr_ksv2", "Save to Vault", .Hug, .Hug, quiet_btn, .SaveStreamKeyVault)
+                                            }
+                                            if has_any_key {
+                                                v.button_box("sr_kclr", "Clear", .Hug, .Hug, quiet_btn, .ClearStreamKey)
+                                            }
+                                        }
+                                    }
                                 }
                                 v.row("sr_act_r", ui.Box { w: .Fill, align: .Center, gap: 10.0 }) { mut v =>
                                     v.button_box("sr_go", if s.store.streaming { "Stop stream" } else { "Start stream" }, .Hug, .Hug, if s.store.streaming { subtle } else { pri }, .ToggleLive)
@@ -2090,7 +2112,7 @@ pub fn draw_settings(
                             v.row("dv_lv_hdr", ui.Box { w: .Fill, align: .Center, gap: 12.0 }) { mut v =>
                                 v.col("dv_lv_meta", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
                                     v.text("dv_lv_l", "Live hardware routing", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.5) }))
-                                    v.text("dv_lv_s", if s.obs_live_active { "${s.live_devices.microphones.len()} microphones · ${s.live_devices.cameras.len()} cameras · ${s.live_devices.outputs.len()} audio outputs · ${s.live_devices.encoders.len()} encoders" } else { "Opt-in live OBS session stays off until you connect. Passive probe remains read-only." }, quiet)
+                                    v.text("dv_lv_s", if s.obs_live_active { "${s.live_devices.microphones.len()} microphones · ${s.live_devices.cameras.len()} cameras · ${s.live_devices.displays.len()} displays · ${s.live_devices.outputs.len()} audio outputs · ${s.live_devices.encoders.len()} encoders" } else { "Opt-in live OBS session stays off until you connect. Passive probe remains read-only." }, quiet)
                                 }
                                 v.button_box("dv_lv_btn", if s.obs_live_active { "Stop Live OBS" } else { "Connect Live OBS" }, .Hug, .Hug, subtle, .TryStartLiveObs)
                             }
@@ -2112,6 +2134,16 @@ pub fn draw_settings(
                                         for ci in 0..s.live_devices.cameras.len() {
                                             let c = s.live_devices.cameras[ci]
                                             v.button_box("dv_cam_${ci + 1}", c.name, .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.selected_cam_idx == (ci + 1))), .SelectLiveCamera { idx: ci + 1 })
+                                        }
+                                    }
+                                }
+                                v.col("dv_disps", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+                                    v.text("dv_disps_l", "Display capture (Windows)", mono)
+                                    v.col("dv_disps_w", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
+                                        v.button_box("dv_dsp_0", "None", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.selected_display_idx == 0)), .SelectLiveDisplay { idx: 0 })
+                                        for di in 0..s.live_devices.displays.len() {
+                                            let d = s.live_devices.displays[di]
+                                            v.button_box("dv_dsp_${di + 1}", d.name, .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.selected_display_idx == (di + 1))), .SelectLiveDisplay { idx: di + 1 })
                                         }
                                     }
                                 }

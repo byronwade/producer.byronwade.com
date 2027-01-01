@@ -15,6 +15,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdarg.h>
+#include <math.h>
 
 extern int32_t producer_process_running(const uint8_t *name_ptr, size_t name_len);
 
@@ -119,6 +120,8 @@ typedef size_t (*obs_property_list_item_count_fn)(void *p);
 typedef const char *(*obs_property_list_item_name_fn)(void *p, size_t idx);
 typedef const char *(*obs_property_list_item_string_fn)(void *p, size_t idx);
 typedef void (*obs_source_set_muted_fn)(void *source, bool muted);
+typedef void (*obs_source_set_volume_fn)(void *source, float volume);
+typedef void (*obs_output_set_reconnect_settings_fn)(void *output, int retry_count, int retry_sec);
 typedef void (*obs_volmeter_updated_fn)(void *param, const float magnitude[8], const float peak[8], const float input_peak[8]);
 typedef void *(*obs_volmeter_create_fn)(int32_t fader_type);
 typedef void (*obs_volmeter_destroy_fn)(void *volmeter);
@@ -204,10 +207,39 @@ static HMODULE g_rtwq_mod = NULL;
 static rtwq_shutdown_fn g_fn_rtwq_shutdown = NULL;
 
 static wchar_t g_obs_dir_w[2049];
+static wchar_t g_obs_config_dir_w[2048];
 static wchar_t g_copied_mux_path_w[2049];
 static bool g_copied_mux_helper = false;
 static wchar_t g_copied_probe_paths_w[2][2049];
 static bool g_copied_probe_flags[2] = { false, false };
+
+static void remove_dir_recursive_w(const wchar_t *dir, int depth) {
+    if (!dir || dir[0] == L'\0' || depth > 4) return;
+    wchar_t pattern[2048];
+    int pn = swprintf(pattern, 2048, L"%s\\*", dir);
+    if (pn <= 0 || pn >= 2048) return;
+
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW(pattern, &fd);
+    if (h != INVALID_HANDLE_VALUE) {
+        do {
+            if (wcscmp(fd.cFileName, L".") == 0 || wcscmp(fd.cFileName, L"..") == 0) {
+                continue;
+            }
+            wchar_t child[2048];
+            int cn = swprintf(child, 2048, L"%s\\%s", dir, fd.cFileName);
+            if (cn <= 0 || cn >= 2048) continue;
+            if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0
+                && (fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) == 0) {
+                remove_dir_recursive_w(child, depth + 1);
+            } else {
+                DeleteFileW(child);
+            }
+        } while (FindNextFileW(h, &fd));
+        FindClose(h);
+    }
+    RemoveDirectoryW(dir);
+}
 
 static obs_startup_fn g_fn_startup = NULL;
 static obs_shutdown_fn g_fn_shutdown = NULL;
@@ -264,6 +296,8 @@ static obs_property_list_item_count_fn g_fn_prop_list_count = NULL;
 static obs_property_list_item_name_fn g_fn_prop_list_name = NULL;
 static obs_property_list_item_string_fn g_fn_prop_list_str = NULL;
 static obs_source_set_muted_fn g_fn_source_set_muted = NULL;
+static obs_source_set_volume_fn g_fn_source_set_vol = NULL;
+static obs_output_set_reconnect_settings_fn g_fn_output_set_reconnect = NULL;
 static obs_volmeter_create_fn g_fn_volmeter_create = NULL;
 static obs_volmeter_destroy_fn g_fn_volmeter_destroy = NULL;
 static obs_volmeter_attach_source_fn g_fn_volmeter_attach = NULL;
@@ -353,6 +387,7 @@ static void obs_quiet_log_cb(int log_level, const char *msg, va_list args, void 
 static void *g_scene = NULL;
 static void *g_color_src = NULL;
 static void *g_cam_src = NULL;
+static void *g_display_src = NULL;
 static void *g_mic_src = NULL;
 static void *g_mic_volmeter = NULL;
 static bool g_mic_volmeter_cb_added = false;
@@ -365,14 +400,20 @@ static bool g_recording = false;
 static volatile LONG g_rec_stop_received = 0;
 static volatile LONG g_rec_stop_code = 0;
 
-static void *g_stream_out = NULL;
-static void *g_stream_svc = NULL;
-static void *g_stream_venc = NULL;
-static void *g_stream_aenc = NULL;
-static void *g_stream_signals = NULL;
-static bool g_streaming = false;
-static volatile LONG g_stream_stop_received = 0;
-static volatile LONG g_stream_stop_code = 0;
+#define MAX_STREAM_SLOTS 4
+
+struct rtmp_dest_slot {
+    void *output;
+    void *svc;
+    void *venc;
+    void *aenc;
+    void *signals;
+    bool active;
+    volatile LONG stop_received;
+    volatile LONG stop_code;
+};
+
+static struct rtmp_dest_slot g_stream_slots[MAX_STREAM_SLOTS];
 
 static void *g_replay_out = NULL;
 static void *g_replay_venc = NULL;
@@ -507,13 +548,14 @@ static void rec_stopped_cb(void *data, void *cd) {
 }
 
 static void stream_stopped_cb(void *data, void *cd) {
-    (void)data;
+    struct rtmp_dest_slot *slot = (struct rtmp_dest_slot *)data;
+    if (!slot) return;
     int64_t code = 0;
     if (g_fn_calldata_get_data && cd) {
         g_fn_calldata_get_data(cd, "code", &code, sizeof(code));
     }
-    InterlockedExchange(&g_stream_stop_code, (LONG)code);
-    InterlockedExchange(&g_stream_stop_received, 1);
+    InterlockedExchange(&slot->stop_code, (LONG)code);
+    InterlockedExchange(&slot->stop_received, 1);
 }
 
 static void redact_secret_inplace(char *buf, const char *secret) {
@@ -674,6 +716,14 @@ static void detach_camera_locked(void) {
     }
 }
 
+static void detach_display_locked(void) {
+    if (g_display_src) {
+        if (g_fn_source_remove) g_fn_source_remove(g_display_src);
+        if (g_fn_source_release) g_fn_source_release(g_display_src);
+        g_display_src = NULL;
+    }
+}
+
 static void clear_obs_fns(void) {
     g_fn_startup = NULL; g_fn_shutdown = NULL; g_fn_init = NULL;
     g_fn_add_data_path = NULL; g_fn_add_module_path = NULL;
@@ -697,7 +747,8 @@ static void clear_obs_fns(void) {
     g_fn_wait_destroy = NULL; g_fn_frame_time = NULL; g_fn_enum_enc_types = NULL;
     g_fn_get_src_props = NULL; g_fn_props_get = NULL; g_fn_props_destroy = NULL;
     g_fn_prop_list_count = NULL; g_fn_prop_list_name = NULL; g_fn_prop_list_str = NULL;
-    g_fn_source_set_muted = NULL; g_fn_volmeter_create = NULL; g_fn_volmeter_destroy = NULL;
+    g_fn_source_set_muted = NULL; g_fn_source_set_vol = NULL; g_fn_output_set_reconnect = NULL;
+    g_fn_volmeter_create = NULL; g_fn_volmeter_destroy = NULL;
     g_fn_volmeter_attach = NULL; g_fn_volmeter_detach = NULL;
     g_fn_volmeter_add_cb = NULL; g_fn_volmeter_remove_cb = NULL;
     g_fn_get_log_handler = NULL; g_fn_set_log_handler = NULL;
@@ -718,6 +769,7 @@ static void teardown_locked(bool call_shutdown) {
 
     detach_mic_locked();
     detach_camera_locked();
+    detach_display_locked();
 
     if (g_fn_set_output_source) {
         g_fn_set_output_source(0, NULL);
@@ -746,6 +798,10 @@ static void teardown_locked(bool call_shutdown) {
     if (g_obs_mod) {
         FreeLibrary(g_obs_mod);
         g_obs_mod = NULL;
+    }
+    if (g_obs_config_dir_w[0] != L'\0') {
+        remove_dir_recursive_w(g_obs_config_dir_w, 0);
+        g_obs_config_dir_w[0] = L'\0';
     }
     if (g_cookie) {
         RemoveDllDirectory(g_cookie);
@@ -825,6 +881,8 @@ static bool load_obs_symbols(HMODULE mod) {
     g_fn_prop_list_name = (obs_property_list_item_name_fn)GetProcAddress(mod, "obs_property_list_item_name");
     g_fn_prop_list_str = (obs_property_list_item_string_fn)GetProcAddress(mod, "obs_property_list_item_string");
     g_fn_source_set_muted = (obs_source_set_muted_fn)GetProcAddress(mod, "obs_source_set_muted");
+    g_fn_source_set_vol = (obs_source_set_volume_fn)GetProcAddress(mod, "obs_source_set_volume");
+    g_fn_output_set_reconnect = (obs_output_set_reconnect_settings_fn)GetProcAddress(mod, "obs_output_set_reconnect_settings");
     g_fn_volmeter_create = (obs_volmeter_create_fn)GetProcAddress(mod, "obs_volmeter_create");
     g_fn_volmeter_destroy = (obs_volmeter_destroy_fn)GetProcAddress(mod, "obs_volmeter_destroy");
     g_fn_volmeter_attach = (obs_volmeter_attach_source_fn)GetProcAddress(mod, "obs_volmeter_attach_source");
@@ -877,6 +935,7 @@ static void load_safe_core_modules(const char *obs_root_utf8) {
         "obs-outputs",
         "win-wasapi",
         "win-dshow",
+        "win-capture",
     };
     if (!g_fn_add_module_path || !g_fn_open_module || !g_fn_init_module) return;
 
@@ -1040,7 +1099,28 @@ int32_t producer_obs_live_start(
 
     bool started_here = false;
     if (!g_fn_init()) {
-        if (!g_fn_startup("en-US", NULL, NULL)) {
+        wchar_t tmp_root[1800];
+        DWORD tlen = GetTempPathW(1800, tmp_root);
+        char cfg_utf8[2048];
+        cfg_utf8[0] = '\0';
+        if (tlen > 0 && tlen < 1800) {
+            while (tlen > 0 && (tmp_root[tlen - 1] == L'\\' || tmp_root[tlen - 1] == L'/')) {
+                tmp_root[--tlen] = L'\0';
+            }
+            int wn = swprintf(g_obs_config_dir_w, 2048, L"%s\\producer-blood-obs-%lu",
+                tmp_root, (unsigned long)GetCurrentProcessId());
+            if (wn > 0 && wn < 2048) {
+                CreateDirectoryW(g_obs_config_dir_w, NULL);
+                if (WideCharToMultiByte(CP_UTF8, 0, g_obs_config_dir_w, -1, cfg_utf8, (int)sizeof(cfg_utf8), NULL, NULL) > 0) {
+                    normalize_slashes_a(cfg_utf8);
+                } else {
+                    cfg_utf8[0] = '\0';
+                }
+            } else {
+                g_obs_config_dir_w[0] = L'\0';
+            }
+        }
+        if (!g_fn_startup("en-US", cfg_utf8[0] ? cfg_utf8 : NULL, NULL)) {
             teardown_locked(false);
             LeaveCriticalSection(&g_lock);
             write_err(err_buf, err_cap, out_err_len, "obs_startup returned false; staying in safe synthetic mode.");
@@ -1235,20 +1315,25 @@ static bool stop_recording_impl(uint8_t *err_buf, size_t err_cap, uint32_t *out_
     return true;
 }
 
-static bool stop_stream_impl(uint8_t *err_buf, size_t err_cap, uint32_t *out_err_len) {
+static bool stop_stream_slot_impl(int32_t slot_idx, uint8_t *err_buf, size_t err_cap, uint32_t *out_err_len) {
     ensure_lock();
     if (out_err_len) *out_err_len = 0;
+    if (slot_idx < 0 || slot_idx >= MAX_STREAM_SLOTS) {
+        write_err(err_buf, err_cap, out_err_len, "Invalid stream slot index.");
+        return false;
+    }
 
+    struct rtmp_dest_slot *slot = &g_stream_slots[slot_idx];
     EnterCriticalSection(&g_lock);
-    if (!g_streaming || !g_stream_out) {
+    if (!slot->active || !slot->output) {
         LeaveCriticalSection(&g_lock);
         return true;
     }
-    void *output = g_stream_out;
-    void *svc = g_stream_svc;
-    void *venc = g_stream_venc;
-    void *aenc = g_stream_aenc;
-    void *signals = g_stream_signals;
+    void *output = slot->output;
+    void *svc = slot->svc;
+    void *venc = slot->venc;
+    void *aenc = slot->aenc;
+    void *signals = slot->signals;
     obs_output_stop_fn fn_stop = g_fn_output_stop;
     obs_output_force_stop_fn fn_force = g_fn_output_force_stop;
     obs_output_active_fn fn_active = g_fn_output_active;
@@ -1273,12 +1358,12 @@ static bool stop_stream_impl(uint8_t *err_buf, size_t err_cap, uint32_t *out_err
         }
     }
     ULONGLONG sig_deadline = GetTickCount64() + 500u;
-    while (InterlockedCompareExchange(&g_stream_stop_received, 0, 0) == 0 && GetTickCount64() < sig_deadline) {
+    while (InterlockedCompareExchange(&slot->stop_received, 0, 0) == 0 && GetTickCount64() < sig_deadline) {
         Sleep(5);
     }
 
     if (signals && fn_sig_disc) {
-        fn_sig_disc(signals, "stop", stream_stopped_cb, NULL);
+        fn_sig_disc(signals, "stop", stream_stopped_cb, slot);
     }
     if (fn_out_rel) fn_out_rel(output);
     if (fn_wait) fn_wait();
@@ -1288,14 +1373,23 @@ static bool stop_stream_impl(uint8_t *err_buf, size_t err_cap, uint32_t *out_err
     if (fn_wait) fn_wait();
 
     EnterCriticalSection(&g_lock);
-    g_stream_out = NULL;
-    g_stream_svc = NULL;
-    g_stream_venc = NULL;
-    g_stream_aenc = NULL;
-    g_stream_signals = NULL;
-    g_streaming = false;
+    slot->output = NULL;
+    slot->svc = NULL;
+    slot->venc = NULL;
+    slot->aenc = NULL;
+    slot->signals = NULL;
+    slot->active = false;
     LeaveCriticalSection(&g_lock);
     return true;
+}
+
+int32_t producer_obs_stream_stop_all(void) {
+    uint8_t dummy[64];
+    uint32_t dummy_len = 0;
+    for (int32_t i = 0; i < MAX_STREAM_SLOTS; i++) {
+        stop_stream_slot_impl(i, dummy, sizeof(dummy), &dummy_len);
+    }
+    return 1;
 }
 
 static bool stop_replay_impl(uint8_t *err_buf, size_t err_cap, uint32_t *out_err_len) {
@@ -1353,7 +1447,7 @@ int32_t producer_obs_live_stop(void) {
     uint8_t dummy[64];
     uint32_t dummy_len = 0;
     stop_recording_impl(dummy, sizeof(dummy), &dummy_len);
-    stop_stream_impl(dummy, sizeof(dummy), &dummy_len);
+    producer_obs_stream_stop_all();
     stop_replay_impl(dummy, sizeof(dummy), &dummy_len);
 
     EnterCriticalSection(&g_lock);
@@ -1663,7 +1757,8 @@ static size_t fill_encoder_candidates(const char *req_enc, const char *candidate
     return n_cand;
 }
 
-int32_t producer_obs_stream_start(
+int32_t producer_obs_stream_start_slot(
+    int32_t slot_idx,
     const uint8_t *url_ptr,
     size_t url_len,
     const uint8_t *key_ptr,
@@ -1681,6 +1776,10 @@ int32_t producer_obs_stream_start(
     ensure_lock();
     if (out_err_len) *out_err_len = 0;
     if (out_used_enc_len) *out_used_enc_len = 0;
+    if (slot_idx < 0 || slot_idx >= MAX_STREAM_SLOTS) {
+        write_err(err_buf, err_cap, out_err_len, "Invalid stream slot index (0..3).");
+        return 0;
+    }
 
     if (!url_ptr || url_len < 8 || url_len >= 1024) {
         write_err(err_buf, err_cap, out_err_len, "Invalid RTMP server URL.");
@@ -1711,6 +1810,7 @@ int32_t producer_obs_stream_start(
         req_enc[enc_len] = '\0';
     }
 
+    struct rtmp_dest_slot *slot = &g_stream_slots[slot_idx];
     EnterCriticalSection(&g_lock);
     if (!g_active) {
         LeaveCriticalSection(&g_lock);
@@ -1718,10 +1818,10 @@ int32_t producer_obs_stream_start(
         write_err(err_buf, err_cap, out_err_len, "Start live OBS session before streaming.");
         return 0;
     }
-    if (g_streaming) {
+    if (slot->active) {
         LeaveCriticalSection(&g_lock);
         SecureZeroMemory(key_buf, sizeof(key_buf));
-        write_err(err_buf, err_cap, out_err_len, "A live RTMP stream is already active.");
+        write_err(err_buf, err_cap, out_err_len, "That RTMP destination slot is already active.");
         return 0;
     }
     if (!g_fn_service_create || !g_fn_service_release || !g_fn_output_set_service || !g_fn_reg_service) {
@@ -1744,7 +1844,9 @@ int32_t producer_obs_stream_start(
     strncpy(g_next_rtmp_key, key_buf, sizeof(g_next_rtmp_key) - 1);
     g_next_rtmp_key[sizeof(g_next_rtmp_key) - 1] = '\0';
 
-    void *svc = g_fn_service_create("producer_rtmp_custom", "Producer RTMP Service", NULL, NULL);
+    char svc_name[64];
+    snprintf(svc_name, sizeof(svc_name), "Producer RTMP Service %d", slot_idx);
+    void *svc = g_fn_service_create("producer_rtmp_custom", svc_name, NULL, NULL);
     SecureZeroMemory(g_next_rtmp_url, sizeof(g_next_rtmp_url));
     SecureZeroMemory(g_next_rtmp_key, sizeof(g_next_rtmp_key));
     if (!svc) {
@@ -1762,6 +1864,13 @@ int32_t producer_obs_stream_start(
     const char *candidates[6];
     size_t n_cand = fill_encoder_candidates(req_enc, candidates);
 
+    char out_name[64];
+    char venc_name[64];
+    char aenc_name[64];
+    snprintf(out_name, sizeof(out_name), "Producer Live Stream %d", slot_idx);
+    snprintf(venc_name, sizeof(venc_name), "Producer Stream Video %d", slot_idx);
+    snprintf(aenc_name, sizeof(aenc_name), "Producer Stream Audio %d", slot_idx);
+
     char last_msg[512];
     snprintf(last_msg, sizeof(last_msg), "No H.264 encoder available for RTMP output (AMF/NVENC/x264).");
     void *output = NULL;
@@ -1774,15 +1883,20 @@ int32_t producer_obs_stream_start(
     for (size_t i = 0; i < n_cand; i++) {
         if (!encoder_type_exists(candidates[i])) continue;
 
-        output = g_fn_output_create("rtmp_output", "Producer Live Stream", NULL, NULL);
+        void *out_cfg = g_fn_data_from_json("{\"drop_threshold_ms\":700,\"pframe_drop_threshold_ms\":900,\"dyn_bitrate\":false}");
+        output = g_fn_output_create("rtmp_output", out_name, out_cfg, NULL);
+        if (out_cfg) g_fn_data_release(out_cfg);
         if (!output) {
             snprintf(last_msg, sizeof(last_msg), "rtmp_output unavailable (obs-outputs module missing).");
             break;
         }
+        if (g_fn_output_set_reconnect) {
+            g_fn_output_set_reconnect(output, 0, 0);
+        }
         g_fn_output_set_service(output, svc);
 
         void *venc_cfg = g_fn_data_from_json(venc_json);
-        venc = g_fn_venc_create(candidates[i], "Producer Stream Video", venc_cfg, NULL);
+        venc = g_fn_venc_create(candidates[i], venc_name, venc_cfg, NULL);
         if (venc_cfg) g_fn_data_release(venc_cfg);
         if (!venc) {
             g_fn_output_release(output);
@@ -1793,7 +1907,7 @@ int32_t producer_obs_stream_start(
         }
 
         void *aenc_cfg = g_fn_data_from_json("{\"bitrate\":160}");
-        aenc = g_fn_aenc_create("ffmpeg_aac", "Producer Stream Audio", aenc_cfg, 0, NULL);
+        aenc = g_fn_aenc_create("ffmpeg_aac", aenc_name, aenc_cfg, 0, NULL);
         if (aenc_cfg) g_fn_data_release(aenc_cfg);
         if (!aenc) {
             g_fn_enc_release(venc);
@@ -1809,11 +1923,11 @@ int32_t producer_obs_stream_start(
         g_fn_output_set_venc(output, venc);
         g_fn_output_set_aenc(output, aenc, 0);
 
-        InterlockedExchange(&g_stream_stop_received, 0);
-        InterlockedExchange(&g_stream_stop_code, 0);
+        InterlockedExchange(&slot->stop_received, 0);
+        InterlockedExchange(&slot->stop_code, 0);
         signals = g_fn_output_signals ? g_fn_output_signals(output) : NULL;
         if (signals && g_fn_sig_connect) {
-            g_fn_sig_connect(signals, "stop", stream_stopped_cb, NULL);
+            g_fn_sig_connect(signals, "stop", stream_stopped_cb, slot);
         }
 
         if (g_fn_output_start(output)) {
@@ -1827,7 +1941,7 @@ int32_t producer_obs_stream_start(
             candidates[i], (le && le[0]) ? le : "unknown error");
         redact_secret_inplace(last_msg, key_buf);
         if (signals && g_fn_sig_disconnect) {
-            g_fn_sig_disconnect(signals, "stop", stream_stopped_cb, NULL);
+            g_fn_sig_disconnect(signals, "stop", stream_stopped_cb, slot);
         }
         g_fn_output_release(output);
         g_fn_wait_destroy();
@@ -1847,12 +1961,12 @@ int32_t producer_obs_stream_start(
         return 0;
     }
 
-    g_stream_out = output;
-    g_stream_svc = svc;
-    g_stream_venc = venc;
-    g_stream_aenc = aenc;
-    g_stream_signals = signals;
-    g_streaming = true;
+    slot->output = output;
+    slot->svc = svc;
+    slot->venc = venc;
+    slot->aenc = aenc;
+    slot->signals = signals;
+    slot->active = true;
     if (used_enc_buf && used_enc_cap > 0 && out_used_enc_len) {
         size_t n = strlen(chosen_enc);
         if (n > used_enc_cap) n = used_enc_cap;
@@ -1864,12 +1978,75 @@ int32_t producer_obs_stream_start(
     return 1;
 }
 
+int32_t producer_obs_stream_start(
+    const uint8_t *url_ptr,
+    size_t url_len,
+    const uint8_t *key_ptr,
+    size_t key_len,
+    const uint8_t *enc_ptr,
+    size_t enc_len,
+    uint32_t bitrate_kbps,
+    uint8_t *used_enc_buf,
+    size_t used_enc_cap,
+    uint32_t *out_used_enc_len,
+    uint8_t *err_buf,
+    size_t err_cap,
+    uint32_t *out_err_len
+) {
+    return producer_obs_stream_start_slot(0, url_ptr, url_len, key_ptr, key_len, enc_ptr, enc_len, bitrate_kbps, used_enc_buf, used_enc_cap, out_used_enc_len, err_buf, err_cap, out_err_len);
+}
+
+int32_t producer_obs_stream_stop_slot(
+    int32_t slot_idx,
+    uint8_t *err_buf,
+    size_t err_cap,
+    uint32_t *out_err_len
+) {
+    return stop_stream_slot_impl(slot_idx, err_buf, err_cap, out_err_len) ? 1 : 0;
+}
+
 int32_t producer_obs_stream_stop(
     uint8_t *err_buf,
     size_t err_cap,
     uint32_t *out_err_len
 ) {
-    return stop_stream_impl(err_buf, err_cap, out_err_len) ? 1 : 0;
+    return stop_stream_slot_impl(0, err_buf, err_cap, out_err_len) ? 1 : 0;
+}
+
+int32_t producer_obs_stream_stats_slot(
+    int32_t slot_idx,
+    int32_t *out_active,
+    uint64_t *out_bytes,
+    uint32_t *out_frames,
+    int32_t *out_dropped,
+    float *out_congestion,
+    int32_t *out_stop_code
+) {
+    ensure_lock();
+    if (slot_idx < 0 || slot_idx >= MAX_STREAM_SLOTS) return 0;
+    struct rtmp_dest_slot *slot = &g_stream_slots[slot_idx];
+    EnterCriticalSection(&g_lock);
+    int32_t active = 0;
+    uint64_t bytes = 0;
+    uint32_t frames = 0;
+    int32_t dropped = 0;
+    float cong = 0.0f;
+    if (slot->active && slot->output) {
+        active = (g_fn_output_active && g_fn_output_active(slot->output)) ? 1 : 0;
+        if (g_fn_output_total_bytes) bytes = g_fn_output_total_bytes(slot->output);
+        if (g_fn_output_total_frames) frames = g_fn_output_total_frames(slot->output);
+        if (g_fn_output_frames_dropped) dropped = (int32_t)g_fn_output_frames_dropped(slot->output);
+        if (g_fn_output_congestion) cong = g_fn_output_congestion(slot->output);
+    }
+    int32_t stop_code = (int32_t)InterlockedCompareExchange(&slot->stop_code, 0, 0);
+    LeaveCriticalSection(&g_lock);
+    if (out_active) *out_active = active;
+    if (out_bytes) *out_bytes = bytes;
+    if (out_frames) *out_frames = frames;
+    if (out_dropped) *out_dropped = dropped;
+    if (out_congestion) *out_congestion = cong;
+    if (out_stop_code) *out_stop_code = stop_code;
+    return 1;
 }
 
 int32_t producer_obs_stream_stats(
@@ -1880,29 +2057,7 @@ int32_t producer_obs_stream_stats(
     float *out_congestion,
     int32_t *out_stop_code
 ) {
-    ensure_lock();
-    EnterCriticalSection(&g_lock);
-    int32_t active = 0;
-    uint64_t bytes = 0;
-    uint32_t frames = 0;
-    int32_t dropped = 0;
-    float cong = 0.0f;
-    if (g_streaming && g_stream_out) {
-        active = (g_fn_output_active && g_fn_output_active(g_stream_out)) ? 1 : 0;
-        if (g_fn_output_total_bytes) bytes = g_fn_output_total_bytes(g_stream_out);
-        if (g_fn_output_total_frames) frames = g_fn_output_total_frames(g_stream_out);
-        if (g_fn_output_frames_dropped) dropped = (int32_t)g_fn_output_frames_dropped(g_stream_out);
-        if (g_fn_output_congestion) cong = g_fn_output_congestion(g_stream_out);
-    }
-    int32_t stop_code = (int32_t)InterlockedCompareExchange(&g_stream_stop_code, 0, 0);
-    LeaveCriticalSection(&g_lock);
-    if (out_active) *out_active = active;
-    if (out_bytes) *out_bytes = bytes;
-    if (out_frames) *out_frames = frames;
-    if (out_dropped) *out_dropped = dropped;
-    if (out_congestion) *out_congestion = cong;
-    if (out_stop_code) *out_stop_code = stop_code;
-    return 1;
+    return producer_obs_stream_stats_slot(0, out_active, out_bytes, out_frames, out_dropped, out_congestion, out_stop_code);
 }
 
 int32_t producer_obs_replay_start(
@@ -2252,6 +2407,8 @@ int32_t producer_obs_live_list_devices(
     append_device_array_locked(buf, out_cap, &pos, "wasapi_input_capture", "device_id");
     buf_append_raw(buf, out_cap, &pos, ",\"outputs\":");
     append_device_array_locked(buf, out_cap, &pos, "wasapi_output_capture", "device_id");
+    buf_append_raw(buf, out_cap, &pos, ",\"displays\":");
+    append_device_array_locked(buf, out_cap, &pos, "monitor_capture", "monitor_id");
     buf_append_raw(buf, out_cap, &pos, ",\"encoders\":[");
     if (g_fn_enum_enc_types) {
         const char *eid = NULL;
@@ -2404,6 +2561,324 @@ int32_t producer_obs_live_set_mic_muted(int32_t muted) {
     }
     LeaveCriticalSection(&g_lock);
     return 1;
+}
+
+int32_t producer_obs_live_set_mic_db(float db) {
+    ensure_lock();
+    EnterCriticalSection(&g_lock);
+    if (!g_mic_src || !g_fn_source_set_vol) {
+        LeaveCriticalSection(&g_lock);
+        return 0;
+    }
+    float gain = (db <= -59.5f) ? 0.0f : powf(10.0f, db / 20.0f);
+    if (gain < 0.0f) gain = 0.0f;
+    if (gain > 4.0f) gain = 4.0f;
+    g_fn_source_set_vol(g_mic_src, gain);
+    LeaveCriticalSection(&g_lock);
+    return 1;
+}
+
+int32_t producer_obs_live_attach_display(
+    const uint8_t *dev_ptr,
+    size_t dev_len,
+    uint8_t *err_buf,
+    size_t err_cap,
+    uint32_t *out_err_len
+) {
+    ensure_lock();
+    if (out_err_len) *out_err_len = 0;
+
+    char dev_id[512];
+    size_t copy_len = (dev_ptr && dev_len < sizeof(dev_id)) ? dev_len : 0;
+    if (copy_len > 0) memcpy(dev_id, dev_ptr, copy_len);
+    dev_id[copy_len] = '\0';
+
+    EnterCriticalSection(&g_lock);
+    if (!g_active || !g_scene) {
+        LeaveCriticalSection(&g_lock);
+        write_err(err_buf, err_cap, out_err_len, "Start live OBS session before attaching a display.");
+        return 0;
+    }
+
+    detach_display_locked();
+    if (dev_id[0] == '\0' || strcmp(dev_id, "none") == 0) {
+        LeaveCriticalSection(&g_lock);
+        return 1;
+    }
+
+    char json_buf[1200];
+    size_t jpos = 0;
+    json_buf[0] = '\0';
+    buf_append_raw(json_buf, sizeof(json_buf), &jpos, "{\"monitor_id\":");
+    buf_append_json_str(json_buf, sizeof(json_buf), &jpos, dev_id);
+    buf_append_raw(json_buf, sizeof(json_buf), &jpos, "}");
+
+    void *cfg = g_fn_data_from_json ? g_fn_data_from_json(json_buf) : NULL;
+    if (!cfg) {
+        LeaveCriticalSection(&g_lock);
+        write_err(err_buf, err_cap, out_err_len, "Failed to construct display capture settings.");
+        return 0;
+    }
+    void *src = g_fn_source_create("monitor_capture", "Producer Display", cfg, NULL);
+    g_fn_data_release(cfg);
+    if (!src) {
+        LeaveCriticalSection(&g_lock);
+        write_err(err_buf, err_cap, out_err_len, "Windows Display Capture source unavailable.");
+        return 0;
+    }
+
+    g_display_src = src;
+    g_fn_scene_add(g_scene, g_display_src);
+    LeaveCriticalSection(&g_lock);
+    return 1;
+}
+
+// =========================================================================
+// Windows DPAPI OS Credential Vault (user-account scoped via crypt32.dll)
+// =========================================================================
+
+struct dpapi_blob {
+    DWORD cbData;
+    BYTE *pbData;
+};
+
+typedef BOOL (WINAPI *crypt_protect_data_fn)(
+    struct dpapi_blob *pDataIn,
+    LPCWSTR szDataDescr,
+    struct dpapi_blob *pOptionalEntropy,
+    PVOID pvReserved,
+    PVOID pPromptStruct,
+    DWORD dwFlags,
+    struct dpapi_blob *pDataOut
+);
+
+typedef BOOL (WINAPI *crypt_unprotect_data_fn)(
+    struct dpapi_blob *pDataIn,
+    LPWSTR *ppszDataDescr,
+    struct dpapi_blob *pOptionalEntropy,
+    PVOID pvReserved,
+    PVOID pPromptStruct,
+    DWORD dwFlags,
+    struct dpapi_blob *pDataOut
+);
+
+static const BYTE kVaultEntropy[] = "ProducerBloodVaultV1";
+
+static bool sanitize_vault_name(const uint8_t *name_ptr, size_t name_len, wchar_t *out_w, size_t out_cap) {
+    if (!name_ptr || name_len == 0 || name_len > 64 || !out_w || out_cap < 2) return false;
+    size_t j = 0;
+    for (size_t i = 0; i < name_len && j + 1 < out_cap; i++) {
+        unsigned char c = name_ptr[i];
+        if (c >= 'A' && c <= 'Z') c = (unsigned char)(c + ('a' - 'A'));
+        bool ok = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-';
+        if (!ok) return false;
+        out_w[j++] = (wchar_t)c;
+    }
+    out_w[j] = L'\0';
+    return j > 0;
+}
+
+static bool build_vault_paths(
+    const uint8_t *dir_ptr,
+    size_t dir_len,
+    const uint8_t *name_ptr,
+    size_t name_len,
+    bool create_dirs,
+    wchar_t *out_path_w,
+    size_t out_cap
+) {
+    if (!dir_ptr || dir_len == 0 || dir_len > 1500) return false;
+    wchar_t safe_name[80];
+    if (!sanitize_vault_name(name_ptr, name_len, safe_name, 80)) return false;
+
+    char dir_utf8[1501];
+    memcpy(dir_utf8, dir_ptr, dir_len);
+    dir_utf8[dir_len] = '\0';
+    wchar_t base_w[1600];
+    if (MultiByteToWideChar(CP_UTF8, 0, dir_utf8, -1, base_w, 1600) <= 0) return false;
+
+    wchar_t vault_dir_w[1800];
+    swprintf(vault_dir_w, 1800, L"%s\\vault", base_w);
+    if (create_dirs) {
+        CreateDirectoryW(base_w, NULL);
+        CreateDirectoryW(vault_dir_w, NULL);
+    }
+    swprintf(out_path_w, out_cap, L"%s\\%s.dpapi", vault_dir_w, safe_name);
+    return true;
+}
+
+int32_t producer_vault_save(
+    const uint8_t *dir_ptr,
+    size_t dir_len,
+    const uint8_t *name_ptr,
+    size_t name_len,
+    const uint8_t *secret_ptr,
+    size_t secret_len,
+    uint8_t *err_buf,
+    size_t err_cap,
+    uint32_t *out_err_len
+) {
+    if (out_err_len) *out_err_len = 0;
+    if (!secret_ptr || secret_len == 0 || secret_len > 2048) {
+        write_err(err_buf, err_cap, out_err_len, "Invalid secret length for Windows DPAPI vault.");
+        return 0;
+    }
+
+    wchar_t final_w[2049];
+    if (!build_vault_paths(dir_ptr, dir_len, name_ptr, name_len, true, final_w, 2048)) {
+        write_err(err_buf, err_cap, out_err_len, "Invalid vault directory or service name.");
+        return 0;
+    }
+
+    HMODULE c32 = LoadLibraryW(L"crypt32.dll");
+    if (!c32) {
+        write_err(err_buf, err_cap, out_err_len, "Could not load crypt32.dll for Windows DPAPI.");
+        return 0;
+    }
+    crypt_protect_data_fn fn_protect = (crypt_protect_data_fn)GetProcAddress(c32, "CryptProtectData");
+    if (!fn_protect) {
+        FreeLibrary(c32);
+        write_err(err_buf, err_cap, out_err_len, "CryptProtectData symbol unavailable.");
+        return 0;
+    }
+
+    uint8_t plain[2048];
+    memcpy(plain, secret_ptr, secret_len);
+    struct dpapi_blob in_blob = { (DWORD)secret_len, plain };
+    struct dpapi_blob ent_blob = { (DWORD)(sizeof(kVaultEntropy) - 1), (BYTE *)kVaultEntropy };
+    struct dpapi_blob out_blob = { 0, NULL };
+    BOOL ok = fn_protect(&in_blob, L"ProducerStreamKey", &ent_blob, NULL, NULL, 0x1u, &out_blob);
+    SecureZeroMemory(plain, sizeof(plain));
+    FreeLibrary(c32);
+
+    if (!ok || !out_blob.pbData || out_blob.cbData == 0) {
+        if (out_blob.pbData) LocalFree(out_blob.pbData);
+        write_err(err_buf, err_cap, out_err_len, "Windows DPAPI CryptProtectData failed.");
+        return 0;
+    }
+
+    wchar_t tmp_w[2100];
+    swprintf(tmp_w, 2100, L"%s.tmp", final_w);
+    HANDLE hf = CreateFileW(tmp_w, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (hf == INVALID_HANDLE_VALUE) {
+        LocalFree(out_blob.pbData);
+        write_err(err_buf, err_cap, out_err_len, "Failed to create temporary DPAPI vault file.");
+        return 0;
+    }
+    DWORD written = 0;
+    BOOL wr_ok = WriteFile(hf, out_blob.pbData, out_blob.cbData, &written, NULL);
+    FlushFileBuffers(hf);
+    CloseHandle(hf);
+    LocalFree(out_blob.pbData);
+
+    if (!wr_ok || written != out_blob.cbData) {
+        DeleteFileW(tmp_w);
+        write_err(err_buf, err_cap, out_err_len, "Failed to write DPAPI vault blob.");
+        return 0;
+    }
+    if (!MoveFileExW(tmp_w, final_w, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        DeleteFileW(tmp_w);
+        write_err(err_buf, err_cap, out_err_len, "Failed to commit DPAPI vault blob.");
+        return 0;
+    }
+    return 1;
+}
+
+int32_t producer_vault_load(
+    const uint8_t *dir_ptr,
+    size_t dir_len,
+    const uint8_t *name_ptr,
+    size_t name_len,
+    uint8_t *out_buf,
+    size_t out_cap,
+    uint32_t *out_len
+) {
+    if (out_len) *out_len = 0;
+    if (!out_buf || out_cap == 0) return 0;
+
+    wchar_t final_w[2049];
+    if (!build_vault_paths(dir_ptr, dir_len, name_ptr, name_len, false, final_w, 2048)) {
+        return 0;
+    }
+    HANDLE hf = CreateFileW(final_w, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (hf == INVALID_HANDLE_VALUE) return 0;
+
+    DWORD fsize = GetFileSize(hf, NULL);
+    if (fsize == INVALID_FILE_SIZE || fsize == 0 || fsize > 16384) {
+        CloseHandle(hf);
+        return 0;
+    }
+    BYTE *enc_buf = (BYTE *)malloc(fsize);
+    if (!enc_buf) {
+        CloseHandle(hf);
+        return 0;
+    }
+    DWORD got = 0;
+    BOOL rd_ok = ReadFile(hf, enc_buf, fsize, &got, NULL);
+    CloseHandle(hf);
+    if (!rd_ok || got != fsize) {
+        free(enc_buf);
+        return 0;
+    }
+
+    HMODULE c32 = LoadLibraryW(L"crypt32.dll");
+    if (!c32) {
+        free(enc_buf);
+        return 0;
+    }
+    crypt_unprotect_data_fn fn_unprotect = (crypt_unprotect_data_fn)GetProcAddress(c32, "CryptUnprotectData");
+    if (!fn_unprotect) {
+        FreeLibrary(c32);
+        free(enc_buf);
+        return 0;
+    }
+
+    struct dpapi_blob in_blob = { fsize, enc_buf };
+    struct dpapi_blob ent_blob = { (DWORD)(sizeof(kVaultEntropy) - 1), (BYTE *)kVaultEntropy };
+    struct dpapi_blob out_blob = { 0, NULL };
+    BOOL ok = fn_unprotect(&in_blob, NULL, &ent_blob, NULL, NULL, 0x1u, &out_blob);
+    free(enc_buf);
+    FreeLibrary(c32);
+
+    if (!ok || !out_blob.pbData || out_blob.cbData == 0 || out_blob.cbData > out_cap) {
+        if (out_blob.pbData) {
+            SecureZeroMemory(out_blob.pbData, out_blob.cbData);
+            LocalFree(out_blob.pbData);
+        }
+        return 0;
+    }
+    memcpy(out_buf, out_blob.pbData, out_blob.cbData);
+    *out_len = (uint32_t)out_blob.cbData;
+    SecureZeroMemory(out_blob.pbData, out_blob.cbData);
+    LocalFree(out_blob.pbData);
+    return 1;
+}
+
+int32_t producer_vault_delete(
+    const uint8_t *dir_ptr,
+    size_t dir_len,
+    const uint8_t *name_ptr,
+    size_t name_len
+) {
+    wchar_t final_w[2049];
+    if (!build_vault_paths(dir_ptr, dir_len, name_ptr, name_len, false, final_w, 2048)) {
+        return 0;
+    }
+    if (GetFileAttributesW(final_w) == INVALID_FILE_ATTRIBUTES) return 0;
+    return DeleteFileW(final_w) ? 1 : 0;
+}
+
+int32_t producer_vault_exists(
+    const uint8_t *dir_ptr,
+    size_t dir_len,
+    const uint8_t *name_ptr,
+    size_t name_len
+) {
+    wchar_t final_w[2049];
+    if (!build_vault_paths(dir_ptr, dir_len, name_ptr, name_len, false, final_w, 2048)) {
+        return 0;
+    }
+    return (GetFileAttributesW(final_w) != INVALID_FILE_ATTRIBUTES) ? 1 : 0;
 }
 
 int32_t producer_obs_live_mic_db(

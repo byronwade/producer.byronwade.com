@@ -344,6 +344,11 @@ pub enum Msg {
     SetStreamService { service: str }
     StreamUrlChange { change: ui.FieldChange }
     StreamKeyChange { change: ui.FieldChange }
+    EditStreamKey
+    LockStreamKey
+    SaveStreamKeyVault
+    ClearStreamKey
+    SelectLiveDisplay { idx: u64 }
     ToggleReplayBuffer
     SaveInstantReplay
     SetCountdown { which: str, secs: u32 }
@@ -446,6 +451,8 @@ pub fn LaunchOpts.default() -> LaunchOpts {
         obs_live_smoke_out: ""
         obs_live_rtmp_url: ""
         obs_live_rtmp_key: ""
+        obs_live_rtmp_url2: ""
+        obs_live_rtmp_key2: ""
     }
 }
 
@@ -488,6 +495,8 @@ pub struct LaunchOpts {
     pub obs_live_smoke_out: str
     pub obs_live_rtmp_url: str
     pub obs_live_rtmp_key: str
+    pub obs_live_rtmp_url2: str
+    pub obs_live_rtmp_key2: str
 }
 
 pub fn parse_launch_opts() -> LaunchOpts needs { std.sys.Env } {
@@ -522,6 +531,8 @@ pub fn parse_launch_opts() -> LaunchOpts needs { std.sys.Env } {
     let obs_live_smoke_out = ""
     let obs_live_rtmp_url = ""
     let obs_live_rtmp_key = ""
+    let obs_live_rtmp_url2 = ""
+    let obs_live_rtmp_key2 = ""
 
     let i: u64 = 0
     while i < args.len() {
@@ -691,12 +702,20 @@ pub fn parse_launch_opts() -> LaunchOpts needs { std.sys.Env } {
             obs_live_rtmp_key = args[i + 1].clone()
             i += 2; continue
         }
+        if a == "--rtmp-url2" && i + 1 < args.len() {
+            obs_live_rtmp_url2 = args[i + 1].clone()
+            i += 2; continue
+        }
+        if a == "--rtmp-key2" && i + 1 < args.len() {
+            obs_live_rtmp_key2 = args[i + 1].clone()
+            i += 2; continue
+        }
         i += 1
     }
     if std.sys.Env.var("PRODUCER_BLOOD_MOCK_TOOLING") is .Some(v) {
         if v == "1" { mock_tooling = true }
     }
-    LaunchOpts { active_app, app_explicit, experience_level, project_dir, palette_open, mode, project_tab, live_tab, projects_grid, left_tab, right_tab, right_open, menu_open, room, theme, accent, film_view, editor_view, scene_aspect, run_qc, wf_tab, settings_tab, split_chat, width, height, state_dir, mock_tooling, obs_live_smoke_out, obs_live_rtmp_url, obs_live_rtmp_key }
+    LaunchOpts { active_app, app_explicit, experience_level, project_dir, palette_open, mode, project_tab, live_tab, projects_grid, left_tab, right_tab, right_open, menu_open, room, theme, accent, film_view, editor_view, scene_aspect, run_qc, wf_tab, settings_tab, split_chat, width, height, state_dir, mock_tooling, obs_live_smoke_out, obs_live_rtmp_url, obs_live_rtmp_key, obs_live_rtmp_url2, obs_live_rtmp_key2 }
 }
 
 pub struct AppState {
@@ -781,6 +800,10 @@ pub struct AppState {
     pub obs_live_mic_clipped: bool
     pub stream_url_field: ui.TextField
     pub stream_key_field: ui.TextField
+    pub stream_key_secret: str
+    pub stream_key_editing: bool
+    pub stream_key_saved_vault: bool
+    pub selected_display_idx: u64
     pub obs_replay_active: bool
     pub stream_total_bytes: u64
     pub stream_dropped_frames: u32
@@ -1137,6 +1160,10 @@ pub fn init_state(opts: LaunchOpts, live_probe: bool) -> AppState needs { obs_br
         obs_live_mic_clipped: false
         stream_url_field: ui.TextField {}
         stream_key_field: ui.TextField {}
+        stream_key_secret: ""
+        stream_key_editing: false
+        stream_key_saved_vault: obs_bridge.media.vault_exists(state_dir, "YouTube")
+        selected_display_idx: 0
         obs_replay_active: false
         stream_total_bytes: 0
         stream_dropped_frames: 0
@@ -1704,11 +1731,21 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
                 } else {
                     let typed_url = s.stream_url_field.value.trim().clone()
                     let url = if typed_url.len() > 0 { typed_url } else { stream_service_url_default(s.stream_service) }
-                    let key = s.stream_key_field.value.trim().clone()
+                    let key = ""
+                    if s.stream_key_editing && s.stream_key_field.value.trim().len() > 0 {
+                        key = s.stream_key_field.value.trim().clone()
+                        s.stream_key_secret = key.clone()
+                        s.stream_key_field.set("")
+                        s.stream_key_editing = false
+                    } else if s.stream_key_secret.trim().len() > 0 {
+                        key = s.stream_key_secret.trim().clone()
+                    } else if s.stream_key_saved_vault {
+                        key = obs_bridge.media.vault_load(s.state_dir, s.stream_service) ?? ""
+                    }
                     if url.len() == 0 {
                         set_toast(mut s, "Enter an rtmp:// or rtmps:// server URL first.", true)
                     } else if key.len() == 0 {
-                        set_toast(mut s, "Enter a stream key in Settings -> Streaming (kept in memory only).", true)
+                        set_toast(mut s, "Enter a stream key in Settings -> Streaming (masked, DPAPI Vault or memory only).", true)
                     } else {
                         match obs_bridge.media.obs_live_stream_start(url, key, s.rec_encoder, 4500) {
                             .Ok(used_enc) => {
@@ -1755,6 +1792,7 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
                 s.live_devices = obs_bridge.media.empty_live_devices()
                 s.selected_mic_idx = 0
                 s.selected_cam_idx = 0
+                s.selected_display_idx = 0
                 s.obs_live_mic_db = -60.0
                 s.obs_live_mic_held_db = -60.0
                 s.obs_live_mic_clipped = false
@@ -1768,6 +1806,7 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
                         s.live_devices = obs_bridge.media.obs_live_list_devices()
                         s.selected_mic_idx = 0
                         s.selected_cam_idx = 0
+                        s.selected_display_idx = 0
                         let _ = obs_bridge.media.obs_live_attach_mic("default")
                         let _ = obs_bridge.media.obs_live_set_mic_muted(s.mic_muted)
                         s.obs_live_status = "Live OBS ${s.hw.obs.version_string} · D3D11 + 48kHz"
@@ -1936,6 +1975,9 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
         .AudioStepDb { idx, delta } => {
             if idx < s.store.audio_channels.len() {
                 s.store.audio_channels[idx].db = std.num.clamp<f32>(s.store.audio_channels[idx].db + delta, -60.0, 6.0)
+                if s.obs_live_active && idx == 0 {
+                    let _ = obs_bridge.media.obs_live_set_mic_db(s.store.audio_channels[0].db)
+                }
                 persist_store(s)
             }
         }
@@ -2542,9 +2584,77 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
             if cur_val.len() == 0 || cur_val == prev_def {
                 s.stream_url_field.set(stream_service_url_default(service))
             }
+            s.stream_key_secret = ""
+            s.stream_key_field.set("")
+            s.stream_key_editing = false
+            s.stream_key_saved_vault = obs_bridge.media.vault_exists(s.state_dir, service)
         }
         .StreamUrlChange { change } => { let _ = s.stream_url_field.apply_change(change) }
         .StreamKeyChange { change } => { let _ = s.stream_key_field.apply_change(change) }
+        .EditStreamKey => {
+            s.stream_key_editing = true
+            s.stream_key_field.set("")
+        }
+        .LockStreamKey => {
+            let entered = s.stream_key_field.value.trim().clone()
+            if entered.len() > 0 {
+                s.stream_key_secret = entered
+                set_toast(mut s, "Stream key hidden in memory for this session.", false)
+            }
+            s.stream_key_field.set("")
+            s.stream_key_editing = false
+        }
+        .SaveStreamKeyVault => {
+            let candidate = if s.stream_key_editing && s.stream_key_field.value.trim().len() > 0 {
+                s.stream_key_field.value.trim().clone()
+            } else {
+                s.stream_key_secret.trim().clone()
+            }
+            if candidate.len() == 0 {
+                set_toast(mut s, "Enter a stream key before saving to Windows DPAPI Vault.", true)
+            } else {
+                match obs_bridge.media.vault_save(s.state_dir, s.stream_service, candidate) {
+                    .Ok(()) => {
+                        s.stream_key_secret = candidate
+                        s.stream_key_field.set("")
+                        s.stream_key_editing = false
+                        s.stream_key_saved_vault = true
+                        set_toast(mut s, "Encrypted stream key saved in Windows DPAPI Vault.", false)
+                    }
+                    .Err(e) => { set_toast(mut s, e, true) }
+                }
+            }
+        }
+        .ClearStreamKey => {
+            let _ = obs_bridge.media.vault_delete(s.state_dir, s.stream_service)
+            s.stream_key_secret = ""
+            s.stream_key_field.set("")
+            s.stream_key_editing = false
+            s.stream_key_saved_vault = false
+            set_toast(mut s, "Cleared stream key from memory and Windows DPAPI Vault.", false)
+        }
+        .SelectLiveDisplay { idx } => {
+            if s.obs_live_active {
+                if idx == 0 {
+                    match obs_bridge.media.obs_live_attach_display("none") {
+                        .Ok(()) => {
+                            s.selected_display_idx = 0
+                            set_toast(mut s, "Display capture detached.", false)
+                        }
+                        .Err(e) => { set_toast(mut s, e, true) }
+                    }
+                } else if (idx - 1) < s.live_devices.displays.len() {
+                    let dev = s.live_devices.displays[idx - 1].clone()
+                    match obs_bridge.media.obs_live_attach_display(dev.id) {
+                        .Ok(()) => {
+                            s.selected_display_idx = idx
+                            set_toast(mut s, "Live display capture: ${dev.name}", false)
+                        }
+                        .Err(e) => { set_toast(mut s, e, true) }
+                    }
+                }
+            }
+        }
         .ToggleReplayBuffer => {
             if !s.obs_live_active {
                 set_toast(mut s, "Connect Live OBS first to start Instant Replay Buffer.", false)

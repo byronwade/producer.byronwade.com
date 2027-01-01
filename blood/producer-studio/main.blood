@@ -586,7 +586,7 @@ priv fn parent_dir_of(path: str) -> str {
     if last > 0 { path[0..last].clone() } else { "." }
 }
 
-priv fn run_obs_live_smoke(out_path: str, rtmp_url: str, rtmp_key: str) -> u8 needs { obs_bridge.obs.ObsWin, obs_bridge.media.NativeWin, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+priv fn run_obs_live_smoke(out_path: str, rtmp_url: str, rtmp_key: str, rtmp_url2: str, rtmp_key2: str) -> u8 needs { obs_bridge.obs.ObsWin, obs_bridge.media.NativeWin, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
     let dll_path = obs_bridge.obs.discover_obs_dll_path()
     match obs_bridge.media.obs_live_start(dll_path) {
         .Err(msg) => {
@@ -635,6 +635,9 @@ priv fn run_obs_live_smoke(out_path: str, rtmp_url: str, rtmp_key: str) -> u8 ne
         .Ok(()) => true
         .Err(_) => false
     }
+    if mic_attached {
+        let _ = obs_bridge.media.obs_live_set_mic_db(-3.0)
+    }
 
     let enc_used = match obs_bridge.media.obs_live_record_start(out_path, "auto", 6000) {
         .Ok(e) => e
@@ -678,7 +681,7 @@ priv fn run_obs_live_smoke(out_path: str, rtmp_url: str, rtmp_key: str) -> u8 ne
         .Err(msg) => { replay_err = msg }
     }
 
-    // Optional offline RTMP loopback stream test (never prints or logs rtmp_key)
+    // Optional simultaneous 2-destination offline RTMP loopback test (never prints either key)
     let stream_tested = rtmp_url.len() > 0 && rtmp_key.len() > 0
     let stream_passed = false
     let stream_encoder = ""
@@ -686,21 +689,47 @@ priv fn run_obs_live_smoke(out_path: str, rtmp_url: str, rtmp_key: str) -> u8 ne
     let stream_frames: u32 = 0
     let stream_dropped: u32 = 0
     let stream_err = ""
-    if stream_tested {
-        match obs_bridge.media.obs_live_stream_start(rtmp_url, rtmp_key, "auto", 3500) {
-            .Ok(se) => {
-                stream_encoder = se
-                obs_bridge.media.sleep_ms(700)
-                let _ = obs_bridge.media.obs_live_set_color(0xFF4A2E20u32)
-                obs_bridge.media.sleep_ms(700)
-                let st = obs_bridge.media.obs_live_stream_stats()
+    let stream2_tested = rtmp_url2.len() > 0 && rtmp_key2.len() > 0
+    let stream2_passed = false
+    let stream2_encoder = ""
+    let stream2_bytes: u64 = 0
+    let stream2_frames: u32 = 0
+    let stream2_dropped: u32 = 0
+    let stream2_err = ""
+    if stream_tested || stream2_tested {
+        let s1_ok = false
+        let s2_ok = false
+        if stream_tested {
+            match obs_bridge.media.obs_live_stream_start_slot(0, rtmp_url, rtmp_key, "auto", 3500) {
+                .Ok(se) => { stream_encoder = se; s1_ok = true }
+                .Err(msg) => { stream_err = msg }
+            }
+        }
+        if stream2_tested {
+            match obs_bridge.media.obs_live_stream_start_slot(1, rtmp_url2, rtmp_key2, "auto", 3500) {
+                .Ok(se2) => { stream2_encoder = se2; s2_ok = true }
+                .Err(msg) => { stream2_err = msg }
+            }
+        }
+        if s1_ok || s2_ok {
+            obs_bridge.media.sleep_ms(700)
+            let _ = obs_bridge.media.obs_live_set_color(0xFF4A2E20u32)
+            obs_bridge.media.sleep_ms(700)
+            if s1_ok {
+                let st = obs_bridge.media.obs_live_stream_stats_slot(0)
                 stream_bytes = st.total_bytes
                 stream_frames = st.total_frames
                 stream_dropped = st.dropped_frames
                 stream_passed = st.active && st.total_bytes > 0
-                let _ = obs_bridge.media.obs_live_stream_stop()
             }
-            .Err(msg) => { stream_err = msg }
+            if s2_ok {
+                let st2 = obs_bridge.media.obs_live_stream_stats_slot(1)
+                stream2_bytes = st2.total_bytes
+                stream2_frames = st2.total_frames
+                stream2_dropped = st2.dropped_frames
+                stream2_passed = st2.active && st2.total_bytes > 0
+            }
+            let _ = obs_bridge.media.obs_live_stream_stop_all()
         }
     }
 
@@ -709,14 +738,14 @@ priv fn run_obs_live_smoke(out_path: str, rtmp_url: str, rtmp_key: str) -> u8 ne
     let fps_str = "${fps_10 / 10}.${fps_10 % 10}"
     let p99_str = "${p99_10 / 10}.${p99_10 % 10}"
     let end_frames = obs_bridge.media.obs_live_frame_seq()
-    println_out("{\"passed\":true,\"dll_path\":\"${esc_json_slashes(dll_path)}\",\"frames_received\":$end_frames,\"non_black_pixels\":$non_black,\"measured_fps\":$fps_str,\"p99_ms\":$p99_str,\"encoder_used\":\"${esc_json_slashes(enc_used)}\",\"output_path\":\"${esc_json_slashes(out_path)}\",\"camera_count\":${devs.cameras.len()},\"mic_count\":${devs.microphones.len()},\"output_count\":${devs.outputs.len()},\"encoders\":${std.json.encode(devs.encoders)},\"mic_attached\":${if mic_attached { "true" } else { "false" }},\"replay_passed\":${if replay_passed { "true" } else { "false" }},\"replay_encoder\":\"${esc_json_slashes(replay_encoder)}\",\"replay_dir\":\"${esc_json_slashes(replay_dir)}\",\"replay_error\":\"${esc_json_slashes(replay_err)}\",\"stream_tested\":${if stream_tested { "true" } else { "false" }},\"stream_passed\":${if stream_passed { "true" } else { "false" }},\"stream_encoder\":\"${esc_json_slashes(stream_encoder)}\",\"stream_bytes\":$stream_bytes,\"stream_frames\":$stream_frames,\"stream_dropped\":$stream_dropped,\"stream_error\":\"${esc_json_slashes(stream_err)}\"}")
+    println_out("{\"passed\":true,\"dll_path\":\"${esc_json_slashes(dll_path)}\",\"frames_received\":$end_frames,\"non_black_pixels\":$non_black,\"measured_fps\":$fps_str,\"p99_ms\":$p99_str,\"encoder_used\":\"${esc_json_slashes(enc_used)}\",\"output_path\":\"${esc_json_slashes(out_path)}\",\"camera_count\":${devs.cameras.len()},\"mic_count\":${devs.microphones.len()},\"output_count\":${devs.outputs.len()},\"display_count\":${devs.displays.len()},\"encoders\":${std.json.encode(devs.encoders)},\"mic_attached\":${if mic_attached { "true" } else { "false" }},\"replay_passed\":${if replay_passed { "true" } else { "false" }},\"replay_encoder\":\"${esc_json_slashes(replay_encoder)}\",\"replay_dir\":\"${esc_json_slashes(replay_dir)}\",\"replay_error\":\"${esc_json_slashes(replay_err)}\",\"stream_tested\":${if stream_tested { "true" } else { "false" }},\"stream_passed\":${if stream_passed { "true" } else { "false" }},\"stream_encoder\":\"${esc_json_slashes(stream_encoder)}\",\"stream_bytes\":$stream_bytes,\"stream_frames\":$stream_frames,\"stream_dropped\":$stream_dropped,\"stream_error\":\"${esc_json_slashes(stream_err)}\",\"stream2_tested\":${if stream2_tested { "true" } else { "false" }},\"stream2_passed\":${if stream2_passed { "true" } else { "false" }},\"stream2_encoder\":\"${esc_json_slashes(stream2_encoder)}\",\"stream2_bytes\":$stream2_bytes,\"stream2_frames\":$stream2_frames,\"stream2_dropped\":$stream2_dropped,\"stream2_error\":\"${esc_json_slashes(stream2_err)}\"}")
     0u8
 }
 
 pub fn run_app(default_app: Option<producer_studio.state.ActiveApp>, title: str) -> u8 needs { obs_bridge.obs.ObsWin, obs_bridge.media.NativeWin, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, ui.WindowHost } {
     let opts = producer_studio.state.parse_launch_opts()
     if opts.obs_live_smoke_out.len() > 0 {
-        return run_obs_live_smoke(opts.obs_live_smoke_out, opts.obs_live_rtmp_url, opts.obs_live_rtmp_key)
+        return run_obs_live_smoke(opts.obs_live_smoke_out, opts.obs_live_rtmp_url, opts.obs_live_rtmp_key, opts.obs_live_rtmp_url2, opts.obs_live_rtmp_key2)
     }
     if !opts.app_explicit {
         if default_app is .Some(da) {
@@ -831,6 +860,8 @@ test "framer_layout_dropdown_tabs_scene_editor_and_agent" {
             obs_live_smoke_out: ""
             obs_live_rtmp_url: ""
             obs_live_rtmp_key: ""
+            obs_live_rtmp_url2: ""
+            obs_live_rtmp_key2: ""
         }
         let s = producer_studio.state.init_state(opts, false)
         let scene = ui.Scene.open<producer_studio.state.Msg>(256, 1440.0, 900.0)
