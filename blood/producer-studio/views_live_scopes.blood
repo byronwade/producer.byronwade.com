@@ -500,7 +500,11 @@ pub fn draw_horizon_backdrop(mut c: ui.canvas.Ctx, w: f32, h: f32, scenery: str)
 }
 
 pub fn live_stream_badge_state(s: producer_studio.state.AppState) -> str {
-    if s.obs_live_active && s.store.streaming {
+    let live_count = producer_studio.state.count_live_stream_slots(s)
+    let disc_count = producer_studio.state.count_disconnected_stream_slots(s)
+    if s.obs_live_active && live_count > 0 && disc_count > 0 {
+        "partial"
+    } else if s.obs_live_active && s.store.streaming {
         "live"
     } else if s.obs_live_active && s.stream_any_owned && !s.store.streaming {
         "disconnected"
@@ -702,7 +706,12 @@ pub fn draw_live(
                     }
                     v.spacer("lv_tsp", .Fill, .Fixed { pt: 1.0 })
                     let stream_badge = live_stream_badge_state(s)
-                    if stream_badge == "live" {
+                    if stream_badge == "partial" {
+                        let kb = s.stream_total_bytes / 1024u64
+                        let disc_n = producer_studio.state.count_disconnected_stream_slots(s)
+                        producer_studio.theme.badge_pill_filled(mut v, "lv_st_kb", "Live · $kb KB", p.ok, p.ok_bg)
+                        producer_studio.theme.badge_pill_filled(mut v, "lv_st_disc", "$disc_n disconnected", p.warn, p.warn_bg)
+                    } else if stream_badge == "live" {
                         let kb = s.stream_total_bytes / 1024u64
                         producer_studio.theme.badge_pill_filled(mut v, "lv_st_kb", "Live · $kb KB", p.ok, p.ok_bg)
                     } else if stream_badge == "disconnected" {

@@ -660,12 +660,20 @@ static void raw_video_cb(void *param, struct video_data_abi *frame) {
     LeaveCriticalSection(&g_lock);
 }
 
+static int64_t decode_obs_stop_code(calldata_get_data_fn fn_get, const void *cd) {
+    int64_t code = -4;
+    if (fn_get && cd) {
+        int64_t extracted = -4;
+        if (fn_get(cd, "code", &extracted, sizeof(extracted))) {
+            code = extracted;
+        }
+    }
+    return code;
+}
+
 static void rec_stopped_cb(void *data, void *cd) {
     (void)data;
-    int64_t code = 0;
-    if (g_fn_calldata_get_data && cd) {
-        g_fn_calldata_get_data(cd, "code", &code, sizeof(code));
-    }
+    int64_t code = decode_obs_stop_code(g_fn_calldata_get_data, cd);
     InterlockedExchange(&g_rec_stop_code, (LONG)code);
     InterlockedExchange(&g_rec_stop_received, 1);
 }
@@ -679,10 +687,7 @@ static void record_stream_stop_signal(struct rtmp_dest_slot *slot, int64_t code)
 static void stream_stopped_cb(void *data, void *cd) {
     struct rtmp_dest_slot *slot = (struct rtmp_dest_slot *)data;
     if (!slot) return;
-    int64_t code = 0;
-    if (g_fn_calldata_get_data && cd) {
-        g_fn_calldata_get_data(cd, "code", &code, sizeof(code));
-    }
+    int64_t code = decode_obs_stop_code(g_fn_calldata_get_data, cd);
     record_stream_stop_signal(slot, code);
 }
 
@@ -1873,6 +1878,25 @@ static void selftest_sig_disconnect(void *sh, const char *sig, signal_cb_t cb, v
     (void)sh; (void)sig; (void)cb; (void)data;
 }
 
+static bool selftest_calldata_fail(const void *data, const char *name, void *out, size_t size) {
+    (void)data; (void)name; (void)out; (void)size;
+    return false;
+}
+
+static bool selftest_calldata_ok_zero(const void *data, const char *name, void *out, size_t size) {
+    (void)data; (void)name;
+    if (!out || size != sizeof(int64_t)) return false;
+    *(int64_t *)out = 0;
+    return true;
+}
+
+static void selftest_stream_stop_missing_cd(void *output) {
+    (void)output;
+    if (!g_selftest_stream_ctx) return;
+    g_selftest_stream_ctx->mock_active = false;
+    stream_stopped_cb(g_selftest_stream_ctx->slot, NULL);
+}
+
 int32_t producer_obs_selftest_stream_shutdown(void) {
     struct stream_stop_ops ops;
     memset(&ops, 0, sizeof(ops));
@@ -1944,6 +1968,29 @@ int32_t producer_obs_selftest_stream_shutdown(void) {
     g_selftest_stream_ctx = NULL;
     if (ok4 || s3.active || s3.output != NULL || s3.stop_code != -5 || strstr((const char *)err_buf, "-5") == NULL) {
         return -4;
+    }
+
+    // 5. Missing/undecodable stop callback data must fail with -4 rather than defaulting to success (0).
+    if (decode_obs_stop_code(NULL, &dummy_sig) != -4
+        || decode_obs_stop_code(selftest_calldata_ok_zero, NULL) != -4
+        || decode_obs_stop_code(selftest_calldata_fail, &dummy_sig) != -4
+        || decode_obs_stop_code(selftest_calldata_ok_zero, &dummy_sig) != 0) {
+        return -5;
+    }
+    struct stream_stop_ops ops5 = ops;
+    ops5.fn_stop = selftest_stream_stop_missing_cd;
+    struct rtmp_dest_slot s5;
+    memset(&s5, 0, sizeof(s5));
+    s5.output = &dummy_out;
+    s5.signals = &dummy_sig;
+    s5.active = true;
+    struct stream_shutdown_selftest_ctx c5 = { &s5, true, false, 0 };
+    g_selftest_stream_ctx = &c5;
+    memset(err_buf, 0, sizeof(err_buf));
+    bool ok5 = stop_stream_slot_core(&s5, 0, false, &ops5, false, err_buf, 256, &err_len);
+    g_selftest_stream_ctx = NULL;
+    if (ok5 || s5.active || s5.output != NULL || s5.stop_code != -4 || strstr((const char *)err_buf, "-4") == NULL) {
+        return -5;
     }
 
     return 1;

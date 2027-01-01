@@ -1363,6 +1363,52 @@ priv fn settings_tab_pill(
     v.button_box(key, label, .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.settings_tab == target)), .SetSettingsTab { tab: target })
 }
 
+pub fn streaming_settings_status_caption(s: producer_studio.state.AppState) -> str {
+    if !s.obs_live_active { return "" }
+    let cur_si = std.num.min<u64>(s.stream_slot_idx, 3u64)
+    let live_count = producer_studio.state.count_live_stream_slots(s)
+    let disc_count = producer_studio.state.count_disconnected_stream_slots(s)
+    let first_disc: u64 = 99u64
+    for si in 0..4u64 {
+        if s.stream_slot_owned[si] && !s.stream_slot_active[si] {
+            first_disc = si
+            break
+        }
+    }
+    if s.stream_slot_active[cur_si] {
+        let kb = s.stream_slot_bytes[cur_si] / 1024u64
+        let dr = s.stream_slot_dropped[cur_si]
+        if disc_count > 0 && first_disc < 4u64 {
+            let suffix = if disc_count > 1 { " (+${disc_count - 1} more)" } else { "" }
+            "Slot ${cur_si + 1}: $kb KB sent · $dr dropped · Slot ${first_disc + 1} disconnected (code ${s.stream_slot_stop_code[first_disc]})$suffix"
+        } else {
+            "Slot ${cur_si + 1}: $kb KB sent · $dr dropped"
+        }
+    } else if s.stream_slot_owned[cur_si] && !s.stream_slot_active[cur_si] {
+        let sc = s.stream_slot_stop_code[cur_si]
+        if live_count > 0 {
+            "Slot ${cur_si + 1} disconnected (code $sc) · $live_count other slot(s) live."
+        } else {
+            "Slot ${cur_si + 1} disconnected (code $sc) · click Clean up stream."
+        }
+    } else if disc_count > 0 && first_disc < 4u64 {
+        let sc = s.stream_slot_stop_code[first_disc]
+        if disc_count == 1 && live_count > 0 {
+            "Slot ${first_disc + 1} disconnected (code $sc) · $live_count other slot(s) live."
+        } else if disc_count == 1 {
+            "Slot ${first_disc + 1} disconnected (code $sc) · click Clean up stream."
+        } else if live_count > 0 {
+            "$disc_count slots disconnected (Slot ${first_disc + 1} code $sc) · $live_count slot(s) live."
+        } else {
+            "$disc_count slots disconnected (Slot ${first_disc + 1} code $sc) · click Clean up stream."
+        }
+    } else if live_count > 0 {
+        "Slot ${cur_si + 1} idle · $live_count destination(s) live (${s.stream_total_bytes / 1024u64} KB sent)"
+    } else {
+        ""
+    }
+}
+
 pub fn draw_settings(
     s: producer_studio.state.AppState,
     p: producer_studio.theme.Palette,
@@ -1964,13 +2010,9 @@ pub fn draw_settings(
                                     if s.store.streaming || sr_cleanup { subtle } else { pri },
                                     .ToggleLive
                                 )
-                                if s.obs_live_active && s.store.streaming {
-                                    let kb = s.stream_slot_bytes[cur_si] / 1024u64
-                                    let dr = s.stream_slot_dropped[cur_si]
-                                    v.text("sr_stats", "Slot ${cur_si + 1}: $kb KB sent · $dr dropped", mono)
-                                } else if sr_cleanup {
-                                    let sc = s.stream_slot_stop_code[cur_si]
-                                    v.text("sr_stats", "Slot ${cur_si + 1} disconnected (code $sc) · click Clean up stream.", mono)
+                                let sr_cap = streaming_settings_status_caption(s)
+                                if sr_cap.len() > 0 {
+                                    v.text("sr_stats", sr_cap, mono)
                                 } else if !s.obs_live_active {
                                     v.text("sr_hint", "Connect Live OBS in Devices to send real RTMP/WHIP output.", quiet)
                                 }

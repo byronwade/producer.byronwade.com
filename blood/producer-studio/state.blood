@@ -1439,6 +1439,36 @@ pub fn apply_live_stream_slot_stats(mut s: AppState, slots: Vec<obs_bridge.media
     }
 }
 
+pub fn count_live_stream_slots(s: AppState) -> u32 {
+    let n: u32 = 0
+    for si in 0..4u64 {
+        if s.stream_slot_active[si] { n += 1 }
+    }
+    n
+}
+
+pub fn count_disconnected_stream_slots(s: AppState) -> u32 {
+    let n: u32 = 0
+    for si in 0..4u64 {
+        if s.stream_slot_owned[si] && !s.stream_slot_active[si] { n += 1 }
+    }
+    n
+}
+
+pub fn format_stream_start_toast(s: AppState, first_enc: str, last_err: str) -> (str, bool) {
+    let live_count = count_live_stream_slots(s)
+    let disc_count = count_disconnected_stream_slots(s)
+    if live_count > 0 && disc_count > 0 {
+        ("Live on $live_count destination(s) ($first_enc); $disc_count destination(s) disconnected.", true)
+    } else if live_count > 0 {
+        ("Live on $live_count destination(s) ($first_enc).", false)
+    } else if disc_count > 0 {
+        ("$disc_count stream destination(s) disconnected after start; click Clean up stream.", true)
+    } else {
+        (if last_err.len() > 0 { last_err.clone() } else { "Stream stopped immediately after start." }, true)
+    }
+}
+
 pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWin, obs_bridge.media.NativeWin, std.sys.Env, std.sys.Fs, std.sys.Process } {
     match move msg {
         .ToggleModeMenu => { s.mode_menu_open = !s.mode_menu_open }
@@ -1993,13 +2023,8 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
                         apply_live_stream_slot_stats(mut s, stats)
                         s.store.revision += 1
                         persist_store(s)
-                        if s.store.streaming {
-                            set_toast(mut s, "Live on $started_count destination(s) ($first_enc).", false)
-                        } else if s.stream_any_owned {
-                            set_toast(mut s, "Stream destination(s) started but disconnected; click Clean up stream.", true)
-                        } else {
-                            set_toast(mut s, if last_err.len() > 0 { last_err } else { "Stream stopped immediately after start." }, true)
-                        }
+                        let (toast_msg, toast_err) = format_stream_start_toast(s, first_enc, last_err)
+                        set_toast(mut s, toast_msg, toast_err)
                     } else {
                         s.store.streaming = false
                         set_toast(mut s, if last_err.len() > 0 { last_err } else { "Enable at least one destination in Settings -> Streaming." }, true)

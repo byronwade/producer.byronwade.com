@@ -1452,7 +1452,27 @@ test "owned_disconnected_stream_hides_live_badge_and_preserves_cleanup" {
         assert !ok_stop_fail
         let (ok_owned, _eo) = evaluate_stream_smoke_slot(true, live0.clone(), true, disc0.clone(), 0)
         assert !ok_owned
-        let (ok_pre_disc, _ep) = evaluate_stream_smoke_slot(true, disc0, true, idle, 0)
+        let (ok_pre_disc, _ep) = evaluate_stream_smoke_slot(true, disc0.clone(), true, idle.clone(), 0)
         assert !ok_pre_disc
+
+        // Mixed-destination startup: 1 live + 1 disconnected must NOT claim 2 live destinations.
+        producer_studio.state.apply_live_stream_slot_stats(mut s, [live0.clone(), disc0.clone(), idle.clone(), idle.clone()])
+        assert producer_studio.state.count_live_stream_slots(s) == 1
+        assert producer_studio.state.count_disconnected_stream_slots(s) == 1
+        let (mix_msg, mix_err) = producer_studio.state.format_stream_start_toast(s, "h264_texture_amf", "")
+        assert mix_msg == "Live on 1 destination(s) (h264_texture_amf); 1 destination(s) disconnected." && mix_err
+        assert producer_studio.views_live_scopes.live_stream_badge_state(s) == "partial"
+        producer_studio.state.update_state(mut s, .GoRoom { room: .Live })
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+        producer_studio.state.update_state(mut s, .OpenSettingsTab { tab: .Streaming })
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+
+        // Selected unused slot while another slot disconnected reports the disconnected slot, not Slot 3 / code 0.
+        s.stream_slot_idx = 2
+        producer_studio.state.apply_live_stream_slot_stats(mut s, [disc0, idle.clone(), idle.clone(), idle])
+        let cap = producer_studio.views_hubs_settings.streaming_settings_status_caption(s)
+        assert cap.contains("Slot 1 disconnected (code -5)")
+        assert !cap.contains("Slot 3") && !cap.contains("code 0")
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
     }
 }
