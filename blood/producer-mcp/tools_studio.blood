@@ -49,6 +49,8 @@ pub fn dispatch_extra(
     mut st: obs_bridge.studio_store.StudioState,
     workflows: Vec<obs_bridge.store.Workflow>,
     film_doc: obs_bridge.store.FilmDoc,
+    live_obs: bool,
+    session_recording: bool,
     name: str,
     args: std.json.Cursor
 ) -> Option<str> needs { obs_bridge.media.NativeWin, obs_bridge.obs.ObsWin, std.sys.Env, std.sys.Fs, std.sys.Process } {
@@ -87,7 +89,9 @@ pub fn dispatch_extra(
         "obs_get_stats" => {
             let obs_running = obs_bridge.media.is_obs_desktop_running()
             let obs_live = obs_bridge.media.obs_live_is_active()
-            .Some(tool_ok("{\"revision\":${st.revision},\"scene_count\":${st.scenes.len()},\"active_scene_id\":${json_esc(st.active_scene_id)},\"transition\":${json_esc(st.transition_name)},\"transition_ms\":${st.transition_ms},\"recording\":${if st.recording { "true" } else { "false" }},\"streaming\":${if st.streaming { "true" } else { "false" }},\"obs64_running\":${if obs_running { "true" } else { "false" }},\"obs_live_active\":${if obs_live { "true" } else { "false" }}}"))
+            let mode_str = if live_obs { "live" } else { "mock" }
+            let rec_now = if live_obs { obs_bridge.media.obs_live_is_recording() || session_recording } else { session_recording }
+            .Some(tool_ok("{\"session_mode\":\"$mode_str\",\"revision\":${st.revision},\"scene_count\":${st.scenes.len()},\"active_scene_id\":${json_esc(st.active_scene_id)},\"transition\":${json_esc(st.transition_name)},\"transition_ms\":${st.transition_ms},\"recording\":${if rec_now { "true" } else { "false" }},\"persisted_recording\":${if st.recording { "true" } else { "false" }},\"streaming\":${if st.streaming { "true" } else { "false" }},\"obs64_running\":${if obs_running { "true" } else { "false" }},\"obs_live_active\":${if obs_live { "true" } else { "false" }}}"))
         }
         "obs_export_scene_collection" => {
             .Some(tool_ok("{\"name\":\"Producer Blood Collection\",\"current_scene\":${json_esc(st.active_scene_id)},\"scenes\":${std.json.encode(st.scenes)}}"))

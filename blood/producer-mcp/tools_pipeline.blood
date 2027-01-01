@@ -89,7 +89,7 @@ pub fn pipeline_tool_defs() -> Vec<str> {
         "{\"name\":\"interchange_export_srt\",\"title\":\"Export SubRip Captions (.srt)\",\"description\":\"Export unified Film Desk dialogue as SubRip .srt captions under <state_dir>/exports/.\",\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{}},\"outputSchema\":{\"type\":\"object\",\"properties\":{\"format\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"bytes\":{\"type\":\"integer\"},\"item_count\":{\"type\":\"integer\"}}}}",
         "{\"name\":\"delivery_preflight_qc\",\"title\":\"Run 6-Gate Delivery Pre-Flight QC\",\"description\":\"Execute BS.1770-4 loudness, WCAG 2.3.1 flash/flicker, SMPTE gamut/clipping, motion lint, shot approvals, and local-only license audit, writing exports/qc_certificate.json.\",\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{\"stock_id\":{\"type\":\"string\"},\"target_lufs\":{\"type\":\"number\"}}},\"outputSchema\":{\"type\":\"object\",\"properties\":{\"passed\":{\"type\":\"boolean\"},\"overall_status\":{\"type\":\"string\"},\"certificate_path\":{\"type\":\"string\"},\"gates\":{\"type\":\"array\"}}}}",
         // === AI Agent Ergonomics (3) ===
-        "{\"name\":\"studio_search_tools\",\"title\":\"Search Studio MCP Tools\",\"description\":\"Compact discovery across all 72 tools by domain (scene, shot, animation, interchange, qc, workflow, film, obs, bloodshot, studio) and keyword.\",\"annotations\":{\"readOnlyHint\":true,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{\"domain\":{\"type\":\"string\"},\"query\":{\"type\":\"string\"},\"limit\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":40}}},\"outputSchema\":{\"type\":\"object\",\"properties\":{\"total_tools\":{\"type\":\"integer\"},\"matched\":{\"type\":\"integer\"},\"tools\":{\"type\":\"array\"}}}}",
+        "{\"name\":\"studio_search_tools\",\"title\":\"Search Studio MCP Tools\",\"description\":\"Compact discovery across all 89 tools by domain (scene, shot, animation, interchange, qc, workflow, film, obs, bloodshot, studio) and keyword.\",\"annotations\":{\"readOnlyHint\":true,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{\"domain\":{\"type\":\"string\"},\"query\":{\"type\":\"string\"},\"limit\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":40}}},\"outputSchema\":{\"type\":\"object\",\"properties\":{\"total_tools\":{\"type\":\"integer\"},\"matched\":{\"type\":\"integer\"},\"tools\":{\"type\":\"array\"}}}}",
         "{\"name\":\"studio_batch_execute\",\"title\":\"Batch Execute Studio Tools\",\"description\":\"Execute up to 16 sequential MCP tool calls in one round-trip (recursion-guarded against nested batch calls).\",\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false,\"idempotentHint\":false,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"calls\"],\"properties\":{\"calls\":{\"type\":\"array\",\"maxItems\":16},\"stop_on_error\":{\"type\":\"boolean\"}}},\"outputSchema\":{\"type\":\"object\",\"properties\":{\"executed\":{\"type\":\"integer\"},\"succeeded\":{\"type\":\"integer\"},\"failed\":{\"type\":\"integer\"},\"results\":{\"type\":\"array\"}}}}",
         "{\"name\":\"studio_health_audit\",\"title\":\"Studio Holistic Health Audit\",\"description\":\"One-call holistic production snapshot returning active scene, layer counts, shot board approval metrics, timeline summary, workflow count, privacy flags, pending proposals, and recommended next tools.\",\"annotations\":{\"readOnlyHint\":true,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false},\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{}},\"outputSchema\":{\"type\":\"object\",\"properties\":{\"revision\":{\"type\":\"integer\"},\"shot_summary\":{\"type\":\"object\"},\"recommended_next\":{\"type\":\"array\"}}}}",
     ]
@@ -118,16 +118,22 @@ priv fn source_box_wh(src: obs_bridge.studio_store.SourceItem) -> (f32, f32) {
     else { (1920.0 * sc, 1080.0 * sc) }
 }
 
-priv fn catalog_index() -> Vec<(str, str, str)> {
+priv fn catalog_index(live_obs: bool) -> Vec<(str, str, str)> {
+    let s_list = if live_obs { "List active live OBS Studio scenes" } else { "List mock Studio scenes" }
+    let s_create = if live_obs { "Register scene name in live OBS session" } else { "Create mock Studio scene" }
+    let s_select = if live_obs { "Switch active live OBS scene with transition" } else { "Select active mock scene" }
+    let s_status = if live_obs { "Live OBS Studio status & telemetry" } else { "Mock Studio status & versions" }
+    let s_rec_start = if live_obs { "Start real live OBS MKV recording on disk" } else { "Start mock recording" }
+    let s_rec_stop = if live_obs { "Stop and finalize live OBS MKV recording" } else { "Stop mock recording" }
     [
         ("obs_probe_runtime", "obs", "Read-only OBS 33 DLL probe"),
         ("studio_hardware_report", "obs", "GPU VRAM, WSL2, tools report"),
-        ("obs_list_scenes", "obs", "List mock Studio scenes"),
-        ("obs_create_scene", "obs", "Create mock Studio scene"),
-        ("obs_select_scene", "obs", "Select active mock scene"),
-        ("obs_get_status", "obs", "Studio status & versions"),
-        ("obs_start_recording", "obs", "Start recording (mock or live OBS)"),
-        ("obs_stop_recording", "obs", "Stop mock recording"),
+        ("obs_list_scenes", "obs", s_list),
+        ("obs_create_scene", "obs", s_create),
+        ("obs_select_scene", "obs", s_select),
+        ("obs_get_status", "obs", s_status),
+        ("obs_start_recording", "obs", s_rec_start),
+        ("obs_stop_recording", "obs", s_rec_stop),
         ("obs_set_transition", "obs", "Set Cut/Fade/Stinger transition"),
         ("obs_set_audio_tracks", "obs", "Update mixer dB/mute/sync"),
         ("obs_get_stats", "obs", "Live safety telemetry stats"),
@@ -219,6 +225,7 @@ pub fn dispatch_pipeline(
     mut board: obs_bridge.pipeline.ShotBoard,
     workflows: Vec<obs_bridge.store.Workflow>,
     film_doc: obs_bridge.store.FilmDoc,
+    live_obs: bool,
     name: str,
     args: std.json.Cursor
 ) -> Option<str> needs { std.sys.Fs } {
@@ -539,7 +546,7 @@ pub fn dispatch_pipeline(
             let dom = std.text.ascii_lower_str((args.opt_str("domain") catch { _ => .None }) ?? "")
             let q = std.text.ascii_lower_str((args.opt_str("query") catch { _ => .None }) ?? "")
             let lim = std.num.clamp<u64>((args.opt_u64("limit") catch { _ => .None }) ?? 16, 1, 40)
-            let cat = catalog_index()
+            let cat = catalog_index(live_obs)
             let hits: Vec<str> = []
             for (tname, tdom, tdesc) in cat {
                 if dom.len() > 0 && tdom != dom { continue }

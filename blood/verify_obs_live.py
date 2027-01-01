@@ -119,6 +119,12 @@ def run_mcp_live_session(state_dir: Path, verify_manifest: bool = False) -> dict
                 assert "mock" not in t["title"].lower() and "mock" not in t["description"].lower(), t
                 assert "live" in t["description"].lower(), t
             assert "real media" in by_name["obs_start_recording"]["description"].lower(), by_name["obs_start_recording"]
+            assert "deferred" not in by_name["obs_create_scene"]["description"].lower() or "obs_select_scene" in by_name["obs_create_scene"]["description"]
+            search_res = mcp_rpc(proc, 11, "tools/call", {"name": "studio_search_tools", "arguments": {"domain": "obs"}})
+            assert search_res["result"]["isError"] is False, search_res
+            search_map = {it["name"]: it["summary"] for it in search_res["result"]["structuredContent"]["tools"]}
+            for nm in ("obs_list_scenes", "obs_create_scene", "obs_select_scene", "obs_start_recording", "obs_stop_recording"):
+                assert "live" in search_map[nm].lower() and "mock" not in search_map[nm].lower(), (nm, search_map[nm])
 
         status_res = mcp_rpc(proc, 2, "tools/call", {"name": "obs_get_status", "arguments": {}})
         assert status_res["result"]["isError"] is False, status_res
@@ -139,10 +145,20 @@ def run_mcp_live_session(state_dir: Path, verify_manifest: bool = False) -> dict
 
         time.sleep(1.1)
 
+        mid_stats = mcp_rpc(proc, 12, "tools/call", {"name": "obs_get_stats", "arguments": {}})
+        assert mid_stats["result"]["isError"] is False, mid_stats
+        mid_sc = mid_stats["result"]["structuredContent"]
+        assert mid_sc["session_mode"] == "live" and mid_sc["recording"] is True, mid_sc
+
         stop_res = mcp_rpc(proc, 5, "tools/call", {"name": "obs_stop_recording", "arguments": {}})
         assert stop_res["result"]["isError"] is False, stop_res
         stopped = stop_res["result"]["structuredContent"]
         assert stopped["session_mode"] == "live" and stopped["recording"] is False, stopped
+
+        end_stats = mcp_rpc(proc, 13, "tools/call", {"name": "obs_get_stats", "arguments": {}})
+        assert end_stats["result"]["isError"] is False, end_stats
+        end_sc = end_stats["result"]["structuredContent"]
+        assert end_sc["session_mode"] == "live" and end_sc["recording"] is False, end_sc
 
         assert proc.stdin is not None
         proc.stdin.close()

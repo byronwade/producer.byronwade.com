@@ -1555,6 +1555,15 @@ int32_t producer_obs_live_start(
     return 1;
 }
 
+int32_t producer_obs_stream_slot_is_owned(
+    int32_t slot_active,
+    int32_t has_output,
+    int32_t obs_output_active
+) {
+    (void)obs_output_active;
+    return (slot_active != 0 && has_output != 0) ? 1 : 0;
+}
+
 int32_t producer_obs_stop_should_release(
     int32_t still_active,
     int32_t has_signals,
@@ -2437,7 +2446,8 @@ int32_t producer_obs_stream_stats_slot(
     int32_t dropped = 0;
     float cong = 0.0f;
     if (slot->active && slot->output) {
-        active = (g_fn_output_active && g_fn_output_active(slot->output)) ? 1 : 0;
+        int32_t obs_act = (g_fn_output_active && g_fn_output_active(slot->output)) ? 1 : 0;
+        active = producer_obs_stream_slot_is_owned(slot->active ? 1 : 0, slot->output ? 1 : 0, obs_act);
         if (g_fn_output_total_bytes) bytes = g_fn_output_total_bytes(slot->output);
         if (g_fn_output_total_frames) frames = g_fn_output_total_frames(slot->output);
         if (g_fn_output_frames_dropped) dropped = (int32_t)g_fn_output_frames_dropped(slot->output);

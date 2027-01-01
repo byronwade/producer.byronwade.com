@@ -119,7 +119,7 @@ priv fn build_tool_defs(live_obs: bool) -> Vec<str> {
     let list_title = if live_obs { "List Live Studio Scenes" } else { "List Mock Scenes" }
     let list_desc = if live_obs { "List Studio scenes and which scene is active on the live OBS 33.0.3 session (session_mode: live)." } else { "List mock Studio scenes and which scene is active (session_mode: mock)." }
     let create_title = if live_obs { "Create Live Studio Scene" } else { "Create Mock Scene" }
-    let create_desc = if live_obs { "Create a new Studio scene by name on the live OBS 33.0.3 session (session_mode: live)." } else { "Create a new mock Studio scene by name (session_mode: mock)." }
+    let create_desc = if live_obs { "Register a scene name in the live OBS session; native OBS materializes the scene when selected via obs_select_scene (session_mode: live)." } else { "Create a new mock Studio scene by name (session_mode: mock)." }
     let select_title = if live_obs { "Select Live Studio Scene" } else { "Select Mock Scene" }
     let select_desc = if live_obs { "Switch the active live OBS 33.0.3 Studio scene with a real transition (session_mode: live)." } else { "Switch the active mock Studio scene (session_mode: mock)." }
     let status_desc = if live_obs { "Return live OBS 33.0.3 session telemetry, device inventory, active recording path, temp config dir, shared state_dir, workflow count, and film document version (session_mode: live)." } else { "Return mock session state, shared state_dir, workflow count, and film document version (session_mode: mock)." }
@@ -272,19 +272,29 @@ priv fn call_tool(mut s: Server, name: str, args: std.json.Cursor) -> str needs 
             if has_scene(s, nm) { return tool_err("Scene already exists.") }
             s.scenes.push(nm.clone())
             let mode_str = if s.live_obs { "live" } else { "mock" }
-            tool_ok("{\"session_mode\":\"$mode_str\",\"created\":${json_esc(nm)},\"count\":${s.scenes.len()}}")
+            if s.live_obs {
+                tool_ok("{\"session_mode\":\"$mode_str\",\"created\":${json_esc(nm)},\"count\":${s.scenes.len()},\"deferred_native_creation\":true}")
+            } else {
+                tool_ok("{\"session_mode\":\"$mode_str\",\"created\":${json_esc(nm)},\"count\":${s.scenes.len()}}")
+            }
         }
         "obs_select_scene" => {
             let scene_name = args.opt_str("name") catch { _ => return tool_err("Invalid name argument.") }
             let .Some(nm) = scene_name else { return tool_err("Missing required string field: name.") }
             if !has_scene(s, nm) { return tool_err("Scene not found. Call obs_list_scenes first.") }
-            s.active_scene = nm.clone()
             let mode_str = if s.live_obs { "live" } else { "mock" }
             if s.live_obs {
                 let tint: u32 = if nm == "Camera A" { 0xFF4A2E20u32 } else if nm == "BRB" { 0xFF283A2Eu32 } else { 0xFF42322Au32 }
-                let _ = obs_bridge.media.obs_live_scene_switch(nm, tint, "fade_transition", 250)
+                if obs_bridge.media.obs_live_scene_switch(nm, tint, "fade_transition", 250) {
+                    s.active_scene = nm.clone()
+                    tool_ok("{\"session_mode\":\"$mode_str\",\"active_scene\":${json_esc(s.active_scene)}}")
+                } else {
+                    tool_err("Failed to switch live OBS scene: $nm")
+                }
+            } else {
+                s.active_scene = nm.clone()
+                tool_ok("{\"session_mode\":\"$mode_str\",\"active_scene\":${json_esc(s.active_scene)}}")
             }
-            tool_ok("{\"session_mode\":\"$mode_str\",\"active_scene\":${json_esc(s.active_scene)}}")
         }
         "obs_get_status" => {
             if s.live_obs {
@@ -610,10 +620,10 @@ priv fn call_tool(mut s: Server, name: str, args: std.json.Cursor) -> str needs 
         _ => {
             s.studio_state = obs_bridge.studio_store.load_studio_state(s.state_dir)
             s.shot_board = obs_bridge.pipeline.load_shot_board(s.state_dir)
-            match producer_mcp.tools_studio.dispatch_extra(s.state_dir, mut s.studio_state, clone_workflows(s.workflows), s.film_doc.clone(), name, args) {
+            match producer_mcp.tools_studio.dispatch_extra(s.state_dir, mut s.studio_state, clone_workflows(s.workflows), s.film_doc.clone(), s.live_obs, s.recording, name, args) {
                 .Some(reply) => reply
                 .None => {
-                    match producer_mcp.tools_pipeline.dispatch_pipeline(s.state_dir, mut s.studio_state, mut s.scene_undo, mut s.shot_board, clone_workflows(s.workflows), s.film_doc.clone(), name, args) {
+                    match producer_mcp.tools_pipeline.dispatch_pipeline(s.state_dir, mut s.studio_state, mut s.scene_undo, mut s.shot_board, clone_workflows(s.workflows), s.film_doc.clone(), s.live_obs, name, args) {
                         .Some(reply) => reply
                         .None => {
                             match producer_mcp.tools_core.dispatch_core(s.state_dir, name, args) {

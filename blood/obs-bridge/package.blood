@@ -19,6 +19,7 @@ Package {
             "producer_obs_record_stop",
             "producer_obs_record_is_active",
             "producer_obs_stop_should_release",
+            "producer_obs_stream_slot_is_owned",
             "producer_obs_live_config_dir",
             "producer_obs_stream_start",
             "producer_obs_stream_stop",

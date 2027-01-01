@@ -464,8 +464,9 @@ window.toolingManager=(()=>{
   checkBtn.disabled=!native||running;
   if(!native)checkBtn.title='Open the Producer desktop app to check upstream releases.';
   acts.append(checkBtn);
-  if(s.outdated>0){
-   const updAll=button('Update all ('+s.outdated+')','Update all outdated tools',()=>startAction('update_all',{}));
+  const bulkUpdatable=tools.filter(t=>t.can_update).length;
+  if(bulkUpdatable>0){
+   const updAll=button('Update all ('+bulkUpdatable+')','Update all Producer-managed and system outdated tools (excludes external folders)',()=>startAction('update_all',{}));
    updAll.className='set-button set-main';
    updAll.disabled=!native||running;
    acts.append(updAll);

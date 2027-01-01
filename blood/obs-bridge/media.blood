@@ -74,6 +74,11 @@ pub extern service NativeWin {
         stop_received: i32,
         force_teardown: i32
     ) -> i32 = "producer_obs_stop_should_release"
+    fn obs_stream_slot_is_owned(
+        slot_active: i32,
+        has_output: i32,
+        obs_output_active: i32
+    ) -> i32 = "producer_obs_stream_slot_is_owned"
     fn obs_live_config_dir(
         mut buf: [u8],
         mut out_len: u32
@@ -590,6 +595,14 @@ pub fn obs_stop_should_release(still_active: bool, has_signals: bool, stop_recei
         if has_signals { 1 } else { 0 },
         if stop_received { 1 } else { 0 },
         if force_teardown { 1 } else { 0 }
+    ) != 0
+}
+
+pub fn obs_stream_slot_is_owned(slot_active: bool, has_output: bool, obs_output_active: bool) -> bool needs { NativeWin } {
+    NativeWin.obs_stream_slot_is_owned(
+        if slot_active { 1 } else { 0 },
+        if has_output { 1 } else { 0 },
+        if obs_output_active { 1 } else { 0 }
     ) != 0
 }
 
@@ -1240,6 +1253,10 @@ test "stop_timeout_retains_ownership_until_confirmed_or_forced" {
         assert obs_stop_should_release(false, true, true, false)
         assert obs_stop_should_release(false, false, false, false)
         assert obs_stop_should_release(true, true, false, true)
+        assert obs_stream_slot_is_owned(true, true, false)
+        assert obs_stream_slot_is_owned(true, true, true)
+        assert !obs_stream_slot_is_owned(true, false, true)
+        assert !obs_stream_slot_is_owned(false, false, false)
     }
 }
 

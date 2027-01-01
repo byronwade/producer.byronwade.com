@@ -215,8 +215,15 @@ def main():
             assert sel['result']['structuredContent']['active_scene'] == 'Blood Stage', sel
             st = rpc(proc, 9, 'tools/call', {'name': 'obs_start_recording', 'arguments': {}})
             assert st['result']['structuredContent']['recording'] is True, st
+            mid_stats = rpc(proc, 901, 'tools/call', {'name': 'obs_get_stats', 'arguments': {}})
+            assert mid_stats['result']['structuredContent']['session_mode'] == 'mock' and mid_stats['result']['structuredContent']['recording'] is True, mid_stats
             stp = rpc(proc, 10, 'tools/call', {'name': 'obs_stop_recording', 'arguments': {}})
             assert stp['result']['structuredContent']['recording'] is False, stp
+            end_stats = rpc(proc, 902, 'tools/call', {'name': 'obs_get_stats', 'arguments': {}})
+            assert end_stats['result']['structuredContent']['recording'] is False, end_stats
+            obs_search = rpc(proc, 903, 'tools/call', {'name': 'studio_search_tools', 'arguments': {'domain': 'obs'}})
+            obs_sum = {it['name']: it['summary'] for it in obs_search['result']['structuredContent']['tools']}
+            assert 'mock' in obs_sum['obs_list_scenes'].lower() and 'mock' in obs_sum['obs_stop_recording'].lower(), obs_sum
             status = rpc(proc, 11, 'tools/call', {'name': 'obs_get_status', 'arguments': {}})
             assert status['result']['structuredContent']['session_mode'] == 'mock', status
             checks += 5

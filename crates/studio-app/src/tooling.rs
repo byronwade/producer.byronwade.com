@@ -915,6 +915,288 @@ fn find_program_in_dirs(dirs: &[PathBuf], names: &[&str]) -> Option<PathBuf> {
     None
 }
 
+#[derive(Clone, Debug)]
+struct ToolTask {
+    tool_id: String,
+    is_update: bool,
+    allow_external: bool,
+}
+
+fn remove_receipt_checked(receipt_path: &Path, tool_name: &str) -> StudioResult<()> {
+    if receipt_path.exists() {
+        fs::remove_file(receipt_path).map_err(|e| {
+            format!("Could not invalidate existing installation receipt for {tool_name}: {e}")
+        })?;
+    }
+    Ok(())
+}
+
+fn detect_isolated_git_venv(
+    base: &Path,
+    spec: &ToolSpec,
+    ext_override: Option<&Path>,
+) -> (bool, Option<String>, String) {
+    if let Ok(managed) = tool_managed_dir(base, spec.id) {
+        let repo = managed.join("repo");
+        let venv = managed.join(".venv");
+        let vpy = venv_python(&managed);
+        let receipt = has_valid_receipt(&managed, spec);
+        if repo.is_dir() && !harness::is_reparse_or_symlink(&repo) && vpy.is_file() {
+            if let Some(rec) = receipt {
+                let ver = git_short_head(&repo).or(rec.version);
+                return (true, ver, "producer_managed".into());
+            }
+        }
+        if repo.exists() || venv.exists() || managed.join(RECEIPT_FILE).exists() {
+            return (false, None, "incomplete".into());
+        }
+    }
+    let ext_opt = ext_override
+        .map(PathBuf::from)
+        .or_else(|| spec.env_var.and_then(std::env::var_os).map(PathBuf::from));
+    if let Some(ext) = ext_opt {
+        if ext.is_absolute() && ext.is_dir() {
+            return (true, git_short_head(&ext), "external_env".into());
+        }
+    }
+    (false, None, "none".into())
+}
+
+fn run_isolated_git_venv_live(
+    base: &Path,
+    spec: &ToolSpec,
+    is_update: bool,
+    allow_external: bool,
+    job_id: &str,
+    cancel: Arc<AtomicBool>,
+    ext_override: Option<&Path>,
+) -> StudioResult<()> {
+    let git = find_program(&["git"]).ok_or("Install Git first before setting up 3D Studio tools.")?;
+    let repo_url = spec.repo_url.ok_or("Missing repository URL.")?;
+    if !repo_url.starts_with("https://github.com/") {
+        return Err("Refused non-HTTPS repository source.".into());
+    }
+    let managed = tool_managed_dir(base, spec.id)?;
+    let repo_dir = managed.join("repo");
+    let receipt_path = harness::safe_child_file(&managed, RECEIPT_FILE)?;
+    if is_update && repo_dir.is_dir() {
+        let python = find_program(&["python", "python3"])
+            .ok_or("Install Python 3 first before setting up 3D Studio tools.")?;
+        if harness::is_reparse_or_symlink(&repo_dir) {
+            return Err("Linked repository folders cannot be updated.".into());
+        }
+        update_job_state(job_id, |j| {
+            j.stage = format!("Checking local edits for {}", spec.name);
+            j.percent = 20;
+        });
+        let mut status_cmd = safe_command(&git);
+        status_cmd.args(["-C"]).arg(&repo_dir).args(["status", "--porcelain"]);
+        let (ok, dirty) = run_capture(status_cmd, 15, Some(&cancel))?;
+        if !ok || !dirty.trim().is_empty() {
+            return Err(format!(
+                "{} has local edits inside its managed repo. Move or revert them before updating.",
+                spec.name
+            ));
+        }
+        // Invalidate receipt strictly before git mutates the managed repo.
+        remove_receipt_checked(&receipt_path, spec.name)?;
+        update_job_state(job_id, |j| {
+            j.stage = format!("Pulling latest {}", spec.name);
+            j.percent = 45;
+        });
+        let mut pull_cmd = safe_command(&git);
+        pull_cmd.args(["-C"]).arg(&repo_dir).args(["pull", "--ff-only"]);
+        let (ok, _) = run_capture(pull_cmd, MAX_INSTALL_SECONDS, Some(&cancel))?;
+        if !ok {
+            return Err(format!("Could not fast-forward update {}.", spec.name));
+        }
+        let venv = managed.join(".venv");
+        let vpy_check = venv_python(&managed);
+        if venv.exists() && !vpy_check.is_file() {
+            let _ = fs::remove_dir_all(&venv);
+        }
+        if !venv.is_dir() {
+            update_job_state(job_id, |j| {
+                j.stage = format!("Creating isolated Python environment for {}", spec.name);
+                j.percent = 65;
+            });
+            let mut venv_cmd = safe_command(&python);
+            venv_cmd.args(["-m", "venv"]).arg(&venv);
+            let (ok, _) = run_capture(venv_cmd, 180, Some(&cancel))?;
+            if !ok {
+                return Err(format!("Could not create isolated environment for {}.", spec.name));
+            }
+        }
+        let vpy = venv_python(&managed);
+        if !vpy.is_file() {
+            return Err(format!("Isolated Python environment for {} is incomplete.", spec.name));
+        }
+        let req = repo_dir.join("requirements.txt");
+        let pyproject = repo_dir.join("pyproject.toml");
+        if req.is_file() {
+            update_job_state(job_id, |j| {
+                j.stage = format!("Installing Python packages for {}", spec.name);
+                j.percent = 80;
+            });
+            let mut pip_cmd = safe_command(&vpy);
+            pip_cmd.args(["-m", "pip", "install", "--quiet", "-r"]).arg(&req);
+            let (ok, _) = run_capture(pip_cmd, MAX_INSTALL_SECONDS, Some(&cancel))?;
+            if !ok {
+                return Err(format!("Could not install Python dependencies for {}.", spec.name));
+            }
+        } else if pyproject.is_file() {
+            update_job_state(job_id, |j| {
+                j.stage = format!("Installing Python package for {}", spec.name);
+                j.percent = 80;
+            });
+            let mut pip_cmd = safe_command(&vpy);
+            pip_cmd.args(["-m", "pip", "install", "--quiet", "-e"]).arg(&repo_dir);
+            let (ok, _) = run_capture(pip_cmd, MAX_INSTALL_SECONDS, Some(&cancel))?;
+            if !ok {
+                return Err(format!("Could not install Python package for {}.", spec.name));
+            }
+        }
+        let version = git_short_head(&repo_dir);
+        let receipt = InstallReceipt {
+            tool_id: spec.id.into(),
+            version,
+            installed_at_ms: now_ms(),
+            method: spec.install_method.into(),
+        };
+        return harness::atomic_json_write(&receipt_path, &receipt);
+    }
+
+    if is_update {
+        if !allow_external {
+            return Err(format!(
+                "{} is managed outside Producer; explicit individual external-update authorization is required.",
+                spec.name
+            ));
+        }
+        let external = ext_override
+            .map(PathBuf::from)
+            .or_else(|| spec.env_var.and_then(std::env::var_os).map(PathBuf::from))
+            .filter(|p| p.is_absolute() && p.is_dir() && !harness::is_reparse_or_symlink(p));
+        let Some(ext_dir) = external else {
+            return Err(format!(
+                "{} is managed outside Producer; update it in its own folder.",
+                spec.name
+            ));
+        };
+        if !ext_dir.join(".git").exists() {
+            return Err(format!(
+                "{} is managed outside Producer without git metadata; update it in its own folder.",
+                spec.name
+            ));
+        }
+        update_job_state(job_id, |j| {
+            j.stage = format!("Checking local edits for {}", spec.name);
+            j.percent = 20;
+        });
+        let mut status_cmd = safe_command(&git);
+        status_cmd.args(["-C"]).arg(&ext_dir).args(["status", "--porcelain"]);
+        let (ok, dirty) = run_capture(status_cmd, 15, Some(&cancel))?;
+        if !ok || !dirty.trim().is_empty() {
+            return Err(format!(
+                "{} has local edits in its external folder. Move or revert them before updating.",
+                spec.name
+            ));
+        }
+        update_job_state(job_id, |j| {
+            j.stage = format!("Pulling latest {}", spec.name);
+            j.percent = 45;
+        });
+        let mut pull_cmd = safe_command(&git);
+        pull_cmd.args(["-C"]).arg(&ext_dir).args(["pull", "--ff-only"]);
+        let (ok, _) = run_capture(pull_cmd, MAX_INSTALL_SECONDS, Some(&cancel))?;
+        if !ok {
+            return Err(format!("Could not fast-forward update {}.", spec.name));
+        }
+        // Never write a Producer-managed receipt for an external checkout.
+        return Ok(());
+    }
+
+    let python = find_program(&["python", "python3"])
+        .ok_or("Install Python 3 first before setting up 3D Studio tools.")?;
+    remove_receipt_checked(&receipt_path, spec.name)?;
+    if repo_dir.exists() {
+        if harness::is_reparse_or_symlink(&repo_dir) {
+            return Err("Linked repository folders cannot be repaired automatically.".into());
+        }
+        if !repo_dir.join(".git").exists() {
+            fs::remove_dir_all(&repo_dir).map_err(|e| {
+                format!("Could not clear incomplete {} folder: {e}", spec.name)
+            })?;
+        }
+    }
+    if !repo_dir.exists() {
+        update_job_state(job_id, |j| {
+            j.stage = format!("Cloning {}", spec.name);
+            j.percent = 25;
+        });
+        let mut clone_cmd = safe_command(&git);
+        clone_cmd.args(["clone", "--depth", "1", repo_url]).arg(&repo_dir);
+        let (ok, _) = run_capture(clone_cmd, MAX_INSTALL_SECONDS, Some(&cancel))?;
+        if !ok {
+            return Err(format!("Could not clone {}. Check network access.", spec.name));
+        }
+    }
+    let venv = managed.join(".venv");
+    let vpy_check = venv_python(&managed);
+    if venv.exists() && !vpy_check.is_file() {
+        let _ = fs::remove_dir_all(&venv);
+    }
+    if !venv.is_dir() {
+        update_job_state(job_id, |j| {
+            j.stage = format!("Creating isolated Python environment for {}", spec.name);
+            j.percent = 65;
+        });
+        let mut venv_cmd = safe_command(&python);
+        venv_cmd.args(["-m", "venv"]).arg(&venv);
+        let (ok, _) = run_capture(venv_cmd, 180, Some(&cancel))?;
+        if !ok {
+            return Err(format!("Could not create isolated environment for {}.", spec.name));
+        }
+    }
+    let vpy = venv_python(&managed);
+    if !vpy.is_file() {
+        return Err(format!("Isolated Python environment for {} is incomplete.", spec.name));
+    }
+    let req = repo_dir.join("requirements.txt");
+    let pyproject = repo_dir.join("pyproject.toml");
+    if req.is_file() {
+        update_job_state(job_id, |j| {
+            j.stage = format!("Installing Python packages for {}", spec.name);
+            j.percent = 80;
+        });
+        let mut pip_cmd = safe_command(&vpy);
+        pip_cmd.args(["-m", "pip", "install", "--quiet", "-r"]).arg(&req);
+        let (ok, _) = run_capture(pip_cmd, MAX_INSTALL_SECONDS, Some(&cancel))?;
+        if !ok {
+            return Err(format!("Could not install Python dependencies for {}.", spec.name));
+        }
+    } else if pyproject.is_file() {
+        update_job_state(job_id, |j| {
+            j.stage = format!("Installing Python package for {}", spec.name);
+            j.percent = 80;
+        });
+        let mut pip_cmd = safe_command(&vpy);
+        pip_cmd.args(["-m", "pip", "install", "--quiet", "-e"]).arg(&repo_dir);
+        let (ok, _) = run_capture(pip_cmd, MAX_INSTALL_SECONDS, Some(&cancel))?;
+        if !ok {
+            return Err(format!("Could not install Python package for {}.", spec.name));
+        }
+    }
+    let version = git_short_head(&repo_dir);
+    let receipt = InstallReceipt {
+        tool_id: spec.id.into(),
+        version,
+        installed_at_ms: now_ms(),
+        method: spec.install_method.into(),
+    };
+    harness::atomic_json_write(&receipt_path, &receipt)
+}
+
 fn find_program(names: &[&str]) -> Option<PathBuf> {
     find_program_in_dirs(&known_program_dirs(), names)
 }
@@ -1051,29 +1333,7 @@ fn detect_live_install(base: &Path, spec: &ToolSpec) -> (bool, Option<String>, S
             (false, None, "none".into())
         }
         _ if spec.install_method == "isolated_git_venv" => {
-            if let Ok(managed) = tool_managed_dir(base, spec.id) {
-                let repo = managed.join("repo");
-                let venv = managed.join(".venv");
-                let vpy = venv_python(&managed);
-                let receipt = has_valid_receipt(&managed, spec);
-                if repo.is_dir() && !harness::is_reparse_or_symlink(&repo) && vpy.is_file() {
-                    if let Some(rec) = receipt {
-                        let ver = git_short_head(&repo).or(rec.version);
-                        return (true, ver, "producer_managed".into());
-                    }
-                }
-                if repo.exists() || venv.exists() || managed.join(RECEIPT_FILE).exists() {
-                    return (false, None, "incomplete".into());
-                }
-            }
-            if let Some(env_var) = spec.env_var {
-                if let Some(ext) = std::env::var_os(env_var).map(PathBuf::from) {
-                    if ext.is_absolute() && ext.is_dir() {
-                        return (true, git_short_head(&ext), "external_env".into());
-                    }
-                }
-            }
-            (false, None, "none".into())
+            detect_isolated_git_venv(base, spec, None)
         }
         _ if spec.install_method == "isolated_npm" => {
             if let (Some(pkg), Ok(managed)) = (spec.npm_package, tool_managed_dir(base, spec.id)) {
@@ -1541,6 +1801,7 @@ fn install_or_update_one(
     base: &Path,
     spec: &ToolSpec,
     is_update: bool,
+    allow_external: bool,
     job_id: &str,
     cancel: Arc<AtomicBool>,
 ) -> StudioResult<()> {
@@ -1686,173 +1947,7 @@ fn install_or_update_one(
             Err("WSL2 applies only to Windows.".into())
         }
         "isolated_git_venv" => {
-            let git = find_program(&["git"]).ok_or("Install Git first before setting up 3D Studio tools.")?;
-            let python = find_program(&["python", "python3"])
-                .ok_or("Install Python 3 first before setting up 3D Studio tools.")?;
-            let repo_url = spec.repo_url.ok_or("Missing repository URL.")?;
-            if !repo_url.starts_with("https://github.com/") {
-                return Err("Refused non-HTTPS repository source.".into());
-            }
-            let managed = tool_managed_dir(base, spec.id)?;
-            let repo_dir = managed.join("repo");
-            let receipt_path = harness::safe_child_file(&managed, RECEIPT_FILE)?;
-            let mut active_repo_dir = repo_dir.clone();
-            let mut is_external_update = false;
-            if is_update && repo_dir.is_dir() {
-                if harness::is_reparse_or_symlink(&repo_dir) {
-                    return Err("Linked repository folders cannot be updated.".into());
-                }
-                update_job_state(job_id, |j| {
-                    j.stage = format!("Checking local edits for {}", spec.name);
-                    j.percent = 20;
-                });
-                let mut status_cmd = safe_command(&git);
-                status_cmd.args(["-C"]).arg(&repo_dir).args(["status", "--porcelain"]);
-                let (ok, dirty) = run_capture(status_cmd, 15, Some(&cancel))?;
-                if !ok || !dirty.trim().is_empty() {
-                    return Err(format!(
-                        "{} has local edits inside its managed repo. Move or revert them before updating.",
-                        spec.name
-                    ));
-                }
-                update_job_state(job_id, |j| {
-                    j.stage = format!("Pulling latest {}", spec.name);
-                    j.percent = 45;
-                });
-                let mut pull_cmd = safe_command(&git);
-                pull_cmd.args(["-C"]).arg(&repo_dir).args(["pull", "--ff-only"]);
-                let (ok, _) = run_capture(pull_cmd, MAX_INSTALL_SECONDS, Some(&cancel))?;
-                if !ok {
-                    return Err(format!("Could not fast-forward update {}.", spec.name));
-                }
-            } else if is_update {
-                let external = spec
-                    .env_var
-                    .and_then(std::env::var_os)
-                    .map(PathBuf::from)
-                    .filter(|p| p.is_absolute() && p.is_dir() && !harness::is_reparse_or_symlink(p));
-                let Some(ext_dir) = external else {
-                    return Err(format!(
-                        "{} is managed outside Producer; update it in its own folder.",
-                        spec.name
-                    ));
-                };
-                if !ext_dir.join(".git").exists() {
-                    return Err(format!(
-                        "{} is managed outside Producer without git metadata; update it in its own folder.",
-                        spec.name
-                    ));
-                }
-                update_job_state(job_id, |j| {
-                    j.stage = format!("Checking local edits for {}", spec.name);
-                    j.percent = 20;
-                });
-                let mut status_cmd = safe_command(&git);
-                status_cmd.args(["-C"]).arg(&ext_dir).args(["status", "--porcelain"]);
-                let (ok, dirty) = run_capture(status_cmd, 15, Some(&cancel))?;
-                if !ok || !dirty.trim().is_empty() {
-                    return Err(format!(
-                        "{} has local edits in its external folder. Move or revert them before updating.",
-                        spec.name
-                    ));
-                }
-                update_job_state(job_id, |j| {
-                    j.stage = format!("Pulling latest {}", spec.name);
-                    j.percent = 45;
-                });
-                let mut pull_cmd = safe_command(&git);
-                pull_cmd.args(["-C"]).arg(&ext_dir).args(["pull", "--ff-only"]);
-                let (ok, _) = run_capture(pull_cmd, MAX_INSTALL_SECONDS, Some(&cancel))?;
-                if !ok {
-                    return Err(format!("Could not fast-forward update {}.", spec.name));
-                }
-                active_repo_dir = ext_dir;
-                is_external_update = true;
-            } else {
-                // Remove any stale receipt first so an interrupted install/repair never looks installed.
-                let _ = fs::remove_file(&receipt_path);
-                if repo_dir.exists() {
-                    if harness::is_reparse_or_symlink(&repo_dir) {
-                        return Err("Linked repository folders cannot be repaired automatically.".into());
-                    }
-                    if !repo_dir.join(".git").exists() {
-                        fs::remove_dir_all(&repo_dir).map_err(|e| {
-                            format!("Could not clear incomplete {} folder: {e}", spec.name)
-                        })?;
-                    }
-                }
-                if !repo_dir.exists() {
-                    update_job_state(job_id, |j| {
-                        j.stage = format!("Cloning {}", spec.name);
-                        j.percent = 25;
-                    });
-                    let mut clone_cmd = safe_command(&git);
-                    clone_cmd.args(["clone", "--depth", "1", repo_url]).arg(&repo_dir);
-                    let (ok, _) = run_capture(clone_cmd, MAX_INSTALL_SECONDS, Some(&cancel))?;
-                    if !ok {
-                        return Err(format!("Could not clone {}. Check network access.", spec.name));
-                    }
-                }
-            }
-            if !is_external_update {
-                // Invalidate receipt until venv + dependency steps succeed completely.
-                let _ = fs::remove_file(&receipt_path);
-                let venv = managed.join(".venv");
-                let vpy_check = venv_python(&managed);
-                if venv.exists() && !vpy_check.is_file() {
-                    let _ = fs::remove_dir_all(&venv);
-                }
-                if !venv.is_dir() {
-                    update_job_state(job_id, |j| {
-                        j.stage = format!("Creating isolated Python environment for {}", spec.name);
-                        j.percent = 65;
-                    });
-                    let mut venv_cmd = safe_command(&python);
-                    venv_cmd.args(["-m", "venv"]).arg(&venv);
-                    let (ok, _) = run_capture(venv_cmd, 180, Some(&cancel))?;
-                    if !ok {
-                        return Err(format!("Could not create isolated environment for {}.", spec.name));
-                    }
-                }
-                let req = active_repo_dir.join("requirements.txt");
-                let pyproject = active_repo_dir.join("pyproject.toml");
-                let vpy = venv_python(&managed);
-                if !vpy.is_file() {
-                    return Err(format!("Isolated Python environment for {} is incomplete.", spec.name));
-                }
-                if req.is_file() {
-                    update_job_state(job_id, |j| {
-                        j.stage = format!("Installing Python packages for {}", spec.name);
-                        j.percent = 80;
-                    });
-                    let mut pip_cmd = safe_command(&vpy);
-                    pip_cmd.args(["-m", "pip", "install", "--quiet", "-r"]).arg(&req);
-                    let (ok, _) = run_capture(pip_cmd, MAX_INSTALL_SECONDS, Some(&cancel))?;
-                    if !ok {
-                        return Err(format!("Could not install Python dependencies for {}.", spec.name));
-                    }
-                } else if pyproject.is_file() {
-                    update_job_state(job_id, |j| {
-                        j.stage = format!("Installing Python package for {}", spec.name);
-                        j.percent = 80;
-                    });
-                    let mut pip_cmd = safe_command(&vpy);
-                    pip_cmd.args(["-m", "pip", "install", "--quiet", "-e"]).arg(&active_repo_dir);
-                    let (ok, _) = run_capture(pip_cmd, MAX_INSTALL_SECONDS, Some(&cancel))?;
-                    if !ok {
-                        return Err(format!("Could not install Python package for {}.", spec.name));
-                    }
-                }
-            }
-            let version = git_short_head(&active_repo_dir);
-            let receipt = InstallReceipt {
-                tool_id: spec.id.into(),
-                version,
-                installed_at_ms: now_ms(),
-                method: spec.install_method.into(),
-            };
-            harness::atomic_json_write(&receipt_path, &receipt)?;
-            Ok(())
+            run_isolated_git_venv_live(base, spec, is_update, allow_external, job_id, cancel, None)
         }
         "isolated_npm" => {
             let npm = find_program(&["npm.cmd", "npm"])
@@ -1894,7 +1989,7 @@ fn install_or_update_one(
 fn spawn_job(
     base: PathBuf,
     mode: &str,
-    queue: Vec<(String, bool)>,
+    queue: Vec<ToolTask>,
 ) -> StudioResult<Value> {
     if queue.is_empty() {
         return Err("No tools need changes right now.".into());
@@ -1909,11 +2004,11 @@ fn spawn_job(
         id: id.clone(),
         mode: mode.into(),
         state: "running".into(),
-        current_tool_id: queue.first().map(|(tid, _)| tid.clone()),
-        current_tool_name: queue.first().and_then(|(tid, _)| spec_for(tid)).map(|s| s.name.into()),
+        current_tool_id: queue.first().map(|t| t.tool_id.clone()),
+        current_tool_name: queue.first().and_then(|t| spec_for(&t.tool_id)).map(|s| s.name.into()),
         stage: "Preparing".into(),
         percent: 0,
-        queue: queue.iter().map(|(tid, _)| tid.clone()).collect(),
+        queue: queue.iter().map(|t| t.tool_id.clone()).collect(),
         completed: Vec::new(),
         skipped: Vec::new(),
         errors: Vec::new(),
@@ -1935,16 +2030,16 @@ fn spawn_job(
             let total = queue.len().max(1);
             let mut completed = Vec::new();
             let mut errors = Vec::new();
-            for (idx, (tool_id, is_update)) in queue.into_iter().enumerate() {
+            for (idx, task) in queue.into_iter().enumerate() {
                 if cancel.load(Ordering::Acquire) {
                     break;
                 }
-                let Some(spec) = spec_for(&tool_id) else {
+                let Some(spec) = spec_for(&task.tool_id) else {
                     continue;
                 };
-                match install_or_update_one(&base, spec, is_update, &jid, cancel.clone()) {
+                match install_or_update_one(&base, spec, task.is_update, task.allow_external, &jid, cancel.clone()) {
                     Ok(()) => {
-                        completed.push(tool_id);
+                        completed.push(task.tool_id);
                         let overall = (((idx + 1) * 100) / total).min(100) as u8;
                         update_job_state(&jid, |j| {
                             j.completed = completed.clone();
@@ -2064,7 +2159,16 @@ fn dispatch(base: &Path, action: &str, args: Value) -> StudioResult<Value> {
                     return Err(format!("Confirm compatibility warning before installing {}: {note}", spec.name));
                 }
             }
-            spawn_job(base.to_path_buf(), action, vec![(spec.id.into(), is_update)])
+            let allow_external = is_update && args["allow_external_update"] == true;
+            spawn_job(
+                base.to_path_buf(),
+                action,
+                vec![ToolTask {
+                    tool_id: spec.id.into(),
+                    is_update,
+                    allow_external,
+                }],
+            )
         }
         "install_missing" => {
             let category = args["category"].as_str().unwrap_or("all");
@@ -2091,10 +2195,17 @@ fn dispatch(base: &Path, action: &str, args: Value) -> StudioResult<Value> {
                             continue;
                         }
                         if row["can_install"] == true {
-                            queue.push((id, false));
+                            queue.push(ToolTask {
+                                tool_id: id,
+                                is_update: false,
+                                allow_external: false,
+                            });
                         }
                     }
                 }
+            }
+            if queue.is_empty() && !skipped.is_empty() {
+                return Ok(json!({ "job": Value::Null, "skipped": skipped }));
             }
             let mut res = spawn_job(base.to_path_buf(), "install_missing", queue)?;
             if let Some(obj) = res.as_object_mut() {
@@ -2118,10 +2229,17 @@ fn dispatch(base: &Path, action: &str, args: Value) -> StudioResult<Value> {
                     }
                     if row["can_update"] == true {
                         if let Some(id) = row["id"].as_str() {
-                            queue.push((id.to_string(), true));
+                            queue.push(ToolTask {
+                                tool_id: id.to_string(),
+                                is_update: true,
+                                allow_external: false,
+                            });
                         }
                     }
                 }
+            }
+            if queue.is_empty() && !skipped.is_empty() {
+                return Ok(json!({ "job": Value::Null, "skipped": skipped }));
             }
             let mut res = spawn_job(base.to_path_buf(), "update_all", queue)?;
             if let Some(obj) = res.as_object_mut() {
@@ -2399,5 +2517,102 @@ Unrelated App   Contoso.Other               1.0.0    2.0.0     winget
 
         let snap = dispatch(base, "status", json!({"check_updates": true, "force_check": true})).unwrap();
         assert_eq!(snap["summary"]["checked_at_ms"], 12345);
+    }
+
+    #[test]
+    fn external_git_update_requires_consent_writes_no_managed_receipt_and_keeps_external_classification() {
+        let Some(git) = find_program(&["git"]) else {
+            return;
+        };
+        let run_git = |cwd: Option<&Path>, args: &[&str]| {
+            let mut c = safe_command(&git);
+            if let Some(d) = cwd {
+                c.args(["-C"]).arg(d);
+            }
+            c.args(args);
+            let (ok, out) = run_capture(c, 15, None).unwrap();
+            assert!(ok, "git {args:?} failed: {out}");
+            out
+        };
+
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path().join("state");
+        fs::create_dir_all(&base).unwrap();
+        let bare = dir.path().join("remote.git");
+        let seed = dir.path().join("seed");
+        let ext = dir.path().join("ext_comfy");
+
+        run_git(None, &["init", "--bare", bare.to_str().unwrap()]);
+        run_git(None, &["clone", bare.to_str().unwrap(), seed.to_str().unwrap()]);
+        run_git(Some(&seed), &["config", "user.email", "test@example.com"]);
+        run_git(Some(&seed), &["config", "user.name", "Test"]);
+        fs::write(seed.join("README.md"), b"v1\n").unwrap();
+        run_git(Some(&seed), &["add", "README.md"]);
+        run_git(Some(&seed), &["commit", "-m", "v1"]);
+        let branch = run_git(Some(&seed), &["rev-parse", "--abbrev-ref", "HEAD"]).trim().to_string();
+        run_git(Some(&seed), &["push", "origin", &branch]);
+
+        run_git(None, &["clone", bare.to_str().unwrap(), ext.to_str().unwrap()]);
+        let head_v1 = git_short_head(&ext).unwrap();
+
+        fs::write(seed.join("README.md"), b"v2\n").unwrap();
+        run_git(Some(&seed), &["add", "README.md"]);
+        run_git(Some(&seed), &["commit", "-m", "v2"]);
+        run_git(Some(&seed), &["push", "origin", &branch]);
+        let head_v2 = git_short_head(&seed).unwrap();
+        assert_ne!(head_v1, head_v2);
+
+        let spec = spec_for("comfyui").unwrap();
+        let cancel = Arc::new(AtomicBool::new(false));
+        // Without worker-carried consent, external repo must stay untouched.
+        let denied = run_isolated_git_venv_live(&base, spec, true, false, "test-deny", cancel.clone(), Some(&ext)).unwrap_err();
+        assert!(denied.contains("authorization"), "unexpected error: {denied}");
+        assert_eq!(git_short_head(&ext).as_deref(), Some(head_v1.as_str()));
+
+        // With explicit consent, external repo advances, NO managed receipt is written, and classification stays external_env.
+        run_isolated_git_venv_live(&base, spec, true, true, "test-allow", cancel, Some(&ext)).unwrap();
+        assert_eq!(git_short_head(&ext).as_deref(), Some(head_v2.as_str()));
+        let managed = tool_managed_dir(&base, spec.id).unwrap();
+        assert!(!managed.join(RECEIPT_FILE).exists(), "external update must not write a managed receipt");
+        let (inst, ver, src) = detect_isolated_git_venv(&base, spec, Some(&ext));
+        assert!(inst && src == "external_env", "got installed={inst}, src={src}");
+        assert_eq!(ver.as_deref(), Some(head_v2.as_str()));
+    }
+
+    #[test]
+    fn remove_receipt_checked_propagates_failure_and_external_only_update_all_returns_skipped() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path();
+
+        // Place a non-empty directory at receipt_path so remove_file must fail loudly.
+        let bad_receipt = base.join("install-receipt.json");
+        fs::create_dir_all(bad_receipt.join("nested")).unwrap();
+        assert!(remove_receipt_checked(&bad_receipt, "TestTool").is_err());
+
+        // Mock state with ONLY an external_env tool outdated: update_all returns Ok with job=null & skipped.
+        let mut ms = load_mock_state(base);
+        for (id, t) in ms.tools.iter_mut() {
+            if t.installed {
+                if let Some(min_v) = spec_for(id).and_then(|s| s.min_version) {
+                    t.version = Some(min_v.to_string());
+                }
+                t.latest_version = t.version.clone();
+            }
+        }
+        ms.tools.insert(
+            "comfyui".into(),
+            MockToolState {
+                installed: true,
+                version: Some("1111111111".into()),
+                latest_version: Some("2222222222".into()),
+                source_kind: "external_env".into(),
+            },
+        );
+        save_mock_state(base, &ms).unwrap();
+
+        let res = dispatch(base, "update_all", json!({})).unwrap();
+        assert!(res["job"].is_null(), "expected null job for external-only update_all: {res}");
+        let skipped = res["skipped"].as_array().unwrap();
+        assert!(skipped.iter().any(|s| s.as_str().unwrap_or("").contains("ComfyUI")), "{res}");
     }
 }
