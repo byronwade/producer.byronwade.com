@@ -204,6 +204,8 @@ pub enum Msg {
     ToggleLive
     ToggleMicMute
     TryStartLiveObs
+    SelectLiveMic { idx: u64 }
+    SelectLiveCamera { idx: u64 }
 
     // Home & Chat Director
     SetHomeFilter { filter: str }
@@ -745,6 +747,12 @@ pub struct AppState {
     pub obs_live_p99_ms: f64
     pub obs_live_frame_seq: u64
     pub last_recording_path: str
+    pub live_devices: obs_bridge.media.LiveDevicesReport
+    pub selected_mic_idx: u64
+    pub selected_cam_idx: u64
+    pub obs_live_mic_db: f32
+    pub obs_live_mic_held_db: f32
+    pub obs_live_mic_clipped: bool
     pub sound_pad_msg: str
 
     // Video Scopes & Lab
@@ -1089,6 +1097,12 @@ pub fn init_state(opts: LaunchOpts, live_probe: bool) -> AppState needs { obs_br
         obs_live_p99_ms: 0.0
         obs_live_frame_seq: 0
         last_recording_path: ""
+        live_devices: obs_bridge.media.empty_live_devices()
+        selected_mic_idx: 0
+        selected_cam_idx: 0
+        obs_live_mic_db: -60.0
+        obs_live_mic_held_db: -60.0
+        obs_live_mic_clipped: false
         sound_pad_msg: ""
         scope_layout: .Four
         scope_pattern: .RgbBars75
@@ -1643,13 +1657,24 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
             persist_store(s)
             set_toast(mut s, if s.store.streaming { "Go Live active (local safe simulation)." } else { "Stream ended." }, false)
         }
-        .ToggleMicMute => { s.mic_muted = !s.mic_muted }
+        .ToggleMicMute => {
+            s.mic_muted = !s.mic_muted
+            if s.obs_live_active {
+                let _ = obs_bridge.media.obs_live_set_mic_muted(s.mic_muted)
+            }
+        }
         .TryStartLiveObs => {
             if s.obs_live_active {
                 let _ = obs_bridge.media.obs_live_stop()
                 s.obs_live_active = false
                 s.obs_live_frame_seq = 0
                 s.store.recording = false
+                s.live_devices = obs_bridge.media.empty_live_devices()
+                s.selected_mic_idx = 0
+                s.selected_cam_idx = 0
+                s.obs_live_mic_db = -60.0
+                s.obs_live_mic_held_db = -60.0
+                s.obs_live_mic_clipped = false
                 s.obs_live_status = "Studio test backend · synthetic media"
                 set_toast(mut s, "Stopped live OBS engine; returned to safe synthetic mode.", false)
             } else {
@@ -1657,13 +1682,52 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
                     .Ok(()) => {
                         s.obs_live_active = true
                         s.obs_live_frame_seq = 0
+                        s.live_devices = obs_bridge.media.obs_live_list_devices()
+                        s.selected_mic_idx = 0
+                        s.selected_cam_idx = 0
+                        let _ = obs_bridge.media.obs_live_attach_mic("default")
+                        let _ = obs_bridge.media.obs_live_set_mic_muted(s.mic_muted)
                         s.obs_live_status = "Live OBS ${s.hw.obs.version_string} · D3D11 + 48kHz"
-                        set_toast(mut s, "Live OBS ${s.hw.obs.version_string} session started (D3D11 + 48kHz + RTWorkQ).", false)
+                        set_toast(mut s, "Live OBS ${s.hw.obs.version_string} session started (${s.live_devices.microphones.len()} mics, ${s.live_devices.cameras.len()} cams).", false)
                     }
                     .Err(msg) => {
                         s.obs_live_active = false
                         s.obs_live_status = "Safe synthetic fallback (OBS running)"
                         set_toast(mut s, msg, true)
+                    }
+                }
+            }
+        }
+        .SelectLiveMic { idx } => {
+            if s.obs_live_active && idx < s.live_devices.microphones.len() {
+                let dev = s.live_devices.microphones[idx].clone()
+                match obs_bridge.media.obs_live_attach_mic(dev.id) {
+                    .Ok(()) => {
+                        s.selected_mic_idx = idx
+                        set_toast(mut s, "Live microphone: ${dev.name}", false)
+                    }
+                    .Err(e) => { set_toast(mut s, e, true) }
+                }
+            }
+        }
+        .SelectLiveCamera { idx } => {
+            if s.obs_live_active {
+                if idx == 0 {
+                    match obs_bridge.media.obs_live_attach_camera("none") {
+                        .Ok(()) => {
+                            s.selected_cam_idx = 0
+                            set_toast(mut s, "Camera cleared; showing Studio slate.", false)
+                        }
+                        .Err(e) => { set_toast(mut s, e, true) }
+                    }
+                } else if (idx - 1) < s.live_devices.cameras.len() {
+                    let dev = s.live_devices.cameras[idx - 1].clone()
+                    match obs_bridge.media.obs_live_attach_camera(dev.id) {
+                        .Ok(()) => {
+                            s.selected_cam_idx = idx
+                            set_toast(mut s, "Live camera: ${dev.name}", false)
+                        }
+                        .Err(e) => { set_toast(mut s, e, true) }
                     }
                 }
             }

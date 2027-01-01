@@ -14,6 +14,11 @@ pub struct Server {
     pub scenes: Vec<str>
     pub active_scene: str
     pub recording: bool
+    pub live_obs: bool
+    pub live_error: str
+    pub last_recording_path: str
+    pub last_encoder_used: str
+    pub rec_seq: u64
     pub workflows: Vec<obs_bridge.store.Workflow>
     pub workflow_undo: Vec<Vec<obs_bridge.store.Workflow>>
     pub film_doc: obs_bridge.store.FilmDoc
@@ -24,17 +29,36 @@ pub struct Server {
     pub log_level: str
 }
 
-pub fn Server.open(state_dir: str) -> Server needs { std.sys.Fs } {
+pub fn Server.open(state_dir: str, want_live_obs: bool) -> Server needs { obs_bridge.media.NativeWin, obs_bridge.obs.ObsWin, std.sys.Env, std.sys.Fs } {
     let workflows = obs_bridge.store.load_workflows(state_dir)
     let film_doc = obs_bridge.store.load_film_doc(state_dir)
     let studio_state = obs_bridge.studio_store.load_studio_state(state_dir)
     let shot_board = obs_bridge.pipeline.load_shot_board(state_dir)
+    let live_obs = false
+    let live_error = ""
+    if want_live_obs {
+        let dll_path = obs_bridge.obs.discover_obs_dll_path()
+        match obs_bridge.media.obs_live_start(dll_path) {
+            .Ok(()) => {
+                live_obs = true
+                let _ = obs_bridge.media.obs_live_attach_mic("default")
+            }
+            .Err(e) => {
+                live_error = e
+            }
+        }
+    }
     Server {
         initialized: false
         state_dir: state_dir.clone()
         scenes: ["Main", "Camera A", "BRB"]
         active_scene: "Main"
         recording: false
+        live_obs
+        live_error
+        last_recording_path: ""
+        last_encoder_used: ""
+        rec_seq: 0
         workflows
         workflow_undo: []
         film_doc
@@ -43,6 +67,14 @@ pub fn Server.open(state_dir: str) -> Server needs { std.sys.Fs } {
         shot_board
         scene_undo: []
         log_level: "info"
+    }
+}
+
+pub fn Server.shutdown(mut s: Server) needs { obs_bridge.media.NativeWin } {
+    if s.live_obs {
+        let _ = obs_bridge.media.obs_live_stop()
+        s.live_obs = false
+        s.recording = false
     }
 }
 
@@ -212,7 +244,8 @@ priv fn call_tool(mut s: Server, name: str, args: std.json.Cursor) -> str needs 
             tool_ok(std.json.encode(rep))
         }
         "obs_list_scenes" => {
-            tool_ok("{\"session_mode\":\"mock\",\"scenes\":${std.json.encode(s.scenes)},\"active_scene\":${json_esc(s.active_scene)}}")
+            let mode_str = if s.live_obs { "live" } else { "mock" }
+            tool_ok("{\"session_mode\":\"$mode_str\",\"scenes\":${std.json.encode(s.scenes)},\"active_scene\":${json_esc(s.active_scene)}}")
         }
         "obs_create_scene" => {
             let scene_name = args.opt_str("name") catch { _ => return tool_err("Invalid name argument.") }
@@ -220,25 +253,69 @@ priv fn call_tool(mut s: Server, name: str, args: std.json.Cursor) -> str needs 
             if nm.trim().len() == 0 { return tool_err("Scene name cannot be empty.") }
             if has_scene(s, nm) { return tool_err("Scene already exists.") }
             s.scenes.push(nm.clone())
-            tool_ok("{\"session_mode\":\"mock\",\"created\":${json_esc(nm)},\"count\":${s.scenes.len()}}")
+            let mode_str = if s.live_obs { "live" } else { "mock" }
+            tool_ok("{\"session_mode\":\"$mode_str\",\"created\":${json_esc(nm)},\"count\":${s.scenes.len()}}")
         }
         "obs_select_scene" => {
             let scene_name = args.opt_str("name") catch { _ => return tool_err("Invalid name argument.") }
             let .Some(nm) = scene_name else { return tool_err("Missing required string field: name.") }
             if !has_scene(s, nm) { return tool_err("Scene not found. Call obs_list_scenes first.") }
             s.active_scene = nm.clone()
-            tool_ok("{\"session_mode\":\"mock\",\"active_scene\":${json_esc(s.active_scene)}}")
+            let mode_str = if s.live_obs { "live" } else { "mock" }
+            if s.live_obs {
+                let tint: u32 = if nm == "Camera A" { 0xFF4A2E20u32 } else if nm == "BRB" { 0xFF283A2Eu32 } else { 0xFF42322Au32 }
+                let _ = obs_bridge.media.obs_live_set_color(tint)
+            }
+            tool_ok("{\"session_mode\":\"$mode_str\",\"active_scene\":${json_esc(s.active_scene)}}")
         }
         "obs_get_status" => {
-            tool_ok("{\"backend\":\"blood-hybrid\",\"session_mode\":\"mock\",\"state_dir\":${json_esc(s.state_dir)},\"active_scene\":${json_esc(s.active_scene)},\"scene_count\":${s.scenes.len()},\"recording\":${if s.recording { "true" } else { "false" }},\"workflow_count\":${s.workflows.len()},\"film_version\":${s.film_doc.version}}")
+            if s.live_obs {
+                let frames = obs_bridge.media.obs_live_frame_seq()
+                let devs = obs_bridge.media.obs_live_list_devices()
+                tool_ok("{\"backend\":\"blood-hybrid\",\"session_mode\":\"live\",\"state_dir\":${json_esc(s.state_dir)},\"active_scene\":${json_esc(s.active_scene)},\"scene_count\":${s.scenes.len()},\"recording\":${if s.recording { "true" } else { "false" }},\"workflow_count\":${s.workflows.len()},\"film_version\":${s.film_doc.version},\"frames_received\":$frames,\"last_recording_path\":${json_esc(s.last_recording_path)},\"encoder_used\":${json_esc(s.last_encoder_used)},\"devices\":{\"camera_count\":${devs.cameras.len()},\"mic_count\":${devs.microphones.len()},\"output_count\":${devs.outputs.len()},\"encoders\":${std.json.encode(devs.encoders)}}}")
+            } else {
+                tool_ok("{\"backend\":\"blood-hybrid\",\"session_mode\":\"mock\",\"state_dir\":${json_esc(s.state_dir)},\"active_scene\":${json_esc(s.active_scene)},\"scene_count\":${s.scenes.len()},\"recording\":${if s.recording { "true" } else { "false" }},\"workflow_count\":${s.workflows.len()},\"film_version\":${s.film_doc.version}}")
+            }
         }
         "obs_start_recording" => {
-            s.recording = true
-            tool_ok("{\"session_mode\":\"mock\",\"recording\":true}")
+            if s.live_obs {
+                let rec_dir = std.path.join(s.state_dir, "recordings")
+                let _ = std.sys.Fs.make_dir_all(rec_dir) catch { _ => {} }
+                let next_seq = s.rec_seq + 1
+                let out_path = std.path.join(rec_dir, "mcp-take-$next_seq.mkv")
+                match obs_bridge.media.obs_live_record_start(out_path, "auto", 6000) {
+                    .Ok(used_enc) => {
+                        s.rec_seq = next_seq
+                        s.recording = true
+                        s.last_recording_path = out_path.clone()
+                        s.last_encoder_used = used_enc.clone()
+                        tool_ok("{\"session_mode\":\"live\",\"recording\":true,\"encoder_used\":${json_esc(used_enc)},\"output_path\":${json_esc(out_path)}}")
+                    }
+                    .Err(e) => {
+                        tool_err(e)
+                    }
+                }
+            } else {
+                s.recording = true
+                tool_ok("{\"session_mode\":\"mock\",\"recording\":true}")
+            }
         }
         "obs_stop_recording" => {
-            s.recording = false
-            tool_ok("{\"session_mode\":\"mock\",\"recording\":false}")
+            if s.live_obs {
+                match obs_bridge.media.obs_live_record_stop() {
+                    .Ok(()) => {
+                        s.recording = false
+                        tool_ok("{\"session_mode\":\"live\",\"recording\":false,\"output_path\":${json_esc(s.last_recording_path)}}")
+                    }
+                    .Err(e) => {
+                        s.recording = false
+                        tool_err(e)
+                    }
+                }
+            } else {
+                s.recording = false
+                tool_ok("{\"session_mode\":\"mock\",\"recording\":false}")
+            }
         }
         // === AI Workflows (6) ===
         "workflow_list" => {
@@ -801,7 +878,7 @@ test "mcp_server_72_tools_batch_completions_templates_interchange_and_qc" {
             return
         } }
         defer { td.close() catch { _ => {} } }
-        let s = Server.open(td.path().clone())
+        let s = Server.open(td.path().clone(), false)
         let .Some(init) = s.handle_line("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2026-07-28\"}}") else { assert false
             return }
         assert init.contains("producer-mcp-blood")

@@ -5,8 +5,16 @@ priv const MAX_LINE_BYTES: u64 = 1_048_576
 
 pub fn main() -> u8 needs { std.sys.Stdio } {
     provide { std.Unsafe, obs_bridge.obs.ObsWin, obs_bridge.media.NativeWin, std.sys.Host } {
+        let want_live_obs = false
+        for a in std.os.args() {
+            if a == "--live-obs" { want_live_obs = true }
+        }
+        if std.sys.Env.var("PRODUCER_BLOOD_LIVE_OBS") is .Some(v) {
+            if v == "1" { want_live_obs = true }
+        }
         let state_dir = obs_bridge.store.resolve_state_dir(.None)
-        let srv = producer_mcp.server.Server.open(state_dir)
+        let srv = producer_mcp.server.Server.open(state_dir, want_live_obs)
+        defer { srv.shutdown() }
         let pending = std.bytes.Bytes.new()
         let chunk = std.bytes.Bytes.with_capacity(8192)
         let out = std.io.StdoutWriter.new()

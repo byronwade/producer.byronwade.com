@@ -605,6 +605,16 @@ pub fn draw_live(
 
     v.scroll("lv_sc", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         v.col("lv_wrap", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
+            // Compact horizontal scene-pill bar (replaces inner 250pt deck sidebar)
+            let act_si = producer_studio.state.active_scene_index(s)
+            v.row("lv_top_bar", ui.Box { w: .Fill, h: .Fixed { pt: 40.0 }, align: .Center, gap: 6.0, pad: ui.Insets.xy(14.0, 0.0) }) { mut v =>
+                v.text("lvt_lbl", "Scenes", v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_strong(11.0) }))
+                for i in 0..s.store.scenes.len() {
+                    let sc = s.store.scenes[i]
+                    v.button_box("lvtp_$i", sc.name, .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, i == act_si)), .SelectObsScene { idx: i })
+                }
+                v.button_box("lvtp_add", "+ Scene", .Hug, .Hug, quiet_btn, .AddObsScene)
+            }
             // Full-bleed dark Program Monitor matching 08-live-dark.png
             v.col("lv_stage", ui.Box {
                 w: .Fill
@@ -687,7 +697,10 @@ pub fn draw_live(
                         v.text("mix_h", "Audio mixer · 6 tracks (1s peak hold · 12 dB/s decay)", lbl)
                         for i in 0..s.store.audio_channels.len() {
                             let ch = s.store.audio_channels[i]
-                            let level_frac = if ch.muted { 0.0 } else { std.num.clamp<f32>((ch.base_level_db + ch.db + 60.0) / 66.0, 0.04, 1.0) }
+                            let live_peak = s.obs_live_mic_db
+                            let level_frac = if ch.muted { 0.0 }
+                                else if s.obs_live_active && i == 0 { std.num.clamp<f32>((live_peak + 60.0) / 66.0, 0.02, 1.0) }
+                                else { std.num.clamp<f32>((ch.base_level_db + ch.db + 60.0) / 66.0, 0.04, 1.0) }
                             let bw: f32 = if narrow { 100.0 } else { std.num.clamp<f32>(vw - 440.0, 140.0, 320.0) }
                             let fill_col = if ch.muted { p.faint } else if level_frac > 0.85 { p.danger } else if level_frac > 0.65 { p.warn } else { p.ok }
                             v.row("ac_$i", ui.Box { w: .Fill, align: .Center, gap: 12.0 }) { mut v =>

@@ -150,6 +150,14 @@ pub fn draw_workflows(
                 wf_subtab("wt_q", "Quality", s.wf_tab == .Quality, p, .Quality, mut v)
                 wf_subtab("wt_b", "Brief", s.wf_tab == .Brief, p, .Brief, mut v)
             }
+            // Compact horizontal stage selector bar (replaces inner 250pt Stages sidebar)
+            v.row("wf_stage_bar", ui.Box { w: .Fill, align: .Center, gap: 4.0 }) { mut v =>
+                v.text("wfsb_l", "Stages", faint)
+                for si in 0..wf.stages.len() {
+                    let st = wf.stages[si]
+                    v.button_box("wfsb_$si", "${st.order}", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, st_idx == si)), .SelectStage { idx: si })
+                }
+            }
 
             match s.wf_tab {
                 .Pipeline => {

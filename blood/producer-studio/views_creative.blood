@@ -393,6 +393,13 @@ pub fn draw_film(
                         v.button_box("fv_dl", "Dailies", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.film_view == .Dailies)), .SetFilmView { view: .Dailies })
                     }
                 }
+                v.row("f_scenes_bar", ui.Box { w: .Fill, align: .Center, gap: 4.0 }) { mut v =>
+                    v.text("fsb_l", "Scenes", faint)
+                    for sci in 0..s.film_doc.scenes.len() {
+                        let scn = s.film_doc.scenes[sci]
+                        v.button_box("fsb_$sci", "SC ${scn.number}", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.scene_idx == sci)), .SelectScene { idx: sci })
+                    }
+                }
             }
             producer_studio.theme.divider_h(mut v, "f_div", p)
 
@@ -541,6 +548,14 @@ pub fn draw_timeline(
     v.scroll("tl_sc", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         v.col("tl_wrap", ui.Box { w: .Fill, pad: ui.Insets.xy(if narrow { 14.0 } else { 28.0 }, 16.0), gap: 12.0 }) { mut v =>
             v.col("tl_top_w", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
+                // Compact horizontal media preset strip (replaces inner 250pt Media sidebar)
+                v.row("ed_preset_bar", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
+                    v.text("edpb_l", "Preset", v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_strong(11.0) }))
+                    v.button_box("edpb_c", "${s.edit_preset} ▾", .Hug, .Hug, subtle, .CycleEditPreset)
+                    v.button_box("edpb_q", "Queue", .Hug, .Hug, subtle, .RunSelectiveRerender)
+                    v.spacer("edpb_sp", .Fill, .Fixed { pt: 1.0 })
+                    v.text("edpb_m", "21 connected media tools ready", v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_body(11.0) }))
+                }
                 if narrow {
                     v.col("tl_top_n", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
                         v.col("tl_hl", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>

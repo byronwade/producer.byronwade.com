@@ -262,6 +262,19 @@ pub fn draw_scene_canvas(
         }
 
         v.col("se_stage", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 10.0, pad: ui.Insets.xy(16.0, 16.0) }) { mut v =>
+            // Compact horizontal layer-toggle strip (replaces inner 250pt Scenes rail)
+            if has_sc {
+                let sc_cur = s.store.scenes[si]
+                v.row("se_layer_bar", ui.Box { w: .Fixed { pt: cw }, align: .Center, gap: 6.0, pad: ui.Insets.xy(2.0, 0.0) }) { mut v =>
+                    v.text("selb_l", sc_cur.name, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.0) }))
+                    for li in 0..sc_cur.sources.len() {
+                        let lsrc = sc_cur.sources[li]
+                        v.button_box("selb_$li", if lsrc.visible { "● ${lsrc.name}" } else { "○ ${lsrc.name}" }, .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, li == sel_idx)), .ToggleSourceVisible { idx: li })
+                    }
+                    v.spacer("selb_sp", .Fill, .Fixed { pt: 1.0 })
+                    v.button_box("selb_add", "+ Text", .Hug, .Hug, v.style(producer_studio.theme.quiet_btn_style(p)), .AddSceneSource { kind: "text", name: "Lower Third Title" })
+                }
+            }
             // Quiet Rust-parity canvas captions above the 16:9 artboard matching 09-design-dark.png
             v.row("se_fhdr", ui.Box { w: .Fixed { pt: cw }, align: .Center, gap: 8.0, pad: ui.Insets.xy(2.0, 0.0) }) { mut v =>
                 v.text("se_fhr", "1920 × 1080", v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_mono(11.0) }))

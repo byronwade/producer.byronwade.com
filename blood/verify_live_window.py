@@ -268,17 +268,17 @@ def verify_room(room_name: str, extra_args: list[str], interactive: bool, soak_s
         keys_posted = False
 
         if interactive:
-            # Pointer hover sweep + sidebar navigation clicks + wheel scroll
-            for y in (225, 260, 295, 330, 365, 70):  # Productions, Library, Team, Automations, Workspaces, Home
-                post_click(hw, 110, y)
+            # Pointer hover sweep + floating left dock & top-right card clicks + wheel scroll
+            for x, y in ((32, 185), (32, 110), (32, 72), (1100, 180), (32, 110)):
+                post_click(hw, x, y)
                 pointer_events += 3
             user32.PostMessageW(hw, WM_MOUSEWHEEL, (120 << 16) & 0xFFFFFFFF, make_lparam(640, 400))
             time.sleep(0.05)
             user32.PostMessageW(hw, WM_MOUSEWHEEL, ((-120 & 0xFFFF) << 16), make_lparam(640, 400))
             pointer_events += 2
 
-            # Click Home composer area & send ASCII + Unicode WM_CHAR sequence
-            post_click(hw, 700, 290)
+            # Click floating bottom Home composer & send ASCII + Unicode WM_CHAR sequence
+            post_click(hw, 640, 735)
             pointer_events += 3
             sample_text = "Café 24fps — Harbor"
             for ch in sample_text:

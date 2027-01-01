@@ -119,13 +119,13 @@ def main() -> int:
             report["theme_mismatches"].append(msg)
             errors.append(msg)
 
-    # Check Thorbis layout metrics (240px sidebar matching Rust --side: 240px)
-    if "if s.sidebar_open || s.room == .Settings { 240.0 } else { 56.0 }" not in main_text:
-        msg = "main.blood left sidebar width should match Rust/Thorbis 240.0pt"
+    # Check zero-sidebar floating-island layout structure
+    if "fn draw_floating_left_dock" not in main_text or "fn draw_floating_right_cards" not in main_text:
+        msg = "main.blood missing floating-island layout (draw_floating_left_dock / draw_floating_right_cards)"
         report["layout_mismatches"].append(msg)
         errors.append(msg)
-    if "right_w: f32 = if show_right { 320.0 }" not in main_text:
-        msg = "main.blood right inspector width should match Thorbis 320.0pt"
+    if "draw_rust_sidebar" in main_text:
+        msg = "main.blood must not contain removed draw_rust_sidebar"
         report["layout_mismatches"].append(msg)
         errors.append(msg)
     if "h: .Fixed { pt: 44.0 }" not in chrome_text:

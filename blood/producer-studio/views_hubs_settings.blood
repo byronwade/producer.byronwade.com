@@ -1501,6 +1501,20 @@ priv fn oss_license_row(
     }
 }
 
+priv fn settings_tab_pill(
+    key: str,
+    label: str,
+    words: str,
+    target: producer_studio.state.SettingsTab,
+    q_low: str,
+    s: producer_studio.state.AppState,
+    p: producer_studio.theme.Palette,
+    mut v: ui.View<producer_studio.state.Msg>
+) {
+    if !settings_item_matches(q_low, label, words) { return }
+    v.button_box(key, label, .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.settings_tab == target)), .SetSettingsTab { tab: target })
+}
+
 pub fn draw_settings(
     s: producer_studio.state.AppState,
     p: producer_studio.theme.Palette,
@@ -1524,15 +1538,99 @@ pub fn draw_settings(
             if !narrow { v.spacer("sc_l", .Fill, .Fixed { pt: 1.0 }) }
             v.col("set_wrap", ui.Box {
                 w: if narrow { .Fill } else { .Fixed { pt: 820.0 } }
-                pad: ui.Insets.xy(if narrow { 16.0 } else { 24.0 }, 28.0)
-                gap: 18.0
+                pad: ui.Insets.xy(if narrow { 16.0 } else { 24.0 }, 20.0)
+                gap: 16.0
             }) { mut v =>
-                if narrow {
-                    v.row("sn_mob", ui.Box { gap: 4.0 }) { mut v =>
-                        v.button_box("sm_t", "Tooling", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.settings_tab == .Tooling)), .SetSettingsTab { tab: .Tooling })
-                        v.button_box("sm_c", "MCP", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.settings_tab == .ConnectedApps)), .SetSettingsTab { tab: .ConnectedApps })
-                        v.button_box("sm_l", "Look", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.settings_tab == .Look)), .SetSettingsTab { tab: .Look })
+                let sq = s.settings_search_field.value.trim()
+                let sq_low = std.text.ascii_lower_str(sq)
+                let w_look = "appearance theme dark light black obsidian accent color contrast motion guides dusk moonlight"
+                let w_layout = "workspace panels arrange sidebar chat mixer teleprompter cinema experience"
+                let w_shortcuts = "keyboard keys hotkeys ctrl esc"
+                let w_rec = "video quality bitrate kbps resolution 1080p 4k 720p fps mkv mp4 mov replay nvenc encoder"
+                let w_stream = "live youtube twitch kick facebook x rtmp destinations stream key countdown soundboard"
+                let w_dev = "cameras microphones phone inputs obs hardware gpu reconnect"
+                let w_acct = "offline local studio profile sign in login codex plan"
+                let w_chat = "assistant ai messages enter send size steps tools"
+                let w_apps = "mcp codex agents external control permission proposals"
+                let w_tool = "install update tools blender ffmpeg python git node wsl comfyui trellis kiln rigify cycles"
+                let w_files = "storage library folders recordings state project export lut usd"
+                let w_priv = "safety secrets telemetry local sharing workflows film screenplay"
+                let w_about = "version gpu obs licenses open source credits"
+                let any_set_match = settings_item_matches(sq_low, "Look", w_look)
+                    || settings_item_matches(sq_low, "Layout", w_layout)
+                    || settings_item_matches(sq_low, "Shortcuts", w_shortcuts)
+                    || settings_item_matches(sq_low, "Recording", w_rec)
+                    || settings_item_matches(sq_low, "Streaming", w_stream)
+                    || settings_item_matches(sq_low, "Devices", w_dev)
+                    || settings_item_matches(sq_low, "Account", w_acct)
+                    || settings_item_matches(sq_low, "Chat", w_chat)
+                    || settings_item_matches(sq_low, "Connected apps", w_apps)
+                    || settings_item_matches(sq_low, "Tooling & updates", w_tool)
+                    || settings_item_matches(sq_low, "Files", w_files)
+                    || settings_item_matches(sq_low, "Privacy", w_priv)
+                    || settings_item_matches(sq_low, "About", w_about)
+                let srch_st = v.style(ui.Style {
+                    bg: .Some(p.field)
+                    border: .Some(p.rim)
+                    border_w: 1.0
+                    radius: 9.0
+                    pad: ui.Insets.xy(10.0, 2.0)
+                })
+                // Sidebar-free horizontal Settings header + 13 filterable pill tabs
+                v.col("set_nav_top", ui.Box { w: .Fill, gap: 10.0 }) { mut v =>
+                    v.row("set_hdr_row", ui.Box { w: .Fill, align: .Center, gap: 10.0 }) { mut v =>
+                        v.row("st_back_btn", ui.Box {
+                            w: .Hug
+                            h: .Fixed { pt: 30.0 }
+                            align: .Center
+                            gap: 6.0
+                            style: v.style(ui.Style { bg: .Some(p.panel_raised), hover_bg: .Some(p.hover), border: .Some(p.rim), border_w: 1.0, radius: 8.0, pad: ui.Insets.xy(10.0, 4.0) })
+                        }) { mut v =>
+                            v.on_click(.BackFromSettings)
+                            producer_studio.icons.draw_icon(mut v, "stb_i2", .ChevronLeft, 12.0, p.muted)
+                            v.text("stb_t2", "Back", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.0) }))
+                        }
+                        v.text("set_top_h", "Settings", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(16.0) }))
+                        v.spacer("set_hsp", .Fill, .Fixed { pt: 1.0 })
+                        v.row("st_srch_top", ui.Box { w: .Fixed { pt: if narrow { 150.0 } else { 220.0 } }, align: .Center, gap: 6.0, style: srch_st }) { mut v =>
+                            producer_studio.icons.draw_icon(mut v, "st_sic2", .Search, 12.5, p.muted)
+                            producer_studio.theme.borderless_text_field(
+                                mut v,
+                                "st_sin2",
+                                "Search settings",
+                                s.settings_search_field,
+                                24.0,
+                                12.0,
+                                p,
+                                |move change| .SettingsSearchChange { change }
+                            )
+                        }
                     }
+                    if any_set_match {
+                        v.row("st_tabs_r1", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
+                            settings_tab_pill("st_p_lk", "Look", w_look, .Look, sq_low, s, p, mut v)
+                            settings_tab_pill("st_p_ly", "Layout", w_layout, .Layout, sq_low, s, p, mut v)
+                            settings_tab_pill("st_p_sh", "Shortcuts", w_shortcuts, .Shortcuts, sq_low, s, p, mut v)
+                            settings_tab_pill("st_p_rc", "Recording", w_rec, .Recording, sq_low, s, p, mut v)
+                            settings_tab_pill("st_p_sr", "Streaming", w_stream, .Streaming, sq_low, s, p, mut v)
+                            settings_tab_pill("st_p_dv", "Devices", w_dev, .Devices, sq_low, s, p, mut v)
+                            settings_tab_pill("st_p_ac", "Account", w_acct, .Account, sq_low, s, p, mut v)
+                        }
+                        v.row("st_tabs_r2", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
+                            settings_tab_pill("st_p_ch", "Chat", w_chat, .Chat, sq_low, s, p, mut v)
+                            settings_tab_pill("st_p_ca", "Connected apps", w_apps, .ConnectedApps, sq_low, s, p, mut v)
+                            settings_tab_pill("st_p_tl", "Tooling & updates", w_tool, .Tooling, sq_low, s, p, mut v)
+                            settings_tab_pill("st_p_fl", "Files", w_files, .Files, sq_low, s, p, mut v)
+                            settings_tab_pill("st_p_pr", "Privacy", w_priv, .Privacy, sq_low, s, p, mut v)
+                            settings_tab_pill("st_p_ab", "About", w_about, .About, sq_low, s, p, mut v)
+                        }
+                    } else {
+                        v.row("st_emp_top", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
+                            v.text("st_empt", "Nothing matches \"${sq}\"", quiet)
+                            v.button_box("st_emp_clr", "Clear search", .Hug, .Hug, subtle, .ClearSettingsSearch)
+                        }
+                    }
+                    producer_studio.theme.divider_h(mut v, "st_nav_dv", p)
                 }
                 match s.settings_tab {
                     .Tooling => {
@@ -1963,6 +2061,55 @@ pub fn draw_settings(
                                     v.text("dv_open_s", "Connect sources and preview scenes in Producer Live.", quiet)
                                 }
                                 v.button_box("dv_open_b", "Open Live Studio", .Hug, .Hug, subtle, .GoRoom { room: .Live })
+                            }
+                        }
+                        v.col("dv_live", ui.Box { w: .Fill, gap: 12.0, style: card }) { mut v =>
+                            v.row("dv_lv_hdr", ui.Box { w: .Fill, align: .Center, gap: 12.0 }) { mut v =>
+                                v.col("dv_lv_meta", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                                    v.text("dv_lv_l", "Live hardware routing", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.5) }))
+                                    v.text("dv_lv_s", if s.obs_live_active { "${s.live_devices.microphones.len()} microphones · ${s.live_devices.cameras.len()} cameras · ${s.live_devices.outputs.len()} audio outputs · ${s.live_devices.encoders.len()} encoders" } else { "Opt-in live OBS session stays off until you connect. Passive probe remains read-only." }, quiet)
+                                }
+                                v.button_box("dv_lv_btn", if s.obs_live_active { "Stop Live OBS" } else { "Connect Live OBS" }, .Hug, .Hug, subtle, .TryStartLiveObs)
+                            }
+                            if s.obs_live_active {
+                                producer_studio.theme.divider_h(mut v, "dv_lvd1", p)
+                                v.col("dv_mics", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+                                    v.text("dv_mics_l", "Microphone (WASAPI)", mono)
+                                    v.col("dv_mics_w", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
+                                        for mi in 0..s.live_devices.microphones.len() {
+                                            let m = s.live_devices.microphones[mi]
+                                            v.button_box("dv_mic_$mi", m.name, .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.selected_mic_idx == mi)), .SelectLiveMic { idx: mi })
+                                        }
+                                    }
+                                }
+                                v.col("dv_cams", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+                                    v.text("dv_cams_l", "Camera (DirectShow)", mono)
+                                    v.col("dv_cams_w", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
+                                        v.button_box("dv_cam_0", "Studio slate", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.selected_cam_idx == 0)), .SelectLiveCamera { idx: 0 })
+                                        for ci in 0..s.live_devices.cameras.len() {
+                                            let c = s.live_devices.cameras[ci]
+                                            v.button_box("dv_cam_${ci + 1}", c.name, .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.selected_cam_idx == (ci + 1))), .SelectLiveCamera { idx: ci + 1 })
+                                        }
+                                    }
+                                }
+                                v.col("dv_encs", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+                                    v.text("dv_encs_l", "Registered encoders", mono)
+                                    let enc_n = s.live_devices.encoders.len()
+                                    let row_idx: u64 = 0
+                                    while row_idx * 4 < enc_n {
+                                        let base = row_idx * 4
+                                        v.row("dv_encs_r_$row_idx", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+                                            for k in 0..4u64 {
+                                                let ei = base + k
+                                                if ei < enc_n {
+                                                    let enc = s.live_devices.encoders[ei]
+                                                    producer_studio.theme.badge_pill_filled(mut v, "dv_enc_$ei", enc, p.body, p.neutral_pill_bg)
+                                                }
+                                            }
+                                        }
+                                        row_idx += 1
+                                    }
+                                }
                             }
                         }
                     }

@@ -258,6 +258,49 @@ priv fn draw_spotlight(
     }
 }
 
+priv fn report_header_row(
+    key: str,
+    icon: producer_studio.icons.IconKind,
+    icon_ink: ui.Color,
+    who: str,
+    task: str,
+    time_lbl: str,
+    target: producer_studio.state.Room,
+    p: producer_studio.theme.Palette,
+    mut v: ui.View<producer_studio.state.Msg>
+) {
+    let row_st = v.style(ui.Style {
+        bg: .Some(ui.Color.clear())
+        hover_bg: .Some(p.hover)
+        radius: 8.0
+        pad: ui.Insets.xy(4.0, 3.0)
+    })
+    v.row(key, ui.Box { w: .Fill, align: .Center, gap: 8.0, style: row_st }) { mut v =>
+        v.on_click(.GoRoom { room: target })
+        producer_studio.icons.draw_icon(mut v, "${key}_ic", icon, 13.0, icon_ink)
+        v.text("${key}_w", who, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.5) }))
+        v.text("${key}_t", task, v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.5) }))
+        v.spacer("${key}_sp", .Fill, .Fixed { pt: 1.0 })
+        producer_studio.icons.draw_dot(mut v, "${key}_d", 5.5, p.ok)
+        v.text("${key}_tm", time_lbl, v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_num(11.0, false) }))
+        producer_studio.icons.draw_icon(mut v, "${key}_ch", .ChevronRight, 11.0, p.faint)
+    }
+}
+
+priv fn report_link(
+    key: str,
+    label: str,
+    target: producer_studio.state.Room,
+    p: producer_studio.theme.Palette,
+    mut v: ui.View<producer_studio.state.Msg>
+) {
+    v.col(key, ui.Box { w: .Hug, gap: 1.0, style: v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(p.hover), radius: 4.0, pad: ui.Insets.xy(2.0, 1.0) }) }) { mut v =>
+        v.on_click(.GoRoom { room: target })
+        v.text("${key}_t", "$label ↗", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.5) }))
+        v.rect("${key}_u", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(p.muted) }) })
+    }
+}
+
 pub fn draw_home(
     s: producer_studio.state.AppState,
     p: producer_studio.theme.Palette,
@@ -265,210 +308,236 @@ pub fn draw_home(
     mut v: ui.View<producer_studio.state.Msg>
 ) {
     let narrow = producer_studio.theme.is_narrow(vw)
-    let avail = if narrow { vw - 28.0 } else { vw - 64.0 }
-    let content_w = if narrow { std.num.max<f32>(320.0, avail) } else { std.num.clamp<f32>(avail, 680.0, 844.0) }
-    let comp_w = if narrow { content_w } else { std.num.min<f32>(740.0, content_w) }
-    let h1_st = v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_center(if narrow { 26.0 } else { 36.0 }, true) })
-    let quiet_icon_st = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(p.hover), radius: 7.0 })
-    let ctx_btn_st = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(p.hover), radius: 7.0, pad: ui.Insets.xy(7.0, 4.0) })
+    let feed_w = if narrow { std.num.max<f32>(300.0, vw - 24.0) } else { std.num.clamp<f32>(vw - 48.0, 480.0, 660.0) }
+    let prod_name = if s.project_summary.name.len() > 0 { s.project_summary.name.clone() }
+        else if s.store.productions.len() > 0 { s.store.productions[0].name.clone() }
+        else { "Untitled production" }
+    let active_scene = if s.store.scenes.len() > 0 {
+        let si = producer_studio.state.active_scene_index(s)
+        s.store.scenes[si].name.clone()
+    } else { "Main" }
+    let ctx_pill_st = v.style(ui.Style {
+        bg: .Some(p.sheet)
+        hover_bg: .Some(p.hover)
+        border: .Some(p.rim)
+        border_w: 1.0
+        radius: 999.0
+        pad: ui.Insets.xy(12.0, 5.0)
+        shadow_blur: if p.light { 10.0 } else { 18.0 }
+        shadow_dy: 4.0
+        shadow_alpha: if p.light { 0.08 } else { 0.36 }
+    })
     let comp_st = v.style(ui.Style {
-        bg: .Some(p.panel_raised)
+        bg: .Some(p.sheet)
         border: .Some(p.rim_strong)
         border_w: 1.0
-        radius: 18.0
-        pad: ui.Insets { top: 14.0, right: 14.0, bottom: 12.0, left: 16.0 }
-        shadow_blur: if p.light { 16.0 } else { 14.0 }
-        shadow_dy: if p.light { 4.0 } else { 2.0 }
-        shadow_alpha: if p.light { 0.08 } else { 0.30 }
+        radius: 16.0
+        pad: ui.Insets { top: 8.0, right: 10.0, bottom: 8.0, left: 10.0 }
+        shadow_blur: if p.light { 16.0 } else { 26.0 }
+        shadow_dy: if p.light { 4.0 } else { 8.0 }
+        shadow_alpha: if p.light { 0.10 } else { 0.44 }
     })
-    let tag_st = v.style(ui.Style {
-        bg: .Some(p.selected)
-        radius: 7.0
-        pad: ui.Insets.xy(9.0, 4.5)
-    })
+    let quiet_icon_st = v.style(producer_studio.theme.circle_icon_btn_style(p))
     let has_text = s.cmd_field.value.trim().len() > 0
     let send_st = v.style(ui.Style {
         bg: .Some(if has_text { p.cta_bg } else { p.selected })
         hover_bg: .Some(if has_text { ui.Color.mix_srgb(p.cta_bg, p.sheet, 0.14) } else { p.hover })
         radius: 999.0
     })
+    let vram_10 = std.f32.round(s.hw.gpu.vram_gb * 10.0) / 10.0
+    let th_idx = producer_studio.state.active_thread_index(s)
+    let has_msgs = match th_idx {
+        .Some(idx) => s.store.threads[idx].messages.len() > 0
+        .None => false
+    }
+    let body_st = v.style(ui.Style { color: .Some(p.body), font: producer_studio.theme.font_body(13.0) })
+    let micro_st = v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(11.0) })
+    let micro_btn_st = v.style(ui.Style {
+        bg: .Some(ui.Color.clear())
+        hover_bg: .Some(p.hover)
+        radius: 6.0
+        pad: ui.Insets.xy(5.0, 2.5)
+    })
 
-    v.col("home_root", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-        // Top sheet bar matching 01-home-dark.png: New chat v ...
-        v.row("home_hdr", ui.Box { w: .Fill, h: .Fixed { pt: 46.0 }, align: .Center, pad: ui.Insets.xy(18.0, 0.0) }) { mut v =>
-            v.row("hh_new", ui.Box { w: .Hug, align: .Center, gap: 5.0, style: ctx_btn_st }) { mut v =>
-                v.on_click(.NewChat)
-                v.text("hh_nt", "New chat", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.0) }))
-                producer_studio.icons.draw_icon(mut v, "hh_nc", .ChevronDown, 12.0, p.muted)
+    v.col("home_root", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { top: 4.0, right: 0.0, bottom: if narrow { 8.0 } else { 18.0 }, left: 0.0 } }) { mut v =>
+        // Top centered Producer identity emblem + context pill matching reference screenshot
+        v.col("home_id_wrap", ui.Box { w: .Fill, align: .Center, gap: 10.0, pad: ui.Insets { top: if narrow { 4.0 } else { 8.0 }, right: 0.0, bottom: 10.0, left: 0.0 } }) { mut v =>
+            v.row("home_emblem_bg", ui.Box {
+                w: .Fixed { pt: 46.0 }
+                h: .Fixed { pt: 46.0 }
+                align: .Center
+                justify: .Center
+                style: v.style(ui.Style {
+                    bg: .Some(if p.light { ui.Color.from_rgb(0xECE7DDu32, 0.90) } else { ui.Color.from_rgb(0x1D1F28u32, 0.86) })
+                    border: .Some(p.rim)
+                    border_w: 1.0
+                    radius: 999.0
+                    shadow_blur: 24.0
+                    shadow_dy: 4.0
+                    shadow_alpha: if p.light { 0.08 } else { 0.45 }
+                })
+            }) { mut v =>
+                producer_studio.icons.draw_logo_mark(mut v, "home_logo", 30.0)
             }
-            v.spacer("hh_sp", .Fill, .Fixed { pt: 1.0 })
-            if narrow {
-                producer_studio.theme.neutral_icon_btn(mut v, "hh_ncic", .NewChat, 28.0, 15.0, p.muted, .NewChat, quiet_icon_st)
+            v.row("home_ctx_row", ui.Box { w: .Hug, align: .Center, gap: 6.0 }) { mut v =>
+                v.row("home_ctx_pill", ui.Box { w: .Hug, align: .Center, gap: 7.0, style: ctx_pill_st }) { mut v =>
+                    v.on_click(.GoRoom { room: .Productions })
+                    producer_studio.icons.draw_logo_mark(mut v, "hcp_lm", 15.0)
+                    v.text("hcp_b", "Producer", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.5) }))
+                    v.text("hcp_p", prod_name, v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.5) }))
+                    producer_studio.icons.draw_icon(mut v, "hcp_ch", .ChevronDown, 11.0, p.faint)
+                }
+                producer_studio.theme.neutral_icon_btn(mut v, "hc_cv", .Brush, 28.0, 13.5, p.muted, .GoRoom { room: .SceneCanvas }, quiet_icon_st)
+                producer_studio.theme.neutral_icon_btn(mut v, "hc_lv", .Broadcast, 28.0, 13.5, if s.obs_live_active { p.ok } else { p.muted }, .GoRoom { room: .Live }, quiet_icon_st)
             }
-            producer_studio.theme.neutral_icon_btn(mut v, "hh_more", .MoreDots, 28.0, 16.0, p.muted, .ToggleStudioToolsMenu, quiet_icon_st)
         }
 
+        // Scrollable centered editorial feed with left vertical tick ruler
         v.scroll("home_scroll", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-            v.col("home_wrap", ui.Box {
-                w: .Fill
-                pad: ui.Insets { top: if narrow { 8.0 } else { 78.0 }, right: 14.0, bottom: if narrow { 12.0 } else { 28.0 }, left: 14.0 }
-            }) { mut v =>
-                v.row("home_center", ui.Box { w: .Fill }) { mut v =>
-                    v.spacer("hl", .Fill, .Fixed { pt: 1.0 })
-                    v.col("home_inner", ui.Box { w: .Fixed { pt: content_w }, gap: if narrow { 11.0 } else { 18.0 } }) { mut v =>
-                        // Centered headline matching 01-home-dark.png
-                        v.row("h_row", ui.Box { w: .Fill }) { mut v =>
-                            v.spacer("htl", .Fill, .Fixed { pt: 1.0 })
-                            v.text("h_title", "What are we making?", h1_st)
-                            v.spacer("htr", .Fill, .Fixed { pt: 1.0 })
-                        }
-
-                        // Centered composer block with context pills above
-                        v.row("comp_center", ui.Box { w: .Fill }) { mut v =>
-                            v.spacer("cl", .Fill, .Fixed { pt: 1.0 })
-                            v.col("comp_stack", ui.Box { w: .Fixed { pt: comp_w }, gap: 8.0 }) { mut v =>
-                                v.row("ctx_row", ui.Box { w: .Fill, align: .Center, gap: 6.0 }) { mut v =>
-                                    let prod_name = if s.project_summary.name.len() > 0 { s.project_summary.name.clone() }
-                                        else if s.store.productions.len() > 0 { s.store.productions[0].name.clone() }
-                                        else { "Untitled production" }
-                                    v.row("cp_prod", ui.Box { w: .Hug, align: .Center, gap: 6.0, style: ctx_btn_st }) { mut v =>
-                                        v.on_click(.GoRoom { room: .Productions })
-                                        producer_studio.icons.draw_icon(mut v, "cp_pic", .Clapper, 13.5, p.muted)
-                                        v.text("cp_pt", prod_name, v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.5) }))
-                                        producer_studio.icons.draw_icon(mut v, "cp_pc", .ChevronDown, 11.5, p.faint)
-                                    }
-                                    v.row("cp_ws", ui.Box { w: .Hug, align: .Center, gap: 6.0, style: ctx_btn_st }) { mut v =>
-                                        v.on_click(.GoRoom { room: .Workspaces })
-                                        producer_studio.icons.draw_icon(mut v, "cp_wic", .Layers, 13.5, p.muted)
-                                        v.text("cp_wt", "AI workspace", v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.5) }))
-                                        producer_studio.icons.draw_icon(mut v, "cp_wc", .ChevronDown, 11.5, p.faint)
-                                    }
-                                    if !narrow {
-                                        v.spacer("ctx_sp", .Fill, .Fixed { pt: 1.0 })
-                                        v.row("cp_rec", ui.Box { w: .Hug, align: .Center, gap: 5.0, style: ctx_btn_st }) { mut v =>
-                                            v.on_click(.GoRoom { room: .Scopes })
-                                            v.text("cpr_l", "Recent", v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_body(11.5) }))
-                                            v.text("cpr_n", "Video scopes", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.0) }))
-                                        }
-                                    }
-                                }
-
-                                // 18px rounded composer card matching 01-home-dark.png
-                                v.col("composer", ui.Box { w: .Fill, gap: 10.0, style: comp_st }) { mut v =>
-                                    producer_studio.theme.borderless_text_field(
-                                        mut v,
-                                        "home_cmd",
-                                        "Ask Producer, @ context, / ideas",
-                                        s.cmd_field,
-                                        38.0,
-                                        15.0,
-                                        p,
-                                        |move change| .CommandChange { change }
-                                    )
-                                    v.row("comp_bar", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
-                                        producer_studio.theme.neutral_icon_btn(mut v, "comp_plus", .Plus, 28.0, 15.0, p.muted, .RunQuickAction { action: "art_illustrate" }, quiet_icon_st)
-                                        if s.attached_context.len() > 0 {
-                                            let chip_txt = if narrow { "Main…" } else { s.attached_context.clone() }
-                                            v.row("ctx_chip", ui.Box { w: .Hug, align: .Center, gap: 6.0, style: tag_st }) { mut v =>
-                                                v.on_click(.ToggleAttachedContext)
-                                                producer_studio.icons.draw_icon(mut v, "cc_ic", .Layers, 13.0, p.muted)
-                                                v.text("cc_tx", chip_txt, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_body(12.0) }))
-                                                producer_studio.icons.draw_icon(mut v, "cc_x", .Close, 11.0, p.muted)
-                                            }
-                                        } else {
-                                            v.row("ctx_add", ui.Box { w: .Hug, align: .Center, gap: 5.0, style: ctx_btn_st }) { mut v =>
-                                                v.on_click(.ToggleAttachedContext)
-                                                producer_studio.icons.draw_icon(mut v, "ca_ic", .Plus, 12.0, p.muted)
-                                                v.text("ca_tx", "Context", v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.0) }))
-                                            }
-                                        }
-                                        v.spacer("comp_sp", .Fill, .Fixed { pt: 1.0 })
-                                        v.row("comp_mdl", ui.Box { w: .Hug, align: .Center, gap: 6.0, style: ctx_btn_st }) { mut v =>
-                                            v.on_click(.RunQuickAction { action: "open_mcp" })
-                                            v.text("cm_t", "Choose a model", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.0) }))
-                                            producer_studio.icons.draw_model_bars(mut v, "cm_bars", p.muted)
-                                        }
-                                        producer_studio.theme.neutral_icon_btn(mut v, "comp_send", .ArrowUp, 32.0, 15.0, if has_text { p.cta_fg } else { p.muted }, .RunCommand, send_st)
-                                    }
-                                    v.row("comp_foot", ui.Box { w: .Fill, align: .Center, pad: ui.Insets { top: 2.0, right: 2.0, bottom: 0.0, left: 2.0 } }) { mut v =>
-                                        v.text("cf_l", "Local AI harness · $0 paid APIs", v.style(ui.Style { color: .Some(p.muted), font: producer_studio.theme.font_body(12.0) }))
-                                        v.spacer("cf_sp", .Fill, .Fixed { pt: 1.0 })
-                                        v.col("cf_r", ui.Box { w: .Hug, gap: 1.0, style: v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(p.hover), radius: 4.0, pad: ui.Insets.xy(3.0, 1.0) }) }) { mut v =>
-                                            v.on_click(.RunQuickAction { action: "open_tooling" })
-                                            v.text("cfr_t", "Settings", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.0) }))
-                                            v.rect("cfr_ul", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(p.muted) }) })
-                                        }
-                                    }
-                                }
-                            }
-                            v.spacer("cr", .Fill, .Fixed { pt: 1.0 })
-                        }
-
-                        v.spacer("home_gap", .Fixed { pt: 1.0 }, .Fixed { pt: if narrow { 4.0 } else { 14.0 } })
-
-                        // Mode filter tabs: All | Stream | Animate | Film | 3D Studio
-                        v.row("filters", ui.Box { w: .Fill, align: .Center, justify: if narrow { .SpaceBetween } else { .Start }, gap: if narrow { 2.0 } else { 4.0 } }) { mut v =>
-                            filter_tab("ft_all", false, .Home, "All", "All", s.home_filter == "All", narrow, p, mut v)
-                            filter_tab("ft_str", true, .Broadcast, "Stream", "Stream", s.home_filter == "Stream", narrow, p, mut v)
-                            filter_tab("ft_ani", true, .Brush, "Animate", "Animate", s.home_filter == "Animate", narrow, p, mut v)
-                            filter_tab("ft_flm", true, .Film, "Film", "Film", s.home_filter == "Film", narrow, p, mut v)
-                            filter_tab("ft_3d", true, .Cube, "3D Studio", "3D Studio", s.home_filter == "3D Studio", narrow, p, mut v)
-                        }
-
-                        if s.home_filter == "All" {
-                            if narrow {
-                                // 4 horizontal split rows matching 15-home-390.png
-                                v.col("cards_mob", ui.Box { w: .Fill, gap: 9.0 }) { mut v =>
-                                    draw_hero_card_mobile("cm_live", "Live studio", .Monitor, "Set up a show", "live_show", .AudioWave, "Audio mixer", "live_mixer", s.tex.stream, p, mut v)
-                                    draw_hero_card_mobile("cm_anim", "Animation", .Brush, "Illustrate", "art_illustrate", .Film, "Storyboard", "film_storyboard", s.tex.animate, p, mut v)
-                                    draw_hero_card_mobile("cm_film", "Film", .Film, "Storyboard", "film_storyboard", .Timeline, "Timeline", "film_timeline", s.tex.film, p, mut v)
-                                    draw_hero_card_mobile("cm_3d", "3D Studio", .Cube, "3D scene", "wf_3d_scene", .Sliders, "AI workflows", "wf_ai_workflows", s.tex.studio3d, p, mut v)
-                                }
-                            } else {
-                                // 4-column desktop grid matching 01-home-dark.png
-                                let gap: f32 = 16.0
-                                let cw = std.num.max<f32>(158.0, (content_w - gap * 3.0) * 0.25)
-                                v.row("cards_row", ui.Box { gap: gap }) { mut v =>
-                                    draw_hero_card_desktop("c_live", "Live studio", .Broadcast, .Monitor, "Set up a show", "live_show", .AudioWave, "Audio mixer", "live_mixer", s.tex.stream, cw, p, mut v)
-                                    draw_hero_card_desktop("c_anim", "Animation", .Brush, .Brush, "Illustrate", "art_illustrate", .Film, "Storyboard", "film_storyboard", s.tex.animate, cw, p, mut v)
-                                    draw_hero_card_desktop("c_film", "Film", .Film, .Film, "Storyboard", "film_storyboard", .Timeline, "Timeline", "film_timeline", s.tex.film, cw, p, mut v)
-                                    draw_hero_card_desktop("c_3d", "3D Studio", .Cube, .Cube, "3D scene", "wf_3d_scene", .Sliders, "AI workflows", "wf_ai_workflows", s.tex.studio3d, cw, p, mut v)
-                                }
-                            }
-                        } else {
-                            draw_spotlight(s.home_filter, s, p, content_w, narrow, mut v)
-                        }
-
-                        // Centered floating update pill matching 01-home-dark.png
-                        if s.tooling.updates_available > 0 && !narrow {
-                            let upd_n = s.tooling.updates_available
-                            let upd_txt = if upd_n == 1 {
-                                "1 Producer tool update available — open Tooling & updates."
-                            } else {
-                                "$upd_n Producer tool updates available — open Tooling & updates."
-                            }
-                            let upd_st = v.style(ui.Style {
-                                bg: .Some(p.panel_raised)
-                                border: .Some(p.rim)
-                                border_w: 1.0
-                                radius: 10.0
-                                pad: ui.Insets.xy(18.0, 9.0)
-                                color: .Some(p.fg)
-                                font: producer_studio.theme.font_center(12.5, true)
-                                shadow_blur: 22.0
-                                shadow_dy: 6.0
-                                shadow_alpha: if p.light { 0.14 } else { 0.42 }
-                            })
-                            v.row("upd_center", ui.Box { w: .Fill, pad: ui.Insets { top: 20.0, right: 0.0, bottom: 0.0, left: 0.0 } }) { mut v =>
-                                v.spacer("ul", .Fill, .Fixed { pt: 1.0 })
-                                v.button_box("home_upd_toast", upd_txt, .Hug, .Hug, upd_st, .RunQuickAction { action: "open_tooling" })
-                                v.spacer("ur", .Fill, .Fixed { pt: 1.0 })
+            v.row("home_fc", ui.Box { w: .Fill, pad: ui.Insets { top: 8.0, right: 12.0, bottom: 20.0, left: 12.0 } }) { mut v =>
+                v.spacer("hl", .Fill, .Fixed { pt: 1.0 })
+                v.row("home_feed_row", ui.Box { w: .Fixed { pt: feed_w }, gap: if narrow { 0.0 } else { 18.0 } }) { mut v =>
+                    if !narrow {
+                        v.canvas_static("home_ticks", ui.Size { w: 12.0, h: 420.0 }) { mut c =>
+                            let tick_st = ui.canvas.StrokeStyle { width: 1.0, ink: p.rim }
+                            let ty: f32 = 8.0
+                            while ty < 410.0 {
+                                let w_t: f32 = if (ty.to_i32() % 40) == 8 { 7.0 } else { 4.0 }
+                                c.line(ui.canvas.Pt { x: 0.0, y: ty }, ui.canvas.Pt { x: w_t, y: ty }, tick_st)
+                                ty += 8.0
                             }
                         }
                     }
-                    v.spacer("hr", .Fill, .Fixed { pt: 1.0 })
+
+                    v.col("home_stream", ui.Box { w: .Fill, gap: 22.0 }) { mut v =>
+                        if has_msgs {
+                            let idx = th_idx ?? 0u64
+                            let th = s.store.threads[idx]
+                            for i in 0..th.messages.len() {
+                                let m = th.messages[i]
+                                if m.role == "user" {
+                                    v.text("hm_u_$i", m.text, v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(13.5) }))
+                                } else {
+                                    v.col("hm_a_$i", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
+                                        for j in 0..m.cards.len() {
+                                            let tc = m.cards[j]
+                                            report_header_row("hm_rh_${i}_$j", .Check, p.ok, "Producer reported back", tc.title, "Done", .Live, p, mut v)
+                                            if tc.undoable {
+                                                v.row("hm_un_${i}_$j", ui.Box { w: .Hug, align: .Center, gap: 5.0, style: micro_btn_st }) { mut v =>
+                                                    v.on_click(.UndoLastCard)
+                                                    producer_studio.icons.draw_icon(mut v, "hm_ui_${i}_$j", .Undo, 11.5, p.muted)
+                                                    v.text("hm_ut_${i}_$j", "Undo", micro_st)
+                                                }
+                                            }
+                                        }
+                                        v.text("hm_at_$i", m.text, body_st)
+                                    }
+                                }
+                            }
+                        } else {
+                            // Report block 1: Director / Live Studio
+                            v.col("rep_1", ui.Box { w: .Fill, gap: 7.0 }) { mut v =>
+                                report_header_row("r1_h", .Broadcast, if s.obs_live_active { p.ok } else { p.muted }, "Director reported back", "Live Studio · $active_scene", if s.obs_live_active { "Live" } else { "Ready" }, .Live, p, mut v)
+                                v.text("r1_p", if s.obs_live_active {
+                                    "OBS ${s.hw.obs.version_string} is streaming live frames on D3D11 with 48 kHz audio (${s.live_devices.microphones.len()} mics, ${s.live_devices.cameras.len()} cameras discovered)."
+                                } else {
+                                    "The capture room is primed in safe synthetic mode. Passive OBS ${s.hw.obs.version_string} probe stays read-only until you press Connect Live OBS."
+                                }, body_st)
+                                v.row("r1_ls", ui.Box { w: .Hug, gap: 14.0 }) { mut v =>
+                                    report_link("r1_lk1", "Open Record & live", .Live, p, mut v)
+                                    report_link("r1_lk2", "Devices", .Settings, p, mut v)
+                                }
+                            }
+
+                            // Report block 2: Cinematographer / Scene Canvas & Film Desk
+                            v.col("rep_2", ui.Box { w: .Fill, gap: 7.0 }) { mut v =>
+                                report_header_row("r2_h", .Layers, p.pumpkin, "Cinematographer reported back", "${s.film_doc.title} · ${s.store.scenes.len()} scenes", "Ready", .SceneCanvas, p, mut v)
+                                v.text("r2_p", "Dusk and Moonlight horizons, camera framing guides, and 16:9 cinema matte are loaded. Every script change stays synced across Storyboard, Shot Pipeline, and Dailies.", body_st)
+                                v.row("r2_ls", ui.Box { w: .Hug, gap: 14.0 }) { mut v =>
+                                    report_link("r2_lk1", "Scene canvas", .SceneCanvas, p, mut v)
+                                    report_link("r2_lk2", "Film desk", .Film, p, mut v)
+                                    report_link("r2_lk3", "Vector art", .Art, p, mut v)
+                                }
+                            }
+
+                            // Report block 3: Editor / Timeline & 3D Studio
+                            v.col("rep_3", ui.Box { w: .Fill, gap: 7.0 }) { mut v =>
+                                report_header_row("r3_h", .Cube, p.forest, "Editor reported back", "Timeline & 3D Studio · ${s.workflows.len()} workflows", "Ready", .Timeline, p, mut v)
+                                v.text("r3_p", "Delivered 21 connected media tools, frame-accurate OTIO/EDL/SRT export, 8-stage Blender 5.2 virtual sets, and 89 local MCP tools with zero paid API calls.", body_st)
+                                v.row("r3_ls", ui.Box { w: .Hug, gap: 14.0 }) { mut v =>
+                                    report_link("r3_lk1", "Edit timeline", .Timeline, p, mut v)
+                                    report_link("r3_lk2", "3D Studio", .Workflows, p, mut v)
+                                    report_link("r3_lk3", "Video scopes", .Scopes, p, mut v)
+                                }
+                            }
+                        }
+                    }
+                }
+                v.spacer("hr", .Fill, .Fixed { pt: 1.0 })
+            }
+        }
+
+        // Floating bottom composer dock + whisper-quiet micro-footer matching reference screenshot
+        v.row("home_comp_outer", ui.Box { w: .Fill, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
+            v.spacer("hcl", .Fill, .Fixed { pt: 1.0 })
+            v.col("home_comp_col", ui.Box { w: .Fixed { pt: feed_w }, gap: 6.0 }) { mut v =>
+                v.row("composer", ui.Box { w: .Fill, align: .Center, gap: 8.0, style: comp_st }) { mut v =>
+                    producer_studio.theme.neutral_icon_btn(mut v, "comp_plus", .Plus, 28.0, 15.0, p.muted, .ToggleStudioToolsMenu, quiet_icon_st)
+                    v.col("comp_in_w", ui.Box { w: .Fill }) { mut v =>
+                        producer_studio.theme.borderless_text_field(
+                            mut v,
+                            "home_cmd",
+                            "Message…",
+                            s.cmd_field,
+                            30.0,
+                            13.5,
+                            p,
+                            |move change| .CommandChange { change }
+                        )
+                    }
+                    if !narrow {
+                        v.row("comp_mdl", ui.Box { w: .Hug, align: .Center, gap: 5.0, style: micro_btn_st }) { mut v =>
+                            v.on_click(.OpenSettingsTab { tab: .ConnectedApps })
+                            producer_studio.icons.draw_icon(mut v, "cm_ic", .Sparkle, 12.5, p.muted)
+                            v.text("cm_t", "Local Studio", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(11.5) }))
+                            v.text("cm_h", "89 tools", micro_st)
+                        }
+                    }
+                    producer_studio.theme.neutral_icon_btn(mut v, "comp_mic", if s.mic_muted { .MicOff } else { .Mic }, 28.0, 14.0, if s.mic_muted { p.danger } else { p.muted }, .ToggleMicMute, quiet_icon_st)
+                    if has_text {
+                        producer_studio.theme.neutral_icon_btn(mut v, "comp_send", .ArrowUp, 28.0, 14.0, p.cta_fg, .RunCommand, send_st)
+                    }
+                }
+
+                // Quiet micro-footer strip underneath composer
+                v.row("home_micro", ui.Box { w: .Fill, align: .Center, gap: 8.0, pad: ui.Insets.xy(6.0, 0.0) }) { mut v =>
+                    v.row("hm_f1", ui.Box { w: .Hug, align: .Center, gap: 5.0, style: micro_btn_st }) { mut v =>
+                        v.on_click(.GoRoom { room: .Productions })
+                        producer_studio.icons.draw_icon(mut v, "hmf1_i", .Folder, 11.5, p.faint)
+                        v.text("hmf1_t", prod_name, micro_st)
+                    }
+                    v.row("hm_f2", ui.Box { w: .Hug, align: .Center, gap: 4.0, style: micro_btn_st }) { mut v =>
+                        v.on_click(.GoRoom { room: .Workspaces })
+                        producer_studio.icons.draw_icon(mut v, "hmf2_i", .Branch, 11.5, p.faint)
+                        v.text("hmf2_t", "rev ${s.project_summary.revision}", micro_st)
+                    }
+                    v.spacer("hm_sp", .Fill, .Fixed { pt: 1.0 })
+                    if !narrow {
+                        v.row("hm_f3", ui.Box { w: .Hug, align: .Center, gap: 5.0, style: micro_btn_st }) { mut v =>
+                            v.on_click(.OpenSettingsTab { tab: .Devices })
+                            producer_studio.icons.draw_icon(mut v, "hmf3_i", .Monitor, 11.5, p.faint)
+                            v.text("hmf3_t", "Local PC", micro_st)
+                        }
+                        v.text("hm_f4", "○ ${vram_10} GB", micro_st)
+                        v.row("hm_f5", ui.Box { w: .Hug, align: .Center, gap: 4.0, style: micro_btn_st }) { mut v =>
+                            v.on_click(.OpenSettingsTab { tab: .Tooling })
+                            producer_studio.icons.draw_dot(mut v, "hmf5_d", 5.0, if s.obs_live_active { p.ok } else if s.tooling.updates_available > 0 { p.warn } else { p.muted })
+                            v.text("hmf5_t", if s.obs_live_active { "OBS live" } else { "${s.tooling.installed_count}/${s.tooling.tools.len()} tools" }, micro_st)
+                        }
+                    }
                 }
             }
+            v.spacer("hcr", .Fill, .Fixed { pt: 1.0 })
         }
     }
 }

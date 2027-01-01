@@ -14,6 +14,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdarg.h>
 
 extern int32_t producer_process_running(const uint8_t *name_ptr, size_t name_len);
 
@@ -111,6 +112,23 @@ typedef bool (*calldata_get_data_fn)(const void *data, const char *name, void *o
 typedef bool (*obs_wait_for_destroy_queue_fn)(void);
 typedef uint64_t (*obs_get_video_frame_time_fn)(void);
 typedef bool (*obs_enum_encoder_types_fn)(size_t idx, const char **id);
+typedef void *(*obs_get_source_properties_fn)(const char *id);
+typedef void *(*obs_properties_get_fn)(void *props, const char *property);
+typedef void (*obs_properties_destroy_fn)(void *props);
+typedef size_t (*obs_property_list_item_count_fn)(void *p);
+typedef const char *(*obs_property_list_item_name_fn)(void *p, size_t idx);
+typedef const char *(*obs_property_list_item_string_fn)(void *p, size_t idx);
+typedef void (*obs_source_set_muted_fn)(void *source, bool muted);
+typedef void (*obs_volmeter_updated_fn)(void *param, const float magnitude[8], const float peak[8], const float input_peak[8]);
+typedef void *(*obs_volmeter_create_fn)(int32_t fader_type);
+typedef void (*obs_volmeter_destroy_fn)(void *volmeter);
+typedef bool (*obs_volmeter_attach_source_fn)(void *volmeter, void *source);
+typedef void (*obs_volmeter_detach_source_fn)(void *volmeter);
+typedef void (*obs_volmeter_add_callback_fn)(void *volmeter, obs_volmeter_updated_fn cb, void *param);
+typedef void (*obs_volmeter_remove_callback_fn)(void *volmeter, obs_volmeter_updated_fn cb, void *param);
+typedef void (*obs_log_handler_fn)(int log_level, const char *msg, va_list args, void *param);
+typedef void (*base_get_log_handler_fn)(obs_log_handler_fn *handler, void **param);
+typedef void (*base_set_log_handler_fn)(obs_log_handler_fn handler, void *param);
 
 typedef HRESULT (*rtwq_startup_fn)(void);
 typedef HRESULT (*rtwq_shutdown_fn)(void);
@@ -132,6 +150,8 @@ static rtwq_shutdown_fn g_fn_rtwq_shutdown = NULL;
 static wchar_t g_obs_dir_w[2049];
 static wchar_t g_copied_mux_path_w[2049];
 static bool g_copied_mux_helper = false;
+static wchar_t g_copied_probe_paths_w[2][2049];
+static bool g_copied_probe_flags[2] = { false, false };
 
 static obs_startup_fn g_fn_startup = NULL;
 static obs_shutdown_fn g_fn_shutdown = NULL;
@@ -181,9 +201,39 @@ static calldata_get_data_fn g_fn_calldata_get_data = NULL;
 static obs_wait_for_destroy_queue_fn g_fn_wait_destroy = NULL;
 static obs_get_video_frame_time_fn g_fn_frame_time = NULL;
 static obs_enum_encoder_types_fn g_fn_enum_enc_types = NULL;
+static obs_get_source_properties_fn g_fn_get_src_props = NULL;
+static obs_properties_get_fn g_fn_props_get = NULL;
+static obs_properties_destroy_fn g_fn_props_destroy = NULL;
+static obs_property_list_item_count_fn g_fn_prop_list_count = NULL;
+static obs_property_list_item_name_fn g_fn_prop_list_name = NULL;
+static obs_property_list_item_string_fn g_fn_prop_list_str = NULL;
+static obs_source_set_muted_fn g_fn_source_set_muted = NULL;
+static obs_volmeter_create_fn g_fn_volmeter_create = NULL;
+static obs_volmeter_destroy_fn g_fn_volmeter_destroy = NULL;
+static obs_volmeter_attach_source_fn g_fn_volmeter_attach = NULL;
+static obs_volmeter_detach_source_fn g_fn_volmeter_detach = NULL;
+static obs_volmeter_add_callback_fn g_fn_volmeter_add_cb = NULL;
+static obs_volmeter_remove_callback_fn g_fn_volmeter_remove_cb = NULL;
+static base_get_log_handler_fn g_fn_get_log_handler = NULL;
+static base_set_log_handler_fn g_fn_set_log_handler = NULL;
+static obs_log_handler_fn g_prev_log_handler = NULL;
+static void *g_prev_log_param = NULL;
+static bool g_log_handler_installed = false;
+
+static void obs_quiet_log_cb(int log_level, const char *msg, va_list args, void *param) {
+    (void)log_level;
+    (void)msg;
+    (void)args;
+    (void)param;
+}
 
 static void *g_scene = NULL;
 static void *g_color_src = NULL;
+static void *g_cam_src = NULL;
+static void *g_mic_src = NULL;
+static void *g_mic_volmeter = NULL;
+static bool g_mic_volmeter_cb_added = false;
+static bool g_mic_muted = false;
 static void *g_output = NULL;
 static void *g_venc = NULL;
 static void *g_aenc = NULL;
@@ -319,20 +369,131 @@ static void rec_stopped_cb(void *data, void *cd) {
     InterlockedExchange(&g_rec_stop_received, 1);
 }
 
+static void delete_file_with_retry(const wchar_t *path_w) {
+    if (!path_w || path_w[0] == L'\0') return;
+    for (int attempt = 0; attempt < 10; attempt++) {
+        if (GetFileAttributesW(path_w) == INVALID_FILE_ATTRIBUTES) {
+            break;
+        }
+        if (DeleteFileW(path_w)) {
+            break;
+        }
+        Sleep(50);
+    }
+}
+
 static void cleanup_mux_helper(void) {
     if (g_copied_mux_helper && g_copied_mux_path_w[0] != L'\0') {
-        for (int attempt = 0; attempt < 10; attempt++) {
-            if (GetFileAttributesW(g_copied_mux_path_w) == INVALID_FILE_ATTRIBUTES) {
-                break;
-            }
-            if (DeleteFileW(g_copied_mux_path_w)) {
-                break;
-            }
-            Sleep(50);
-        }
+        delete_file_with_retry(g_copied_mux_path_w);
     }
     g_copied_mux_helper = false;
     g_copied_mux_path_w[0] = L'\0';
+}
+
+static void stage_probe_helpers(void) {
+    static const wchar_t *const kHelpers[2] = {
+        L"obs-amf-test.exe",
+        L"obs-nvenc-test.exe"
+    };
+    wchar_t exe_w[2049];
+    DWORD len = GetModuleFileNameW(NULL, exe_w, 2048);
+    if (len == 0 || len >= 2048) return;
+    wchar_t *sep = wcsrchr(exe_w, L'\\');
+    if (!sep) return;
+    *(sep + 1) = L'\0';
+
+    for (int i = 0; i < 2; i++) {
+        g_copied_probe_flags[i] = false;
+        g_copied_probe_paths_w[i][0] = L'\0';
+        wchar_t dst_w[2049];
+        swprintf(dst_w, 2048, L"%s%s", exe_w, kHelpers[i]);
+        if (GetFileAttributesW(dst_w) != INVALID_FILE_ATTRIBUTES) continue;
+        wchar_t src_w[2049];
+        swprintf(src_w, 2048, L"%s\\%s", g_obs_dir_w, kHelpers[i]);
+        if (GetFileAttributesW(src_w) == INVALID_FILE_ATTRIBUTES) continue;
+        if (CopyFileW(src_w, dst_w, TRUE)) {
+            wcsncpy(g_copied_probe_paths_w[i], dst_w, 2048);
+            g_copied_probe_paths_w[i][2048] = L'\0';
+            g_copied_probe_flags[i] = true;
+        }
+    }
+}
+
+static void cleanup_probe_helpers(void) {
+    for (int i = 0; i < 2; i++) {
+        if (g_copied_probe_flags[i] && g_copied_probe_paths_w[i][0] != L'\0') {
+            delete_file_with_retry(g_copied_probe_paths_w[i]);
+        }
+        g_copied_probe_flags[i] = false;
+        g_copied_probe_paths_w[i][0] = L'\0';
+    }
+}
+
+static void mic_volmeter_cb(
+    void *param,
+    const float magnitude[8],
+    const float peak[8],
+    const float input_peak[8]
+) {
+    (void)param;
+    (void)magnitude;
+    (void)input_peak;
+    if (!TryEnterCriticalSection(&g_lock)) return;
+    float p = peak[0];
+    if (peak[1] > p) p = peak[1];
+    if (p < -60.0f) p = -60.0f;
+    if (p > 6.0f) p = 6.0f;
+
+    ULONGLONG now = GetTickCount64();
+    float dt = (g_last_meter_ms == 0 || now <= g_last_meter_ms) ? 0.016f : (float)(now - g_last_meter_ms) / 1000.0f;
+    if (dt > 0.5f) dt = 0.5f;
+    g_last_meter_ms = now;
+
+    float decayed_smooth = g_peak_db - 24.0f * dt;
+    g_peak_db = p > decayed_smooth ? p : decayed_smooth;
+    if (p >= g_held_db || now >= g_hold_until_ms) {
+        if (p >= g_held_db) {
+            g_held_db = p;
+            g_hold_until_ms = now + 1000u;
+        } else {
+            g_held_db -= 12.0f * dt;
+            if (g_held_db < -60.0f) g_held_db = -60.0f;
+        }
+    }
+    if (p >= -0.1f) {
+        g_clip_until_ms = now + 2000u;
+    }
+    LeaveCriticalSection(&g_lock);
+}
+
+static void detach_mic_locked(void) {
+    if (g_mic_volmeter) {
+        if (g_mic_volmeter_cb_added && g_fn_volmeter_remove_cb) {
+            g_fn_volmeter_remove_cb(g_mic_volmeter, mic_volmeter_cb, NULL);
+        }
+        g_mic_volmeter_cb_added = false;
+        if (g_fn_volmeter_detach) g_fn_volmeter_detach(g_mic_volmeter);
+        if (g_fn_volmeter_destroy) g_fn_volmeter_destroy(g_mic_volmeter);
+        g_mic_volmeter = NULL;
+    }
+    if (g_fn_set_output_source) {
+        g_fn_set_output_source(1, NULL);
+    }
+    if (g_mic_src) {
+        if (g_fn_source_remove) g_fn_source_remove(g_mic_src);
+        if (g_fn_source_release) g_fn_source_release(g_mic_src);
+        g_mic_src = NULL;
+    }
+    g_peak_db = -60.0f;
+    g_held_db = -60.0f;
+}
+
+static void detach_camera_locked(void) {
+    if (g_cam_src) {
+        if (g_fn_source_remove) g_fn_source_remove(g_cam_src);
+        if (g_fn_source_release) g_fn_source_release(g_cam_src);
+        g_cam_src = NULL;
+    }
 }
 
 static void clear_obs_fns(void) {
@@ -356,6 +517,12 @@ static void clear_obs_fns(void) {
     g_fn_enc_set_video = NULL; g_fn_enc_set_audio = NULL; g_fn_enc_release = NULL;
     g_fn_sig_connect = NULL; g_fn_sig_disconnect = NULL; g_fn_calldata_get_data = NULL;
     g_fn_wait_destroy = NULL; g_fn_frame_time = NULL; g_fn_enum_enc_types = NULL;
+    g_fn_get_src_props = NULL; g_fn_props_get = NULL; g_fn_props_destroy = NULL;
+    g_fn_prop_list_count = NULL; g_fn_prop_list_name = NULL; g_fn_prop_list_str = NULL;
+    g_fn_source_set_muted = NULL; g_fn_volmeter_create = NULL; g_fn_volmeter_destroy = NULL;
+    g_fn_volmeter_attach = NULL; g_fn_volmeter_detach = NULL;
+    g_fn_volmeter_add_cb = NULL; g_fn_volmeter_remove_cb = NULL;
+    g_fn_get_log_handler = NULL; g_fn_set_log_handler = NULL;
 }
 
 static void teardown_locked(bool call_shutdown) {
@@ -363,6 +530,9 @@ static void teardown_locked(bool call_shutdown) {
         g_fn_remove_raw_video_cb(raw_video_cb, NULL);
     }
     g_raw_cb_added = false;
+
+    detach_mic_locked();
+    detach_camera_locked();
 
     if (g_fn_set_output_source) {
         g_fn_set_output_source(0, NULL);
@@ -380,6 +550,12 @@ static void teardown_locked(bool call_shutdown) {
     }
     if (g_fn_wait_destroy) g_fn_wait_destroy();
     if (call_shutdown && g_fn_shutdown) g_fn_shutdown();
+    if (g_log_handler_installed && g_fn_set_log_handler) {
+        g_fn_set_log_handler(g_prev_log_handler, g_prev_log_param);
+        g_prev_log_handler = NULL;
+        g_prev_log_param = NULL;
+        g_log_handler_installed = false;
+    }
 
     clear_obs_fns();
     if (g_obs_mod) {
@@ -398,6 +574,7 @@ static void teardown_locked(bool call_shutdown) {
         FreeLibrary(g_rtwq_mod);
         g_rtwq_mod = NULL;
     }
+    cleanup_probe_helpers();
     cleanup_mux_helper();
     g_active = false;
     g_has_frame = false;
@@ -456,6 +633,21 @@ static bool load_obs_symbols(HMODULE mod) {
     g_fn_wait_destroy = (obs_wait_for_destroy_queue_fn)GetProcAddress(mod, "obs_wait_for_destroy_queue");
     g_fn_frame_time = (obs_get_video_frame_time_fn)GetProcAddress(mod, "obs_get_video_frame_time");
     g_fn_enum_enc_types = (obs_enum_encoder_types_fn)GetProcAddress(mod, "obs_enum_encoder_types");
+    g_fn_get_src_props = (obs_get_source_properties_fn)GetProcAddress(mod, "obs_get_source_properties");
+    g_fn_props_get = (obs_properties_get_fn)GetProcAddress(mod, "obs_properties_get");
+    g_fn_props_destroy = (obs_properties_destroy_fn)GetProcAddress(mod, "obs_properties_destroy");
+    g_fn_prop_list_count = (obs_property_list_item_count_fn)GetProcAddress(mod, "obs_property_list_item_count");
+    g_fn_prop_list_name = (obs_property_list_item_name_fn)GetProcAddress(mod, "obs_property_list_item_name");
+    g_fn_prop_list_str = (obs_property_list_item_string_fn)GetProcAddress(mod, "obs_property_list_item_string");
+    g_fn_source_set_muted = (obs_source_set_muted_fn)GetProcAddress(mod, "obs_source_set_muted");
+    g_fn_volmeter_create = (obs_volmeter_create_fn)GetProcAddress(mod, "obs_volmeter_create");
+    g_fn_volmeter_destroy = (obs_volmeter_destroy_fn)GetProcAddress(mod, "obs_volmeter_destroy");
+    g_fn_volmeter_attach = (obs_volmeter_attach_source_fn)GetProcAddress(mod, "obs_volmeter_attach_source");
+    g_fn_volmeter_detach = (obs_volmeter_detach_source_fn)GetProcAddress(mod, "obs_volmeter_detach_source");
+    g_fn_volmeter_add_cb = (obs_volmeter_add_callback_fn)GetProcAddress(mod, "obs_volmeter_add_callback");
+    g_fn_volmeter_remove_cb = (obs_volmeter_remove_callback_fn)GetProcAddress(mod, "obs_volmeter_remove_callback");
+    g_fn_get_log_handler = (base_get_log_handler_fn)GetProcAddress(mod, "base_get_log_handler");
+    g_fn_set_log_handler = (base_set_log_handler_fn)GetProcAddress(mod, "base_set_log_handler");
 
     return g_fn_startup && g_fn_shutdown && g_fn_init && g_fn_add_data_path
         && g_fn_reset_video && g_fn_reset_audio && g_fn_get_video && g_fn_get_audio
@@ -487,6 +679,8 @@ static void load_safe_core_modules(const char *obs_root_utf8) {
         "obs-x264",
         "obs-nvenc",
         "obs-outputs",
+        "win-wasapi",
+        "win-dshow",
     };
     if (!g_fn_add_module_path || !g_fn_open_module || !g_fn_init_module) return;
 
@@ -612,6 +806,16 @@ int32_t producer_obs_live_start(
         return 0;
     }
 
+    if (g_fn_set_log_handler && !g_log_handler_installed) {
+        g_prev_log_handler = NULL;
+        g_prev_log_param = NULL;
+        if (g_fn_get_log_handler) {
+            g_fn_get_log_handler(&g_prev_log_handler, &g_prev_log_param);
+        }
+        g_fn_set_log_handler(obs_quiet_log_cb, NULL);
+        g_log_handler_installed = true;
+    }
+
     bool started_here = false;
     if (!g_fn_init()) {
         if (!g_fn_startup("en-US", NULL, NULL)) {
@@ -673,7 +877,9 @@ int32_t producer_obs_live_start(
         return 0;
     }
 
+    stage_probe_helpers();
     load_safe_core_modules(obs_root_utf8);
+    cleanup_probe_helpers();
 
     g_scene = g_fn_scene_create("Producer Live");
     if (!g_scene) {
@@ -796,6 +1002,7 @@ static bool stop_recording_impl(uint8_t *err_buf, size_t err_cap, uint32_t *out_
     g_aenc = NULL;
     g_rec_signals = NULL;
     g_recording = false;
+    cleanup_mux_helper();
     LeaveCriticalSection(&g_lock);
 
     if (stop_code != 0) {
@@ -936,97 +1143,112 @@ int32_t producer_obs_record_start(
 
     char out_json[4400];
     snprintf(out_json, sizeof(out_json), "{\"path\":\"%s\",\"allow_overwrite\":true}", esc_path);
-    void *out_cfg = g_fn_data_from_json(out_json);
-    if (!out_cfg) {
-        LeaveCriticalSection(&g_lock);
-        write_err(err_buf, err_cap, out_err_len, "Failed to construct ffmpeg_muxer settings.");
-        return 0;
-    }
-    void *output = g_fn_output_create("ffmpeg_muxer", "Producer Live Recording", out_cfg, NULL);
-    g_fn_data_release(out_cfg);
-    if (!output) {
-        LeaveCriticalSection(&g_lock);
-        write_err(err_buf, err_cap, out_err_len, "ffmpeg_muxer output unavailable.");
-        return 0;
-    }
 
     uint32_t kbps = bitrate_kbps >= 500 ? bitrate_kbps : 6000;
     char venc_json[256];
     snprintf(venc_json, sizeof(venc_json),
         "{\"rate_control\":\"CBR\",\"bitrate\":%u,\"keyint_sec\":2}", kbps);
-    void *venc_cfg = g_fn_data_from_json(venc_json);
 
     const char *candidates[6];
     size_t n_cand = 0;
-    if (strcmp(req_enc, "jim_nvenc") == 0) {
+    if (req_enc[0] == '\0' || strcmp(req_enc, "auto") == 0) {
+        candidates[n_cand++] = "h264_texture_amf";
+        candidates[n_cand++] = "amd_amf_h264";
+        candidates[n_cand++] = "jim_nvenc";
+        candidates[n_cand++] = "obs_nvenc_h264_tex";
+        candidates[n_cand++] = "obs_nvenc_h264";
+        candidates[n_cand++] = "obs_x264";
+    } else if (strcmp(req_enc, "jim_nvenc") == 0) {
         candidates[n_cand++] = "jim_nvenc";
         candidates[n_cand++] = "obs_nvenc_h264_tex";
         candidates[n_cand++] = "obs_nvenc_h264";
         candidates[n_cand++] = "h264_texture_amf";
         candidates[n_cand++] = "amd_amf_h264";
         candidates[n_cand++] = "obs_x264";
-    } else if (req_enc[0] != '\0' && strcmp(req_enc, "obs_x264") != 0) {
-        candidates[n_cand++] = req_enc;
+    } else if (strcmp(req_enc, "amd_amf_h264") == 0) {
+        candidates[n_cand++] = "h264_texture_amf";
+        candidates[n_cand++] = "amd_amf_h264";
         candidates[n_cand++] = "obs_x264";
     } else {
+        candidates[n_cand++] = req_enc;
         candidates[n_cand++] = "obs_x264";
-    }
-
-    void *venc = NULL;
-    const char *chosen_enc = "";
-    for (size_t i = 0; i < n_cand; i++) {
-        if (!encoder_type_exists(candidates[i])) continue;
-        venc = g_fn_venc_create(candidates[i], "Producer Live Video", venc_cfg, NULL);
-        if (venc) {
-            chosen_enc = candidates[i];
-            break;
-        }
-    }
-    if (venc_cfg) g_fn_data_release(venc_cfg);
-    if (!venc) {
-        g_fn_output_release(output);
-        g_fn_wait_destroy();
-        LeaveCriticalSection(&g_lock);
-        write_err(err_buf, err_cap, out_err_len, "No H.264 video encoder available (NVENC/AMF/x264).");
-        return 0;
     }
 
     if (!encoder_type_exists("ffmpeg_aac")) {
-        g_fn_enc_release(venc);
-        g_fn_output_release(output);
-        g_fn_wait_destroy();
+        cleanup_mux_helper();
         LeaveCriticalSection(&g_lock);
         write_err(err_buf, err_cap, out_err_len, "ffmpeg_aac audio encoder is not registered.");
         return 0;
     }
-    void *aenc_cfg = g_fn_data_from_json("{\"bitrate\":192}");
-    void *aenc = g_fn_aenc_create("ffmpeg_aac", "Producer Live Audio", aenc_cfg, 0, NULL);
-    if (aenc_cfg) g_fn_data_release(aenc_cfg);
-    if (!aenc) {
-        g_fn_enc_release(venc);
-        g_fn_output_release(output);
-        g_fn_wait_destroy();
-        LeaveCriticalSection(&g_lock);
-        write_err(err_buf, err_cap, out_err_len, "ffmpeg_aac audio encoder unavailable.");
-        return 0;
-    }
 
-    g_fn_enc_set_video(venc, g_fn_get_video());
-    g_fn_enc_set_audio(aenc, g_fn_get_audio());
-    g_fn_output_set_venc(output, venc);
-    g_fn_output_set_aenc(output, aenc, 0);
+    char last_msg[512];
+    snprintf(last_msg, sizeof(last_msg), "No H.264 video encoder available (AMF/NVENC/x264).");
+    void *output = NULL;
+    void *venc = NULL;
+    void *aenc = NULL;
+    void *signals = NULL;
+    const char *chosen_enc = "";
+    bool started = false;
 
-    InterlockedExchange(&g_rec_stop_received, 0);
-    InterlockedExchange(&g_rec_stop_code, 0);
-    void *signals = g_fn_output_signals ? g_fn_output_signals(output) : NULL;
-    if (signals && g_fn_sig_connect) {
-        g_fn_sig_connect(signals, "stop", rec_stopped_cb, NULL);
-    }
+    for (size_t i = 0; i < n_cand; i++) {
+        if (!encoder_type_exists(candidates[i])) continue;
 
-    if (!g_fn_output_start(output)) {
+        void *out_cfg = g_fn_data_from_json(out_json);
+        if (!out_cfg) {
+            snprintf(last_msg, sizeof(last_msg), "Failed to construct ffmpeg_muxer settings.");
+            continue;
+        }
+        output = g_fn_output_create("ffmpeg_muxer", "Producer Live Recording", out_cfg, NULL);
+        g_fn_data_release(out_cfg);
+        if (!output) {
+            snprintf(last_msg, sizeof(last_msg), "ffmpeg_muxer output unavailable.");
+            continue;
+        }
+
+        void *venc_cfg = g_fn_data_from_json(venc_json);
+        venc = g_fn_venc_create(candidates[i], "Producer Live Video", venc_cfg, NULL);
+        if (venc_cfg) g_fn_data_release(venc_cfg);
+        if (!venc) {
+            g_fn_output_release(output);
+            g_fn_wait_destroy();
+            output = NULL;
+            snprintf(last_msg, sizeof(last_msg), "Encoder %s failed to create.", candidates[i]);
+            continue;
+        }
+
+        void *aenc_cfg = g_fn_data_from_json("{\"bitrate\":192}");
+        aenc = g_fn_aenc_create("ffmpeg_aac", "Producer Live Audio", aenc_cfg, 0, NULL);
+        if (aenc_cfg) g_fn_data_release(aenc_cfg);
+        if (!aenc) {
+            g_fn_enc_release(venc);
+            g_fn_output_release(output);
+            g_fn_wait_destroy();
+            output = NULL; venc = NULL;
+            snprintf(last_msg, sizeof(last_msg), "ffmpeg_aac audio encoder unavailable.");
+            continue;
+        }
+
+        g_fn_enc_set_video(venc, g_fn_get_video());
+        g_fn_enc_set_audio(aenc, g_fn_get_audio());
+        g_fn_output_set_venc(output, venc);
+        g_fn_output_set_aenc(output, aenc, 0);
+
+        InterlockedExchange(&g_rec_stop_received, 0);
+        InterlockedExchange(&g_rec_stop_code, 0);
+        signals = g_fn_output_signals ? g_fn_output_signals(output) : NULL;
+        if (signals && g_fn_sig_connect) {
+            g_fn_sig_connect(signals, "stop", rec_stopped_cb, NULL);
+        }
+
+        if (g_fn_output_start(output)) {
+            chosen_enc = candidates[i];
+            started = true;
+            break;
+        }
+
         const char *le = g_fn_output_last_error ? g_fn_output_last_error(output) : NULL;
-        char msg[512];
-        snprintf(msg, sizeof(msg), "obs_output_start failed: %s", (le && le[0]) ? le : "unknown error");
+        snprintf(last_msg, sizeof(last_msg), "obs_output_start(%s) failed: %s",
+            candidates[i], (le && le[0]) ? le : "unknown error");
         if (signals && g_fn_sig_disconnect) {
             g_fn_sig_disconnect(signals, "stop", rec_stopped_cb, NULL);
         }
@@ -1035,8 +1257,13 @@ int32_t producer_obs_record_start(
         g_fn_enc_release(venc);
         g_fn_enc_release(aenc);
         g_fn_wait_destroy();
+        output = NULL; venc = NULL; aenc = NULL; signals = NULL;
+    }
+
+    if (!started) {
+        cleanup_mux_helper();
         LeaveCriticalSection(&g_lock);
-        write_err(err_buf, err_cap, out_err_len, msg);
+        write_err(err_buf, err_cap, out_err_len, last_msg);
         return 0;
     }
 
@@ -1098,6 +1325,276 @@ int32_t producer_obs_live_copy_frame(
 
 void producer_sleep_ms(uint32_t ms) {
     Sleep(ms);
+}
+
+static bool buf_append_raw(char *dst, size_t cap, size_t *pos, const char *s) {
+    if (!s) return true;
+    size_t n = strlen(s);
+    if (*pos + n + 1 >= cap) return false;
+    memcpy(dst + *pos, s, n);
+    *pos += n;
+    dst[*pos] = '\0';
+    return true;
+}
+
+static bool buf_append_json_str(char *dst, size_t cap, size_t *pos, const char *s) {
+    if (!buf_append_raw(dst, cap, pos, "\"")) return false;
+    if (s) {
+        for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
+            unsigned char c = *p;
+            if (c == '\\') {
+                if (!buf_append_raw(dst, cap, pos, "\\\\")) return false;
+            } else if (c == '"') {
+                if (!buf_append_raw(dst, cap, pos, "\\\"")) return false;
+            } else if (c == '\n') {
+                if (!buf_append_raw(dst, cap, pos, "\\n")) return false;
+            } else if (c == '\r') {
+                if (!buf_append_raw(dst, cap, pos, "\\r")) return false;
+            } else if (c == '\t') {
+                if (!buf_append_raw(dst, cap, pos, "\\t")) return false;
+            } else if (c < 0x20) {
+                char u[8];
+                snprintf(u, sizeof(u), "\\u%04x", (unsigned)c);
+                if (!buf_append_raw(dst, cap, pos, u)) return false;
+            } else {
+                if (*pos + 2 >= cap) return false;
+                dst[(*pos)++] = (char)c;
+                dst[*pos] = '\0';
+            }
+        }
+    }
+    return buf_append_raw(dst, cap, pos, "\"");
+}
+
+static void append_device_array_locked(
+    char *dst,
+    size_t cap,
+    size_t *pos,
+    const char *src_kind,
+    const char *prop_key
+) {
+    buf_append_raw(dst, cap, pos, "[");
+    if (g_fn_get_src_props && g_fn_props_get && g_fn_props_destroy
+        && g_fn_prop_list_count && g_fn_prop_list_name && g_fn_prop_list_str) {
+        void *props = g_fn_get_src_props(src_kind);
+        if (props) {
+            void *list = g_fn_props_get(props, prop_key);
+            if (list) {
+                size_t count = g_fn_prop_list_count(list);
+                bool first = true;
+                for (size_t i = 0; i < count; i++) {
+                    const char *nm = g_fn_prop_list_name(list, i);
+                    const char *id = g_fn_prop_list_str(list, i);
+                    if (!id || id[0] == '\0') continue;
+                    if (!first && !buf_append_raw(dst, cap, pos, ",")) break;
+                    first = false;
+                    if (!buf_append_raw(dst, cap, pos, "{\"name\":")) break;
+                    if (!buf_append_json_str(dst, cap, pos, nm ? nm : id)) break;
+                    if (!buf_append_raw(dst, cap, pos, ",\"id\":")) break;
+                    if (!buf_append_json_str(dst, cap, pos, id)) break;
+                    if (!buf_append_raw(dst, cap, pos, "}")) break;
+                }
+            }
+            g_fn_props_destroy(props);
+        }
+    }
+    buf_append_raw(dst, cap, pos, "]");
+}
+
+int32_t producer_obs_live_list_devices(
+    uint8_t *out_json,
+    size_t out_cap,
+    uint32_t *out_len
+) {
+    ensure_lock();
+    if (out_len) *out_len = 0;
+    if (!out_json || out_cap < 64) return 0;
+
+    EnterCriticalSection(&g_lock);
+    if (!g_active) {
+        LeaveCriticalSection(&g_lock);
+        return 0;
+    }
+    char *buf = (char *)out_json;
+    size_t pos = 0;
+    buf[0] = '\0';
+    buf_append_raw(buf, out_cap, &pos, "{\"cameras\":");
+    append_device_array_locked(buf, out_cap, &pos, "dshow_input", "video_device_id");
+    buf_append_raw(buf, out_cap, &pos, ",\"microphones\":");
+    append_device_array_locked(buf, out_cap, &pos, "wasapi_input_capture", "device_id");
+    buf_append_raw(buf, out_cap, &pos, ",\"outputs\":");
+    append_device_array_locked(buf, out_cap, &pos, "wasapi_output_capture", "device_id");
+    buf_append_raw(buf, out_cap, &pos, ",\"encoders\":[");
+    if (g_fn_enum_enc_types) {
+        const char *eid = NULL;
+        bool first = true;
+        for (size_t i = 0; g_fn_enum_enc_types(i, &eid); i++) {
+            if (!eid || eid[0] == '\0') continue;
+            if (!first && !buf_append_raw(buf, out_cap, &pos, ",")) break;
+            first = false;
+            if (!buf_append_json_str(buf, out_cap, &pos, eid)) break;
+        }
+    }
+    buf_append_raw(buf, out_cap, &pos, "]}");
+    LeaveCriticalSection(&g_lock);
+    if (out_len) *out_len = (uint32_t)pos;
+    return 1;
+}
+
+int32_t producer_obs_live_attach_mic(
+    const uint8_t *dev_ptr,
+    size_t dev_len,
+    uint8_t *err_buf,
+    size_t err_cap,
+    uint32_t *out_err_len
+) {
+    ensure_lock();
+    if (out_err_len) *out_err_len = 0;
+
+    char dev_id[1024];
+    size_t copy_len = (dev_ptr && dev_len < sizeof(dev_id)) ? dev_len : 0;
+    if (copy_len > 0) memcpy(dev_id, dev_ptr, copy_len);
+    dev_id[copy_len] = '\0';
+
+    EnterCriticalSection(&g_lock);
+    if (!g_active) {
+        LeaveCriticalSection(&g_lock);
+        write_err(err_buf, err_cap, out_err_len, "Start live OBS session before attaching a microphone.");
+        return 0;
+    }
+
+    detach_mic_locked();
+    if (strcmp(dev_id, "none") == 0) {
+        LeaveCriticalSection(&g_lock);
+        return 1;
+    }
+
+    const char *chosen = dev_id[0] != '\0' ? dev_id : "default";
+    char json_buf[2200];
+    size_t jpos = 0;
+    json_buf[0] = '\0';
+    buf_append_raw(json_buf, sizeof(json_buf), &jpos, "{\"device_id\":");
+    buf_append_json_str(json_buf, sizeof(json_buf), &jpos, chosen);
+    buf_append_raw(json_buf, sizeof(json_buf), &jpos, "}");
+
+    void *cfg = g_fn_data_from_json ? g_fn_data_from_json(json_buf) : NULL;
+    if (!cfg) {
+        LeaveCriticalSection(&g_lock);
+        write_err(err_buf, err_cap, out_err_len, "Failed to construct WASAPI microphone settings.");
+        return 0;
+    }
+    void *src = g_fn_source_create("wasapi_input_capture", "Producer Mic", cfg, NULL);
+    g_fn_data_release(cfg);
+    if (!src) {
+        LeaveCriticalSection(&g_lock);
+        write_err(err_buf, err_cap, out_err_len, "WASAPI microphone source unavailable.");
+        return 0;
+    }
+
+    g_mic_src = src;
+    if (g_fn_source_set_muted) g_fn_source_set_muted(g_mic_src, g_mic_muted);
+    if (g_fn_set_output_source) g_fn_set_output_source(1, g_mic_src);
+
+    if (g_fn_volmeter_create && g_fn_volmeter_add_cb && g_fn_volmeter_attach) {
+        void *vm = g_fn_volmeter_create(2); // OBS_FADER_LOG
+        if (vm) {
+            g_fn_volmeter_add_cb(vm, mic_volmeter_cb, NULL);
+            if (g_fn_volmeter_attach(vm, g_mic_src)) {
+                g_mic_volmeter = vm;
+                g_mic_volmeter_cb_added = true;
+            } else {
+                if (g_fn_volmeter_remove_cb) g_fn_volmeter_remove_cb(vm, mic_volmeter_cb, NULL);
+                if (g_fn_volmeter_destroy) g_fn_volmeter_destroy(vm);
+            }
+        }
+    }
+    LeaveCriticalSection(&g_lock);
+    return 1;
+}
+
+int32_t producer_obs_live_attach_camera(
+    const uint8_t *dev_ptr,
+    size_t dev_len,
+    uint8_t *err_buf,
+    size_t err_cap,
+    uint32_t *out_err_len
+) {
+    ensure_lock();
+    if (out_err_len) *out_err_len = 0;
+
+    char dev_id[1536];
+    size_t copy_len = (dev_ptr && dev_len < sizeof(dev_id)) ? dev_len : 0;
+    if (copy_len > 0) memcpy(dev_id, dev_ptr, copy_len);
+    dev_id[copy_len] = '\0';
+
+    EnterCriticalSection(&g_lock);
+    if (!g_active || !g_scene) {
+        LeaveCriticalSection(&g_lock);
+        write_err(err_buf, err_cap, out_err_len, "Start live OBS session before attaching a camera.");
+        return 0;
+    }
+
+    detach_camera_locked();
+    if (dev_id[0] == '\0' || strcmp(dev_id, "none") == 0) {
+        LeaveCriticalSection(&g_lock);
+        return 1;
+    }
+
+    char json_buf[3200];
+    size_t jpos = 0;
+    json_buf[0] = '\0';
+    buf_append_raw(json_buf, sizeof(json_buf), &jpos, "{\"video_device_id\":");
+    buf_append_json_str(json_buf, sizeof(json_buf), &jpos, dev_id);
+    buf_append_raw(json_buf, sizeof(json_buf), &jpos, "}");
+
+    void *cfg = g_fn_data_from_json ? g_fn_data_from_json(json_buf) : NULL;
+    if (!cfg) {
+        LeaveCriticalSection(&g_lock);
+        write_err(err_buf, err_cap, out_err_len, "Failed to construct DirectShow camera settings.");
+        return 0;
+    }
+    void *src = g_fn_source_create("dshow_input", "Producer Camera", cfg, NULL);
+    g_fn_data_release(cfg);
+    if (!src) {
+        LeaveCriticalSection(&g_lock);
+        write_err(err_buf, err_cap, out_err_len, "DirectShow camera source unavailable.");
+        return 0;
+    }
+
+    g_cam_src = src;
+    g_fn_scene_add(g_scene, g_cam_src);
+    LeaveCriticalSection(&g_lock);
+    return 1;
+}
+
+int32_t producer_obs_live_set_mic_muted(int32_t muted) {
+    ensure_lock();
+    EnterCriticalSection(&g_lock);
+    g_mic_muted = (muted != 0);
+    if (g_mic_src && g_fn_source_set_muted) {
+        g_fn_source_set_muted(g_mic_src, g_mic_muted);
+    }
+    LeaveCriticalSection(&g_lock);
+    return 1;
+}
+
+int32_t producer_obs_live_mic_db(
+    float *out_smooth_db,
+    float *out_held_db,
+    int32_t *out_clipped
+) {
+    ensure_lock();
+    EnterCriticalSection(&g_lock);
+    if (!g_active || !g_mic_volmeter) {
+        LeaveCriticalSection(&g_lock);
+        return 0;
+    }
+    ULONGLONG now = GetTickCount64();
+    if (out_smooth_db) *out_smooth_db = g_mic_muted ? -60.0f : g_peak_db;
+    if (out_held_db) *out_held_db = g_mic_muted ? -60.0f : g_held_db;
+    if (out_clipped) *out_clipped = (!g_mic_muted && now < g_clip_until_ms) ? 1 : 0;
+    LeaveCriticalSection(&g_lock);
+    return 1;
 }
 
 // Updates meter envelope matching docs/ENGINEERING-v1.md:

@@ -75,6 +75,44 @@ pub extern service NativeWin {
         mut out_held_db: f32,
         mut out_clipped: i32
     ) -> i32 = "producer_obs_meter_step"
+    fn obs_live_list_devices(
+        mut out_json: [u8],
+        mut out_len: u32
+    ) -> i32 = "producer_obs_live_list_devices"
+    fn obs_live_attach_mic(
+        dev_id: [u8],
+        mut err_buf: [u8],
+        mut out_err_len: u32
+    ) -> i32 = "producer_obs_live_attach_mic"
+    fn obs_live_attach_camera(
+        dev_id: [u8],
+        mut err_buf: [u8],
+        mut out_err_len: u32
+    ) -> i32 = "producer_obs_live_attach_camera"
+    fn obs_live_set_mic_muted(muted: i32) -> i32 = "producer_obs_live_set_mic_muted"
+    fn obs_live_mic_db(
+        mut out_smooth_db: f32,
+        mut out_held_db: f32,
+        mut out_clipped: i32
+    ) -> i32 = "producer_obs_live_mic_db"
+}
+
+@derive(std.Json)
+pub struct LiveDevice {
+    pub name: str
+    pub id: str
+}
+
+@derive(std.Json)
+pub struct LiveDevicesReport {
+    pub cameras: Vec<LiveDevice>
+    pub microphones: Vec<LiveDevice>
+    pub outputs: Vec<LiveDevice>
+    pub encoders: Vec<str>
+}
+
+pub fn empty_live_devices() -> LiveDevicesReport {
+    LiveDevicesReport { cameras: [], microphones: [], outputs: [], encoders: [] }
 }
 
 pub struct RgbaImage {
@@ -285,6 +323,55 @@ pub fn obs_meter_step(sample_db: f32) -> (f32, f32, bool) needs { NativeWin } {
     let clipped: i32 = 0
     let _ = NativeWin.obs_meter_step(sample_db, mut smooth, mut held, mut clipped)
     (smooth, held, clipped != 0)
+}
+
+pub fn obs_live_list_devices() -> LiveDevicesReport needs { NativeWin } {
+    let cap: u64 = 32768
+    let buf = Vec.filled<u8>(cap, 0)
+    let out_len: u32 = 0
+    let rc = NativeWin.obs_live_list_devices(mut buf.items.slice_mut(0, cap), mut out_len)
+    if rc == 0 || out_len == 0 {
+        return empty_live_devices()
+    }
+    let n = std.num.min<u64>(out_len.to_u64(), cap)
+    let raw = std.text.from_utf8_slice(buf.slice(0, n).view_of()) catch { _ => return empty_live_devices() }
+    std.json.decode<LiveDevicesReport>(raw) catch { _ => empty_live_devices() }
+}
+
+pub fn obs_live_attach_mic(device_id: str) -> Result<(), str> needs { NativeWin } {
+    let db = std.bytes.of_str(device_id)
+    let err_buf = Vec.filled<u8>(512, 0)
+    let err_len: u32 = 0
+    let rc = NativeWin.obs_live_attach_mic(db.view_of(), mut err_buf.items.slice_mut(0, 512), mut err_len)
+    if rc == 1 { return .Ok(()) }
+    let en = std.num.min<u64>(err_len.to_u64(), 512)
+    let msg = std.text.from_utf8_slice(err_buf.slice(0, en).view_of()) catch { _ => "Failed to attach microphone." }
+    .Err(if msg.len() > 0 { msg } else { "Failed to attach microphone." })
+}
+
+pub fn obs_live_attach_camera(device_id: str) -> Result<(), str> needs { NativeWin } {
+    let db = std.bytes.of_str(device_id)
+    let err_buf = Vec.filled<u8>(512, 0)
+    let err_len: u32 = 0
+    let rc = NativeWin.obs_live_attach_camera(db.view_of(), mut err_buf.items.slice_mut(0, 512), mut err_len)
+    if rc == 1 { return .Ok(()) }
+    let en = std.num.min<u64>(err_len.to_u64(), 512)
+    let msg = std.text.from_utf8_slice(err_buf.slice(0, en).view_of()) catch { _ => "Failed to attach camera." }
+    .Err(if msg.len() > 0 { msg } else { "Failed to attach camera." })
+}
+
+pub fn obs_live_set_mic_muted(muted: bool) -> bool needs { NativeWin } {
+    NativeWin.obs_live_set_mic_muted(if muted { 1 } else { 0 }) != 0
+}
+
+pub fn obs_live_mic_db() -> Option<(f32, f32, bool)> needs { NativeWin } {
+    let smooth: f32 = -60.0
+    let held: f32 = -60.0
+    let clipped: i32 = 0
+    if NativeWin.obs_live_mic_db(mut smooth, mut held, mut clipped) == 0 {
+        return .None
+    }
+    .Some((smooth, held, clipped != 0))
 }
 
 pub fn crop_rgba(img: RgbaImage, x0: u32, y0: u32, cw: u32, ch: u32) -> RgbaImage {
