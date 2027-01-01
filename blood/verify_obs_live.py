@@ -239,6 +239,18 @@ def main() -> int:
         assert isinstance(report.get("encoders"), list) and len(report["encoders"]) >= 1, report
         assert report.get("mic_count", -1) >= 0 and report.get("camera_count", -1) >= 0 and report.get("output_count", -1) >= 0, report
         assert report.get("display_count", -1) >= 1, report
+        assert report.get("window_count", -1) >= 1, report
+        assert report.get("desktop_audio_attached") is True, report
+        assert report.get("transition_passed") is True, report
+        assert report.get("audio_filters_passed") is True, report
+        assert report.get("video_filters_passed") is True, report
+        assert report.get("text_source_passed") is True, report
+        assert report.get("video_reconfig_passed") is True, report
+        assert report.get("whip_registered") is True, report
+        assert int(report.get("registered_transitions", 0)) >= 5, report
+        assert int(report.get("registered_filters", 0)) >= 10, report
+        assert int(report.get("registered_outputs", 0)) >= 5, report
+        assert float(report.get("active_fps", 0.0)) > 0.0, report
         assert out_mkv.is_file() and out_mkv.stat().st_size > 4096, (out_mkv, out_mkv.exists())
         app_ffprobe = ffprobe_media(out_mkv, 0.5)
 

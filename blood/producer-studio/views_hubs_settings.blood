@@ -1990,6 +1990,18 @@ pub fn draw_settings(
                         }
                         v.col("sr_dst", ui.Box { w: .Fill, gap: 14.0, style: card }) { mut v =>
                             v.text("sr_dst_h", "Where do you want to go live?", h2)
+                            v.row("sr_slot_seg", ui.Box { w: .Fill, align: .Center, gap: 6.0 }) { mut v =>
+                                for si in 0..4u64 {
+                                    let sv_nm = s.stream_slot_service[si]
+                                    let s_on = s.stream_slot_enabled[si]
+                                    let lbl_s = if s_on { "Slot ${si + 1} · $sv_nm ●" } else { "Slot ${si + 1} · $sv_nm" }
+                                    v.button_box("ss_slot_$si", lbl_s, .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.stream_slot_idx == si)), .SelectStreamSlot { idx: si })
+                                }
+                                v.spacer("ss_sl_sp", .Fill, .Fixed { pt: 1.0 })
+                                let cur_si = s.stream_slot_idx % 4
+                                v.button_box("ss_en_t", if s.stream_slot_enabled[cur_si] { "Enabled" } else { "Off" }, .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.stream_slot_enabled[cur_si])), .ToggleStreamSlotEnabled { idx: cur_si })
+                                v.button_box("ss_pr_t", if s.stream_slot_protocol[cur_si] == "whip" { "WHIP" } else { "RTMP" }, .Hug, .Hug, subtle, .ToggleStreamSlotProtocol)
+                            }
                             v.row("sr_svc_seg", ui.Box { w: .Hug, gap: 2.0, pad: ui.Insets.all(2.0), style: seg_box }) { mut v =>
                                 v.button_box("ss_yt", "YouTube", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.stream_service == "YouTube")), .SetStreamService { service: "YouTube" })
                                 v.button_box("ss_tw", "Twitch", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.stream_service == "Twitch")), .SetStreamService { service: "Twitch" })
@@ -2046,12 +2058,14 @@ pub fn draw_settings(
                                     }
                                 }
                                 v.row("sr_act_r", ui.Box { w: .Fill, align: .Center, gap: 10.0 }) { mut v =>
-                                    v.button_box("sr_go", if s.store.streaming { "Stop stream" } else { "Start stream" }, .Hug, .Hug, if s.store.streaming { subtle } else { pri }, .ToggleLive)
+                                    v.button_box("sr_go", if s.store.streaming { "Stop all streams" } else { "Start enabled streams" }, .Hug, .Hug, if s.store.streaming { subtle } else { pri }, .ToggleLive)
                                     if s.obs_live_active && s.store.streaming {
-                                        let kb = s.stream_total_bytes / 1024u64
-                                        v.text("sr_stats", "$kb KB sent · ${s.stream_dropped_frames} dropped", mono)
+                                        let cur_si = s.stream_slot_idx % 4
+                                        let kb = s.stream_slot_bytes[cur_si] / 1024u64
+                                        let dr = s.stream_slot_dropped[cur_si]
+                                        v.text("sr_stats", "Slot ${cur_si + 1}: $kb KB sent · $dr dropped", mono)
                                     } else if !s.obs_live_active {
-                                        v.text("sr_hint", "Connect Live OBS in Devices to send real RTMP output.", quiet)
+                                        v.text("sr_hint", "Connect Live OBS in Devices to send real RTMP/WHIP output.", quiet)
                                     }
                                 }
                             }
@@ -2145,6 +2159,36 @@ pub fn draw_settings(
                                             let d = s.live_devices.displays[di]
                                             v.button_box("dv_dsp_${di + 1}", d.name, .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.selected_display_idx == (di + 1))), .SelectLiveDisplay { idx: di + 1 })
                                         }
+                                    }
+                                }
+                                v.col("dv_desk", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+                                    v.text("dv_desk_l", "Desktop audio (WASAPI loopback)", mono)
+                                    v.col("dv_desk_w", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
+                                        v.button_box("dv_dsk_0", "None", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.selected_desktop_idx == 0)), .SelectLiveDesktop { idx: 0 })
+                                        for oi in 0..std.num.min<u64>(s.live_devices.outputs.len(), 8) {
+                                            let o = s.live_devices.outputs[oi]
+                                            v.button_box("dv_dsk_${oi + 1}", o.name, .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.selected_desktop_idx == (oi + 1))), .SelectLiveDesktop { idx: oi + 1 })
+                                        }
+                                    }
+                                }
+                                v.col("dv_wins", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+                                    v.text("dv_wins_l", "Window capture (Windows)", mono)
+                                    v.col("dv_wins_w", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
+                                        v.button_box("dv_win_0", "None", .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.selected_window_idx == 0)), .SelectLiveWindow { idx: 0 })
+                                        for wi in 0..std.num.min<u64>(s.live_devices.windows.len(), 12) {
+                                            let w = s.live_devices.windows[wi]
+                                            v.button_box("dv_win_${wi + 1}", w.name, .Hug, .Hug, v.style(producer_studio.theme.segmented_pill_style(p, s.selected_window_idx == (wi + 1))), .SelectLiveWindow { idx: wi + 1 })
+                                        }
+                                    }
+                                }
+                                v.col("dv_ov", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+                                    v.text("dv_ov_l", "Live overlays, video filters & Virtual Camera", mono)
+                                    v.row("dv_ov_r", ui.Box { w: .Fill, align: .Center, gap: 6.0 }) { mut v =>
+                                        v.button_box("dv_lt", "Lower-third text", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.live_lower_third_on)), .ToggleLiveLowerThird)
+                                        v.button_box("dv_fc", "Chroma Key", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.vid_flt_chroma)), .ToggleVideoFilter { kind: "chroma_key" })
+                                        v.button_box("dv_fl", "Color Correction", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.vid_flt_color)), .ToggleVideoFilter { kind: "color_correction" })
+                                        v.button_box("dv_fs", "Sharpen", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.vid_flt_sharpen)), .ToggleVideoFilter { kind: "sharpen" })
+                                        v.button_box("dv_vc", if s.obs_vcam_active { "Stop Virtual cam" } else { "Virtual cam" }, .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.obs_vcam_active)), .ToggleVirtualCam)
                                     }
                                 }
                                 v.col("dv_encs", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>

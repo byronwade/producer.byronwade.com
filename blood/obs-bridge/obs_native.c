@@ -136,6 +136,55 @@ typedef struct calldata_abi {
     bool fixed;
 } calldata_abi_t;
 
+struct vec2_abi {
+    float x;
+    float y;
+};
+_Static_assert(sizeof(struct vec2_abi) == 8, "vec2 ABI size must match OBS 33");
+
+struct obs_sceneitem_crop_abi {
+    int32_t left;
+    int32_t top;
+    int32_t right;
+    int32_t bottom;
+};
+_Static_assert(sizeof(struct obs_sceneitem_crop_abi) == 16, "obs_sceneitem_crop ABI size must match OBS 33");
+
+#define OBS_SOURCE_FLAG_FORCE_MONO (1u << 1)
+#define OBS_MONITORING_TYPE_NONE 0
+#define OBS_MONITORING_TYPE_MONITOR_ONLY 1
+#define OBS_MONITORING_TYPE_MONITOR_AND_OUTPUT 2
+#define OBS_TRANSITION_MODE_AUTO 0
+
+typedef void (*obs_transition_set_fn)(void *transition, void *source);
+typedef bool (*obs_transition_start_fn)(void *transition, int32_t mode, uint32_t duration_ms, void *dest);
+typedef void *(*obs_transition_get_active_source_fn)(void *transition);
+typedef void (*obs_source_filter_add_fn)(void *source, void *filter);
+typedef void (*obs_source_filter_remove_fn)(void *source, void *filter);
+typedef void *(*obs_source_get_filter_by_name_fn)(void *source, const char *name);
+typedef void (*obs_source_set_enabled_fn)(void *source, bool enabled);
+typedef uint32_t (*obs_source_get_flags_fn)(const void *source);
+typedef void (*obs_source_set_flags_fn)(void *source, uint32_t flags);
+typedef void (*obs_source_set_sync_offset_fn)(void *source, int64_t offset);
+typedef void (*obs_source_set_monitoring_type_fn)(void *source, int32_t type);
+typedef void (*obs_sceneitem_set_pos_fn)(void *item, const struct vec2_abi *pos);
+typedef void (*obs_sceneitem_set_scale_fn)(void *item, const struct vec2_abi *scale);
+typedef bool (*obs_sceneitem_set_visible_fn)(void *item, bool visible);
+typedef void (*obs_sceneitem_set_crop_fn)(void *item, const struct obs_sceneitem_crop_abi *crop);
+typedef void (*obs_sceneitem_set_order_position_fn)(void *item, int position);
+typedef void (*obs_sceneitem_remove_fn)(void *item);
+typedef bool (*obs_output_pause_fn)(void *output, bool pause);
+typedef bool (*obs_output_paused_fn)(const void *output);
+typedef bool (*obs_output_can_pause_fn)(const void *output);
+typedef double (*obs_get_active_fps_fn)(void);
+typedef uint64_t (*obs_get_average_frame_time_ns_fn)(void);
+typedef uint32_t (*obs_get_lagged_frames_fn)(void);
+typedef uint32_t (*obs_get_total_frames_fn)(void);
+typedef void *(*os_cpu_usage_info_start_fn)(void);
+typedef double (*os_cpu_usage_info_query_fn)(void *info);
+typedef void (*os_cpu_usage_info_destroy_fn)(void *info);
+typedef bool (*obs_enum_types_fn)(size_t idx, const char **id);
+
 struct obs_service_resolution_abi {
     int cx;
     int cy;
@@ -207,6 +256,7 @@ static HMODULE g_rtwq_mod = NULL;
 static rtwq_shutdown_fn g_fn_rtwq_shutdown = NULL;
 
 static wchar_t g_obs_dir_w[2049];
+static char g_obs_dir_utf8[2049];
 static wchar_t g_obs_config_dir_w[2048];
 static wchar_t g_copied_mux_path_w[2049];
 static bool g_copied_mux_helper = false;
@@ -317,6 +367,37 @@ static obs_output_get_frames_dropped_fn g_fn_output_frames_dropped = NULL;
 static obs_output_get_congestion_fn g_fn_output_congestion = NULL;
 static obs_output_get_proc_handler_fn g_fn_output_proc_handler = NULL;
 static proc_handler_call_fn g_fn_proc_call = NULL;
+static obs_transition_set_fn g_fn_trans_set = NULL;
+static obs_transition_start_fn g_fn_trans_start = NULL;
+static obs_transition_get_active_source_fn g_fn_trans_active = NULL;
+static obs_source_filter_add_fn g_fn_flt_add = NULL;
+static obs_source_filter_remove_fn g_fn_flt_remove = NULL;
+static obs_source_get_filter_by_name_fn g_fn_flt_get = NULL;
+static obs_source_set_enabled_fn g_fn_src_set_enabled = NULL;
+static obs_source_get_flags_fn g_fn_src_get_flags = NULL;
+static obs_source_set_flags_fn g_fn_src_set_flags = NULL;
+static obs_source_set_sync_offset_fn g_fn_src_set_sync = NULL;
+static obs_source_set_monitoring_type_fn g_fn_src_set_mon = NULL;
+static obs_sceneitem_set_pos_fn g_fn_item_set_pos = NULL;
+static obs_sceneitem_set_scale_fn g_fn_item_set_scale = NULL;
+static obs_sceneitem_set_visible_fn g_fn_item_set_vis = NULL;
+static obs_sceneitem_set_crop_fn g_fn_item_set_crop = NULL;
+static obs_sceneitem_set_order_position_fn g_fn_item_set_order = NULL;
+static obs_sceneitem_remove_fn g_fn_item_remove = NULL;
+static obs_output_pause_fn g_fn_out_pause = NULL;
+static obs_output_paused_fn g_fn_out_paused = NULL;
+static obs_output_can_pause_fn g_fn_out_can_pause = NULL;
+static obs_get_active_fps_fn g_fn_active_fps = NULL;
+static obs_get_average_frame_time_ns_fn g_fn_avg_frame_ns = NULL;
+static obs_get_lagged_frames_fn g_fn_lagged_frames = NULL;
+static obs_get_total_frames_fn g_fn_total_frames = NULL;
+static os_cpu_usage_info_start_fn g_fn_cpu_start = NULL;
+static os_cpu_usage_info_query_fn g_fn_cpu_query = NULL;
+static os_cpu_usage_info_destroy_fn g_fn_cpu_destroy = NULL;
+static obs_enum_types_fn g_fn_enum_src_types = NULL;
+static obs_enum_types_fn g_fn_enum_flt_types = NULL;
+static obs_enum_types_fn g_fn_enum_trans_types = NULL;
+static obs_enum_types_fn g_fn_enum_out_types = NULL;
 static obs_log_handler_fn g_prev_log_handler = NULL;
 static void *g_prev_log_param = NULL;
 static bool g_log_handler_installed = false;
@@ -384,14 +465,56 @@ static void obs_quiet_log_cb(int log_level, const char *msg, va_list args, void 
     (void)param;
 }
 
+#define MAX_LIVE_SCENES 8
+
+struct live_scene_entry {
+    char name[128];
+    void *scene;
+    void *color_src;
+    void *media_item;
+};
+
+static struct live_scene_entry g_scenes[MAX_LIVE_SCENES];
+static int g_scene_count = 0;
+static int g_active_scene_idx = 0;
+static void *g_media_scene = NULL;
+static void *g_transition = NULL;
+static char g_transition_kind[64] = "fade_transition";
+static uint32_t g_transition_ms = 300;
+static uint32_t g_video_w = 1280;
+static uint32_t g_video_h = 720;
+static uint32_t g_video_fps = 30;
+static void *g_cpu_info = NULL;
+
 static void *g_scene = NULL;
 static void *g_color_src = NULL;
 static void *g_cam_src = NULL;
+static void *g_cam_item = NULL;
 static void *g_display_src = NULL;
+static void *g_display_item = NULL;
+static void *g_win_src = NULL;
+static void *g_win_item = NULL;
+static void *g_image_src = NULL;
+static void *g_image_item = NULL;
+static void *g_media_src = NULL;
+static void *g_media_item = NULL;
+static void *g_text_src = NULL;
+static void *g_text_item = NULL;
 static void *g_mic_src = NULL;
 static void *g_mic_volmeter = NULL;
 static bool g_mic_volmeter_cb_added = false;
 static bool g_mic_muted = false;
+static void *g_desktop_src = NULL;
+static void *g_desktop_volmeter = NULL;
+static bool g_desktop_volmeter_cb_added = false;
+static bool g_desktop_muted = false;
+static float g_desktop_db = -60.0f;
+static float g_desktop_held_db = -60.0f;
+static ULONGLONG g_desktop_hold_until_ms = 0;
+static ULONGLONG g_desktop_clip_until_ms = 0;
+static ULONGLONG g_desktop_last_ms = 0;
+static void *g_vcam_out = NULL;
+static bool g_vcam_active = false;
 static void *g_output = NULL;
 static void *g_venc = NULL;
 static void *g_aenc = NULL;
@@ -708,20 +831,107 @@ static void detach_mic_locked(void) {
     g_held_db = -60.0f;
 }
 
-static void detach_camera_locked(void) {
-    if (g_cam_src) {
-        if (g_fn_source_remove) g_fn_source_remove(g_cam_src);
-        if (g_fn_source_release) g_fn_source_release(g_cam_src);
-        g_cam_src = NULL;
+static void detach_scene_source_locked(void **src_ptr, void **item_ptr) {
+    if (item_ptr && *item_ptr) {
+        if (g_fn_item_remove) {
+            g_fn_item_remove(*item_ptr);
+        }
+        *item_ptr = NULL;
+    }
+    if (src_ptr && *src_ptr) {
+        if (g_fn_source_remove) g_fn_source_remove(*src_ptr);
+        if (g_fn_source_release) g_fn_source_release(*src_ptr);
+        *src_ptr = NULL;
     }
 }
 
+static void detach_camera_locked(void) {
+    detach_scene_source_locked(&g_cam_src, &g_cam_item);
+}
+
 static void detach_display_locked(void) {
-    if (g_display_src) {
-        if (g_fn_source_remove) g_fn_source_remove(g_display_src);
-        if (g_fn_source_release) g_fn_source_release(g_display_src);
-        g_display_src = NULL;
+    detach_scene_source_locked(&g_display_src, &g_display_item);
+}
+
+static void detach_window_locked(void) {
+    detach_scene_source_locked(&g_win_src, &g_win_item);
+}
+
+static void detach_image_locked(void) {
+    detach_scene_source_locked(&g_image_src, &g_image_item);
+}
+
+static void detach_media_locked(void) {
+    detach_scene_source_locked(&g_media_src, &g_media_item);
+}
+
+static void detach_text_locked(void) {
+    detach_scene_source_locked(&g_text_src, &g_text_item);
+}
+
+static void desktop_volmeter_cb(
+    void *param,
+    const float magnitude[8],
+    const float peak[8],
+    const float input_peak[8]
+) {
+    (void)param;
+    (void)magnitude;
+    (void)input_peak;
+    if (!TryEnterCriticalSection(&g_lock)) return;
+    float p = peak[0];
+    if (peak[1] > p) p = peak[1];
+    if (p < -60.0f) p = -60.0f;
+    if (p > 6.0f) p = 6.0f;
+
+    ULONGLONG now = GetTickCount64();
+    float dt = (g_desktop_last_ms == 0 || now <= g_desktop_last_ms) ? 0.016f : (float)(now - g_desktop_last_ms) / 1000.0f;
+    if (dt > 0.5f) dt = 0.5f;
+    g_desktop_last_ms = now;
+
+    float decayed_smooth = g_desktop_db - 24.0f * dt;
+    g_desktop_db = p > decayed_smooth ? p : decayed_smooth;
+    if (p >= g_desktop_held_db || now >= g_desktop_hold_until_ms) {
+        if (p >= g_desktop_held_db) {
+            g_desktop_held_db = p;
+            g_desktop_hold_until_ms = now + 1000u;
+        } else {
+            g_desktop_held_db -= 12.0f * dt;
+            if (g_desktop_held_db < -60.0f) g_desktop_held_db = -60.0f;
+        }
     }
+    if (p >= -0.1f) {
+        g_desktop_clip_until_ms = now + 2000u;
+    }
+    LeaveCriticalSection(&g_lock);
+}
+
+static void detach_desktop_locked(void) {
+    if (g_desktop_volmeter) {
+        if (g_desktop_volmeter_cb_added && g_fn_volmeter_remove_cb) {
+            g_fn_volmeter_remove_cb(g_desktop_volmeter, desktop_volmeter_cb, NULL);
+        }
+        g_desktop_volmeter_cb_added = false;
+        if (g_fn_volmeter_detach) g_fn_volmeter_detach(g_desktop_volmeter);
+        if (g_fn_volmeter_destroy) g_fn_volmeter_destroy(g_desktop_volmeter);
+        g_desktop_volmeter = NULL;
+    }
+    if (g_fn_set_output_source) g_fn_set_output_source(2, NULL);
+    if (g_desktop_src) {
+        if (g_fn_source_release) g_fn_source_release(g_desktop_src);
+        g_desktop_src = NULL;
+    }
+    g_desktop_db = -60.0f;
+    g_desktop_held_db = -60.0f;
+}
+
+static void stop_vcam_locked(void) {
+    if (g_vcam_out) {
+        if (g_fn_output_stop) g_fn_output_stop(g_vcam_out);
+        if (g_fn_output_release) g_fn_output_release(g_vcam_out);
+        g_vcam_out = NULL;
+    }
+    g_vcam_active = false;
 }
 
 static void clear_obs_fns(void) {
@@ -758,6 +968,18 @@ static void clear_obs_fns(void) {
     g_fn_output_total_frames = NULL; g_fn_output_frames_dropped = NULL;
     g_fn_output_congestion = NULL; g_fn_output_proc_handler = NULL;
     g_fn_proc_call = NULL;
+    g_fn_trans_set = NULL; g_fn_trans_start = NULL; g_fn_trans_active = NULL;
+    g_fn_flt_add = NULL; g_fn_flt_remove = NULL; g_fn_flt_get = NULL;
+    g_fn_src_set_enabled = NULL; g_fn_src_get_flags = NULL; g_fn_src_set_flags = NULL;
+    g_fn_src_set_sync = NULL; g_fn_src_set_mon = NULL;
+    g_fn_item_set_pos = NULL; g_fn_item_set_scale = NULL; g_fn_item_set_vis = NULL;
+    g_fn_item_set_crop = NULL; g_fn_item_set_order = NULL; g_fn_item_remove = NULL;
+    g_fn_out_pause = NULL; g_fn_out_paused = NULL; g_fn_out_can_pause = NULL;
+    g_fn_active_fps = NULL; g_fn_avg_frame_ns = NULL;
+    g_fn_lagged_frames = NULL; g_fn_total_frames = NULL;
+    g_fn_cpu_start = NULL; g_fn_cpu_query = NULL; g_fn_cpu_destroy = NULL;
+    g_fn_enum_src_types = NULL; g_fn_enum_flt_types = NULL;
+    g_fn_enum_trans_types = NULL; g_fn_enum_out_types = NULL;
     g_rtmp_svc_registered = false;
 }
 
@@ -767,24 +989,57 @@ static void teardown_locked(bool call_shutdown) {
     }
     g_raw_cb_added = false;
 
+    stop_vcam_locked();
     detach_mic_locked();
+    detach_desktop_locked();
     detach_camera_locked();
     detach_display_locked();
+    detach_window_locked();
+    detach_image_locked();
+    detach_media_locked();
+    detach_text_locked();
 
     if (g_fn_set_output_source) {
         g_fn_set_output_source(0, NULL);
+        g_fn_set_output_source(1, NULL);
+        g_fn_set_output_source(2, NULL);
     }
-    if (g_scene) {
-        void *sc_src = g_fn_scene_get_source ? g_fn_scene_get_source(g_scene) : NULL;
-        if (sc_src && g_fn_source_remove) g_fn_source_remove(sc_src);
-        if (g_fn_scene_release) g_fn_scene_release(g_scene);
-        g_scene = NULL;
+    if (g_transition) {
+        if (g_fn_source_release) g_fn_source_release(g_transition);
+        g_transition = NULL;
     }
-    if (g_color_src) {
-        if (g_fn_source_remove) g_fn_source_remove(g_color_src);
-        if (g_fn_source_release) g_fn_source_release(g_color_src);
-        g_color_src = NULL;
+    for (int i = 0; i < g_scene_count; i++) {
+        if (g_scenes[i].media_item && g_fn_item_remove) {
+            g_fn_item_remove(g_scenes[i].media_item);
+            g_scenes[i].media_item = NULL;
+        }
+        if (g_scenes[i].color_src) {
+            if (g_fn_source_remove) g_fn_source_remove(g_scenes[i].color_src);
+            if (g_fn_source_release) g_fn_source_release(g_scenes[i].color_src);
+            g_scenes[i].color_src = NULL;
+        }
+        if (g_scenes[i].scene) {
+            void *sc_src = g_fn_scene_get_source ? g_fn_scene_get_source(g_scenes[i].scene) : NULL;
+            if (sc_src && g_fn_source_remove) g_fn_source_remove(sc_src);
+            if (g_fn_scene_release) g_fn_scene_release(g_scenes[i].scene);
+            g_scenes[i].scene = NULL;
+        }
+        g_scenes[i].name[0] = '\0';
     }
+    g_scene_count = 0;
+    g_active_scene_idx = 0;
+    g_scene = NULL;
+    g_color_src = NULL;
+    if (g_media_scene) {
+        void *ms_src = g_fn_scene_get_source ? g_fn_scene_get_source(g_media_scene) : NULL;
+        if (ms_src && g_fn_source_remove) g_fn_source_remove(ms_src);
+        if (g_fn_scene_release) g_fn_scene_release(g_media_scene);
+        g_media_scene = NULL;
+    }
+    if (g_cpu_info && g_fn_cpu_destroy) {
+        g_fn_cpu_destroy(g_cpu_info);
+    }
+    g_cpu_info = NULL;
     if (g_fn_wait_destroy) g_fn_wait_destroy();
     if (call_shutdown && g_fn_shutdown) g_fn_shutdown();
     if (g_log_handler_installed && g_fn_set_log_handler) {
@@ -902,6 +1157,37 @@ static bool load_obs_symbols(HMODULE mod) {
     g_fn_output_congestion = (obs_output_get_congestion_fn)GetProcAddress(mod, "obs_output_get_congestion");
     g_fn_output_proc_handler = (obs_output_get_proc_handler_fn)GetProcAddress(mod, "obs_output_get_proc_handler");
     g_fn_proc_call = (proc_handler_call_fn)GetProcAddress(mod, "proc_handler_call");
+    g_fn_trans_set = (obs_transition_set_fn)GetProcAddress(mod, "obs_transition_set");
+    g_fn_trans_start = (obs_transition_start_fn)GetProcAddress(mod, "obs_transition_start");
+    g_fn_trans_active = (obs_transition_get_active_source_fn)GetProcAddress(mod, "obs_transition_get_active_source");
+    g_fn_flt_add = (obs_source_filter_add_fn)GetProcAddress(mod, "obs_source_filter_add");
+    g_fn_flt_remove = (obs_source_filter_remove_fn)GetProcAddress(mod, "obs_source_filter_remove");
+    g_fn_flt_get = (obs_source_get_filter_by_name_fn)GetProcAddress(mod, "obs_source_get_filter_by_name");
+    g_fn_src_set_enabled = (obs_source_set_enabled_fn)GetProcAddress(mod, "obs_source_set_enabled");
+    g_fn_src_get_flags = (obs_source_get_flags_fn)GetProcAddress(mod, "obs_source_get_flags");
+    g_fn_src_set_flags = (obs_source_set_flags_fn)GetProcAddress(mod, "obs_source_set_flags");
+    g_fn_src_set_sync = (obs_source_set_sync_offset_fn)GetProcAddress(mod, "obs_source_set_sync_offset");
+    g_fn_src_set_mon = (obs_source_set_monitoring_type_fn)GetProcAddress(mod, "obs_source_set_monitoring_type");
+    g_fn_item_set_pos = (obs_sceneitem_set_pos_fn)GetProcAddress(mod, "obs_sceneitem_set_pos");
+    g_fn_item_set_scale = (obs_sceneitem_set_scale_fn)GetProcAddress(mod, "obs_sceneitem_set_scale");
+    g_fn_item_set_vis = (obs_sceneitem_set_visible_fn)GetProcAddress(mod, "obs_sceneitem_set_visible");
+    g_fn_item_set_crop = (obs_sceneitem_set_crop_fn)GetProcAddress(mod, "obs_sceneitem_set_crop");
+    g_fn_item_set_order = (obs_sceneitem_set_order_position_fn)GetProcAddress(mod, "obs_sceneitem_set_order_position");
+    g_fn_item_remove = (obs_sceneitem_remove_fn)GetProcAddress(mod, "obs_sceneitem_remove");
+    g_fn_out_pause = (obs_output_pause_fn)GetProcAddress(mod, "obs_output_pause");
+    g_fn_out_paused = (obs_output_paused_fn)GetProcAddress(mod, "obs_output_paused");
+    g_fn_out_can_pause = (obs_output_can_pause_fn)GetProcAddress(mod, "obs_output_can_pause");
+    g_fn_active_fps = (obs_get_active_fps_fn)GetProcAddress(mod, "obs_get_active_fps");
+    g_fn_avg_frame_ns = (obs_get_average_frame_time_ns_fn)GetProcAddress(mod, "obs_get_average_frame_time_ns");
+    g_fn_lagged_frames = (obs_get_lagged_frames_fn)GetProcAddress(mod, "obs_get_lagged_frames");
+    g_fn_total_frames = (obs_get_total_frames_fn)GetProcAddress(mod, "obs_get_total_frames");
+    g_fn_cpu_start = (os_cpu_usage_info_start_fn)GetProcAddress(mod, "os_cpu_usage_info_start");
+    g_fn_cpu_query = (os_cpu_usage_info_query_fn)GetProcAddress(mod, "os_cpu_usage_info_query");
+    g_fn_cpu_destroy = (os_cpu_usage_info_destroy_fn)GetProcAddress(mod, "os_cpu_usage_info_destroy");
+    g_fn_enum_src_types = (obs_enum_types_fn)GetProcAddress(mod, "obs_enum_source_types");
+    g_fn_enum_flt_types = (obs_enum_types_fn)GetProcAddress(mod, "obs_enum_filter_types");
+    g_fn_enum_trans_types = (obs_enum_types_fn)GetProcAddress(mod, "obs_enum_transition_types");
+    g_fn_enum_out_types = (obs_enum_types_fn)GetProcAddress(mod, "obs_enum_output_types");
 
     return g_fn_startup && g_fn_shutdown && g_fn_init && g_fn_add_data_path
         && g_fn_reset_video && g_fn_reset_audio && g_fn_get_video && g_fn_get_audio
@@ -933,6 +1219,8 @@ static void load_safe_core_modules(const char *obs_root_utf8) {
         "obs-x264",
         "obs-nvenc",
         "obs-outputs",
+        "obs-text",
+        "obs-webrtc",
         "win-wasapi",
         "win-dshow",
         "win-capture",
@@ -1058,6 +1346,8 @@ int32_t producer_obs_live_start(
     obs_dir_utf8[2048] = '\0';
     char *s = strrchr(obs_dir_utf8, '/');
     if (s) *s = '\0';
+    strncpy(g_obs_dir_utf8, obs_dir_utf8, 2048);
+    g_obs_dir_utf8[2048] = '\0';
     strncpy(obs_root_utf8, obs_dir_utf8, 2048);
     obs_root_utf8[2048] = '\0';
     s = strrchr(obs_root_utf8, '/');
@@ -1184,8 +1474,22 @@ int32_t producer_obs_live_start(
     cleanup_probe_helpers();
     register_offline_rtmp_service_locked();
 
-    g_scene = g_fn_scene_create("Producer Live");
-    if (!g_scene) {
+    g_video_w = 1280;
+    g_video_h = 720;
+    g_video_fps = 30;
+    g_media_scene = g_fn_scene_create("Producer Media Stack");
+    if (!g_media_scene) {
+        teardown_locked(started_here);
+        LeaveCriticalSection(&g_lock);
+        write_err(err_buf, err_cap, out_err_len, "obs_scene_create(media) failed.");
+        return 0;
+    }
+
+    struct live_scene_entry *sc0 = &g_scenes[0];
+    memset(sc0, 0, sizeof(*sc0));
+    strncpy(sc0->name, "Main Scene", sizeof(sc0->name) - 1);
+    sc0->scene = g_fn_scene_create("Main Scene");
+    if (!sc0->scene) {
         teardown_locked(started_here);
         LeaveCriticalSection(&g_lock);
         write_err(err_buf, err_cap, out_err_len, "obs_scene_create failed.");
@@ -1195,16 +1499,38 @@ int32_t producer_obs_live_start(
     // Warm studio dusk slate (ABGR 0xFF42322A -> R=0x2A, G=0x32, B=0x42)
     void *cfg = g_fn_data_from_json("{\"color\":4282528298,\"width\":1280,\"height\":720}");
     if (cfg) {
-        g_color_src = g_fn_source_create("color_source_v3", "Producer Studio Slate", cfg, NULL);
-        if (!g_color_src) {
-            g_color_src = g_fn_source_create("color_source", "Producer Studio Slate", cfg, NULL);
+        sc0->color_src = g_fn_source_create("color_source_v3", "Producer Slate 0", cfg, NULL);
+        if (!sc0->color_src) {
+            sc0->color_src = g_fn_source_create("color_source", "Producer Slate 0", cfg, NULL);
         }
         g_fn_data_release(cfg);
     }
-    if (g_color_src) {
-        g_fn_scene_add(g_scene, g_color_src);
+    if (sc0->color_src) {
+        g_fn_scene_add(sc0->scene, sc0->color_src);
     }
-    g_fn_set_output_source(0, g_fn_scene_get_source(g_scene));
+    sc0->media_item = g_fn_scene_add(sc0->scene, g_fn_scene_get_source(g_media_scene));
+    g_scene_count = 1;
+    g_active_scene_idx = 0;
+    g_scene = sc0->scene;
+    g_color_src = sc0->color_src;
+
+    g_transition = g_fn_source_create("fade_transition", "Producer Transition", NULL, NULL);
+    if (!g_transition) {
+        g_transition = g_fn_source_create("cut_transition", "Producer Transition", NULL, NULL);
+        strncpy(g_transition_kind, "cut_transition", sizeof(g_transition_kind) - 1);
+    } else {
+        strncpy(g_transition_kind, "fade_transition", sizeof(g_transition_kind) - 1);
+    }
+    g_transition_ms = 300;
+    if (g_transition && g_fn_trans_set) {
+        g_fn_trans_set(g_transition, g_fn_scene_get_source(sc0->scene));
+        g_fn_set_output_source(0, g_transition);
+    } else {
+        g_fn_set_output_source(0, g_fn_scene_get_source(sc0->scene));
+    }
+    if (g_fn_cpu_start) {
+        g_cpu_info = g_fn_cpu_start();
+    }
 
     struct video_scale_info_abi vsi;
     memset(&vsi, 0, sizeof(vsi));
@@ -1484,7 +1810,7 @@ int32_t producer_obs_live_set_color(uint32_t abgr) {
         return 0;
     }
     char json_buf[128];
-    snprintf(json_buf, sizeof(json_buf), "{\"color\":%u,\"width\":1280,\"height\":720}", abgr);
+    snprintf(json_buf, sizeof(json_buf), "{\"color\":%u,\"width\":%u,\"height\":%u}", abgr, g_video_w, g_video_h);
     void *cfg = g_fn_data_from_json(json_buf);
     if (cfg) {
         g_fn_source_update(g_color_src, cfg);
@@ -2409,6 +2735,8 @@ int32_t producer_obs_live_list_devices(
     append_device_array_locked(buf, out_cap, &pos, "wasapi_output_capture", "device_id");
     buf_append_raw(buf, out_cap, &pos, ",\"displays\":");
     append_device_array_locked(buf, out_cap, &pos, "monitor_capture", "monitor_id");
+    buf_append_raw(buf, out_cap, &pos, ",\"windows\":");
+    append_device_array_locked(buf, out_cap, &pos, "window_capture", "window");
     buf_append_raw(buf, out_cap, &pos, ",\"encoders\":[");
     if (g_fn_enum_enc_types) {
         const char *eid = NULL;
@@ -2547,7 +2875,7 @@ int32_t producer_obs_live_attach_camera(
     }
 
     g_cam_src = src;
-    g_fn_scene_add(g_scene, g_cam_src);
+    g_cam_item = g_fn_scene_add(g_media_scene ? g_media_scene : g_scene, g_cam_src);
     LeaveCriticalSection(&g_lock);
     return 1;
 }
@@ -2628,8 +2956,1167 @@ int32_t producer_obs_live_attach_display(
     }
 
     g_display_src = src;
-    g_fn_scene_add(g_scene, g_display_src);
+    g_display_item = g_fn_scene_add(g_media_scene ? g_media_scene : g_scene, g_display_src);
     LeaveCriticalSection(&g_lock);
+    return 1;
+}
+
+static size_t count_enum_types(obs_enum_types_fn fn) {
+    if (!fn) return 0;
+    const char *id = NULL;
+    size_t n = 0;
+    while (fn(n, &id)) n++;
+    return n;
+}
+
+static bool enum_type_exists(obs_enum_types_fn fn, const char *wanted) {
+    if (!fn || !wanted || wanted[0] == '\0') return false;
+    const char *id = NULL;
+    for (size_t i = 0; fn(i, &id); i++) {
+        if (id && strcmp(id, wanted) == 0) return true;
+    }
+    return false;
+}
+
+static const char *normalize_transition_id(const char *raw) {
+    if (!raw || raw[0] == '\0') return "fade_transition";
+    if (strcmp(raw, "cut_transition") == 0 || strcmp(raw, "Cut") == 0) return "cut_transition";
+    if (strcmp(raw, "fade_transition") == 0 || strcmp(raw, "Fade") == 0) return "fade_transition";
+    if (strcmp(raw, "fade_to_color_transition") == 0 || strcmp(raw, "Fade to Color") == 0) return "fade_to_color_transition";
+    if (strcmp(raw, "swipe_transition") == 0 || strcmp(raw, "Swipe") == 0) return "swipe_transition";
+    if (strcmp(raw, "slide_transition") == 0 || strcmp(raw, "Slide") == 0) return "slide_transition";
+    if (strcmp(raw, "wipe_transition") == 0 || strcmp(raw, "Luma Wipe") == 0) return "wipe_transition";
+    if (strcmp(raw, "luma_wipe_transition") == 0) return "luma_wipe_transition";
+    return "fade_transition";
+}
+
+int32_t producer_obs_scene_switch(
+    const uint8_t *name_ptr,
+    size_t name_len,
+    uint32_t abgr,
+    const uint8_t *trans_ptr,
+    size_t trans_len,
+    uint32_t duration_ms
+) {
+    ensure_lock();
+    char name_buf[128];
+    size_t nl = (name_ptr && name_len < sizeof(name_buf)) ? name_len : 0;
+    if (nl > 0) memcpy(name_buf, name_ptr, nl);
+    name_buf[nl] = '\0';
+    if (name_buf[0] == '\0') strncpy(name_buf, "Main Scene", sizeof(name_buf) - 1);
+
+    char trans_raw[64];
+    size_t tl = (trans_ptr && trans_len < sizeof(trans_raw)) ? trans_len : 0;
+    if (tl > 0) memcpy(trans_raw, trans_ptr, tl);
+    trans_raw[tl] = '\0';
+    const char *trans_id = normalize_transition_id(trans_raw);
+    if (duration_ms > 5000) duration_ms = 5000;
+
+    EnterCriticalSection(&g_lock);
+    if (!g_active || !g_media_scene || !g_fn_scene_create || !g_fn_scene_get_source) {
+        LeaveCriticalSection(&g_lock);
+        return 0;
+    }
+
+    int target_idx = -1;
+    for (int i = 0; i < g_scene_count; i++) {
+        if (strcmp(g_scenes[i].name, name_buf) == 0) {
+            target_idx = i;
+            break;
+        }
+    }
+    if (target_idx < 0) {
+        if (g_scene_count < MAX_LIVE_SCENES) {
+            target_idx = g_scene_count++;
+            memset(&g_scenes[target_idx], 0, sizeof(g_scenes[target_idx]));
+        } else {
+            target_idx = MAX_LIVE_SCENES - 1;
+            if (g_scenes[target_idx].media_item && g_fn_item_remove) {
+                g_fn_item_remove(g_scenes[target_idx].media_item);
+                g_scenes[target_idx].media_item = NULL;
+            }
+            if (g_scenes[target_idx].color_src) {
+                if (g_fn_source_remove) g_fn_source_remove(g_scenes[target_idx].color_src);
+                if (g_fn_source_release) g_fn_source_release(g_scenes[target_idx].color_src);
+                g_scenes[target_idx].color_src = NULL;
+            }
+            if (g_scenes[target_idx].scene && g_fn_scene_release) {
+                g_fn_scene_release(g_scenes[target_idx].scene);
+                g_scenes[target_idx].scene = NULL;
+            }
+        }
+        struct live_scene_entry *ent = &g_scenes[target_idx];
+        strncpy(ent->name, name_buf, sizeof(ent->name) - 1);
+        ent->name[sizeof(ent->name) - 1] = '\0';
+        ent->scene = g_fn_scene_create(ent->name);
+        if (!ent->scene) {
+            LeaveCriticalSection(&g_lock);
+            return 0;
+        }
+        char cfg_buf[128];
+        snprintf(cfg_buf, sizeof(cfg_buf), "{\"color\":%u,\"width\":%u,\"height\":%u}", abgr, g_video_w, g_video_h);
+        void *cfg = g_fn_data_from_json ? g_fn_data_from_json(cfg_buf) : NULL;
+        char sname[160];
+        snprintf(sname, sizeof(sname), "Producer Slate %d", target_idx);
+        if (cfg) {
+            ent->color_src = g_fn_source_create("color_source_v3", sname, cfg, NULL);
+            if (!ent->color_src) ent->color_src = g_fn_source_create("color_source", sname, cfg, NULL);
+            g_fn_data_release(cfg);
+        }
+        if (ent->color_src) g_fn_scene_add(ent->scene, ent->color_src);
+        ent->media_item = g_fn_scene_add(ent->scene, g_fn_scene_get_source(g_media_scene));
+    } else if (g_scenes[target_idx].color_src && g_fn_data_from_json && g_fn_source_update) {
+        char cfg_buf[128];
+        snprintf(cfg_buf, sizeof(cfg_buf), "{\"color\":%u,\"width\":%u,\"height\":%u}", abgr, g_video_w, g_video_h);
+        void *cfg = g_fn_data_from_json(cfg_buf);
+        if (cfg) {
+            g_fn_source_update(g_scenes[target_idx].color_src, cfg);
+            g_fn_data_release(cfg);
+        }
+    }
+
+    struct live_scene_entry *target = &g_scenes[target_idx];
+    void *target_src = g_fn_scene_get_source(target->scene);
+    void *cur_src = g_scene ? g_fn_scene_get_source(g_scene) : NULL;
+
+    if (!g_transition || strcmp(g_transition_kind, trans_id) != 0) {
+        void *nt = g_fn_source_create(trans_id, "Producer Transition", NULL, NULL);
+        if (!nt) {
+            nt = g_fn_source_create("fade_transition", "Producer Transition", NULL, NULL);
+            trans_id = "fade_transition";
+        }
+        if (nt) {
+            if (cur_src && g_fn_trans_set) g_fn_trans_set(nt, cur_src);
+            g_fn_set_output_source(0, nt);
+            if (g_transition && g_fn_source_release) g_fn_source_release(g_transition);
+            g_transition = nt;
+            strncpy(g_transition_kind, trans_id, sizeof(g_transition_kind) - 1);
+            g_transition_kind[sizeof(g_transition_kind) - 1] = '\0';
+        }
+    }
+
+    g_transition_ms = duration_ms;
+    bool ok = true;
+    if (g_transition && g_fn_trans_start) {
+        if (strcmp(g_transition_kind, "cut_transition") == 0 || duration_ms == 0) {
+            if (g_fn_trans_set) g_fn_trans_set(g_transition, target_src);
+        } else {
+            ok = g_fn_trans_start(g_transition, OBS_TRANSITION_MODE_AUTO, duration_ms, target_src);
+            if (!ok && g_fn_trans_set) {
+                g_fn_trans_set(g_transition, target_src);
+                ok = true;
+            }
+        }
+        g_fn_set_output_source(0, g_transition);
+    } else {
+        g_fn_set_output_source(0, target_src);
+    }
+
+    g_active_scene_idx = target_idx;
+    g_scene = target->scene;
+    g_color_src = target->color_src;
+    LeaveCriticalSection(&g_lock);
+    return ok ? 1 : 0;
+}
+
+int32_t producer_obs_live_attach_desktop(
+    const uint8_t *dev_ptr,
+    size_t dev_len,
+    uint8_t *err_buf,
+    size_t err_cap,
+    uint32_t *out_err_len
+) {
+    ensure_lock();
+    if (out_err_len) *out_err_len = 0;
+
+    char dev_id[1024];
+    size_t copy_len = (dev_ptr && dev_len < sizeof(dev_id)) ? dev_len : 0;
+    if (copy_len > 0) memcpy(dev_id, dev_ptr, copy_len);
+    dev_id[copy_len] = '\0';
+
+    EnterCriticalSection(&g_lock);
+    if (!g_active) {
+        LeaveCriticalSection(&g_lock);
+        write_err(err_buf, err_cap, out_err_len, "Start live OBS session before attaching desktop audio.");
+        return 0;
+    }
+
+    detach_desktop_locked();
+    if (strcmp(dev_id, "none") == 0) {
+        LeaveCriticalSection(&g_lock);
+        return 1;
+    }
+
+    const char *chosen = dev_id[0] != '\0' ? dev_id : "default";
+    char json_buf[2200];
+    size_t jpos = 0;
+    json_buf[0] = '\0';
+    buf_append_raw(json_buf, sizeof(json_buf), &jpos, "{\"device_id\":");
+    buf_append_json_str(json_buf, sizeof(json_buf), &jpos, chosen);
+    buf_append_raw(json_buf, sizeof(json_buf), &jpos, "}");
+
+    void *cfg = g_fn_data_from_json ? g_fn_data_from_json(json_buf) : NULL;
+    if (!cfg) {
+        LeaveCriticalSection(&g_lock);
+        write_err(err_buf, err_cap, out_err_len, "Failed to construct WASAPI desktop audio settings.");
+        return 0;
+    }
+    void *src = g_fn_source_create("wasapi_output_capture", "Producer Desktop Audio", cfg, NULL);
+    g_fn_data_release(cfg);
+    if (!src) {
+        LeaveCriticalSection(&g_lock);
+        write_err(err_buf, err_cap, out_err_len, "WASAPI desktop audio source unavailable.");
+        return 0;
+    }
+
+    g_desktop_src = src;
+    if (g_fn_source_set_muted) g_fn_source_set_muted(g_desktop_src, g_desktop_muted);
+    if (g_fn_set_output_source) g_fn_set_output_source(2, g_desktop_src);
+
+    if (g_fn_volmeter_create && g_fn_volmeter_add_cb && g_fn_volmeter_attach) {
+        void *vm = g_fn_volmeter_create(2); // OBS_FADER_LOG
+        if (vm) {
+            g_fn_volmeter_add_cb(vm, desktop_volmeter_cb, NULL);
+            if (g_fn_volmeter_attach(vm, g_desktop_src)) {
+                g_desktop_volmeter = vm;
+                g_desktop_volmeter_cb_added = true;
+            } else {
+                if (g_fn_volmeter_remove_cb) g_fn_volmeter_remove_cb(vm, desktop_volmeter_cb, NULL);
+                if (g_fn_volmeter_destroy) g_fn_volmeter_destroy(vm);
+            }
+        }
+    }
+    LeaveCriticalSection(&g_lock);
+    return 1;
+}
+
+int32_t producer_obs_live_set_desktop_muted(int32_t muted) {
+    ensure_lock();
+    EnterCriticalSection(&g_lock);
+    g_desktop_muted = (muted != 0);
+    if (g_desktop_src && g_fn_source_set_muted) {
+        g_fn_source_set_muted(g_desktop_src, g_desktop_muted);
+    }
+    LeaveCriticalSection(&g_lock);
+    return 1;
+}
+
+int32_t producer_obs_live_set_desktop_db(float db) {
+    ensure_lock();
+    EnterCriticalSection(&g_lock);
+    if (!g_desktop_src || !g_fn_source_set_vol) {
+        LeaveCriticalSection(&g_lock);
+        return 0;
+    }
+    float gain = (db <= -59.5f) ? 0.0f : powf(10.0f, db / 20.0f);
+    if (gain < 0.0f) gain = 0.0f;
+    if (gain > 4.0f) gain = 4.0f;
+    g_fn_source_set_vol(g_desktop_src, gain);
+    LeaveCriticalSection(&g_lock);
+    return 1;
+}
+
+int32_t producer_obs_live_desktop_db(
+    float *out_smooth_db,
+    float *out_held_db,
+    int32_t *out_clipped
+) {
+    ensure_lock();
+    EnterCriticalSection(&g_lock);
+    if (!g_active || !g_desktop_volmeter) {
+        LeaveCriticalSection(&g_lock);
+        return 0;
+    }
+    ULONGLONG now = GetTickCount64();
+    if (out_smooth_db) *out_smooth_db = g_desktop_muted ? -60.0f : g_desktop_db;
+    if (out_held_db) *out_held_db = g_desktop_muted ? -60.0f : g_desktop_held_db;
+    if (out_clipped) *out_clipped = (!g_desktop_muted && now < g_desktop_clip_until_ms) ? 1 : 0;
+    LeaveCriticalSection(&g_lock);
+    return 1;
+}
+
+int32_t producer_obs_live_attach_window(
+    const uint8_t *win_ptr,
+    size_t win_len,
+    uint8_t *err_buf,
+    size_t err_cap,
+    uint32_t *out_err_len
+) {
+    ensure_lock();
+    if (out_err_len) *out_err_len = 0;
+
+    char win_id[1024];
+    size_t copy_len = (win_ptr && win_len < sizeof(win_id)) ? win_len : 0;
+    if (copy_len > 0) memcpy(win_id, win_ptr, copy_len);
+    win_id[copy_len] = '\0';
+
+    EnterCriticalSection(&g_lock);
+    if (!g_active || !g_media_scene) {
+        LeaveCriticalSection(&g_lock);
+        write_err(err_buf, err_cap, out_err_len, "Start live OBS session before attaching a window.");
+        return 0;
+    }
+
+    detach_window_locked();
+    if (win_id[0] == '\0' || strcmp(win_id, "none") == 0) {
+        LeaveCriticalSection(&g_lock);
+        return 1;
+    }
+
+    char json_buf[2200];
+    size_t jpos = 0;
+    json_buf[0] = '\0';
+    buf_append_raw(json_buf, sizeof(json_buf), &jpos, "{\"window\":");
+    buf_append_json_str(json_buf, sizeof(json_buf), &jpos, win_id);
+    buf_append_raw(json_buf, sizeof(json_buf), &jpos, ",\"capture_mode\":0}");
+
+    void *cfg = g_fn_data_from_json ? g_fn_data_from_json(json_buf) : NULL;
+    if (!cfg) {
+        LeaveCriticalSection(&g_lock);
+        write_err(err_buf, err_cap, out_err_len, "Failed to construct window capture settings.");
+        return 0;
+    }
+    void *src = g_fn_source_create("window_capture", "Producer Window", cfg, NULL);
+    g_fn_data_release(cfg);
+    if (!src) {
+        LeaveCriticalSection(&g_lock);
+        write_err(err_buf, err_cap, out_err_len, "Windows Window Capture source unavailable.");
+        return 0;
+    }
+    g_win_src = src;
+    g_win_item = g_fn_scene_add(g_media_scene, g_win_src);
+    LeaveCriticalSection(&g_lock);
+    return 1;
+}
+
+int32_t producer_obs_live_set_image(
+    const uint8_t *path_ptr,
+    size_t path_len,
+    uint8_t *err_buf,
+    size_t err_cap,
+    uint32_t *out_err_len
+) {
+    ensure_lock();
+    if (out_err_len) *out_err_len = 0;
+    char path_buf[1536];
+    size_t pl = (path_ptr && path_len < sizeof(path_buf)) ? path_len : 0;
+    if (pl > 0) memcpy(path_buf, path_ptr, pl);
+    path_buf[pl] = '\0';
+
+    EnterCriticalSection(&g_lock);
+    if (!g_active || !g_media_scene) {
+        LeaveCriticalSection(&g_lock);
+        write_err(err_buf, err_cap, out_err_len, "Start live OBS session before adding an image overlay.");
+        return 0;
+    }
+    detach_image_locked();
+    if (path_buf[0] == '\0') {
+        LeaveCriticalSection(&g_lock);
+        return 1;
+    }
+
+    char json_buf[2200];
+    size_t jpos = 0;
+    json_buf[0] = '\0';
+    buf_append_raw(json_buf, sizeof(json_buf), &jpos, "{\"file\":");
+    buf_append_json_str(json_buf, sizeof(json_buf), &jpos, path_buf);
+    buf_append_raw(json_buf, sizeof(json_buf), &jpos, "}");
+    void *cfg = g_fn_data_from_json ? g_fn_data_from_json(json_buf) : NULL;
+    if (!cfg) {
+        LeaveCriticalSection(&g_lock);
+        write_err(err_buf, err_cap, out_err_len, "Failed to construct image source settings.");
+        return 0;
+    }
+    void *src = g_fn_source_create("image_source", "Producer Image", cfg, NULL);
+    g_fn_data_release(cfg);
+    if (!src) {
+        LeaveCriticalSection(&g_lock);
+        write_err(err_buf, err_cap, out_err_len, "image_source plugin unavailable.");
+        return 0;
+    }
+    g_image_src = src;
+    g_image_item = g_fn_scene_add(g_media_scene, g_image_src);
+    LeaveCriticalSection(&g_lock);
+    return 1;
+}
+
+int32_t producer_obs_live_set_media(
+    const uint8_t *path_ptr,
+    size_t path_len,
+    int32_t looping,
+    uint8_t *err_buf,
+    size_t err_cap,
+    uint32_t *out_err_len
+) {
+    ensure_lock();
+    if (out_err_len) *out_err_len = 0;
+    char path_buf[1536];
+    size_t pl = (path_ptr && path_len < sizeof(path_buf)) ? path_len : 0;
+    if (pl > 0) memcpy(path_buf, path_ptr, pl);
+    path_buf[pl] = '\0';
+
+    EnterCriticalSection(&g_lock);
+    if (!g_active || !g_media_scene) {
+        LeaveCriticalSection(&g_lock);
+        write_err(err_buf, err_cap, out_err_len, "Start live OBS session before adding a media file.");
+        return 0;
+    }
+    detach_media_locked();
+    if (path_buf[0] == '\0') {
+        LeaveCriticalSection(&g_lock);
+        return 1;
+    }
+
+    char json_buf[2200];
+    size_t jpos = 0;
+    json_buf[0] = '\0';
+    buf_append_raw(json_buf, sizeof(json_buf), &jpos, "{\"local_file\":");
+    buf_append_json_str(json_buf, sizeof(json_buf), &jpos, path_buf);
+    buf_append_raw(json_buf, sizeof(json_buf), &jpos, looping ? ",\"looping\":true,\"is_local_file\":true}" : ",\"looping\":false,\"is_local_file\":true}");
+    void *cfg = g_fn_data_from_json ? g_fn_data_from_json(json_buf) : NULL;
+    if (!cfg) {
+        LeaveCriticalSection(&g_lock);
+        write_err(err_buf, err_cap, out_err_len, "Failed to construct media source settings.");
+        return 0;
+    }
+    void *src = g_fn_source_create("ffmpeg_source", "Producer Media", cfg, NULL);
+    g_fn_data_release(cfg);
+    if (!src) {
+        LeaveCriticalSection(&g_lock);
+        write_err(err_buf, err_cap, out_err_len, "ffmpeg_source plugin unavailable.");
+        return 0;
+    }
+    g_media_src = src;
+    g_media_item = g_fn_scene_add(g_media_scene, g_media_src);
+    LeaveCriticalSection(&g_lock);
+    return 1;
+}
+
+int32_t producer_obs_live_set_text(
+    const uint8_t *text_ptr,
+    size_t text_len,
+    uint8_t *err_buf,
+    size_t err_cap,
+    uint32_t *out_err_len
+) {
+    ensure_lock();
+    if (out_err_len) *out_err_len = 0;
+    char text_buf[512];
+    size_t tl = (text_ptr && text_len < sizeof(text_buf)) ? text_len : 0;
+    if (tl > 0) memcpy(text_buf, text_ptr, tl);
+    text_buf[tl] = '\0';
+
+    EnterCriticalSection(&g_lock);
+    if (!g_active || !g_media_scene) {
+        LeaveCriticalSection(&g_lock);
+        write_err(err_buf, err_cap, out_err_len, "Start live OBS session before adding text.");
+        return 0;
+    }
+    if (text_buf[0] == '\0') {
+        detach_text_locked();
+        LeaveCriticalSection(&g_lock);
+        return 1;
+    }
+
+    char json_buf[1536];
+    size_t jpos = 0;
+    json_buf[0] = '\0';
+    buf_append_raw(json_buf, sizeof(json_buf), &jpos, "{\"text\":");
+    buf_append_json_str(json_buf, sizeof(json_buf), &jpos, text_buf);
+    buf_append_raw(json_buf, sizeof(json_buf), &jpos, ",\"font\":{\"face\":\"Segoe UI\",\"size\":48,\"flags\":1},\"color\":4294967295,\"outline\":true,\"outline_color\":4278190080,\"outline_size\":4}");
+    void *cfg = g_fn_data_from_json ? g_fn_data_from_json(json_buf) : NULL;
+    if (!cfg) {
+        LeaveCriticalSection(&g_lock);
+        write_err(err_buf, err_cap, out_err_len, "Failed to construct GDI+ text settings.");
+        return 0;
+    }
+
+    if (g_text_src && g_fn_source_update) {
+        g_fn_source_update(g_text_src, cfg);
+        g_fn_data_release(cfg);
+    } else {
+        detach_text_locked();
+        void *src = g_fn_source_create("text_gdiplus_v3", "Producer Lower Third", cfg, NULL);
+        if (!src) src = g_fn_source_create("text_gdiplus_v2", "Producer Lower Third", cfg, NULL);
+        if (!src) src = g_fn_source_create("text_gdiplus", "Producer Lower Third", cfg, NULL);
+        g_fn_data_release(cfg);
+        if (!src) {
+            LeaveCriticalSection(&g_lock);
+            write_err(err_buf, err_cap, out_err_len, "text_gdiplus plugin unavailable.");
+            return 0;
+        }
+        g_text_src = src;
+        g_text_item = g_fn_scene_add(g_media_scene, g_text_src);
+        if (g_text_item && g_fn_item_set_pos) {
+            struct vec2_abi pos = { 64.0f, (g_video_h > 140 ? (float)(g_video_h - 130) : 20.0f) };
+            g_fn_item_set_pos(g_text_item, &pos);
+        }
+    }
+    LeaveCriticalSection(&g_lock);
+    return 1;
+}
+
+int32_t producer_obs_live_set_source_transform(
+    const uint8_t *kind_ptr,
+    size_t kind_len,
+    float x_1920,
+    float y_1080,
+    float scale_x,
+    float scale_y,
+    int32_t crop_px,
+    int32_t visible
+) {
+    ensure_lock();
+    char kind_buf[64];
+    size_t kl = (kind_ptr && kind_len < sizeof(kind_buf)) ? kind_len : 0;
+    if (kl > 0) memcpy(kind_buf, kind_ptr, kl);
+    kind_buf[kl] = '\0';
+
+    EnterCriticalSection(&g_lock);
+    if (!g_active) {
+        LeaveCriticalSection(&g_lock);
+        return 0;
+    }
+    void *item = NULL;
+    if (strcmp(kind_buf, "camera") == 0) item = g_cam_item;
+    else if (strcmp(kind_buf, "display_capture") == 0 || strcmp(kind_buf, "display") == 0) item = g_display_item;
+    else if (strcmp(kind_buf, "window_capture") == 0 || strcmp(kind_buf, "window") == 0) item = g_win_item;
+    else if (strcmp(kind_buf, "image") == 0) item = g_image_item;
+    else if (strcmp(kind_buf, "media") == 0) item = g_media_item;
+    else if (strcmp(kind_buf, "text") == 0) item = g_text_item;
+    if (!item) {
+        LeaveCriticalSection(&g_lock);
+        return 0;
+    }
+    if (g_fn_item_set_pos) {
+        struct vec2_abi pos = { x_1920 * ((float)g_video_w / 1920.0f), y_1080 * ((float)g_video_h / 1080.0f) };
+        g_fn_item_set_pos(item, &pos);
+    }
+    if (g_fn_item_set_scale) {
+        float sx = scale_x < 0.05f ? 0.05f : (scale_x > 4.0f ? 4.0f : scale_x);
+        float sy = scale_y < 0.05f ? 0.05f : (scale_y > 4.0f ? 4.0f : scale_y);
+        struct vec2_abi sc = { sx, sy };
+        g_fn_item_set_scale(item, &sc);
+    }
+    if (g_fn_item_set_crop) {
+        int32_t c = crop_px < 0 ? 0 : (crop_px > 400 ? 400 : crop_px);
+        struct obs_sceneitem_crop_abi cr = { c, c, c, c };
+        g_fn_item_set_crop(item, &cr);
+    }
+    if (g_fn_item_set_vis) {
+        g_fn_item_set_vis(item, visible != 0);
+    }
+    LeaveCriticalSection(&g_lock);
+    return 1;
+}
+
+static int32_t set_source_filter_locked(
+    void *target,
+    const char *flt_name,
+    const char *flt_id,
+    const char *flt_json,
+    int32_t enabled,
+    uint8_t *err_buf,
+    size_t err_cap,
+    uint32_t *out_err_len
+) {
+    if (!target || !g_fn_flt_get || !g_fn_flt_add || !g_fn_src_set_enabled) {
+        write_err(err_buf, err_cap, out_err_len, "OBS filter symbols or target source unavailable.");
+        return 0;
+    }
+    void *flt = g_fn_flt_get(target, flt_name);
+    if (flt) {
+        g_fn_src_set_enabled(flt, enabled != 0);
+        g_fn_source_release(flt);
+        return 1;
+    }
+    if (!enabled) return 1;
+
+    void *cfg = (g_fn_data_from_json && flt_json) ? g_fn_data_from_json(flt_json) : NULL;
+    flt = g_fn_source_create(flt_id, flt_name, cfg, NULL);
+    if (cfg) g_fn_data_release(cfg);
+    if (!flt) {
+        char msg[160];
+        snprintf(msg, sizeof(msg), "OBS filter '%s' unavailable.", flt_id);
+        write_err(err_buf, err_cap, out_err_len, msg);
+        return 0;
+    }
+    g_fn_flt_add(target, flt);
+    g_fn_src_set_enabled(flt, true);
+    g_fn_source_release(flt);
+    return 1;
+}
+
+int32_t producer_obs_mic_set_filter(
+    const uint8_t *kind_ptr,
+    size_t kind_len,
+    int32_t enabled,
+    uint8_t *err_buf,
+    size_t err_cap,
+    uint32_t *out_err_len
+) {
+    ensure_lock();
+    if (out_err_len) *out_err_len = 0;
+    char kind[64];
+    size_t kl = (kind_ptr && kind_len < sizeof(kind)) ? kind_len : 0;
+    if (kl > 0) memcpy(kind, kind_ptr, kl);
+    kind[kl] = '\0';
+
+    const char *fname = NULL;
+    const char *fid = NULL;
+    const char *fjson = NULL;
+    if (strcmp(kind, "noise_suppress") == 0) {
+        fname = "Producer RNNoise"; fid = "noise_suppress_filter"; fjson = "{\"method\":\"rnnoise\"}";
+    } else if (strcmp(kind, "noise_gate") == 0) {
+        fname = "Producer Noise Gate"; fid = "noise_gate_filter"; fjson = "{\"close_threshold\":-32.0,\"open_threshold\":-26.0}";
+    } else if (strcmp(kind, "compressor") == 0) {
+        fname = "Producer Compressor"; fid = "compressor_filter"; fjson = "{\"ratio\":4.0,\"threshold\":-18.0,\"attack_time\":6,\"release_time\":60}";
+    } else if (strcmp(kind, "limiter") == 0) {
+        fname = "Producer Limiter"; fid = "limiter_filter"; fjson = "{\"threshold\":-3.0,\"release_time\":60}";
+    } else {
+        write_err(err_buf, err_cap, out_err_len, "Unknown audio filter kind.");
+        return 0;
+    }
+
+    EnterCriticalSection(&g_lock);
+    if (!g_active || !g_mic_src) {
+        LeaveCriticalSection(&g_lock);
+        write_err(err_buf, err_cap, out_err_len, "Attach a live microphone before toggling audio filters.");
+        return 0;
+    }
+    int32_t ok = set_source_filter_locked(g_mic_src, fname, fid, fjson, enabled, err_buf, err_cap, out_err_len);
+    LeaveCriticalSection(&g_lock);
+    return ok;
+}
+
+int32_t producer_obs_audio_set_advanced(
+    int32_t track_idx,
+    int32_t mono,
+    int32_t sync_offset_ms,
+    int32_t monitoring_type
+) {
+    ensure_lock();
+    EnterCriticalSection(&g_lock);
+    void *src = (track_idx == 0) ? g_mic_src : (track_idx == 1 ? g_desktop_src : NULL);
+    if (!g_active || !src) {
+        LeaveCriticalSection(&g_lock);
+        return 0;
+    }
+    if (g_fn_src_get_flags && g_fn_src_set_flags) {
+        uint32_t flags = g_fn_src_get_flags(src);
+        if (mono != 0) flags |= OBS_SOURCE_FLAG_FORCE_MONO;
+        else flags &= ~OBS_SOURCE_FLAG_FORCE_MONO;
+        g_fn_src_set_flags(src, flags);
+    }
+    if (g_fn_src_set_sync) {
+        int32_t ms = sync_offset_ms < -500 ? -500 : (sync_offset_ms > 2000 ? 2000 : sync_offset_ms);
+        g_fn_src_set_sync(src, (int64_t)ms * 1000000LL);
+    }
+    if (g_fn_src_set_mon) {
+        int32_t mon = monitoring_type < 0 ? 0 : (monitoring_type > 2 ? 2 : monitoring_type);
+        g_fn_src_set_mon(src, mon);
+    }
+    LeaveCriticalSection(&g_lock);
+    return 1;
+}
+
+int32_t producer_obs_video_set_filter(
+    const uint8_t *kind_ptr,
+    size_t kind_len,
+    int32_t enabled,
+    uint8_t *err_buf,
+    size_t err_cap,
+    uint32_t *out_err_len
+) {
+    ensure_lock();
+    if (out_err_len) *out_err_len = 0;
+    char kind[64];
+    size_t kl = (kind_ptr && kind_len < sizeof(kind)) ? kind_len : 0;
+    if (kl > 0) memcpy(kind, kind_ptr, kl);
+    kind[kl] = '\0';
+
+    const char *fname = NULL;
+    const char *fid = NULL;
+    const char *fjson = NULL;
+    if (strcmp(kind, "chroma_key") == 0) {
+        fname = "Producer Chroma Key"; fid = "chroma_key_filter_v2"; fjson = "{\"key_color_type\":\"green\",\"similarity\":400,\"smoothness\":80}";
+    } else if (strcmp(kind, "color_correction") == 0) {
+        fname = "Producer Color"; fid = "color_filter"; fjson = "{\"contrast\":0.15,\"saturation\":0.12,\"gamma\":0.0}";
+    } else if (strcmp(kind, "sharpen") == 0) {
+        fname = "Producer Sharpen"; fid = "sharpness_filter"; fjson = "{\"sharpness\":0.18}";
+    } else if (strcmp(kind, "crop_pad") == 0) {
+        fname = "Producer Crop"; fid = "crop_filter"; fjson = "{\"left\":40,\"right\":40,\"top\":20,\"bottom\":20}";
+    } else {
+        write_err(err_buf, err_cap, out_err_len, "Unknown video filter kind.");
+        return 0;
+    }
+
+    EnterCriticalSection(&g_lock);
+    void *target = g_cam_src ? g_cam_src : (g_display_src ? g_display_src : (g_win_src ? g_win_src : g_color_src));
+    if (!g_active || !target) {
+        LeaveCriticalSection(&g_lock);
+        write_err(err_buf, err_cap, out_err_len, "No live video source available for filter.");
+        return 0;
+    }
+    int32_t ok = set_source_filter_locked(target, fname, fid, fjson, enabled, err_buf, err_cap, out_err_len);
+    LeaveCriticalSection(&g_lock);
+    return ok;
+}
+
+int32_t producer_obs_record_pause(int32_t paused) {
+    ensure_lock();
+    EnterCriticalSection(&g_lock);
+    if (!g_recording || !g_output || !g_fn_out_pause) {
+        LeaveCriticalSection(&g_lock);
+        return 0;
+    }
+    bool ok = g_fn_out_pause(g_output, paused != 0);
+    LeaveCriticalSection(&g_lock);
+    return ok ? 1 : 0;
+}
+
+int32_t producer_obs_record_is_paused(void) {
+    ensure_lock();
+    EnterCriticalSection(&g_lock);
+    int32_t p = (g_recording && g_output && g_fn_out_paused && g_fn_out_paused(g_output)) ? 1 : 0;
+    LeaveCriticalSection(&g_lock);
+    return p;
+}
+
+int32_t producer_obs_video_configure(
+    uint32_t width,
+    uint32_t height,
+    uint32_t fps_num,
+    uint32_t fps_den,
+    uint8_t *err_buf,
+    size_t err_cap,
+    uint32_t *out_err_len
+) {
+    ensure_lock();
+    if (out_err_len) *out_err_len = 0;
+
+    uint32_t w = width < 320 ? 320 : (width > 3840 ? 3840 : width);
+    uint32_t h = height < 180 ? 180 : (height > 2160 ? 2160 : height);
+    w &= ~1u;
+    h &= ~1u;
+    uint32_t fn = fps_num == 0 ? 30 : fps_num;
+    uint32_t fd = fps_den == 0 ? 1 : fps_den;
+
+    EnterCriticalSection(&g_lock);
+    if (!g_active || !g_fn_reset_video) {
+        LeaveCriticalSection(&g_lock);
+        write_err(err_buf, err_cap, out_err_len, "Start live OBS session before changing video format.");
+        return 0;
+    }
+    bool any_stream = false;
+    for (int i = 0; i < MAX_STREAM_SLOTS; i++) {
+        if (g_stream_slots[i].active) any_stream = true;
+    }
+    if (g_recording || any_stream || g_replay_active || g_vcam_active) {
+        LeaveCriticalSection(&g_lock);
+        write_err(err_buf, err_cap, out_err_len, "Stop recording, streaming, replay, and virtual cam before changing resolution or FPS.");
+        return 0;
+    }
+
+    if (g_raw_cb_added && g_fn_remove_raw_video_cb) {
+        g_fn_remove_raw_video_cb(raw_video_cb, NULL);
+        g_raw_cb_added = false;
+    }
+
+    char d3d11_path[2200];
+    snprintf(d3d11_path, sizeof(d3d11_path), "%s/libobs-d3d11.dll", g_obs_dir_utf8);
+    struct obs_video_info_abi ovi;
+    memset(&ovi, 0, sizeof(ovi));
+    ovi.graphics_module = d3d11_path;
+    ovi.fps_num = fn;
+    ovi.fps_den = fd;
+    ovi.base_width = w;
+    ovi.base_height = h;
+    ovi.output_width = w;
+    ovi.output_height = h;
+    ovi.output_format = 2; // VIDEO_FORMAT_NV12
+    ovi.adapter = 0;
+    ovi.gpu_conversion = true;
+    ovi.colorspace = 2;    // VIDEO_CS_709
+    ovi.range = 1;         // VIDEO_RANGE_PARTIAL
+    ovi.scale_type = 2;    // OBS_SCALE_BICUBIC
+
+    int vrc = g_fn_reset_video(&ovi);
+
+    struct video_scale_info_abi vsi;
+    memset(&vsi, 0, sizeof(vsi));
+    vsi.format = 6;     // VIDEO_FORMAT_RGBA
+    vsi.width = LIVE_W;
+    vsi.height = LIVE_H;
+    vsi.range = 2;      // VIDEO_RANGE_FULL
+    vsi.colorspace = 2; // VIDEO_CS_709
+    if (g_fn_add_raw_video_cb) {
+        g_fn_add_raw_video_cb(&vsi, raw_video_cb, NULL);
+        g_raw_cb_added = true;
+    }
+
+    if (vrc != 0) {
+        LeaveCriticalSection(&g_lock);
+        char msg[128];
+        snprintf(msg, sizeof(msg), "obs_reset_video failed (code %d).", vrc);
+        write_err(err_buf, err_cap, out_err_len, msg);
+        return 0;
+    }
+
+    g_video_w = w;
+    g_video_h = h;
+    g_video_fps = fn / fd;
+    for (int i = 0; i < g_scene_count; i++) {
+        if (g_scenes[i].color_src && g_fn_data_from_json && g_fn_source_update) {
+            char jbuf[128];
+            snprintf(jbuf, sizeof(jbuf), "{\"width\":%u,\"height\":%u}", g_video_w, g_video_h);
+            void *cfg = g_fn_data_from_json(jbuf);
+            if (cfg) {
+                g_fn_source_update(g_scenes[i].color_src, cfg);
+                g_fn_data_release(cfg);
+            }
+        }
+    }
+    LeaveCriticalSection(&g_lock);
+    return 1;
+}
+
+int32_t producer_obs_vcam_start(
+    uint8_t *err_buf,
+    size_t err_cap,
+    uint32_t *out_err_len
+) {
+    ensure_lock();
+    if (out_err_len) *out_err_len = 0;
+    EnterCriticalSection(&g_lock);
+    if (!g_active) {
+        LeaveCriticalSection(&g_lock);
+        write_err(err_buf, err_cap, out_err_len, "Start live OBS session before enabling Virtual Camera.");
+        return 0;
+    }
+    if (g_vcam_active) {
+        LeaveCriticalSection(&g_lock);
+        return 1;
+    }
+    if (!enum_type_exists(g_fn_enum_out_types, "virtualcam_output")) {
+        LeaveCriticalSection(&g_lock);
+        write_err(err_buf, err_cap, out_err_len, "OBS virtualcam_output is not registered on this host (install/register OBS Virtual Camera).");
+        return 0;
+    }
+    void *out = g_fn_output_create("virtualcam_output", "Producer Virtual Camera", NULL, NULL);
+    if (!out) {
+        LeaveCriticalSection(&g_lock);
+        write_err(err_buf, err_cap, out_err_len, "Failed to create virtualcam_output.");
+        return 0;
+    }
+    if (!g_fn_output_start(out)) {
+        const char *le = g_fn_output_last_error ? g_fn_output_last_error(out) : NULL;
+        char msg[256];
+        snprintf(msg, sizeof(msg), "Virtual Camera failed to start: %s", (le && le[0]) ? le : "driver unavailable or not registered");
+        g_fn_output_release(out);
+        LeaveCriticalSection(&g_lock);
+        write_err(err_buf, err_cap, out_err_len, msg);
+        return 0;
+    }
+    g_vcam_out = out;
+    g_vcam_active = true;
+    LeaveCriticalSection(&g_lock);
+    return 1;
+}
+
+int32_t producer_obs_vcam_stop(void) {
+    ensure_lock();
+    EnterCriticalSection(&g_lock);
+    stop_vcam_locked();
+    LeaveCriticalSection(&g_lock);
+    return 1;
+}
+
+int32_t producer_obs_vcam_is_active(void) {
+    ensure_lock();
+    EnterCriticalSection(&g_lock);
+    int32_t a = g_vcam_active ? 1 : 0;
+    LeaveCriticalSection(&g_lock);
+    return a;
+}
+
+int32_t producer_obs_whip_start_slot(
+    int32_t slot_idx,
+    const uint8_t *url_ptr,
+    size_t url_len,
+    const uint8_t *token_ptr,
+    size_t token_len,
+    const uint8_t *enc_ptr,
+    size_t enc_len,
+    uint32_t bitrate_kbps,
+    uint8_t *used_enc_buf,
+    size_t used_enc_cap,
+    uint32_t *out_used_enc_len,
+    uint8_t *err_buf,
+    size_t err_cap,
+    uint32_t *out_err_len
+) {
+    ensure_lock();
+    if (out_err_len) *out_err_len = 0;
+    if (out_used_enc_len) *out_used_enc_len = 0;
+    if (slot_idx < 0 || slot_idx >= MAX_STREAM_SLOTS) {
+        write_err(err_buf, err_cap, out_err_len, "Invalid stream slot index (0..3).");
+        return 0;
+    }
+    if (!url_ptr || url_len < 8 || url_len >= 1024) {
+        write_err(err_buf, err_cap, out_err_len, "Invalid WHIP server URL.");
+        return 0;
+    }
+
+    char url_buf[1024];
+    char tok_buf[512];
+    memcpy(url_buf, url_ptr, url_len);
+    url_buf[url_len] = '\0';
+    size_t tl = (token_ptr && token_len < sizeof(tok_buf)) ? token_len : 0;
+    if (tl > 0) memcpy(tok_buf, token_ptr, tl);
+    tok_buf[tl] = '\0';
+
+    if (strncmp(url_buf, "http://", 7) != 0 && strncmp(url_buf, "https://", 8) != 0) {
+        SecureZeroMemory(tok_buf, sizeof(tok_buf));
+        write_err(err_buf, err_cap, out_err_len, "WHIP URL must begin with https:// or http://.");
+        return 0;
+    }
+
+    char req_enc[64];
+    req_enc[0] = '\0';
+    if (enc_ptr && enc_len > 0 && enc_len < sizeof(req_enc)) {
+        memcpy(req_enc, enc_ptr, enc_len);
+        req_enc[enc_len] = '\0';
+    }
+
+    struct rtmp_dest_slot *slot = &g_stream_slots[slot_idx];
+    EnterCriticalSection(&g_lock);
+    if (!g_active) {
+        LeaveCriticalSection(&g_lock);
+        SecureZeroMemory(tok_buf, sizeof(tok_buf));
+        write_err(err_buf, err_cap, out_err_len, "Start live OBS session before WHIP streaming.");
+        return 0;
+    }
+    if (slot->active) {
+        LeaveCriticalSection(&g_lock);
+        SecureZeroMemory(tok_buf, sizeof(tok_buf));
+        write_err(err_buf, err_cap, out_err_len, "That stream destination slot is already active.");
+        return 0;
+    }
+    if (!enum_type_exists(g_fn_enum_out_types, "whip_output") || !g_fn_service_create || !g_fn_output_set_service) {
+        LeaveCriticalSection(&g_lock);
+        SecureZeroMemory(tok_buf, sizeof(tok_buf));
+        write_err(err_buf, err_cap, out_err_len, "OBS whip_output plugin (obs-webrtc) is unavailable.");
+        return 0;
+    }
+
+    char svc_json[2048];
+    size_t spos = 0;
+    svc_json[0] = '\0';
+    buf_append_raw(svc_json, sizeof(svc_json), &spos, "{\"server\":");
+    buf_append_json_str(svc_json, sizeof(svc_json), &spos, url_buf);
+    buf_append_raw(svc_json, sizeof(svc_json), &spos, ",\"bearer_token\":");
+    buf_append_json_str(svc_json, sizeof(svc_json), &spos, tok_buf);
+    buf_append_raw(svc_json, sizeof(svc_json), &spos, "}");
+    void *svc_cfg = g_fn_data_from_json ? g_fn_data_from_json(svc_json) : NULL;
+    SecureZeroMemory(svc_json, sizeof(svc_json));
+    if (!svc_cfg) {
+        LeaveCriticalSection(&g_lock);
+        SecureZeroMemory(tok_buf, sizeof(tok_buf));
+        write_err(err_buf, err_cap, out_err_len, "Failed to construct WHIP service settings.");
+        return 0;
+    }
+    char svc_name[64];
+    snprintf(svc_name, sizeof(svc_name), "Producer WHIP Service %d", slot_idx);
+    void *svc = g_fn_service_create("whip_custom", svc_name, svc_cfg, NULL);
+    g_fn_data_release(svc_cfg);
+    if (!svc) {
+        LeaveCriticalSection(&g_lock);
+        SecureZeroMemory(tok_buf, sizeof(tok_buf));
+        write_err(err_buf, err_cap, out_err_len, "whip_custom service unavailable.");
+        return 0;
+    }
+
+    uint32_t kbps = bitrate_kbps >= 500 ? bitrate_kbps : 4500;
+    char venc_json[256];
+    snprintf(venc_json, sizeof(venc_json), "{\"rate_control\":\"CBR\",\"bitrate\":%u,\"keyint_sec\":2}", kbps);
+    const char *candidates[6];
+    size_t n_cand = fill_encoder_candidates(req_enc, candidates);
+
+    char out_name[64], venc_name[64], aenc_name[64];
+    snprintf(out_name, sizeof(out_name), "Producer WHIP Stream %d", slot_idx);
+    snprintf(venc_name, sizeof(venc_name), "Producer WHIP Video %d", slot_idx);
+    snprintf(aenc_name, sizeof(aenc_name), "Producer WHIP Audio %d", slot_idx);
+
+    char last_msg[512];
+    snprintf(last_msg, sizeof(last_msg), "No H.264 encoder available for WHIP output.");
+    void *output = NULL, *venc = NULL, *aenc = NULL, *signals = NULL;
+    const char *chosen_enc = "";
+    bool started = false;
+
+    for (size_t i = 0; i < n_cand; i++) {
+        if (!encoder_type_exists(candidates[i])) continue;
+        output = g_fn_output_create("whip_output", out_name, NULL, NULL);
+        if (!output) {
+            snprintf(last_msg, sizeof(last_msg), "whip_output creation failed.");
+            break;
+        }
+        g_fn_output_set_service(output, svc);
+        void *venc_cfg = g_fn_data_from_json(venc_json);
+        venc = g_fn_venc_create(candidates[i], venc_name, venc_cfg, NULL);
+        if (venc_cfg) g_fn_data_release(venc_cfg);
+        if (!venc) {
+            g_fn_output_release(output);
+            g_fn_wait_destroy();
+            output = NULL;
+            continue;
+        }
+        const char *aenc_id = encoder_type_exists("ffmpeg_opus") ? "ffmpeg_opus" : "ffmpeg_aac";
+        void *aenc_cfg = g_fn_data_from_json("{\"bitrate\":128}");
+        aenc = g_fn_aenc_create(aenc_id, aenc_name, aenc_cfg, 0, NULL);
+        if (aenc_cfg) g_fn_data_release(aenc_cfg);
+        if (!aenc) {
+            g_fn_enc_release(venc);
+            g_fn_output_release(output);
+            g_fn_wait_destroy();
+            output = NULL; venc = NULL;
+            continue;
+        }
+        g_fn_enc_set_video(venc, g_fn_get_video());
+        g_fn_enc_set_audio(aenc, g_fn_get_audio());
+        g_fn_output_set_venc(output, venc);
+        g_fn_output_set_aenc(output, aenc, 0);
+
+        InterlockedExchange(&slot->stop_received, 0);
+        InterlockedExchange(&slot->stop_code, 0);
+        signals = g_fn_output_signals ? g_fn_output_signals(output) : NULL;
+        if (signals && g_fn_sig_connect) g_fn_sig_connect(signals, "stop", stream_stopped_cb, slot);
+
+        if (g_fn_output_start(output)) {
+            chosen_enc = candidates[i];
+            started = true;
+            break;
+        }
+        const char *le = g_fn_output_last_error ? g_fn_output_last_error(output) : NULL;
+        snprintf(last_msg, sizeof(last_msg), "whip_output start(%s) failed: %s",
+            candidates[i], (le && le[0]) ? le : "connection failed");
+        redact_secret_inplace(last_msg, tok_buf);
+        if (signals && g_fn_sig_disconnect) g_fn_sig_disconnect(signals, "stop", stream_stopped_cb, slot);
+        g_fn_output_release(output);
+        g_fn_wait_destroy();
+        g_fn_enc_release(venc);
+        g_fn_enc_release(aenc);
+        g_fn_wait_destroy();
+        output = NULL; venc = NULL; aenc = NULL; signals = NULL;
+    }
+
+    if (!started) {
+        g_fn_service_release(svc);
+        g_fn_wait_destroy();
+        LeaveCriticalSection(&g_lock);
+        redact_secret_inplace(last_msg, tok_buf);
+        SecureZeroMemory(tok_buf, sizeof(tok_buf));
+        write_err(err_buf, err_cap, out_err_len, last_msg);
+        return 0;
+    }
+
+    slot->output = output;
+    slot->svc = svc;
+    slot->venc = venc;
+    slot->aenc = aenc;
+    slot->signals = signals;
+    slot->active = true;
+    if (used_enc_buf && used_enc_cap > 0 && out_used_enc_len) {
+        size_t n = strlen(chosen_enc);
+        if (n > used_enc_cap) n = used_enc_cap;
+        memcpy(used_enc_buf, chosen_enc, n);
+        *out_used_enc_len = (uint32_t)n;
+    }
+    LeaveCriticalSection(&g_lock);
+    SecureZeroMemory(tok_buf, sizeof(tok_buf));
+    return 1;
+}
+
+int32_t producer_obs_live_stats(
+    uint8_t *out_json,
+    size_t out_cap,
+    uint32_t *out_len
+) {
+    ensure_lock();
+    if (out_len) *out_len = 0;
+    if (!out_json || out_cap < 128) return 0;
+
+    EnterCriticalSection(&g_lock);
+    if (!g_active) {
+        LeaveCriticalSection(&g_lock);
+        return 0;
+    }
+    double active_fps = g_fn_active_fps ? g_fn_active_fps() : g_fps;
+    double avg_ms = g_fn_avg_frame_ns ? ((double)g_fn_avg_frame_ns() / 1000000.0) : 0.0;
+    uint32_t lagged = g_fn_lagged_frames ? g_fn_lagged_frames() : 0;
+    uint32_t total_f = g_fn_total_frames ? g_fn_total_frames() : (uint32_t)g_frame_seq;
+    double cpu_pct = (g_cpu_info && g_fn_cpu_query) ? g_fn_cpu_query(g_cpu_info) : 0.0;
+    if (active_fps < 0.0 || active_fps > 1000.0) active_fps = 0.0;
+    if (cpu_pct < 0.0 || cpu_pct > 100.0) cpu_pct = 0.0;
+    bool rec_paused = (g_recording && g_output && g_fn_out_paused && g_fn_out_paused(g_output));
+    bool rec_can_pause = (g_recording && g_output && g_fn_out_can_pause && g_fn_out_can_pause(g_output));
+
+    int active_streams = 0;
+    uint64_t total_bytes = 0;
+    uint32_t total_dropped = 0;
+    for (int i = 0; i < MAX_STREAM_SLOTS; i++) {
+        if (g_stream_slots[i].active && g_stream_slots[i].output) {
+            active_streams++;
+            if (g_fn_output_total_bytes) total_bytes += g_fn_output_total_bytes(g_stream_slots[i].output);
+            if (g_fn_output_frames_dropped) {
+                int d = g_fn_output_frames_dropped(g_stream_slots[i].output);
+                if (d > 0) total_dropped += (uint32_t)d;
+            }
+        }
+    }
+
+    const char *scene_name = (g_active_scene_idx >= 0 && g_active_scene_idx < g_scene_count)
+        ? g_scenes[g_active_scene_idx].name : "";
+    size_t n_src = count_enum_types(g_fn_enum_src_types);
+    size_t n_flt = count_enum_types(g_fn_enum_flt_types);
+    size_t n_trn = count_enum_types(g_fn_enum_trans_types);
+    size_t n_out = count_enum_types(g_fn_enum_out_types);
+    bool whip_reg = enum_type_exists(g_fn_enum_out_types, "whip_output");
+
+    char *buf = (char *)out_json;
+    size_t pos = 0;
+    buf[0] = '\0';
+    int hdr = snprintf(buf, out_cap,
+        "{\"active_fps\":%.2f,\"avg_frame_ms\":%.2f,\"lagged_frames\":%u,\"total_frames\":%u,"
+        "\"cpu_percent\":%.2f,\"video_w\":%u,\"video_h\":%u,\"video_fps\":%u,"
+        "\"recording\":%s,\"recording_paused\":%s,\"record_can_pause\":%s,"
+        "\"replay_active\":%s,\"vcam_active\":%s,"
+        "\"active_streams\":%d,\"total_stream_bytes\":%llu,\"total_stream_dropped\":%u,"
+        "\"active_scene\":",
+        active_fps, avg_ms, lagged, total_f,
+        cpu_pct, g_video_w, g_video_h, g_video_fps,
+        g_recording ? "true" : "false",
+        rec_paused ? "true" : "false",
+        rec_can_pause ? "true" : "false",
+        g_replay_active ? "true" : "false",
+        g_vcam_active ? "true" : "false",
+        active_streams,
+        (unsigned long long)total_bytes,
+        total_dropped
+    );
+    if (hdr > 0 && (size_t)hdr < out_cap) pos = (size_t)hdr;
+    buf_append_json_str(buf, out_cap, &pos, scene_name);
+    buf_append_raw(buf, out_cap, &pos, ",\"transition_kind\":");
+    buf_append_json_str(buf, out_cap, &pos, g_transition_kind);
+    char tail[256];
+    snprintf(tail, sizeof(tail),
+        ",\"transition_ms\":%u,\"registered_sources\":%zu,\"registered_filters\":%zu,"
+        "\"registered_transitions\":%zu,\"registered_outputs\":%zu,\"whip_registered\":%s}",
+        g_transition_ms, n_src, n_flt, n_trn, n_out, whip_reg ? "true" : "false"
+    );
+    buf_append_raw(buf, out_cap, &pos, tail);
+    LeaveCriticalSection(&g_lock);
+    if (out_len) *out_len = (uint32_t)pos;
     return 1;
 }
 

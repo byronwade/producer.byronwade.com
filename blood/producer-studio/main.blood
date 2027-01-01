@@ -526,11 +526,31 @@ priv fn sync_textures(mut s: producer_studio.state.AppState, mut r: ui.app.Runne
             s.obs_live_mic_held_db = hd
             s.obs_live_mic_clipped = cl
         }
+        if obs_bridge.media.obs_live_desktop_db() is .Some((dsm, dhd, dcl)) {
+            s.obs_live_desktop_db = dsm
+            s.obs_live_desktop_held_db = dhd
+            s.obs_live_desktop_clipped = dcl
+        }
+        s.live_stats = obs_bridge.media.obs_live_stats()
+        s.obs_vcam_active = s.live_stats.vcam_active
+        s.obs_record_paused = s.live_stats.recording_paused
         if s.store.streaming {
-            let st = obs_bridge.media.obs_live_stream_stats()
-            s.stream_total_bytes = st.total_bytes
-            s.stream_dropped_frames = st.dropped_frames
-            if !st.active {
+            let any_act = false
+            let tot_b: u64 = 0
+            let tot_d: u32 = 0
+            for si in 0..4u64 {
+                if !s.stream_slot_active[si] { continue }
+                let st = obs_bridge.media.obs_live_stream_stats_slot(si.to_i32())
+                s.stream_slot_bytes[si] = st.total_bytes
+                s.stream_slot_dropped[si] = st.dropped_frames.to_u64()
+                s.stream_slot_active[si] = st.active
+                if st.active { any_act = true }
+                tot_b += st.total_bytes
+                tot_d += st.dropped_frames
+            }
+            s.stream_total_bytes = tot_b
+            s.stream_dropped_frames = tot_d
+            if !any_act {
                 s.store.streaming = false
             }
         }
@@ -638,6 +658,39 @@ priv fn run_obs_live_smoke(out_path: str, rtmp_url: str, rtmp_key: str, rtmp_url
     if mic_attached {
         let _ = obs_bridge.media.obs_live_set_mic_db(-3.0)
     }
+    let desktop_attached = match obs_bridge.media.obs_live_attach_desktop("default") {
+        .Ok(()) => true
+        .Err(_) => false
+    }
+    let af1 = match obs_bridge.media.obs_live_mic_set_filter("noise_suppress", true) { .Ok(()) => true, .Err(_) => false }
+    let af2 = match obs_bridge.media.obs_live_mic_set_filter("noise_gate", true) { .Ok(()) => true, .Err(_) => false }
+    let af3 = match obs_bridge.media.obs_live_mic_set_filter("compressor", true) { .Ok(()) => true, .Err(_) => false }
+    let af4 = match obs_bridge.media.obs_live_mic_set_filter("limiter", true) { .Ok(()) => true, .Err(_) => false }
+    let adv_ok = obs_bridge.media.obs_live_audio_set_advanced(0, true, 20, 0)
+    let audio_filters_passed = mic_attached && af1 && af2 && af3 && af4 && adv_ok
+
+    let vf1 = match obs_bridge.media.obs_live_video_set_filter("chroma_key", true) { .Ok(()) => true, .Err(_) => false }
+    let vf2 = match obs_bridge.media.obs_live_video_set_filter("color_correction", true) { .Ok(()) => true, .Err(_) => false }
+    let vf3 = match obs_bridge.media.obs_live_video_set_filter("sharpen", true) { .Ok(()) => true, .Err(_) => false }
+    let video_filters_passed = vf1 && vf2 && vf3
+    let _ = obs_bridge.media.obs_live_video_set_filter("chroma_key", false)
+
+    let text_ok = match obs_bridge.media.obs_live_set_text("Producer Blood Live") { .Ok(()) => true, .Err(_) => false }
+    let xform_ok = if text_ok { obs_bridge.media.obs_live_set_source_transform("text", 64.0, 900.0, 1.0, 1.0, 0, true) } else { false }
+    let text_source_passed = text_ok && xform_ok
+
+    let tr1 = obs_bridge.media.obs_live_scene_switch("Camera A", 0xFF4A2E20u32, "fade_transition", 250)
+    obs_bridge.media.sleep_ms(300)
+    let tr2 = obs_bridge.media.obs_live_scene_switch("BRB", 0xFF283A2Eu32, "swipe_transition", 250)
+    obs_bridge.media.sleep_ms(300)
+    let transition_passed = tr1 && tr2
+
+    // Live video reconfigure 1920x1080 -> 1280x720 while outputs idle
+    let vc1 = match obs_bridge.media.obs_live_video_configure(1920, 1080, 30, 1) { .Ok(()) => true, .Err(_) => false }
+    obs_bridge.media.sleep_ms(150)
+    let vc2 = match obs_bridge.media.obs_live_video_configure(1280, 720, 30, 1) { .Ok(()) => true, .Err(_) => false }
+    obs_bridge.media.sleep_ms(150)
+    let video_reconfig_passed = vc1 && vc2
 
     let enc_used = match obs_bridge.media.obs_live_record_start(out_path, "auto", 6000) {
         .Ok(e) => e
@@ -647,7 +700,17 @@ priv fn run_obs_live_smoke(out_path: str, rtmp_url: str, rtmp_key: str, rtmp_url
         }
     }
 
-    obs_bridge.media.sleep_ms(600)
+    obs_bridge.media.sleep_ms(450)
+    let mid_stats = obs_bridge.media.obs_live_stats()
+    let record_pause_tested = false
+    if mid_stats.record_can_pause {
+        let p_on = obs_bridge.media.obs_live_record_pause(true)
+        obs_bridge.media.sleep_ms(120)
+        let is_p = obs_bridge.media.obs_live_record_is_paused()
+        let p_off = obs_bridge.media.obs_live_record_pause(false)
+        record_pause_tested = p_on && is_p && p_off
+    }
+    obs_bridge.media.sleep_ms(200)
     let _ = obs_bridge.media.obs_live_set_color(0xFF2E4A36u32)
     obs_bridge.media.sleep_ms(600)
 
@@ -738,7 +801,10 @@ priv fn run_obs_live_smoke(out_path: str, rtmp_url: str, rtmp_key: str, rtmp_url
     let fps_str = "${fps_10 / 10}.${fps_10 % 10}"
     let p99_str = "${p99_10 / 10}.${p99_10 % 10}"
     let end_frames = obs_bridge.media.obs_live_frame_seq()
-    println_out("{\"passed\":true,\"dll_path\":\"${esc_json_slashes(dll_path)}\",\"frames_received\":$end_frames,\"non_black_pixels\":$non_black,\"measured_fps\":$fps_str,\"p99_ms\":$p99_str,\"encoder_used\":\"${esc_json_slashes(enc_used)}\",\"output_path\":\"${esc_json_slashes(out_path)}\",\"camera_count\":${devs.cameras.len()},\"mic_count\":${devs.microphones.len()},\"output_count\":${devs.outputs.len()},\"display_count\":${devs.displays.len()},\"encoders\":${std.json.encode(devs.encoders)},\"mic_attached\":${if mic_attached { "true" } else { "false" }},\"replay_passed\":${if replay_passed { "true" } else { "false" }},\"replay_encoder\":\"${esc_json_slashes(replay_encoder)}\",\"replay_dir\":\"${esc_json_slashes(replay_dir)}\",\"replay_error\":\"${esc_json_slashes(replay_err)}\",\"stream_tested\":${if stream_tested { "true" } else { "false" }},\"stream_passed\":${if stream_passed { "true" } else { "false" }},\"stream_encoder\":\"${esc_json_slashes(stream_encoder)}\",\"stream_bytes\":$stream_bytes,\"stream_frames\":$stream_frames,\"stream_dropped\":$stream_dropped,\"stream_error\":\"${esc_json_slashes(stream_err)}\",\"stream2_tested\":${if stream2_tested { "true" } else { "false" }},\"stream2_passed\":${if stream2_passed { "true" } else { "false" }},\"stream2_encoder\":\"${esc_json_slashes(stream2_encoder)}\",\"stream2_bytes\":$stream2_bytes,\"stream2_frames\":$stream2_frames,\"stream2_dropped\":$stream2_dropped,\"stream2_error\":\"${esc_json_slashes(stream2_err)}\"}")
+    let final_stats = obs_bridge.media.obs_live_stats()
+    let afps10 = std.f64.round(final_stats.active_fps * 10.0).to_i64()
+    let cpu10 = std.f64.round(final_stats.cpu_percent * 10.0).to_i64()
+    println_out("{\"passed\":true,\"dll_path\":\"${esc_json_slashes(dll_path)}\",\"frames_received\":$end_frames,\"non_black_pixels\":$non_black,\"measured_fps\":$fps_str,\"p99_ms\":$p99_str,\"encoder_used\":\"${esc_json_slashes(enc_used)}\",\"output_path\":\"${esc_json_slashes(out_path)}\",\"camera_count\":${devs.cameras.len()},\"mic_count\":${devs.microphones.len()},\"output_count\":${devs.outputs.len()},\"display_count\":${devs.displays.len()},\"window_count\":${devs.windows.len()},\"encoders\":${std.json.encode(devs.encoders)},\"mic_attached\":${if mic_attached { "true" } else { "false" }},\"desktop_audio_attached\":${if desktop_attached { "true" } else { "false" }},\"transition_passed\":${if transition_passed { "true" } else { "false" }},\"audio_filters_passed\":${if audio_filters_passed { "true" } else { "false" }},\"video_filters_passed\":${if video_filters_passed { "true" } else { "false" }},\"text_source_passed\":${if text_source_passed { "true" } else { "false" }},\"video_reconfig_passed\":${if video_reconfig_passed { "true" } else { "false" }},\"record_can_pause\":${if mid_stats.record_can_pause { "true" } else { "false" }},\"record_pause_tested\":${if record_pause_tested { "true" } else { "false" }},\"whip_registered\":${if final_stats.whip_registered { "true" } else { "false" }},\"active_fps\":${afps10 / 10}.${afps10 % 10},\"total_frames\":${final_stats.total_frames},\"lagged_frames\":${final_stats.lagged_frames},\"cpu_percent\":${cpu10 / 10}.${cpu10 % 10},\"registered_sources\":${final_stats.registered_sources},\"registered_filters\":${final_stats.registered_filters},\"registered_transitions\":${final_stats.registered_transitions},\"registered_outputs\":${final_stats.registered_outputs},\"replay_passed\":${if replay_passed { "true" } else { "false" }},\"replay_encoder\":\"${esc_json_slashes(replay_encoder)}\",\"replay_dir\":\"${esc_json_slashes(replay_dir)}\",\"replay_error\":\"${esc_json_slashes(replay_err)}\",\"stream_tested\":${if stream_tested { "true" } else { "false" }},\"stream_passed\":${if stream_passed { "true" } else { "false" }},\"stream_encoder\":\"${esc_json_slashes(stream_encoder)}\",\"stream_bytes\":$stream_bytes,\"stream_frames\":$stream_frames,\"stream_dropped\":$stream_dropped,\"stream_error\":\"${esc_json_slashes(stream_err)}\",\"stream2_tested\":${if stream2_tested { "true" } else { "false" }},\"stream2_passed\":${if stream2_passed { "true" } else { "false" }},\"stream2_encoder\":\"${esc_json_slashes(stream2_encoder)}\",\"stream2_bytes\":$stream2_bytes,\"stream2_frames\":$stream2_frames,\"stream2_dropped\":$stream2_dropped,\"stream2_error\":\"${esc_json_slashes(stream2_err)}\"}")
     0u8
 }
 

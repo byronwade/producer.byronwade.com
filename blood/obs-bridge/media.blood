@@ -169,6 +169,103 @@ pub extern service NativeWin {
         mut out_err_len: u32
     ) -> i32 = "producer_obs_live_attach_display"
     fn obs_live_set_mic_db(db: f32) -> i32 = "producer_obs_live_set_mic_db"
+    fn obs_scene_switch(
+        name: [u8],
+        abgr: u32,
+        trans: [u8],
+        duration_ms: u32
+    ) -> i32 = "producer_obs_scene_switch"
+    fn obs_live_attach_desktop(
+        dev_id: [u8],
+        mut err_buf: [u8],
+        mut out_err_len: u32
+    ) -> i32 = "producer_obs_live_attach_desktop"
+    fn obs_live_set_desktop_muted(muted: i32) -> i32 = "producer_obs_live_set_desktop_muted"
+    fn obs_live_set_desktop_db(db: f32) -> i32 = "producer_obs_live_set_desktop_db"
+    fn obs_live_desktop_db(
+        mut out_smooth_db: f32,
+        mut out_held_db: f32,
+        mut out_clipped: i32
+    ) -> i32 = "producer_obs_live_desktop_db"
+    fn obs_live_attach_window(
+        win_id: [u8],
+        mut err_buf: [u8],
+        mut out_err_len: u32
+    ) -> i32 = "producer_obs_live_attach_window"
+    fn obs_live_set_image(
+        path: [u8],
+        mut err_buf: [u8],
+        mut out_err_len: u32
+    ) -> i32 = "producer_obs_live_set_image"
+    fn obs_live_set_media(
+        path: [u8],
+        looping: i32,
+        mut err_buf: [u8],
+        mut out_err_len: u32
+    ) -> i32 = "producer_obs_live_set_media"
+    fn obs_live_set_text(
+        text: [u8],
+        mut err_buf: [u8],
+        mut out_err_len: u32
+    ) -> i32 = "producer_obs_live_set_text"
+    fn obs_live_set_source_transform(
+        kind: [u8],
+        x_1920: f32,
+        y_1080: f32,
+        scale_x: f32,
+        scale_y: f32,
+        crop_px: i32,
+        visible: i32
+    ) -> i32 = "producer_obs_live_set_source_transform"
+    fn obs_mic_set_filter(
+        kind: [u8],
+        enabled: i32,
+        mut err_buf: [u8],
+        mut out_err_len: u32
+    ) -> i32 = "producer_obs_mic_set_filter"
+    fn obs_audio_set_advanced(
+        track_idx: i32,
+        mono: i32,
+        sync_offset_ms: i32,
+        monitoring_type: i32
+    ) -> i32 = "producer_obs_audio_set_advanced"
+    fn obs_video_set_filter(
+        kind: [u8],
+        enabled: i32,
+        mut err_buf: [u8],
+        mut out_err_len: u32
+    ) -> i32 = "producer_obs_video_set_filter"
+    fn obs_record_pause(paused: i32) -> i32 = "producer_obs_record_pause"
+    fn obs_record_is_paused() -> i32 = "producer_obs_record_is_paused"
+    fn obs_video_configure(
+        width: u32,
+        height: u32,
+        fps_num: u32,
+        fps_den: u32,
+        mut err_buf: [u8],
+        mut out_err_len: u32
+    ) -> i32 = "producer_obs_video_configure"
+    fn obs_vcam_start(
+        mut err_buf: [u8],
+        mut out_err_len: u32
+    ) -> i32 = "producer_obs_vcam_start"
+    fn obs_vcam_stop() -> i32 = "producer_obs_vcam_stop"
+    fn obs_vcam_is_active() -> i32 = "producer_obs_vcam_is_active"
+    fn obs_whip_start_slot(
+        slot: i32,
+        url: [u8],
+        token: [u8],
+        enc: [u8],
+        bitrate_kbps: u32,
+        mut used_enc_buf: [u8],
+        mut out_used_enc_len: u32,
+        mut err_buf: [u8],
+        mut out_err_len: u32
+    ) -> i32 = "producer_obs_whip_start_slot"
+    fn obs_live_stats(
+        mut out_json: [u8],
+        mut out_len: u32
+    ) -> i32 = "producer_obs_live_stats"
     fn vault_save(
         state_dir: [u8],
         name: [u8],
@@ -204,7 +301,65 @@ pub struct LiveDevicesReport {
     pub microphones: Vec<LiveDevice>
     pub outputs: Vec<LiveDevice>
     pub displays: Vec<LiveDevice>
+    pub windows: Vec<LiveDevice>
     pub encoders: Vec<str>
+}
+
+@derive(std.Json)
+pub struct LiveObsStats {
+    pub active_fps: f64
+    pub avg_frame_ms: f64
+    pub lagged_frames: u32
+    pub total_frames: u32
+    pub cpu_percent: f64
+    pub video_w: u32
+    pub video_h: u32
+    pub video_fps: u32
+    pub recording: bool
+    pub recording_paused: bool
+    pub record_can_pause: bool
+    pub replay_active: bool
+    pub vcam_active: bool
+    pub active_streams: i32
+    pub total_stream_bytes: u64
+    pub total_stream_dropped: u32
+    pub active_scene: str
+    pub transition_kind: str
+    pub transition_ms: u32
+    pub registered_sources: u64
+    pub registered_filters: u64
+    pub registered_transitions: u64
+    pub registered_outputs: u64
+    pub whip_registered: bool
+}
+
+pub fn empty_live_stats() -> LiveObsStats {
+    LiveObsStats {
+        active_fps: 0.0
+        avg_frame_ms: 0.0
+        lagged_frames: 0
+        total_frames: 0
+        cpu_percent: 0.0
+        video_w: 1280
+        video_h: 720
+        video_fps: 30
+        recording: false
+        recording_paused: false
+        record_can_pause: false
+        replay_active: false
+        vcam_active: false
+        active_streams: 0
+        total_stream_bytes: 0
+        total_stream_dropped: 0
+        active_scene: ""
+        transition_kind: "fade_transition"
+        transition_ms: 300
+        registered_sources: 0
+        registered_filters: 0
+        registered_transitions: 0
+        registered_outputs: 0
+        whip_registered: false
+    }
 }
 
 @derive(std.Json)
@@ -218,7 +373,7 @@ pub struct LiveStreamStats {
 }
 
 pub fn empty_live_devices() -> LiveDevicesReport {
-    LiveDevicesReport { cameras: [], microphones: [], outputs: [], displays: [], encoders: [] }
+    LiveDevicesReport { cameras: [], microphones: [], outputs: [], displays: [], windows: [], encoders: [] }
 }
 
 pub struct RgbaImage {
@@ -648,6 +803,193 @@ pub fn obs_live_attach_display(device_id: str) -> Result<(), str> needs { Native
 
 pub fn obs_live_set_mic_db(db: f32) -> bool needs { NativeWin } {
     NativeWin.obs_live_set_mic_db(db) != 0
+}
+
+pub fn obs_live_scene_switch(name: str, abgr: u32, trans: str, duration_ms: u32) -> bool needs { NativeWin } {
+    let nb = std.bytes.of_str(name)
+    let tb = std.bytes.of_str(trans)
+    NativeWin.obs_scene_switch(nb.view_of(), abgr, tb.view_of(), duration_ms) != 0
+}
+
+pub fn obs_live_attach_desktop(device_id: str) -> Result<(), str> needs { NativeWin } {
+    let db = std.bytes.of_str(device_id)
+    let err_buf = Vec.filled<u8>(512, 0)
+    let err_len: u32 = 0
+    let rc = NativeWin.obs_live_attach_desktop(db.view_of(), mut err_buf.items.slice_mut(0, 512), mut err_len)
+    if rc == 1 { return .Ok(()) }
+    let en = std.num.min<u64>(err_len.to_u64(), 512)
+    let msg = std.text.from_utf8_slice(err_buf.slice(0, en).view_of()) catch { _ => "Failed to attach desktop audio." }
+    .Err(if msg.len() > 0 { msg } else { "Failed to attach desktop audio." })
+}
+
+pub fn obs_live_set_desktop_muted(muted: bool) -> bool needs { NativeWin } {
+    NativeWin.obs_live_set_desktop_muted(if muted { 1 } else { 0 }) != 0
+}
+
+pub fn obs_live_set_desktop_db(db: f32) -> bool needs { NativeWin } {
+    NativeWin.obs_live_set_desktop_db(db) != 0
+}
+
+pub fn obs_live_desktop_db() -> Option<(f32, f32, bool)> needs { NativeWin } {
+    let smooth: f32 = -60.0
+    let held: f32 = -60.0
+    let clipped: i32 = 0
+    if NativeWin.obs_live_desktop_db(mut smooth, mut held, mut clipped) == 0 {
+        return .None
+    }
+    .Some((smooth, held, clipped != 0))
+}
+
+pub fn obs_live_attach_window(window_id: str) -> Result<(), str> needs { NativeWin } {
+    let wb = std.bytes.of_str(window_id)
+    let err_buf = Vec.filled<u8>(512, 0)
+    let err_len: u32 = 0
+    let rc = NativeWin.obs_live_attach_window(wb.view_of(), mut err_buf.items.slice_mut(0, 512), mut err_len)
+    if rc == 1 { return .Ok(()) }
+    let en = std.num.min<u64>(err_len.to_u64(), 512)
+    let msg = std.text.from_utf8_slice(err_buf.slice(0, en).view_of()) catch { _ => "Failed to attach window capture." }
+    .Err(if msg.len() > 0 { msg } else { "Failed to attach window capture." })
+}
+
+pub fn obs_live_set_image(path: str) -> Result<(), str> needs { NativeWin } {
+    let pb = std.bytes.of_str(path)
+    let err_buf = Vec.filled<u8>(512, 0)
+    let err_len: u32 = 0
+    let rc = NativeWin.obs_live_set_image(pb.view_of(), mut err_buf.items.slice_mut(0, 512), mut err_len)
+    if rc == 1 { return .Ok(()) }
+    let en = std.num.min<u64>(err_len.to_u64(), 512)
+    let msg = std.text.from_utf8_slice(err_buf.slice(0, en).view_of()) catch { _ => "Failed to set image overlay." }
+    .Err(if msg.len() > 0 { msg } else { "Failed to set image overlay." })
+}
+
+pub fn obs_live_set_media(path: str, looping: bool) -> Result<(), str> needs { NativeWin } {
+    let pb = std.bytes.of_str(path)
+    let err_buf = Vec.filled<u8>(512, 0)
+    let err_len: u32 = 0
+    let rc = NativeWin.obs_live_set_media(pb.view_of(), if looping { 1 } else { 0 }, mut err_buf.items.slice_mut(0, 512), mut err_len)
+    if rc == 1 { return .Ok(()) }
+    let en = std.num.min<u64>(err_len.to_u64(), 512)
+    let msg = std.text.from_utf8_slice(err_buf.slice(0, en).view_of()) catch { _ => "Failed to set media source." }
+    .Err(if msg.len() > 0 { msg } else { "Failed to set media source." })
+}
+
+pub fn obs_live_set_text(text: str) -> Result<(), str> needs { NativeWin } {
+    let tb = std.bytes.of_str(text)
+    let err_buf = Vec.filled<u8>(512, 0)
+    let err_len: u32 = 0
+    let rc = NativeWin.obs_live_set_text(tb.view_of(), mut err_buf.items.slice_mut(0, 512), mut err_len)
+    if rc == 1 { return .Ok(()) }
+    let en = std.num.min<u64>(err_len.to_u64(), 512)
+    let msg = std.text.from_utf8_slice(err_buf.slice(0, en).view_of()) catch { _ => "Failed to set text overlay." }
+    .Err(if msg.len() > 0 { msg } else { "Failed to set text overlay." })
+}
+
+pub fn obs_live_set_source_transform(kind: str, x_1920: f32, y_1080: f32, scale_x: f32, scale_y: f32, crop_px: i32, visible: bool) -> bool needs { NativeWin } {
+    let kb = std.bytes.of_str(kind)
+    NativeWin.obs_live_set_source_transform(kb.view_of(), x_1920, y_1080, scale_x, scale_y, crop_px, if visible { 1 } else { 0 }) != 0
+}
+
+pub fn obs_live_mic_set_filter(kind: str, enabled: bool) -> Result<(), str> needs { NativeWin } {
+    let kb = std.bytes.of_str(kind)
+    let err_buf = Vec.filled<u8>(512, 0)
+    let err_len: u32 = 0
+    let rc = NativeWin.obs_mic_set_filter(kb.view_of(), if enabled { 1 } else { 0 }, mut err_buf.items.slice_mut(0, 512), mut err_len)
+    if rc == 1 { return .Ok(()) }
+    let en = std.num.min<u64>(err_len.to_u64(), 512)
+    let msg = std.text.from_utf8_slice(err_buf.slice(0, en).view_of()) catch { _ => "Failed to update audio filter." }
+    .Err(if msg.len() > 0 { msg } else { "Failed to update audio filter." })
+}
+
+pub fn obs_live_audio_set_advanced(track_idx: i32, mono: bool, sync_offset_ms: i32, monitoring_type: i32) -> bool needs { NativeWin } {
+    NativeWin.obs_audio_set_advanced(track_idx, if mono { 1 } else { 0 }, sync_offset_ms, monitoring_type) != 0
+}
+
+pub fn obs_live_video_set_filter(kind: str, enabled: bool) -> Result<(), str> needs { NativeWin } {
+    let kb = std.bytes.of_str(kind)
+    let err_buf = Vec.filled<u8>(512, 0)
+    let err_len: u32 = 0
+    let rc = NativeWin.obs_video_set_filter(kb.view_of(), if enabled { 1 } else { 0 }, mut err_buf.items.slice_mut(0, 512), mut err_len)
+    if rc == 1 { return .Ok(()) }
+    let en = std.num.min<u64>(err_len.to_u64(), 512)
+    let msg = std.text.from_utf8_slice(err_buf.slice(0, en).view_of()) catch { _ => "Failed to update video filter." }
+    .Err(if msg.len() > 0 { msg } else { "Failed to update video filter." })
+}
+
+pub fn obs_live_record_pause(paused: bool) -> bool needs { NativeWin } {
+    NativeWin.obs_record_pause(if paused { 1 } else { 0 }) != 0
+}
+
+pub fn obs_live_record_is_paused() -> bool needs { NativeWin } {
+    NativeWin.obs_record_is_paused() != 0
+}
+
+pub fn obs_live_video_configure(width: u32, height: u32, fps_num: u32, fps_den: u32) -> Result<(), str> needs { NativeWin } {
+    let err_buf = Vec.filled<u8>(512, 0)
+    let err_len: u32 = 0
+    let rc = NativeWin.obs_video_configure(width, height, fps_num, fps_den, mut err_buf.items.slice_mut(0, 512), mut err_len)
+    if rc == 1 { return .Ok(()) }
+    let en = std.num.min<u64>(err_len.to_u64(), 512)
+    let msg = std.text.from_utf8_slice(err_buf.slice(0, en).view_of()) catch { _ => "Failed to reconfigure OBS video." }
+    .Err(if msg.len() > 0 { msg } else { "Failed to reconfigure OBS video." })
+}
+
+pub fn obs_live_vcam_start() -> Result<(), str> needs { NativeWin } {
+    let err_buf = Vec.filled<u8>(512, 0)
+    let err_len: u32 = 0
+    let rc = NativeWin.obs_vcam_start(mut err_buf.items.slice_mut(0, 512), mut err_len)
+    if rc == 1 { return .Ok(()) }
+    let en = std.num.min<u64>(err_len.to_u64(), 512)
+    let msg = std.text.from_utf8_slice(err_buf.slice(0, en).view_of()) catch { _ => "Virtual Camera unavailable." }
+    .Err(if msg.len() > 0 { msg } else { "Virtual Camera unavailable." })
+}
+
+pub fn obs_live_vcam_stop() -> bool needs { NativeWin } {
+    NativeWin.obs_vcam_stop() != 0
+}
+
+pub fn obs_live_vcam_is_active() -> bool needs { NativeWin } {
+    NativeWin.obs_vcam_is_active() != 0
+}
+
+pub fn obs_live_whip_start_slot(slot: i32, url: str, token: str, encoder_id: str, bitrate_kbps: u32) -> Result<str, str> needs { NativeWin } {
+    let ub = std.bytes.of_str(url)
+    let tb = std.bytes.of_str(token)
+    let eb = std.bytes.of_str(encoder_id)
+    let used_buf = Vec.filled<u8>(64, 0)
+    let used_len: u32 = 0
+    let err_buf = Vec.filled<u8>(512, 0)
+    let err_len: u32 = 0
+    let rc = NativeWin.obs_whip_start_slot(
+        slot,
+        ub.view_of(),
+        tb.view_of(),
+        eb.view_of(),
+        bitrate_kbps,
+        mut used_buf.items.slice_mut(0, 64),
+        mut used_len,
+        mut err_buf.items.slice_mut(0, 512),
+        mut err_len
+    )
+    if rc == 1 {
+        let un = std.num.min<u64>(used_len.to_u64(), 64)
+        let enc = std.text.from_utf8_slice(used_buf.slice(0, un).view_of()) catch { _ => encoder_id.clone() }
+        return .Ok(enc)
+    }
+    let en = std.num.min<u64>(err_len.to_u64(), 512)
+    let msg = std.text.from_utf8_slice(err_buf.slice(0, en).view_of()) catch { _ => "WHIP stream failed to start." }
+    .Err(if msg.len() > 0 { msg } else { "WHIP stream failed to start." })
+}
+
+pub fn obs_live_stats() -> LiveObsStats needs { NativeWin } {
+    let buf = Vec.filled<u8>(4096, 0)
+    let out_len: u32 = 0
+    let rc = NativeWin.obs_live_stats(mut buf.items.slice_mut(0, 4096), mut out_len)
+    if rc == 0 || out_len == 0 {
+        return empty_live_stats()
+    }
+    let n = std.num.min<u64>(out_len.to_u64(), 4096)
+    let raw = std.text.from_utf8_slice(buf.slice(0, n).view_of()) catch { _ => return empty_live_stats() }
+    std.json.decode<LiveObsStats>(raw) catch { _ => empty_live_stats() }
 }
 
 pub fn vault_save(state_dir: str, name: str, secret: str) -> Result<(), str> needs { NativeWin } {

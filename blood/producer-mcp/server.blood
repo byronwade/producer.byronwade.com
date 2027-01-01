@@ -264,7 +264,7 @@ priv fn call_tool(mut s: Server, name: str, args: std.json.Cursor) -> str needs 
             let mode_str = if s.live_obs { "live" } else { "mock" }
             if s.live_obs {
                 let tint: u32 = if nm == "Camera A" { 0xFF4A2E20u32 } else if nm == "BRB" { 0xFF283A2Eu32 } else { 0xFF42322Au32 }
-                let _ = obs_bridge.media.obs_live_set_color(tint)
+                let _ = obs_bridge.media.obs_live_scene_switch(nm, tint, "fade_transition", 250)
             }
             tool_ok("{\"session_mode\":\"$mode_str\",\"active_scene\":${json_esc(s.active_scene)}}")
         }
@@ -272,7 +272,10 @@ priv fn call_tool(mut s: Server, name: str, args: std.json.Cursor) -> str needs 
             if s.live_obs {
                 let frames = obs_bridge.media.obs_live_frame_seq()
                 let devs = obs_bridge.media.obs_live_list_devices()
-                tool_ok("{\"backend\":\"blood-hybrid\",\"session_mode\":\"live\",\"state_dir\":${json_esc(s.state_dir)},\"active_scene\":${json_esc(s.active_scene)},\"scene_count\":${s.scenes.len()},\"recording\":${if s.recording { "true" } else { "false" }},\"workflow_count\":${s.workflows.len()},\"film_version\":${s.film_doc.version},\"frames_received\":$frames,\"last_recording_path\":${json_esc(s.last_recording_path)},\"encoder_used\":${json_esc(s.last_encoder_used)},\"devices\":{\"camera_count\":${devs.cameras.len()},\"mic_count\":${devs.microphones.len()},\"output_count\":${devs.outputs.len()},\"display_count\":${devs.displays.len()},\"encoders\":${std.json.encode(devs.encoders)}}}")
+                let ls = obs_bridge.media.obs_live_stats()
+                let afps10 = std.f64.round(ls.active_fps * 10.0).to_i64()
+                let cpu10 = std.f64.round(ls.cpu_percent * 10.0).to_i64()
+                tool_ok("{\"backend\":\"blood-hybrid\",\"session_mode\":\"live\",\"state_dir\":${json_esc(s.state_dir)},\"active_scene\":${json_esc(s.active_scene)},\"scene_count\":${s.scenes.len()},\"recording\":${if s.recording { "true" } else { "false" }},\"workflow_count\":${s.workflows.len()},\"film_version\":${s.film_doc.version},\"frames_received\":$frames,\"active_fps\":${afps10 / 10}.${afps10 % 10},\"lagged_frames\":${ls.lagged_frames},\"cpu_percent\":${cpu10 / 10}.${cpu10 % 10},\"whip_registered\":${if ls.whip_registered { "true" } else { "false" }},\"registered_transitions\":${ls.registered_transitions},\"registered_filters\":${ls.registered_filters},\"registered_outputs\":${ls.registered_outputs},\"last_recording_path\":${json_esc(s.last_recording_path)},\"encoder_used\":${json_esc(s.last_encoder_used)},\"devices\":{\"camera_count\":${devs.cameras.len()},\"mic_count\":${devs.microphones.len()},\"output_count\":${devs.outputs.len()},\"display_count\":${devs.displays.len()},\"window_count\":${devs.windows.len()},\"encoders\":${std.json.encode(devs.encoders)}}}")
             } else {
                 tool_ok("{\"backend\":\"blood-hybrid\",\"session_mode\":\"mock\",\"state_dir\":${json_esc(s.state_dir)},\"active_scene\":${json_esc(s.active_scene)},\"scene_count\":${s.scenes.len()},\"recording\":${if s.recording { "true" } else { "false" }},\"workflow_count\":${s.workflows.len()},\"film_version\":${s.film_doc.version}}")
             }

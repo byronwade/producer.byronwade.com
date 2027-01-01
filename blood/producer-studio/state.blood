@@ -351,6 +351,22 @@ pub enum Msg {
     SelectLiveDisplay { idx: u64 }
     ToggleReplayBuffer
     SaveInstantReplay
+    ToggleStudioMode
+    ExecuteStudioTransition
+    CycleTransitionDuration
+    ToggleRecordPause
+    ToggleVirtualCam
+    SelectLiveDesktop { idx: u64 }
+    SelectLiveWindow { idx: u64 }
+    ToggleLiveLowerThird
+    ToggleMicFilter { kind: str }
+    ToggleVideoFilter { kind: str }
+    ToggleAudioMono { idx: u64 }
+    StepMicSyncMs { delta: i32 }
+    CycleAudioMonitor { idx: u64 }
+    SelectStreamSlot { idx: u64 }
+    ToggleStreamSlotEnabled { idx: u64 }
+    ToggleStreamSlotProtocol
     SetCountdown { which: str, secs: u32 }
     ToggleSoundboardEnabled
     ToggleReconnectCamera
@@ -453,6 +469,66 @@ pub fn LaunchOpts.default() -> LaunchOpts {
         obs_live_rtmp_key: ""
         obs_live_rtmp_url2: ""
         obs_live_rtmp_key2: ""
+    }
+}
+
+pub fn map_transition_kind(name: str) -> str {
+    if name == "Cut" { "cut_transition" }
+    else if name == "Swipe" { "swipe_transition" }
+    else if name == "Slide" { "slide_transition" }
+    else if name == "Luma Wipe" { "wipe_transition" }
+    else if name == "Fade to Color" { "fade_to_color_transition" }
+    else { "fade_transition" }
+}
+
+pub fn rec_dims_for_height(h: u32) -> (u32, u32) {
+    if h == 720 { (1280, 720) }
+    else if h == 1440 { (2560, 1440) }
+    else if h == 2160 { (3840, 2160) }
+    else { (1920, 1080) }
+}
+
+priv fn rec_bitrate_kbps_state(height: u32, fps: u32, detail: str) -> u32 {
+    let base: u32 = if height == 720 { 7500 }
+        else if height == 1440 { 24000 }
+        else if height == 2160 { 45000 }
+        else { 12000 }
+    if fps > 30 {
+        base = base * 3 / 2
+    }
+    let val: u32 = if detail == "small" { base / 2 }
+        else if detail == "best" { base * 2 }
+        else { base }
+    ((val + 50) / 100) * 100
+}
+
+priv fn map_obs_filter_id(name: str) -> str {
+    if name == "Chroma Key" { "chroma_key" }
+    else if name == "Color Correction" { "color_correction" }
+    else if name == "Sharpen" { "sharpen" }
+    else if name == "Crop/Pad" { "crop_pad" }
+    else { "" }
+}
+
+priv fn sync_source_transform_obs(s: AppState, si: u64, src_idx: u64) needs { obs_bridge.media.NativeWin } {
+    if !s.obs_live_active || si >= s.store.scenes.len() || src_idx >= s.store.scenes[si].sources.len() { return }
+    let src = s.store.scenes[si].sources[src_idx]
+    let _ = obs_bridge.media.obs_live_set_source_transform(src.kind, src.x, src.y, src.scale, src.scale, src.crop_px.to_i32(), src.visible)
+}
+
+priv fn sync_active_slot_from_fields(mut s: AppState) {
+    let si = s.stream_slot_idx % 4
+    s.stream_slot_service[si] = s.stream_service.clone()
+    let typed = s.stream_url_field.value.trim().clone()
+    if typed.len() > 0 { s.stream_slot_url[si] = typed }
+    if s.stream_key_editing && s.stream_key_field.value.trim().len() > 0 {
+        let entered = s.stream_key_field.value.trim().clone()
+        s.stream_key_secret = entered.clone()
+        s.stream_slot_secret[si] = entered
+        s.stream_key_field.set("")
+        s.stream_key_editing = false
+    } else if s.stream_key_secret.trim().len() > 0 {
+        s.stream_slot_secret[si] = s.stream_key_secret.trim().clone()
     }
 }
 
@@ -809,6 +885,40 @@ pub struct AppState {
     pub stream_dropped_frames: u32
     pub stream_encoder_used: str
     pub sound_pad_msg: str
+    pub obs_studio_mode: bool
+    pub preview_scene_idx: u64
+    pub transition_ms: u32
+    pub selected_desktop_idx: u64
+    pub selected_window_idx: u64
+    pub obs_live_desktop_db: f32
+    pub obs_live_desktop_held_db: f32
+    pub obs_live_desktop_clipped: bool
+    pub live_lower_third_on: bool
+    pub obs_record_paused: bool
+    pub obs_vcam_active: bool
+    pub live_stats: obs_bridge.media.LiveObsStats
+    pub mic_flt_rnnoise: bool
+    pub mic_flt_gate: bool
+    pub mic_flt_comp: bool
+    pub mic_flt_limiter: bool
+    pub mic_mono: bool
+    pub mic_sync_ms: i32
+    pub mic_monitor_mode: i32
+    pub desk_mono: bool
+    pub desk_monitor_mode: i32
+    pub vid_flt_chroma: bool
+    pub vid_flt_color: bool
+    pub vid_flt_sharpen: bool
+    pub stream_slot_idx: u64
+    pub stream_slot_enabled: Vec<bool>
+    pub stream_slot_service: Vec<str>
+    pub stream_slot_protocol: Vec<str>
+    pub stream_slot_url: Vec<str>
+    pub stream_slot_secret: Vec<str>
+    pub stream_slot_vault: Vec<bool>
+    pub stream_slot_bytes: Vec<u64>
+    pub stream_slot_dropped: Vec<u64>
+    pub stream_slot_active: Vec<bool>
 
     // Video Scopes & Lab
     pub scope_layout: ScopeLayout
@@ -1169,6 +1279,50 @@ pub fn init_state(opts: LaunchOpts, live_probe: bool) -> AppState needs { obs_br
         stream_dropped_frames: 0
         stream_encoder_used: ""
         sound_pad_msg: ""
+        obs_studio_mode: false
+        preview_scene_idx: 0
+        transition_ms: 300
+        selected_desktop_idx: 0
+        selected_window_idx: 0
+        obs_live_desktop_db: -60.0
+        obs_live_desktop_held_db: -60.0
+        obs_live_desktop_clipped: false
+        live_lower_third_on: false
+        obs_record_paused: false
+        obs_vcam_active: false
+        live_stats: obs_bridge.media.empty_live_stats()
+        mic_flt_rnnoise: false
+        mic_flt_gate: false
+        mic_flt_comp: false
+        mic_flt_limiter: false
+        mic_mono: false
+        mic_sync_ms: 0
+        mic_monitor_mode: 0
+        desk_mono: false
+        desk_monitor_mode: 0
+        vid_flt_chroma: false
+        vid_flt_color: false
+        vid_flt_sharpen: false
+        stream_slot_idx: 0
+        stream_slot_enabled: [true, false, false, false]
+        stream_slot_service: ["YouTube", "Twitch", "Kick", "Other"]
+        stream_slot_protocol: ["rtmp", "rtmp", "rtmp", "whip"]
+        stream_slot_url: [
+            "rtmps://a.rtmps.youtube.com:443/live2",
+            "rtmp://live.twitch.tv/app",
+            "rtmps://fa723fc1b171.global-contribute.live-video.net/app",
+            "https://example.invalid/whip"
+        ]
+        stream_slot_secret: ["", "", "", ""]
+        stream_slot_vault: [
+            obs_bridge.media.vault_exists(state_dir, "YouTube"),
+            obs_bridge.media.vault_exists(state_dir, "Twitch"),
+            obs_bridge.media.vault_exists(state_dir, "Kick"),
+            obs_bridge.media.vault_exists(state_dir, "Other")
+        ]
+        stream_slot_bytes: [0, 0, 0, 0]
+        stream_slot_dropped: [0, 0, 0, 0]
+        stream_slot_active: [false, false, false, false]
         scope_layout: .Four
         scope_pattern: .RgbBars75
         scope_full_range: true
@@ -1452,6 +1606,7 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
             push_scene_undo(mut s)
             s.store.scenes[si].sources[s.scene_source_idx].x = std.num.clamp<f32>(s.store.scenes[si].sources[s.scene_source_idx].x + dx, -960.0, 1920.0)
             s.store.scenes[si].sources[s.scene_source_idx].y = std.num.clamp<f32>(s.store.scenes[si].sources[s.scene_source_idx].y + dy, -540.0, 1080.0)
+            sync_source_transform_obs(s, si, s.scene_source_idx)
             s.store.revision += 1
             persist_store(s)
         }
@@ -1462,6 +1617,7 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
             push_scene_undo(mut s)
             let cur = s.store.scenes[si].sources[s.scene_source_idx].scale
             s.store.scenes[si].sources[s.scene_source_idx].scale = std.f32.round(std.num.clamp<f32>(cur + delta, 0.1, 2.5) * 100.0) / 100.0
+            sync_source_transform_obs(s, si, s.scene_source_idx)
             s.store.revision += 1
             persist_store(s)
         }
@@ -1472,6 +1628,7 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
             push_scene_undo(mut s)
             let cur = s.store.scenes[si].sources[s.scene_source_idx].crop_px.to_i32()
             s.store.scenes[si].sources[s.scene_source_idx].crop_px = std.num.clamp<i32>(cur + delta, 0, 240).to_u32()
+            sync_source_transform_obs(s, si, s.scene_source_idx)
             s.store.revision += 1
             persist_store(s)
         }
@@ -1484,6 +1641,7 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
             s.store.scenes[si].sources[s.scene_source_idx].y = 0.0
             s.store.scenes[si].sources[s.scene_source_idx].scale = 1.0
             s.store.scenes[si].sources[s.scene_source_idx].crop_px = 0
+            sync_source_transform_obs(s, si, s.scene_source_idx)
             s.store.revision += 1
             persist_store(s)
         }
@@ -1497,6 +1655,7 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
             s.store.scenes[si].sources[s.scene_source_idx].y = if is_txt { 820.0 } else { 0.0 }
             s.store.scenes[si].sources[s.scene_source_idx].scale = 1.0
             s.store.scenes[si].sources[s.scene_source_idx].crop_px = 0
+            sync_source_transform_obs(s, si, s.scene_source_idx)
             s.store.revision += 1
             persist_store(s)
         }
@@ -1680,10 +1839,11 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
                     let _ = std.sys.Fs.make_dir_all(rec_dir) catch { _ => {} }
                     let ext = if s.rec_file == "mp4" || s.rec_file == "hybrid_mp4" { "mp4" } else if s.rec_file == "mov" { "mov" } else { "mkv" }
                     let out_path = std.path.join(rec_dir, "take-${s.store.revision + 1}.$ext")
-                    let br: u32 = if s.rec_detail == "best" { 18000 } else if s.rec_detail == "small" { 4000 } else { 8000 }
+                    let br = rec_bitrate_kbps_state(s.rec_height, s.rec_fps, s.rec_detail)
                     match obs_bridge.media.obs_live_record_start(out_path, s.rec_encoder, br) {
                         .Ok(used_enc) => {
                             s.store.recording = true
+                            s.obs_record_paused = false
                             s.store.revision += 1
                             s.last_recording_path = out_path.clone()
                             s.store.activity_log.push("Started live OBS recording ($used_enc) -> $out_path")
@@ -1692,6 +1852,7 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
                         }
                         .Err(e) => {
                             s.store.recording = false
+                            s.obs_record_paused = false
                             set_toast(mut s, e, true)
                         }
                     }
@@ -1699,6 +1860,7 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
                     match obs_bridge.media.obs_live_record_stop() {
                         .Ok(()) => {
                             s.store.recording = false
+                            s.obs_record_paused = false
                             s.store.revision += 1
                             s.store.activity_log.push("Saved live OBS recording: ${s.last_recording_path}")
                             persist_store(s)
@@ -1706,6 +1868,7 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
                         }
                         .Err(e) => {
                             s.store.recording = false
+                            s.obs_record_paused = false
                             set_toast(mut s, e, true)
                         }
                     }
@@ -1720,49 +1883,73 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
         .ToggleLive => {
             if s.obs_live_active {
                 if s.store.streaming {
-                    let _ = obs_bridge.media.obs_live_stream_stop()
+                    let _ = obs_bridge.media.obs_live_stream_stop_all()
                     s.store.streaming = false
                     s.stream_total_bytes = 0
                     s.stream_dropped_frames = 0
                     s.stream_encoder_used = ""
+                    for si in 0..4u64 {
+                        s.stream_slot_active[si] = false
+                        s.stream_slot_bytes[si] = 0
+                        s.stream_slot_dropped[si] = 0
+                    }
                     s.store.revision += 1
                     persist_store(s)
-                    set_toast(mut s, "Live RTMP stream ended.", false)
+                    set_toast(mut s, "Stopped all live stream destinations.", false)
                 } else {
-                    let typed_url = s.stream_url_field.value.trim().clone()
-                    let url = if typed_url.len() > 0 { typed_url } else { stream_service_url_default(s.stream_service) }
-                    let key = ""
-                    if s.stream_key_editing && s.stream_key_field.value.trim().len() > 0 {
-                        key = s.stream_key_field.value.trim().clone()
-                        s.stream_key_secret = key.clone()
-                        s.stream_key_field.set("")
-                        s.stream_key_editing = false
-                    } else if s.stream_key_secret.trim().len() > 0 {
-                        key = s.stream_key_secret.trim().clone()
-                    } else if s.stream_key_saved_vault {
-                        key = obs_bridge.media.vault_load(s.state_dir, s.stream_service) ?? ""
-                    }
-                    if url.len() == 0 {
-                        set_toast(mut s, "Enter an rtmp:// or rtmps:// server URL first.", true)
-                    } else if key.len() == 0 {
-                        set_toast(mut s, "Enter a stream key in Settings -> Streaming (masked, DPAPI Vault or memory only).", true)
-                    } else {
-                        match obs_bridge.media.obs_live_stream_start(url, key, s.rec_encoder, 4500) {
+                    sync_active_slot_from_fields(mut s)
+                    let started_count: u32 = 0
+                    let first_enc = ""
+                    let last_err = ""
+                    for si in 0..4u64 {
+                        if !s.stream_slot_enabled[si] { continue }
+                        let svc = s.stream_slot_service[si].clone()
+                        let proto = s.stream_slot_protocol[si].clone()
+                        let raw_url = s.stream_slot_url[si].trim().clone()
+                        let url = if raw_url.len() > 0 { raw_url } else { stream_service_url_default(svc) }
+                        let key = s.stream_slot_secret[si].trim().clone()
+                        if key.len() == 0 && s.stream_slot_vault[si] {
+                            key = obs_bridge.media.vault_load(s.state_dir, svc) ?? ""
+                        }
+                        if url.len() == 0 {
+                            last_err = "Slot ${si + 1}: enter a server URL first."
+                            continue
+                        }
+                        if proto == "rtmp" && key.len() == 0 {
+                            last_err = "Slot ${si + 1} ($svc): enter a stream key in Settings -> Streaming."
+                            continue
+                        }
+                        let res = if proto == "whip" {
+                            obs_bridge.media.obs_live_whip_start_slot(si.to_i32(), url, key, s.rec_encoder, 4500)
+                        } else {
+                            obs_bridge.media.obs_live_stream_start_slot(si.to_i32(), url, key, s.rec_encoder, 4500)
+                        }
+                        match res {
                             .Ok(used_enc) => {
-                                s.store.streaming = true
-                                s.stream_encoder_used = used_enc.clone()
-                                s.stream_total_bytes = 0
-                                s.stream_dropped_frames = 0
-                                s.store.revision += 1
-                                s.store.activity_log.push("Started live RTMP stream ($used_enc) to ${s.stream_service}")
-                                persist_store(s)
-                                set_toast(mut s, "Live RTMP stream active ($used_enc).", false)
+                                s.stream_slot_active[si] = true
+                                s.stream_slot_bytes[si] = 0
+                                s.stream_slot_dropped[si] = 0
+                                if first_enc.len() == 0 { first_enc = used_enc.clone() }
+                                started_count += 1
+                                s.store.activity_log.push("Started live $proto slot ${si + 1} ($used_enc) -> $svc")
                             }
                             .Err(e) => {
-                                s.store.streaming = false
-                                set_toast(mut s, e, true)
+                                s.stream_slot_active[si] = false
+                                last_err = e
                             }
                         }
+                    }
+                    if started_count > 0 {
+                        s.store.streaming = true
+                        s.stream_encoder_used = first_enc.clone()
+                        s.stream_total_bytes = 0
+                        s.stream_dropped_frames = 0
+                        s.store.revision += 1
+                        persist_store(s)
+                        set_toast(mut s, "Live on $started_count destination(s) ($first_enc).", false)
+                    } else {
+                        s.store.streaming = false
+                        set_toast(mut s, if last_err.len() > 0 { last_err } else { "Enable at least one destination in Settings -> Streaming." }, true)
                     }
                 }
             } else {
@@ -1784,18 +1971,32 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
                 s.obs_live_active = false
                 s.obs_live_frame_seq = 0
                 s.store.recording = false
+                s.obs_record_paused = false
                 s.store.streaming = false
                 s.obs_replay_active = false
+                s.obs_vcam_active = false
                 s.stream_total_bytes = 0
                 s.stream_dropped_frames = 0
                 s.stream_encoder_used = ""
+                for si in 0..4u64 {
+                    s.stream_slot_active[si] = false
+                    s.stream_slot_bytes[si] = 0
+                    s.stream_slot_dropped[si] = 0
+                }
                 s.live_devices = obs_bridge.media.empty_live_devices()
+                s.live_stats = obs_bridge.media.empty_live_stats()
                 s.selected_mic_idx = 0
                 s.selected_cam_idx = 0
                 s.selected_display_idx = 0
+                s.selected_desktop_idx = 0
+                s.selected_window_idx = 0
                 s.obs_live_mic_db = -60.0
                 s.obs_live_mic_held_db = -60.0
                 s.obs_live_mic_clipped = false
+                s.obs_live_desktop_db = -60.0
+                s.obs_live_desktop_held_db = -60.0
+                s.obs_live_desktop_clipped = false
+                s.live_lower_third_on = false
                 s.obs_live_status = "Studio test backend · synthetic media"
                 set_toast(mut s, "Stopped live OBS engine; returned to safe synthetic mode.", false)
             } else {
@@ -1804,13 +2005,17 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
                         s.obs_live_active = true
                         s.obs_live_frame_seq = 0
                         s.live_devices = obs_bridge.media.obs_live_list_devices()
+                        s.live_stats = obs_bridge.media.obs_live_stats()
                         s.selected_mic_idx = 0
                         s.selected_cam_idx = 0
                         s.selected_display_idx = 0
+                        s.selected_desktop_idx = 0
+                        s.selected_window_idx = 0
                         let _ = obs_bridge.media.obs_live_attach_mic("default")
                         let _ = obs_bridge.media.obs_live_set_mic_muted(s.mic_muted)
+                        let _ = obs_bridge.media.obs_live_attach_desktop("default")
                         s.obs_live_status = "Live OBS ${s.hw.obs.version_string} · D3D11 + 48kHz"
-                        set_toast(mut s, "Live OBS ${s.hw.obs.version_string} session started (${s.live_devices.microphones.len()} mics, ${s.live_devices.cameras.len()} cams).", false)
+                        set_toast(mut s, "Live OBS ${s.hw.obs.version_string} session started (${s.live_devices.microphones.len()} mics, ${s.live_devices.cameras.len()} cams, ${s.live_devices.displays.len()} displays, ${s.live_devices.windows.len()} windows).", false)
                     }
                     .Err(msg) => {
                         s.obs_live_active = false
@@ -1920,15 +2125,26 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
         }
         .SelectObsScene { idx } => {
             if idx < s.store.scenes.len() {
-                s.obs_scene_idx = idx
-                s.scene_source_idx = 0
-                s.store.active_scene_id = s.store.scenes[idx].id.clone()
-                s.store.revision += 1
-                if s.obs_live_active {
-                    let tint: u32 = if idx % 3 == 0 { 0xFF42322Au32 } else if idx % 3 == 1 { 0xFF4A2E20u32 } else { 0xFF283A2Eu32 }
-                    let _ = obs_bridge.media.obs_live_set_color(tint)
+                if s.obs_studio_mode {
+                    s.preview_scene_idx = idx
+                    set_toast(mut s, "Previewing: ${s.store.scenes[idx].name}", false)
+                } else {
+                    s.obs_scene_idx = idx
+                    s.preview_scene_idx = idx
+                    s.scene_source_idx = 0
+                    s.store.active_scene_id = s.store.scenes[idx].id.clone()
+                    s.store.revision += 1
+                    if s.obs_live_active {
+                        let tint: u32 = if idx % 3 == 0 { 0xFF42322Au32 } else if idx % 3 == 1 { 0xFF4A2E20u32 } else { 0xFF283A2Eu32 }
+                        let _ = obs_bridge.media.obs_live_scene_switch(
+                            s.store.scenes[idx].name,
+                            tint,
+                            map_transition_kind(s.store.transition_name),
+                            s.transition_ms
+                        )
+                    }
+                    persist_store(s)
                 }
-                persist_store(s)
             }
         }
         .AddObsScene => {
@@ -1951,6 +2167,7 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
                 push_scene_undo(mut s)
                 s.store.scenes[s.obs_scene_idx].sources[idx].visible = !s.store.scenes[s.obs_scene_idx].sources[idx].visible
                 s.store.revision += 1
+                sync_source_transform_obs(s, s.obs_scene_idx, idx)
                 persist_store(s)
             }
         }
@@ -1958,25 +2175,48 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
             if s.obs_scene_idx < s.store.scenes.len() && idx < s.store.scenes[s.obs_scene_idx].sources.len() {
                 push_scene_undo(mut s)
                 s.store.scenes[s.obs_scene_idx].sources[idx].filter_enabled = !s.store.scenes[s.obs_scene_idx].sources[idx].filter_enabled
+                if s.obs_live_active {
+                    let fid = map_obs_filter_id(s.store.scenes[s.obs_scene_idx].sources[idx].filter_name)
+                    if fid.len() > 0 {
+                        let _ = obs_bridge.media.obs_live_video_set_filter(fid, s.store.scenes[s.obs_scene_idx].sources[idx].filter_enabled)
+                    }
+                }
                 s.store.revision += 1
                 persist_store(s)
             }
         }
         .CycleTransition => {
-            s.store.transition_name = if s.store.transition_name == "Fade" { "Cut" } else if s.store.transition_name == "Cut" { "Stinger" } else { "Fade" }
+            s.store.transition_name = if s.store.transition_name == "Cut" { "Fade" }
+                else if s.store.transition_name == "Fade" { "Swipe" }
+                else if s.store.transition_name == "Swipe" { "Slide" }
+                else if s.store.transition_name == "Slide" { "Luma Wipe" }
+                else if s.store.transition_name == "Luma Wipe" { "Fade to Color" }
+                else { "Cut" }
             persist_store(s)
         }
         .AudioToggleMute { idx } => {
             if idx < s.store.audio_channels.len() {
                 s.store.audio_channels[idx].muted = !s.store.audio_channels[idx].muted
+                if s.obs_live_active {
+                    if idx == 0 {
+                        s.mic_muted = s.store.audio_channels[0].muted
+                        let _ = obs_bridge.media.obs_live_set_mic_muted(s.mic_muted)
+                    } else if idx == 1 {
+                        let _ = obs_bridge.media.obs_live_set_desktop_muted(s.store.audio_channels[1].muted)
+                    }
+                }
                 persist_store(s)
             }
         }
         .AudioStepDb { idx, delta } => {
             if idx < s.store.audio_channels.len() {
                 s.store.audio_channels[idx].db = std.num.clamp<f32>(s.store.audio_channels[idx].db + delta, -60.0, 6.0)
-                if s.obs_live_active && idx == 0 {
-                    let _ = obs_bridge.media.obs_live_set_mic_db(s.store.audio_channels[0].db)
+                if s.obs_live_active {
+                    if idx == 0 {
+                        let _ = obs_bridge.media.obs_live_set_mic_db(s.store.audio_channels[0].db)
+                    } else if idx == 1 {
+                        let _ = obs_bridge.media.obs_live_set_desktop_db(s.store.audio_channels[1].db)
+                    }
                 }
                 persist_store(s)
             }
@@ -2562,8 +2802,26 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
         }
         .SettingsSearchChange { change } => { let _ = s.settings_search_field.apply_change(change) }
         .ClearSettingsSearch => { s.settings_search_field.set("") }
-        .SetRecHeight { height } => { s.rec_height = height }
-        .SetRecFps { fps } => { s.rec_fps = fps }
+        .SetRecHeight { height } => {
+            s.rec_height = height
+            if s.obs_live_active {
+                let (w, h) = rec_dims_for_height(height)
+                match obs_bridge.media.obs_live_video_configure(w, h, s.rec_fps, 1) {
+                    .Ok(()) => set_toast(mut s, "Live OBS video set to ${w}×${h} @ ${s.rec_fps} fps.", false)
+                    .Err(e) => set_toast(mut s, e, true)
+                }
+            }
+        }
+        .SetRecFps { fps } => {
+            s.rec_fps = fps
+            if s.obs_live_active {
+                let (w, h) = rec_dims_for_height(s.rec_height)
+                match obs_bridge.media.obs_live_video_configure(w, h, fps, 1) {
+                    .Ok(()) => set_toast(mut s, "Live OBS frame rate set to ${fps} fps.", false)
+                    .Err(e) => set_toast(mut s, e, true)
+                }
+            }
+        }
         .SetRecDetail { detail } => { s.rec_detail = detail }
         .SetRecFile { file } => { s.rec_file = file }
         .SetRecReplaySecs { secs } => { s.rec_replay_secs = secs }
@@ -2581,15 +2839,23 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
             let prev_def = stream_service_url_default(s.stream_service)
             let cur_val = s.stream_url_field.value.trim().clone()
             s.stream_service = service.clone()
-            if cur_val.len() == 0 || cur_val == prev_def {
-                s.stream_url_field.set(stream_service_url_default(service))
-            }
+            let next_url = if cur_val.len() == 0 || cur_val == prev_def { stream_service_url_default(service) } else { cur_val }
+            s.stream_url_field.set(next_url.clone())
             s.stream_key_secret = ""
             s.stream_key_field.set("")
             s.stream_key_editing = false
-            s.stream_key_saved_vault = obs_bridge.media.vault_exists(s.state_dir, service)
+            let has_v = obs_bridge.media.vault_exists(s.state_dir, service)
+            s.stream_key_saved_vault = has_v
+            let si = s.stream_slot_idx % 4
+            s.stream_slot_service[si] = service.clone()
+            s.stream_slot_url[si] = next_url
+            s.stream_slot_secret[si] = ""
+            s.stream_slot_vault[si] = has_v
         }
-        .StreamUrlChange { change } => { let _ = s.stream_url_field.apply_change(change) }
+        .StreamUrlChange { change } => {
+            let _ = s.stream_url_field.apply_change(change)
+            s.stream_slot_url[s.stream_slot_idx % 4] = s.stream_url_field.value.trim().clone()
+        }
         .StreamKeyChange { change } => { let _ = s.stream_key_field.apply_change(change) }
         .EditStreamKey => {
             s.stream_key_editing = true
@@ -2598,7 +2864,8 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
         .LockStreamKey => {
             let entered = s.stream_key_field.value.trim().clone()
             if entered.len() > 0 {
-                s.stream_key_secret = entered
+                s.stream_key_secret = entered.clone()
+                s.stream_slot_secret[s.stream_slot_idx % 4] = entered
                 set_toast(mut s, "Stream key hidden in memory for this session.", false)
             }
             s.stream_key_field.set("")
@@ -2615,10 +2882,13 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
             } else {
                 match obs_bridge.media.vault_save(s.state_dir, s.stream_service, candidate) {
                     .Ok(()) => {
-                        s.stream_key_secret = candidate
+                        let si = s.stream_slot_idx % 4
+                        s.stream_key_secret = candidate.clone()
+                        s.stream_slot_secret[si] = candidate
                         s.stream_key_field.set("")
                         s.stream_key_editing = false
                         s.stream_key_saved_vault = true
+                        s.stream_slot_vault[si] = true
                         set_toast(mut s, "Encrypted stream key saved in Windows DPAPI Vault.", false)
                     }
                     .Err(e) => { set_toast(mut s, e, true) }
@@ -2626,11 +2896,14 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
             }
         }
         .ClearStreamKey => {
+            let si = s.stream_slot_idx % 4
             let _ = obs_bridge.media.vault_delete(s.state_dir, s.stream_service)
             s.stream_key_secret = ""
+            s.stream_slot_secret[si] = ""
             s.stream_key_field.set("")
             s.stream_key_editing = false
             s.stream_key_saved_vault = false
+            s.stream_slot_vault[si] = false
             set_toast(mut s, "Cleared stream key from memory and Windows DPAPI Vault.", false)
         }
         .SelectLiveDisplay { idx } => {
@@ -2697,6 +2970,229 @@ pub fn update_state(mut s: AppState, move msg: Msg) needs { obs_bridge.obs.ObsWi
                     }
                 }
             }
+        }
+        .ToggleStudioMode => {
+            s.obs_studio_mode = !s.obs_studio_mode
+            if s.obs_studio_mode {
+                s.preview_scene_idx = s.obs_scene_idx
+            }
+            set_toast(mut s, if s.obs_studio_mode { "Studio mode on: stage Preview, then press Transition." } else { "Studio mode off: clicking a scene switches live." }, false)
+        }
+        .ExecuteStudioTransition => {
+            if s.preview_scene_idx < s.store.scenes.len() {
+                let target_idx = s.preview_scene_idx
+                s.obs_scene_idx = target_idx
+                s.scene_source_idx = 0
+                s.store.active_scene_id = s.store.scenes[target_idx].id.clone()
+                s.store.revision += 1
+                if s.obs_live_active {
+                    let tint: u32 = if target_idx % 3 == 0 { 0xFF42322Au32 } else if target_idx % 3 == 1 { 0xFF4A2E20u32 } else { 0xFF283A2Eu32 }
+                    let _ = obs_bridge.media.obs_live_scene_switch(
+                        s.store.scenes[target_idx].name,
+                        tint,
+                        map_transition_kind(s.store.transition_name),
+                        s.transition_ms
+                    )
+                }
+                persist_store(s)
+                set_toast(mut s, "${s.store.transition_name} (${s.transition_ms}ms) -> ${s.store.scenes[target_idx].name}", false)
+            }
+        }
+        .CycleTransitionDuration => {
+            s.transition_ms = if s.transition_ms == 0 { 150 }
+                else if s.transition_ms == 150 { 300 }
+                else if s.transition_ms == 300 { 600 }
+                else if s.transition_ms == 600 { 1000 }
+                else { 0 }
+        }
+        .ToggleRecordPause => {
+            if !s.obs_live_active || !s.store.recording {
+                set_toast(mut s, "Start a live OBS recording before pausing.", false)
+            } else {
+                let next_p = !s.obs_record_paused
+                if obs_bridge.media.obs_live_record_pause(next_p) {
+                    s.obs_record_paused = next_p
+                    set_toast(mut s, if next_p { "Recording paused." } else { "Recording resumed." }, false)
+                } else {
+                    set_toast(mut s, "Active recording format does not support pausing.", true)
+                }
+            }
+        }
+        .ToggleVirtualCam => {
+            if !s.obs_live_active {
+                set_toast(mut s, "Connect Live OBS first to start Virtual Camera.", false)
+            } else if s.obs_vcam_active {
+                let _ = obs_bridge.media.obs_live_vcam_stop()
+                s.obs_vcam_active = false
+                set_toast(mut s, "Virtual Camera stopped.", false)
+            } else {
+                match obs_bridge.media.obs_live_vcam_start() {
+                    .Ok(()) => {
+                        s.obs_vcam_active = true
+                        set_toast(mut s, "OBS Virtual Camera active.", false)
+                    }
+                    .Err(e) => {
+                        s.obs_vcam_active = false
+                        set_toast(mut s, e, true)
+                    }
+                }
+            }
+        }
+        .SelectLiveDesktop { idx } => {
+            if s.obs_live_active {
+                if idx == 0 {
+                    match obs_bridge.media.obs_live_attach_desktop("none") {
+                        .Ok(()) => {
+                            s.selected_desktop_idx = 0
+                            set_toast(mut s, "Desktop audio detached.", false)
+                        }
+                        .Err(e) => { set_toast(mut s, e, true) }
+                    }
+                } else if (idx - 1) < s.live_devices.outputs.len() {
+                    let dev = s.live_devices.outputs[idx - 1].clone()
+                    match obs_bridge.media.obs_live_attach_desktop(dev.id) {
+                        .Ok(()) => {
+                            s.selected_desktop_idx = idx
+                            set_toast(mut s, "Desktop audio: ${dev.name}", false)
+                        }
+                        .Err(e) => { set_toast(mut s, e, true) }
+                    }
+                }
+            }
+        }
+        .SelectLiveWindow { idx } => {
+            if s.obs_live_active {
+                if idx == 0 {
+                    match obs_bridge.media.obs_live_attach_window("none") {
+                        .Ok(()) => {
+                            s.selected_window_idx = 0
+                            set_toast(mut s, "Window capture detached.", false)
+                        }
+                        .Err(e) => { set_toast(mut s, e, true) }
+                    }
+                } else if (idx - 1) < s.live_devices.windows.len() {
+                    let dev = s.live_devices.windows[idx - 1].clone()
+                    match obs_bridge.media.obs_live_attach_window(dev.id) {
+                        .Ok(()) => {
+                            s.selected_window_idx = idx
+                            set_toast(mut s, "Window capture: ${dev.name}", false)
+                        }
+                        .Err(e) => { set_toast(mut s, e, true) }
+                    }
+                }
+            }
+        }
+        .ToggleLiveLowerThird => {
+            let next_on = !s.live_lower_third_on
+            if s.obs_live_active {
+                let txt = if next_on { "Producer Live · On Air" } else { "" }
+                match obs_bridge.media.obs_live_set_text(txt) {
+                    .Ok(()) => {
+                        s.live_lower_third_on = next_on
+                        set_toast(mut s, if next_on { "GDI+ lower-third overlay added." } else { "Lower-third overlay removed." }, false)
+                    }
+                    .Err(e) => { set_toast(mut s, e, true) }
+                }
+            } else {
+                s.live_lower_third_on = next_on
+            }
+        }
+        .ToggleMicFilter { kind } => {
+            let next_on = if kind == "noise_suppress" { !s.mic_flt_rnnoise }
+                else if kind == "noise_gate" { !s.mic_flt_gate }
+                else if kind == "compressor" { !s.mic_flt_comp }
+                else { !s.mic_flt_limiter }
+            if s.obs_live_active {
+                match obs_bridge.media.obs_live_mic_set_filter(kind, next_on) {
+                    .Ok(()) => {
+                        if kind == "noise_suppress" { s.mic_flt_rnnoise = next_on }
+                        else if kind == "noise_gate" { s.mic_flt_gate = next_on }
+                        else if kind == "compressor" { s.mic_flt_comp = next_on }
+                        else { s.mic_flt_limiter = next_on }
+                    }
+                    .Err(e) => { set_toast(mut s, e, true) }
+                }
+            } else {
+                if kind == "noise_suppress" { s.mic_flt_rnnoise = next_on }
+                else if kind == "noise_gate" { s.mic_flt_gate = next_on }
+                else if kind == "compressor" { s.mic_flt_comp = next_on }
+                else { s.mic_flt_limiter = next_on }
+            }
+        }
+        .ToggleVideoFilter { kind } => {
+            let next_on = if kind == "chroma_key" { !s.vid_flt_chroma }
+                else if kind == "color_correction" { !s.vid_flt_color }
+                else { !s.vid_flt_sharpen }
+            if s.obs_live_active {
+                match obs_bridge.media.obs_live_video_set_filter(kind, next_on) {
+                    .Ok(()) => {
+                        if kind == "chroma_key" { s.vid_flt_chroma = next_on }
+                        else if kind == "color_correction" { s.vid_flt_color = next_on }
+                        else { s.vid_flt_sharpen = next_on }
+                    }
+                    .Err(e) => { set_toast(mut s, e, true) }
+                }
+            } else {
+                if kind == "chroma_key" { s.vid_flt_chroma = next_on }
+                else if kind == "color_correction" { s.vid_flt_color = next_on }
+                else { s.vid_flt_sharpen = next_on }
+            }
+        }
+        .ToggleAudioMono { idx } => {
+            if idx == 0 {
+                s.mic_mono = !s.mic_mono
+                if s.obs_live_active {
+                    let _ = obs_bridge.media.obs_live_audio_set_advanced(0, s.mic_mono, s.mic_sync_ms, s.mic_monitor_mode)
+                }
+            } else if idx == 1 {
+                s.desk_mono = !s.desk_mono
+                if s.obs_live_active {
+                    let _ = obs_bridge.media.obs_live_audio_set_advanced(1, s.desk_mono, 0, s.desk_monitor_mode)
+                }
+            }
+        }
+        .StepMicSyncMs { delta } => {
+            s.mic_sync_ms = std.num.clamp<i32>(s.mic_sync_ms + delta, -500, 2000)
+            if s.obs_live_active {
+                let _ = obs_bridge.media.obs_live_audio_set_advanced(0, s.mic_mono, s.mic_sync_ms, s.mic_monitor_mode)
+            }
+        }
+        .CycleAudioMonitor { idx } => {
+            if idx == 0 {
+                s.mic_monitor_mode = (s.mic_monitor_mode + 1) % 3
+                if s.obs_live_active {
+                    let _ = obs_bridge.media.obs_live_audio_set_advanced(0, s.mic_mono, s.mic_sync_ms, s.mic_monitor_mode)
+                }
+            } else if idx == 1 {
+                s.desk_monitor_mode = (s.desk_monitor_mode + 1) % 3
+                if s.obs_live_active {
+                    let _ = obs_bridge.media.obs_live_audio_set_advanced(1, s.desk_mono, 0, s.desk_monitor_mode)
+                }
+            }
+        }
+        .SelectStreamSlot { idx } => {
+            if idx < 4 {
+                sync_active_slot_from_fields(mut s)
+                s.stream_slot_idx = idx
+                s.stream_service = s.stream_slot_service[idx].clone()
+                s.stream_url_field.set(s.stream_slot_url[idx].clone())
+                s.stream_key_secret = s.stream_slot_secret[idx].clone()
+                s.stream_key_field.set("")
+                s.stream_key_editing = false
+                let hv = obs_bridge.media.vault_exists(s.state_dir, s.stream_service)
+                s.stream_slot_vault[idx] = hv
+                s.stream_key_saved_vault = hv
+            }
+        }
+        .ToggleStreamSlotEnabled { idx } => {
+            if idx < 4 {
+                s.stream_slot_enabled[idx] = !s.stream_slot_enabled[idx]
+            }
+        }
+        .ToggleStreamSlotProtocol => {
+            let si = s.stream_slot_idx % 4
+            let next_p = if s.stream_slot_protocol[si] == "rtmp" { "whip" } else { "rtmp" }
+            s.stream_slot_protocol[si] = next_p
         }
         .SetCountdown { which, secs } => {
             if which == "live" { s.countdown_live = secs }

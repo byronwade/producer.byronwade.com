@@ -605,17 +605,63 @@ pub fn draw_live(
 
     v.scroll("lv_sc", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         v.col("lv_wrap", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
-            // Compact horizontal scene-pill bar (replaces inner 250pt deck sidebar)
+            // Compact horizontal scene-pill bar + Studio Mode toggle
             let act_si = producer_studio.state.active_scene_index(s)
             v.row("lv_top_bar", ui.Box { w: .Fill, h: .Fixed { pt: 40.0 }, align: .Center, gap: 6.0, pad: ui.Insets.xy(14.0, 0.0) }) { mut v =>
                 v.text("lvt_lbl", "Scenes", v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_strong(11.0) }))
                 for i in 0..s.store.scenes.len() {
                     let sc = s.store.scenes[i]
-                    v.button_box("lvtp_$i", sc.name, .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, i == act_si)), .SelectObsScene { idx: i })
+                    let is_sel = if s.obs_studio_mode { i == s.preview_scene_idx } else { i == act_si }
+                    v.button_box("lvtp_$i", sc.name, .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, is_sel)), .SelectObsScene { idx: i })
                 }
                 v.button_box("lvtp_add", "+ Scene", .Hug, .Hug, quiet_btn, .AddObsScene)
+                v.spacer("lvtp_sp", .Fill, .Fixed { pt: 1.0 })
+                if s.obs_live_active && !narrow {
+                    let fps10 = std.f64.round(s.live_stats.active_fps * 10.0).to_i64()
+                    let cpu10 = std.f64.round(s.live_stats.cpu_percent * 10.0).to_i64()
+                    v.text("lv_tel", "${fps10 / 10}.${fps10 % 10} fps · ${s.live_stats.lagged_frames} lagged · CPU ${cpu10 / 10}.${cpu10 % 10}%", mono)
+                }
+                v.button_box("lv_sm", "Studio mode", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.obs_studio_mode)), .ToggleStudioMode)
             }
-            // Full-bleed dark Program Monitor matching 08-live-dark.png
+            // Full-bleed dark Program Monitor (or dual Preview/Program in Studio Mode)
+            if s.obs_studio_mode && !narrow {
+                let dual_w = std.num.clamp<f32>((vw - 170.0) * 0.5, 220.0, 560.0)
+                let dual_h = std.num.clamp<f32>(std.f32.round(dual_w * 0.5625), 180.0, 340.0)
+                let prev_name = if s.preview_scene_idx < s.store.scenes.len() { s.store.scenes[s.preview_scene_idx].name } else { "Preview" }
+                let prog_name = if act_si < s.store.scenes.len() { s.store.scenes[act_si].name } else { "Program" }
+                v.row("lv_dual", ui.Box { w: .Fill, h: .Fixed { pt: dual_h + 52.0 }, align: .Center, justify: .Center, gap: 12.0, pad: ui.Insets.xy(14.0, 8.0), style: mat_st }) { mut v =>
+                    v.col("lv_prev_c", ui.Box { w: .Fixed { pt: dual_w }, gap: 6.0 }) { mut v =>
+                        v.row("lv_prev_h", ui.Box { w: .Fill, align: .Center, gap: 6.0 }) { mut v =>
+                            producer_studio.theme.badge_pill_filled(mut v, "lv_pb", "Preview", p.ok, p.ok_bg)
+                            v.text("lv_pn", prev_name, mono)
+                        }
+                        v.stack("lv_pv_st", ui.Box { w: .Fixed { pt: dual_w }, h: .Fixed { pt: dual_h }, style: v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x050507u32, 1.0)), border: .Some(p.ok), border_w: 1.0, radius: 6.0, clip_children: true }) }) { mut v =>
+                            if s.empty_monitor == "night" && !s.tex.night_horizon.is_none() {
+                                v.image_styled("lv_pv_im", ui.Size { w: dual_w, h: dual_h }, s.tex.night_horizon, v.style(ui.Style { radius: 0.0 }))
+                            } else if !s.tex.dusk_horizon.is_none() {
+                                v.image_styled("lv_pv_im", ui.Size { w: dual_w, h: dual_h }, s.tex.dusk_horizon, v.style(ui.Style { radius: 0.0 }))
+                            }
+                        }
+                    }
+                    v.col("lv_tr_mid", ui.Box { w: .Fixed { pt: 108.0 }, align: .Center, justify: .Center, gap: 8.0 }) { mut v =>
+                        v.button_box("lv_take", "Transition", .Hug, .Hug, v.style(producer_studio.theme.commit_btn_style(p)), .ExecuteStudioTransition)
+                        v.text("lv_tm", "${s.store.transition_name} · ${s.transition_ms}ms", mono)
+                    }
+                    v.col("lv_prog_c", ui.Box { w: .Fixed { pt: dual_w }, gap: 6.0 }) { mut v =>
+                        v.row("lv_prog_h", ui.Box { w: .Fill, align: .Center, gap: 6.0 }) { mut v =>
+                            producer_studio.theme.badge_pill_filled(mut v, "lv_pgb", "Program", p.danger, p.danger_bg)
+                            v.text("lv_pgn", prog_name, mono)
+                        }
+                        v.stack("lv_pg_st", ui.Box { w: .Fixed { pt: dual_w }, h: .Fixed { pt: dual_h }, style: v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x050507u32, 1.0)), border: .Some(p.danger), border_w: 1.0, radius: 6.0, clip_children: true }) }) { mut v =>
+                            if s.obs_live_active && !s.tex.monitor.is_none() {
+                                v.image_styled("lv_pg_im", ui.Size { w: dual_w, h: dual_h }, s.tex.monitor, v.style(ui.Style { radius: 0.0 }))
+                            } else if !s.tex.dusk_horizon.is_none() {
+                                v.image_styled("lv_pg_im", ui.Size { w: dual_w, h: dual_h }, s.tex.dusk_horizon, v.style(ui.Style { radius: 0.0 }))
+                            }
+                        }
+                    }
+                }
+            } else {
             v.col("lv_stage", ui.Box {
                 w: .Fill
                 h: .Fixed { pt: mon_h + 24.0 }
@@ -656,6 +702,7 @@ pub fn draw_live(
                     }
                 }
             }
+            }
 
             // Cue strip matching 08-live-dark.png
             v.col("lv_dock", ui.Box { w: .Fill, gap: 10.0, pad: ui.Insets.xy(14.0, 12.0) }) { mut v =>
@@ -684,11 +731,16 @@ pub fn draw_live(
                         v.text("ltn_t", "Next", v.style(ui.Style { color: .Some(p.fg), font: producer_studio.theme.font_strong(12.0) }))
                     }
                     v.button_box("lv_tr", "${s.store.transition_name}  ⌄", .Hug, .Hug, subtle, .CycleTransition)
+                    v.button_box("lv_tdur", "${s.transition_ms}ms", .Hug, .Hug, quiet_btn, .CycleTransitionDuration)
                     v.spacer("lv_tsp", .Fill, .Fixed { pt: 1.0 })
                     if s.obs_live_active && s.store.streaming {
                         let kb = s.stream_total_bytes / 1024u64
                         producer_studio.theme.badge_pill_filled(mut v, "lv_st_kb", "Live · $kb KB", p.ok, p.ok_bg)
                     }
+                    if s.obs_live_active && s.store.recording {
+                        v.button_box("lv_rpau", if s.obs_record_paused { "Resume rec" } else { "Pause rec" }, .Hug, .Hug, subtle, .ToggleRecordPause)
+                    }
+                    v.button_box("lv_vcam", if s.obs_vcam_active { "Stop cam" } else { "Virtual cam" }, .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.obs_vcam_active)), .ToggleVirtualCam)
                     v.button_box("lv_obs", if s.obs_live_active { "Stop Live OBS" } else { "Connect OBS" }, .Hug, .Hug, quiet_btn, .TryStartLiveObs)
                     if s.obs_replay_active {
                         v.button_box("lv_rsav", "Save replay", .Hug, .Hug, subtle, .SaveInstantReplay)
@@ -706,9 +758,9 @@ pub fn draw_live(
                         v.text("mix_h", "Audio mixer · 6 tracks (1s peak hold · 12 dB/s decay)", lbl)
                         for i in 0..s.store.audio_channels.len() {
                             let ch = s.store.audio_channels[i]
-                            let live_peak = s.obs_live_mic_db
+                            let live_peak = if i == 0 { s.obs_live_mic_db } else { s.obs_live_desktop_db }
                             let level_frac = if ch.muted { 0.0 }
-                                else if s.obs_live_active && i == 0 { std.num.clamp<f32>((live_peak + 60.0) / 66.0, 0.02, 1.0) }
+                                else if s.obs_live_active && (i == 0 || i == 1) { std.num.clamp<f32>((live_peak + 60.0) / 66.0, 0.02, 1.0) }
                                 else { std.num.clamp<f32>((ch.base_level_db + ch.db + 60.0) / 66.0, 0.04, 1.0) }
                             let bw: f32 = if narrow { 100.0 } else { std.num.clamp<f32>(vw - 440.0, 140.0, 320.0) }
                             let fill_col = if ch.muted { p.faint } else if level_frac > 0.85 { p.danger } else if level_frac > 0.65 { p.warn } else { p.ok }
@@ -728,6 +780,23 @@ pub fn draw_live(
                                 v.button_box("acm_$i", "−3", .Hug, .Hug, subtle, .AudioStepDb { idx: i, delta: -3.0 })
                                 v.button_box("acp_$i", "+3", .Hug, .Hug, subtle, .AudioStepDb { idx: i, delta: 3.0 })
                                 v.button_box("acu_$i", if ch.muted { "Muted" } else { "Mute" }, .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, ch.muted)), .AudioToggleMute { idx: i })
+                            }
+                        }
+                        if !narrow {
+                            producer_studio.theme.divider_h(mut v, "lv_fxdv", p)
+                            let mon_lbl = if s.mic_monitor_mode == 1 { "Mon only" } else if s.mic_monitor_mode == 2 { "Mon+Out" } else { "Mon off" }
+                            v.row("lv_mfx", ui.Box { w: .Fill, align: .Center, gap: 6.0 }) { mut v =>
+                                v.text("lv_mfx_l", "Mic FX", lbl)
+                                v.button_box("mfx_ns", "RNNoise", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.mic_flt_rnnoise)), .ToggleMicFilter { kind: "noise_suppress" })
+                                v.button_box("mfx_ng", "Gate", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.mic_flt_gate)), .ToggleMicFilter { kind: "noise_gate" })
+                                v.button_box("mfx_cp", "Comp", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.mic_flt_comp)), .ToggleMicFilter { kind: "compressor" })
+                                v.button_box("mfx_lm", "Limiter", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.mic_flt_limiter)), .ToggleMicFilter { kind: "limiter" })
+                                v.spacer("mfx_sp", .Fill, .Fixed { pt: 1.0 })
+                                v.button_box("mfx_mn", "Mono", .Hug, .Hug, v.style(producer_studio.theme.quiet_tab_style(p, s.mic_mono)), .ToggleAudioMono { idx: 0 })
+                                v.button_box("mfx_sy1", "−20ms", .Hug, .Hug, subtle, .StepMicSyncMs { delta: -20 })
+                                v.text("mfx_syt", "Sync ${s.mic_sync_ms}ms", mono)
+                                v.button_box("mfx_sy2", "+20ms", .Hug, .Hug, subtle, .StepMicSyncMs { delta: 20 })
+                                v.button_box("mfx_mon", mon_lbl, .Hug, .Hug, subtle, .CycleAudioMonitor { idx: 0 })
                             }
                         }
                     }
