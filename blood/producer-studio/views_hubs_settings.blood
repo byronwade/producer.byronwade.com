@@ -1825,7 +1825,7 @@ pub fn draw_settings(
                         }
                         v.text("ly_pn_h", "Panels", h2)
                         v.col("ly_pn", ui.Box { w: .Fill, gap: 12.0, style: card }) { mut v =>
-                            layout_toggle_row("ly_sb", "Sidebar names", "Off keeps only the icons.", s.sidebar_open, .ToggleSidebar, p, mut v)
+                            layout_toggle_row("ly_sb", "Studio cards", "Show floating production and crew cards on Home.", s.sidebar_open, .ToggleSidebar, p, mut v)
                             producer_studio.theme.divider_h(mut v, "ly_d1", p)
                             layout_toggle_row("ly_ch", "Docked chat", "Keep the conversation beside your work.", s.split_chat, .ToggleSplitChat, p, mut v)
                             producer_studio.theme.divider_h(mut v, "ly_d2", p)
@@ -1833,7 +1833,7 @@ pub fn draw_settings(
                             producer_studio.theme.divider_h(mut v, "ly_d3", p)
                             layout_toggle_row("ly_tp", "Teleprompter", "Show scrolling script bar under the title bar.", s.teleprompter_open, .ToggleTeleprompter, p, mut v)
                             producer_studio.theme.divider_h(mut v, "ly_d4", p)
-                            layout_toggle_row("ly_cn", "Cinema mode", "Hide sidebar and bars for full-screen review.", s.cinema_mode, .ToggleCinema, p, mut v)
+                            layout_toggle_row("ly_cn", "Cinema mode", "Hide floating chrome and bars for full-screen review.", s.cinema_mode, .ToggleCinema, p, mut v)
                         }
                         v.text("ly_lv_h", "Experience level", h2)
                         v.col("ly_lv", ui.Box { w: .Fill, style: card }) { mut v =>

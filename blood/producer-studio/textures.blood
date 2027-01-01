@@ -16,8 +16,6 @@ pub struct TexBank {
     pub desk: ui.ImageId
     pub dusk_horizon: ui.ImageId
     pub night_horizon: ui.ImageId
-    pub backdrop_dark: ui.ImageId
-    pub backdrop_light: ui.ImageId
     pub monitor: ui.ImageId
     pub before_img: ui.ImageId
     pub after_img: ui.ImageId
@@ -37,8 +35,6 @@ pub fn TexBank.empty() -> TexBank {
         desk: ui.ImageId.none()
         dusk_horizon: ui.ImageId.none()
         night_horizon: ui.ImageId.none()
-        backdrop_dark: ui.ImageId.none()
-        backdrop_light: ui.ImageId.none()
         monitor: ui.ImageId.none()
         before_img: ui.ImageId.none()
         after_img: ui.ImageId.none()
@@ -96,12 +92,6 @@ pub fn upload_heroes(mut bank: TexBank, mut w: ui.Window, state_dir: str) needs 
     let night_img = obs_bridge.scopes.generate_horizon_scenery("night", 640, 360)
     bank.dusk_horizon = w.upload_image(dusk_img.rgba.view_of(), dusk_img.w.to_u64(), dusk_img.h.to_u64())
     bank.night_horizon = w.upload_image(night_img.rgba.view_of(), night_img.w.to_u64(), night_img.h.to_u64())
-
-    // Atmospheric monochrome halftone dot-matrix backdrop for zero-sidebar floating shell.
-    let bd_dark = obs_bridge.scopes.generate_halftone_backdrop(false, 720, 450)
-    let bd_light = obs_bridge.scopes.generate_halftone_backdrop(true, 720, 450)
-    bank.backdrop_dark = w.upload_image(bd_dark.rgba.view_of(), bd_dark.w.to_u64(), bd_dark.h.to_u64())
-    bank.backdrop_light = w.upload_image(bd_light.rgba.view_of(), bd_light.w.to_u64(), bd_light.h.to_u64())
 
     // Initial before/after turnaround frames for 3D Studio Quality tab.
     let b_img = obs_bridge.scopes.apply_film_stock_preview(d_img, "agx_digital", -0.65)

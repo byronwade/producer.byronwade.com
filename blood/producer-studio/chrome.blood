@@ -1,12 +1,9 @@
-// Rust-parity desktop chrome for Producer Blood:
-// - 44pt Titlebar on canvas:
-//   * On Home / Hubs / Settings: open-view tab strip (Record & live, Canvas, Edit, 3D Studio, Video scopes, +)
-//   * On Workspace rooms: clickable `<Project> v / <Document> v` breadcrumb
-//   * Always right-aligned: Mic mute + fixed-width Record (100pt) & Go live (104pt) pair
-//     (Go live uses ink commit style on Home/Hubs/Live/SceneCanvas, subtle panel elsewhere)
+// Floating-canvas chrome for Producer Blood (Thorbis Design System):
+// - Minimal 44pt transparent top bar on p.canvas (back/forward pill + breadcrumb left;
+//   Record, Broadcast, Studio tools grid, and Cards toggle right)
 // - Layer-1 mode dropdown & Studio tools popover overlays
-// - 5-tab mobile bottom nav (Home, Productions, Library, Workspaces, More) matching 15-home-390.png
-// - 25pt Statusbar on canvas with amber tool-updates pill and ? shortcuts button
+// - 5-tab mobile bottom nav (Home, Productions, Library, Workspaces, More)
+// - 25pt Statusbar helper with amber tool-updates pill and ? shortcuts button
 namespace producer_studio.chrome
 
 priv fn is_hub_or_settings(s: producer_studio.state.AppState) -> bool {
@@ -95,7 +92,7 @@ pub fn draw_framer_topbar(
     })
     let cap_st = v.style(ui.Style {
         bg: .Some(p.sheet)
-        border: .Some(p.rim)
+        border: .Some(p.sheet_border)
         border_w: 1.0
         radius: 999.0
         pad: ui.Insets.xy(4.0, 2.0)
@@ -103,7 +100,7 @@ pub fn draw_framer_topbar(
     let trig_st = v.style(ui.Style {
         bg: .Some(if s.mode_menu_open { p.selected } else { p.sheet })
         hover_bg: .Some(p.hover)
-        border: .Some(p.rim)
+        border: .Some(p.sheet_border)
         border_w: 1.0
         radius: 999.0
         pad: ui.Insets.xy(11.0, 4.5)

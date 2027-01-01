@@ -1,8 +1,8 @@
-// Producer Blood — Zero-Sidebar Floating-Island Desktop Shell:
-// - Full-viewport halftone dot-matrix atmospheric backdrop on canvas
+// Producer Blood — Zero-Sidebar Floating-Island Desktop Shell (Thorbis Design System):
+// - Clean solid p.canvas backdrop (#0A0A0A Dark, #000000 Obsidian, #F7F4EE Light)
 // - Minimal 44pt transparent top bar (back/forward pill left; Record/Live/Rooms/Cards right)
 // - Left floating 42pt vertical icon pill + 2 bottom-left circular icons (NO sidebar rail)
-// - Centered editorial Home stream directly on canvas; 14px floating sheet for studio rooms
+// - Every room, including Home, renders inside the 14px floating p.sheet work surface
 // - Top-right floating stacked Production & Studio Crew cards on Home/Activity
 namespace producer_studio
 
@@ -40,30 +40,30 @@ priv fn draw_floating_left_dock(
 ) {
     let pill_st = v.style(ui.Style {
         bg: .Some(p.sheet)
-        border: .Some(p.rim)
+        border: .Some(p.sheet_border)
         border_w: 1.0
         radius: 14.0
         pad: ui.Insets.xy(4.0, 5.0)
-        shadow_blur: if p.light { 12.0 } else { 22.0 }
-        shadow_dy: 6.0
-        shadow_alpha: if p.light { 0.10 } else { 0.44 }
+        shadow_blur: if p.light { 8.0 } else { 4.0 }
+        shadow_dy: 1.0
+        shadow_alpha: if p.light { 0.06 } else { 0.28 }
     })
     let badge_st = v.style(ui.Style {
-        bg: .Some(if s.room == .Home { p.pumpkin } else { p.selected })
-        hover_bg: .Some(if s.room == .Home { p.pumpkin } else { p.hover })
+        bg: .Some(if s.room == .Home { p.selected } else { ui.Color.clear() })
+        hover_bg: .Some(if s.room == .Home { p.selected } else { p.hover })
         radius: 10.0
     })
     let circle_st = v.style(ui.Style {
-        bg: .Some(p.sheet)
+        bg: .Some(if s.room == .Settings { p.selected } else { p.sheet })
         hover_bg: .Some(p.hover)
-        border: .Some(p.rim)
+        border: .Some(p.sheet_border)
         border_w: 1.0
         radius: 999.0
     })
     let avatar_st = v.style(ui.Style {
-        bg: .Some(if s.room == .Connections { p.cta_bg } else { p.panel_raised })
+        bg: .Some(if s.room == .Connections { p.selected } else { p.sheet })
         hover_bg: .Some(p.hover)
-        border: .Some(p.rim_strong)
+        border: .Some(p.sheet_border)
         border_w: 1.0
         radius: 999.0
     })
@@ -78,7 +78,7 @@ priv fn draw_floating_left_dock(
             dock_pill_btn("fd_hub", .Grid, s.studio_tools_menu_open, .ToggleStudioToolsMenu, p, mut v)
             v.row("fd_hm", ui.Box { w: .Fixed { pt: 34.0 }, h: .Fixed { pt: 34.0 }, align: .Center, justify: .Center, style: badge_st }) { mut v =>
                 v.on_click(.GoRoom { room: .Home })
-                producer_studio.icons.draw_icon(mut v, "fd_hmi", .Home, 16.0, if s.room == .Home { ui.Color.from_rgb(0xFFFFFFu32, 1.0) } else { p.fg })
+                producer_studio.icons.draw_icon(mut v, "fd_hmi", .Home, 16.0, if s.room == .Home { p.fg } else { p.muted })
             }
             dock_pill_btn("fd_nc", .NewChat, false, .NewChat, p, mut v)
             dock_pill_btn("fd_cr", .Sparkle, s.sidebar_open && (s.room == .Home || s.room == .Activity), .ToggleSidebar, p, mut v)
@@ -88,7 +88,7 @@ priv fn draw_floating_left_dock(
 
         v.col("flt_left_foot", ui.Box { w: .Fixed { pt: 42.0 }, align: .Center, gap: 8.0 }) { mut v =>
             producer_studio.theme.neutral_icon_btn(mut v, "fd_set", .Sliders, 34.0, 15.0, if s.room == .Settings { p.fg } else { p.muted }, .SetMode { mode: .Settings }, circle_st)
-            producer_studio.theme.neutral_icon_btn(mut v, "fd_conn", .User, 34.0, 15.0, if s.room == .Connections { p.cta_fg } else { p.body }, .GoRoom { room: .Connections }, avatar_st)
+            producer_studio.theme.neutral_icon_btn(mut v, "fd_conn", .User, 34.0, 15.0, if s.room == .Connections { p.fg } else { p.muted }, .GoRoom { room: .Connections }, avatar_st)
         }
     }
 }
@@ -161,13 +161,13 @@ priv fn draw_floating_right_cards(
         else { "Untitled production" }
     let card_st = v.style(ui.Style {
         bg: .Some(p.sheet)
-        border: .Some(p.rim)
+        border: .Some(p.sheet_border)
         border_w: 1.0
         radius: 14.0
         pad: ui.Insets.all(10.0)
-        shadow_blur: if p.light { 14.0 } else { 26.0 }
-        shadow_dy: 8.0
-        shadow_alpha: if p.light { 0.10 } else { 0.48 }
+        shadow_blur: if p.light { 8.0 } else { 4.0 }
+        shadow_dy: 1.0
+        shadow_alpha: if p.light { 0.06 } else { 0.28 }
     })
     let row_st = v.style(ui.Style {
         bg: .Some(ui.Color.clear())
@@ -204,7 +204,7 @@ priv fn draw_floating_right_cards(
                 producer_studio.theme.divider_h(mut v, "rcp_dv", p)
             }
             v.row("rcp_ah", ui.Box { w: .Fill, pad: ui.Insets.xy(8.0, 2.0) }) { mut v =>
-                v.text("rcp_aht", "ACTIONS", v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_strong(10.0) }))
+                v.text("rcp_aht", "Actions", v.style(ui.Style { color: .Some(p.faint), font: producer_studio.theme.font_strong(11.5) }))
             }
             card_action_row("rcp_new", .Plus, "New production", .GoRoom { room: .Productions }, p, mut v)
             card_action_row("rcp_rec", .Broadcast, if s.store.recording { "Stop recording" } else { "Record take" }, .ToggleRecord, p, mut v)
@@ -238,10 +238,10 @@ priv fn draw_floating_right_cards(
                 producer_studio.theme.neutral_icon_btn(mut v, "rcc_mr", .MoreDots, 22.0, 12.0, p.muted, .ToggleStudioToolsMenu, micro_ic)
                 producer_studio.theme.neutral_icon_btn(mut v, "rcc_st", .Sliders, 22.0, 11.5, p.muted, .SetMode { mode: .Settings }, micro_ic)
             }
-            crew_member_row("cr_dir", .Broadcast, if s.obs_live_active { p.ok } else { p.pumpkin }, "Director", "Live Studio · OBS ${s.hw.obs.version_string}", if s.obs_live_active { "● Live" } else { "✓ Ready" }, p.ok, .Live, p, mut v)
-            crew_member_row("cr_cin", .Layers, p.olive, "Cinematographer", "Scene Canvas & Lighting", "✓ Done", p.ok, .SceneCanvas, p, mut v)
-            crew_member_row("cr_edt", .Timeline, p.info, "Editor", "Timeline & 21 Media Tools", "✓ Done", p.ok, .Timeline, p, mut v)
-            crew_member_row("cr_3d", .Cube, p.burnt, "3D Supervisor", "Blender 5.2 · 8-Stage Studio", "✓ Done", p.ok, .Workflows, p, mut v)
+            crew_member_row("cr_dir", .Broadcast, if s.obs_live_active { p.ok } else { p.pumpkin }, "Director", "Live Studio · OBS ${s.hw.obs.version_string}", if s.obs_live_active { "Live" } else { "Ready" }, if s.obs_live_active { p.ok } else { p.muted }, .Live, p, mut v)
+            crew_member_row("cr_cin", .Layers, p.olive, "Cinematographer", "Scene Canvas & Lighting", "Done", p.muted, .SceneCanvas, p, mut v)
+            crew_member_row("cr_edt", .Timeline, p.info, "Editor", "Timeline & 21 Media Tools", "Done", p.muted, .Timeline, p, mut v)
+            crew_member_row("cr_3d", .Cube, p.burnt, "3D Supervisor", "Blender 5.2 · 8-Stage Studio", "Done", p.muted, .Workflows, p, mut v)
         }
 
         v.spacer("flt_right_tail", .Fixed { pt: 1.0 }, .Fill)
@@ -400,7 +400,6 @@ pub fn draw(s: producer_studio.state.AppState, mut v: ui.View<producer_studio.st
     let sheet_w = std.num.max<f32>(320.0, vw - dock_w - right_w - pad_r)
     let canvas_st = v.style(ui.Style { bg: .Some(p.canvas) })
     let sheet_st = v.style(producer_studio.theme.floating_sheet_style(p))
-    let bd_img = if p.light { s.tex.backdrop_light } else { s.tex.backdrop_dark }
 
     // Global keyboard shortcuts
     v.key(ui.KeyIn.Char { ch: 'k' }, ui.Mods { cmd: true }, .TogglePalette)
@@ -419,10 +418,6 @@ pub fn draw(s: producer_studio.state.AppState, mut v: ui.View<producer_studio.st
     v.key(ui.KeyIn.Char { ch: 'z' }, ui.Mods { cmd: true }, .UndoLastCard)
 
     v.stack("app_root", ui.Box { w: .Fill, h: .Fill, style: canvas_st }) { mut v =>
-        if !narrow && !bd_img.is_none() {
-            v.image_styled("bg_halftone", ui.Size { w: vw, h: vh }, bd_img, v.style(ui.Style { radius: 0.0 }))
-        }
-
         v.col("flt_root", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             if !s.cinema_mode {
                 producer_studio.chrome.draw_framer_topbar(s, p, narrow, mut v)
@@ -464,22 +459,14 @@ pub fn draw(s: producer_studio.state.AppState, mut v: ui.View<producer_studio.st
                 v.col("center_stage", ui.Box {
                     w: .Fill
                     h: .Fill
-                    pad: if s.room == .Home {
-                        ui.Insets.all(0.0)
-                    } else {
-                        ui.Insets { top: 2.0, right: if narrow { 6.0 } else if right_w > 0.0 { 6.0 } else { 16.0 }, bottom: if narrow { 4.0 } else { 14.0 }, left: if narrow { 6.0 } else { 4.0 } }
-                    }
+                    pad: ui.Insets { top: 2.0, right: if narrow { 6.0 } else if right_w > 0.0 { 6.0 } else { 16.0 }, bottom: if narrow { 4.0 } else { 14.0 }, left: if narrow { 6.0 } else { 4.0 } }
                 }) { mut v =>
-                    if s.room == .Home {
-                        draw_center_pane(s, p, narrow, sheet_w, mut v)
-                    } else {
-                        v.col("work_sheet", ui.Box { w: .Fill, h: .Fill, style: sheet_st }) { mut v =>
-                            if !s.cinema_mode {
-                                draw_docbar(s, p, narrow, mut v)
-                            }
-                            v.col("center_pane", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-                                draw_center_pane(s, p, narrow, sheet_w, mut v)
-                            }
+                    v.col("work_sheet", ui.Box { w: .Fill, h: .Fill, style: sheet_st }) { mut v =>
+                        if !s.cinema_mode {
+                            draw_docbar(s, p, narrow, mut v)
+                        }
+                        v.col("center_pane", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                            draw_center_pane(s, p, narrow, sheet_w, mut v)
                         }
                     }
                 }

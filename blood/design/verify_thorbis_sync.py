@@ -10,6 +10,8 @@ TOKENS_PATH = HERE / "thorbis-tokens.json"
 THEME_PATH = HERE.parent / "producer-studio" / "theme.blood"
 MAIN_PATH = HERE.parent / "producer-studio" / "main.blood"
 CHROME_PATH = HERE.parent / "producer-studio" / "chrome.blood"
+HOME_PATH = HERE.parent / "producer-studio" / "views_home_chat.blood"
+TEXTURES_PATH = HERE.parent / "producer-studio" / "textures.blood"
 
 
 def sha256_file(path: Path) -> str:
@@ -38,6 +40,8 @@ def main() -> int:
     theme_text = THEME_PATH.read_text(encoding="utf-8")
     main_text = MAIN_PATH.read_text(encoding="utf-8")
     chrome_text = CHROME_PATH.read_text(encoding="utf-8")
+    home_text = HOME_PATH.read_text(encoding="utf-8")
+    textures_text = TEXTURES_PATH.read_text(encoding="utf-8")
     errors: list[str] = []
     report: dict[str, object] = {
         "schema": tokens["schema"],
@@ -150,6 +154,33 @@ def main() -> int:
         errors.append(msg)
     if "p.accent_soft" in main_text:
         msg = "main.blood nav rails must not use blue accent_soft row washes (D-020)"
+        report["theme_mismatches"].append(msg)
+        errors.append(msg)
+    # Check halftone backdrop is completely removed and Home uses the floating sheet (Thorbis clean canvas)
+    if "bg_halftone" in main_text:
+        msg = "main.blood must not render removed bg_halftone dot-matrix backdrop"
+        report["layout_mismatches"].append(msg)
+        errors.append(msg)
+    if "generate_halftone_backdrop" in textures_text or "backdrop_dark" in textures_text:
+        msg = "textures.blood must not retain removed halftone backdrop textures"
+        report["layout_mismatches"].append(msg)
+        errors.append(msg)
+    if '"ACTIONS"' in main_text:
+        msg = "main.blood must use sentence-case 'Actions', not all-caps 'ACTIONS'"
+        report["copy_mismatches"].append(msg)
+        errors.append(msg)
+    if re.search(r"if\s+s\.room\s*==\s*\.Home\s*\{\s*draw_center_pane\(", main_text):
+        msg = "main.blood must render Home inside work_sheet rather than bypassing directly onto p.canvas"
+        report["layout_mismatches"].append(msg)
+        errors.append(msg)
+    upper_home = home_text.upper()
+    for bad_home in ("0XECE7DD", "0X1D1F28"):
+        if bad_home in upper_home:
+            msg = f"views_home_chat.blood must not hardcode raw hex {bad_home} (D-003)"
+            report["forbidden_hex_hits"].append(msg)
+            errors.append(msg)
+    if "bg: .Some(p.field)" not in home_text:
+        msg = "views_home_chat.blood draw_home composer must use inset p.field well"
         report["theme_mismatches"].append(msg)
         errors.append(msg)
     snav_idx = theme_text.find("pub fn settings_nav_item_style")
